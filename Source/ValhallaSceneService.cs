@@ -61,6 +61,14 @@ namespace MeritMod.Core
         /// <summary>英灵站位：通用等待位（扫描确认 7/7 文化都有，且数量充足：帝国 22 / 瓦兰 26 / 斯特 11）</summary>
         private const string GhostSpawnTag = "npc_wait";
 
+        /// <summary>
+        /// 英灵陈列用的独立角色对象缓存（key = 快照 id）。
+        /// 名字每位不同，而兵种模板是**全局共享对象、绝不能改名**（改了所有该兵种部队的名字都会变），
+        /// 所以给每位英灵建一个副本并缓存复用，避免每次进殿重复创建。
+        /// </summary>
+        private static readonly Dictionary<string, CharacterObject> GhostCharacters =
+            new Dictionary<string, CharacterObject>();
+
         /// <summary>殿守首选站位：守卫位</summary>
         private const string KeeperSpawnTag = "sp_guard_unarmed";
         /// <summary>殿守兜底站位：通用等待位（7/7 文化都有，诺德靠它）</summary>
@@ -220,8 +228,12 @@ namespace MeritMod.Core
                         if (co == null && hallCulture != null) co = hallCulture.BasicTroop ?? hallCulture.Guard;
                         if (co == null) continue;
 
-                        Monster monster = FaceGen.GetMonsterWithSuffix(co.Race, "_settlement");
-                        AgentData agentData = new AgentData(new SimpleAgentOrigin(co))
+                        // 用带英灵名字的独立副本当角色（兵种模板是全局共享对象，绝不能改它的名字）
+                        CharacterObject ghost = GetOrCreateGhostCharacter(snap, co);
+                        if (ghost == null) continue;
+
+                        Monster monster = FaceGen.GetMonsterWithSuffix(ghost.Race, "_settlement");
+                        AgentData agentData = new AgentData(new SimpleAgentOrigin(ghost))
                             .Monster(monster)
                             .Age((int)snap.Age)
                             .BodyProperties(ValhallaSnapshotService.BuildBodyProperties(snap))
@@ -256,6 +268,44 @@ namespace MeritMod.Core
                 MeritModSubModule.LogError("ValhallaSceneService.AddValhallaGhosts异常", ex);
             }
             return placed;
+        }
+
+        /// <summary>
+        /// 取（或建）该英灵在场景里用的角色对象：以骨架兵种为蓝本做**独立副本**，再把名字改成英灵名。
+        /// ⚠️ `BasicCharacterObject.Name` 是只读属性（`=> _basicName`），`SetName` 又是 private，
+        ///   只能反射写 `_basicName` 字段（项目里已有 `Traverse` 用法先例）。
+        /// </summary>
+        private static CharacterObject GetOrCreateGhostCharacter(ValhallaHero snap, CharacterObject template)
+        {
+            if (snap == null || template == null) return null;
+
+            CharacterObject cached;
+            if (!string.IsNullOrEmpty(snap.SnapshotId)
+                && GhostCharacters.TryGetValue(snap.SnapshotId, out cached) && cached != null)
+                return cached;
+
+            CharacterObject ghost = CharacterObject.CreateFrom(template, null);
+            if (ghost == null) return null;
+
+            // 唯一 StringId：无参 CreateObject 会给所有副本同一个 "CharacterObject_1"，容易撞车
+            try { ghost.StringId = "vghost_" + snap.SnapshotId; } catch { }
+
+            try
+            {
+                string name = snap.DisplayName;
+                if (!string.IsNullOrEmpty(name))
+                {
+                    HarmonyLib.Traverse.Create(ghost).Field("_basicName")
+                        .SetValue(new TaleWorlds.Localization.TextObject(name));
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritDebug.Log("英灵殿", "设置英灵名异常: " + ex.Message);
+            }
+
+            if (!string.IsNullOrEmpty(snap.SnapshotId)) GhostCharacters[snap.SnapshotId] = ghost;
+            return ghost;
         }
 
         // ───────────────────────── 殿守 NPC ─────────────────────────
