@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Helpers;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Conversation;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.Party;
@@ -906,10 +907,36 @@ namespace MeritMod.Core
 
                 InformationManager.DisplayMessage(new InformationMessage(string.Format(
                     "英灵已归来：{0}", hero.Name)));
+
+                // 【立刻对话】召唤完直接把他叫到面前说话（他会先开口报"我从英灵殿回来了"）
+                TryOpenSummonConversation(hero);
             }
             catch (Exception ex)
             {
                 MeritModSubModule.LogError("RetrieveValhallaById异常", ex);
+            }
+        }
+
+        /// <summary>
+        /// 召唤后**立刻**开对话（英灵先开口说"我从英灵殿回来了"）。
+        /// 照抄原生菜单内开对话的做法 —— `EncounterGameMenuBehavior.game_menu_army_talk_to_leader_on_consequence`
+        /// 就是在菜单 consequence 里直接调 `CampaignMapConversation.OpenConversation`。
+        /// ⚠️ 这一步失败绝不影响召唤本身（英雄已建好并入队），只打日志。
+        /// </summary>
+        private void TryOpenSummonConversation(Hero hero)
+        {
+            try
+            {
+                if (hero == null || hero.CharacterObject == null) return;
+                var playerData = new ConversationCharacterData(
+                    CharacterObject.PlayerCharacter, PartyBase.MainParty);
+                var partnerData = new ConversationCharacterData(hero.CharacterObject);
+                CampaignMapConversation.OpenConversation(playerData, partnerData);
+                MeritDebug.Log("英灵殿", "召唤后已开启归来回话: " + hero.StringId);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("TryOpenSummonConversation异常", ex);
             }
         }
 
