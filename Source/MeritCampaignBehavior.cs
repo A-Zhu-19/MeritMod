@@ -755,12 +755,18 @@ namespace MeritMod.Core
                 }
 
                 // 玩家主力位置下被跟踪的兵种集合
+                // ⚠️ 必须排除「TroopId 指向英雄」的档案：上面的实际人数统计会跳过英雄
+                //    （el.Character.IsHero → continue），若把英雄当兵种来跟踪，必然"跟踪1/实际0"，
+                //    反手把这条档案按"任务消耗"遣散掉。已晋升侍从与召唤英灵的档案 TroopId
+                //    就是英雄自己的 StringId，必踩此坑。
                 var trackedIds = new HashSet<string>();
                 foreach (var v in MeritDataManager.Veterans)
-                    if (v.IsAlive && !v.IsPromoted && v.LocationId == MeritDataManager.PlayerPartyLocation)
+                    if (v.IsAlive && !v.IsPromoted && v.LocationId == MeritDataManager.PlayerPartyLocation
+                        && !IsHeroTroopId(v.TroopId))
                         trackedIds.Add(v.TroopId);
                 foreach (var b in MeritDataManager.Batches)
-                    if (b.Count > 0 && b.LocationId == MeritDataManager.PlayerPartyLocation)
+                    if (b.Count > 0 && b.LocationId == MeritDataManager.PlayerPartyLocation
+                        && !IsHeroTroopId(b.TroopId))
                         trackedIds.Add(b.TroopId);
 
                 int day = MeritDataManager.GetCurrentDay();
@@ -781,6 +787,28 @@ namespace MeritMod.Core
             {
                 MeritModSubModule.LogError("OnPartySizeChangedSafe异常", ex);
             }
+        }
+
+        /// <summary>
+        /// 判断某个 TroopId 是否指向英雄（而非普通兵种）。
+        /// 用途：人数兜底统计会跳过英雄，把英雄当兵种跟踪必然产生假差值。
+        /// </summary>
+        private static bool IsHeroTroopId(string troopId)
+        {
+            if (string.IsNullOrEmpty(troopId)) return false;
+            try
+            {
+                var obj = Game.Current?.ObjectManager?.GetObject<CharacterObject>(troopId);
+                if (obj != null) return obj.IsHero;
+            }
+            catch { }
+            try
+            {
+                var c = CharacterObject.All?.FirstOrDefault(x => x != null && x.StringId == troopId);
+                return c != null && c.IsHero;
+            }
+            catch { }
+            return false;
         }
 
         private void OnNewGame(CampaignGameStarter starter)

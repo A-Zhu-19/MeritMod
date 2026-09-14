@@ -209,6 +209,16 @@ namespace MeritMod.Core
                     // 原顺序先加英雄后减老兵，满员时 AddHero 会让 TotalManCount 瞬时超过部队上限，
                     // 超员瞬间监听 roster 变更的系统可能把刚加入的侍从移除，导致英雄建成却不在部队。
                     consumedTroopChar = FindCharacterObject(veteran.TroopId);
+                    // 【防呆】TroopId 指向英雄时绝不消耗：AddToCounts(英雄CO, -1) 只减名册条目、
+                    // 不解除 PartyBelongedTo，会把英雄变成"名册里没有、又不属于任何部队"的游离态
+                    // （家族界面显示"停留"且不可用）。召唤英灵的档案 TroopId 就是源英雄的 StringId，
+                    // 曾因此把母本英雄从主力里扣掉；连续第二次召唤因数量已是 0 才侥幸无事。
+                    if (consumedTroopChar != null && consumedTroopChar.IsHero)
+                    {
+                        MeritDebug.Log("晋升", string.Format(
+                            "拒绝消耗英雄腾位: {0} 指向英雄，跳过腾位（防游离）", veteran.TroopId));
+                        consumedTroopChar = null;
+                    }
                     if (consumedTroopChar != null && mainRoster.GetTroopCount(consumedTroopChar) > 0)
                     {
                         mainRoster.AddToCounts(consumedTroopChar, -1, false);
