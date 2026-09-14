@@ -33,7 +33,7 @@ namespace MeritMod.UI
 
         /// <summary>
         /// 根据履历类型返回颜色（ARGB hex格式）
-        /// 战斗=红, 普通晋升=绿, 赐名=金, 成为侍从=白
+        /// 战斗=红, 普通晋升=绿, 赐名=金, 成为侍从=白, 英灵殿召唤=淡青蓝
         /// </summary>
         private static string GetColorForEntry(VeteranHistoryEntry entry)
         {
@@ -50,6 +50,9 @@ namespace MeritMod.UI
                     return "#FFFFFFFF";
                 return "#FF55FF55"; // 晋升：绿色
             }
+
+            if (entry.EntryType == 5)
+                return "#FF9AD8FF"; // 英灵殿召唤：淡青蓝
 
             return "#FFFFFFFF"; // 兜底：白色
         }

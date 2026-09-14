@@ -181,7 +181,7 @@ namespace MeritMod.Core
             {
                 // ① 新建档案（= 取出这一刻的侍从档案）
                 record = new VeteranRecord(snap.TroopId, snap.SavedDay, "player_party", 0,
-                    "自英灵殿召唤", null);
+                    VeteranRecord.OriginValhallaSummon, null);
                 // 角色名同样做一次"剥称号前缀"的防御 —— 否则污染数据会随召唤一代代传下去
                 string roleName = snap.RoleName;
                 if (!string.IsNullOrEmpty(snap.Title) && !string.IsNullOrEmpty(roleName)

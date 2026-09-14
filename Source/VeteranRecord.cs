@@ -13,6 +13,12 @@ namespace MeritMod.Core
     [Serializable]
     public class VeteranRecord
     {
+        /// <summary>
+        /// 英灵殿召唤的档案来源文本。履历据此写成"自英灵殿召唤"而不是"晋升为侍从"——
+        /// 召唤复用了同一套 PromoteVeteran 创建流程，默认会被记成晋升。
+        /// </summary>
+        public const string OriginValhallaSummon = "自英灵殿召唤";
+
         /// <summary>唯一实例ID（GUID）</summary>
         public string InstanceId { get; set; }
 

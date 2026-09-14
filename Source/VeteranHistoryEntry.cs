@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -14,7 +14,7 @@ namespace MeritMod.Core
     [Serializable]
     public class VeteranHistoryEntry
     {
-        /// <summary>履历类型：0=战斗, 1=晋升, 2=赐名</summary>
+        /// <summary>履历类型：0=战斗, 1=晋升, 2=赐名, 3=遣散, 4=侍从阵亡, 5=英灵殿召唤</summary>
         public int EntryType { get; set; }
 
         /// <summary>发生的游戏天数</summary>
@@ -112,6 +112,16 @@ namespace MeritMod.Core
             };
         }
 
+        /// <summary>创建英灵殿召唤记录（与"晋升"分开，避免召唤被记成晋升为侍从）</summary>
+        public static VeteranHistoryEntry CreateValhallaSummon(int day)
+        {
+            return new VeteranHistoryEntry
+            {
+                EntryType = 5,
+                Day = day
+            };
+        }
+
         /// <summary>格式化为履历文本</summary>
         public string ToHistoryText()
         {
@@ -141,6 +151,11 @@ namespace MeritMod.Core
             if (EntryType == 4)
             {
                 return string.Format("在{0}阵亡。", MeritDataManager.FormatDay(Day));
+            }
+
+            if (EntryType == 5)
+            {
+                return string.Format("在{0}，自英灵殿召唤而来。", MeritDataManager.FormatDay(Day));
             }
 
             // 斩将挪到句末，作为独立短句（TextWidget不支持行内颜色标签，故不再着色）

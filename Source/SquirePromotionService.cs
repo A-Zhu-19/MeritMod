@@ -316,8 +316,17 @@ namespace MeritMod.Core
                     if (troopChar != null) troopNameCn = troopChar.Name?.ToString() ?? veteran.TroopId;
                 }
                 catch { }
-                veteran.AddHistory(VeteranHistoryEntry.CreatePromotion(
-                    currentDay, troopNameCn, SquireManager.GetIdentityName(identity)));
+                // 履历：召唤英灵复用了本方法，但语义不是"晋升"，必须单独成条
+                // （否则英灵档案的履历会写成"由母本 晋升为 侍从"，且被计入晋升次数）
+                if (veteran.OriginText == VeteranRecord.OriginValhallaSummon)
+                {
+                    veteran.AddHistory(VeteranHistoryEntry.CreateValhallaSummon(currentDay));
+                }
+                else
+                {
+                    veteran.AddHistory(VeteranHistoryEntry.CreatePromotion(
+                        currentDay, troopNameCn, SquireManager.GetIdentityName(identity)));
+                }
                 MeritDebug.Log("晋升", string.Format("老兵档案冻结: PromotedDay={0}, BoundHero={1}, 兵种={2}", currentDay, heroStringId, troopNameCn));
 
                 // Step 13: 仅侍从注册我方体系；领主/同伴交还原生、不注册不接管
