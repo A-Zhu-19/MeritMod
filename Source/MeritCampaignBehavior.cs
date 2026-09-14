@@ -1,0 +1,833 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Newtonsoft.Json;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Actions;
+using TaleWorlds.CampaignSystem.MapEvents;
+using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.CampaignSystem.Roster;
+using TaleWorlds.CampaignSystem.Settlements;
+using TaleWorlds.Core;
+using TaleWorlds.Library;
+using TaleWorlds.ObjectSystem;
+
+namespace MeritMod.Core
+{
+    /// <summary>
+    /// 荣誉MOD核心CampaignBehavior
+    /// 负责事件注册、存档同步
+    /// </summary>
+    public class MeritCampaignBehavior : CampaignBehaviorBase
+    {
+        public override void RegisterEvents()
+        {
+            // 每日结算：服役天数+1
+            CampaignEvents.DailyTickEvent.AddNonSerializedListener(this, OnDailyTick);
+
+            // 玩家战斗结束
+            CampaignEvents.OnPlayerBattleEndEvent.AddNonSerializedListener(this, OnPlayerBattleEnd);
+            // 任意战斗结束（玩家未参战的、由同伴/侍从带队的家族部队独立作战在此结算）
+            CampaignEvents.MapEventEnded.AddNonSerializedListener(this, OnAnyMapEventEnded);
+            // 部队被销毁（被歼/解散/队长战死）：封存家族带队部队的残留老兵档案
+            CampaignEvents.MobilePartyDestroyed.AddNonSerializedListener(this, OnMobilePartyDestroyed);
+
+            // ── 部队变更事件（主数据捕获） ──
+            // 招募士兵（从定居点/名流处）—— 已注释：村庄招募触发OnUnitRecruited而非OnTroopRecruited，
+            // 现由RecruitmentVMPatch缓存定居点 + DoneLogic/ClosePartyPresentation对账统一处理
+            // 士兵招募（用于捕获同伴/侍从带队部队的独立招募；玩家本人招募走既有补丁链路）
+            CampaignEvents.OnTroopRecruitedEvent.AddNonSerializedListener(this, OnTroopRecruited);
+            // 士兵升级
+            CampaignEvents.PlayerUpgradedTroopsEvent.AddNonSerializedListener(this, OnPlayerUpgradedTroops);
+            // 士兵存入驻军
+            CampaignEvents.OnTroopGivenToSettlementEvent.AddNonSerializedListener(this, OnTroopGivenToSettlement);
+            // 俘虏征召
+            CampaignEvents.OnMainPartyPrisonerRecruitedEvent.AddNonSerializedListener(this, OnMainPartyPrisonerRecruited);
+
+            // 定居点易主（清理驻军数据）
+            CampaignEvents.OnSettlementOwnerChangedEvent.AddNonSerializedListener(this, OnSettlementOwnerChanged);
+
+            // 士兵逃跑
+            CampaignEvents.OnTroopsDesertedEvent.AddNonSerializedListener(this, OnTroopsDeserted);
+            // 暗巷驻守留兵（原生在部队界面完成时把兵从主力移除并抛此事件，按任务消耗遣散）
+            CampaignEvents.AlleyOccupiedByPlayer.AddNonSerializedListener(this, OnAlleyOccupiedByPlayer);
+            // 部队人数变化兜底：捕获定居点事件/任务交兵等一切未走专门事件的静默扣兵
+            CampaignEvents.OnPartySizeChangedEvent.AddNonSerializedListener(this, OnPartySizeChangedSafe);
+
+            // 新游戏/读档
+            CampaignEvents.OnNewGameCreatedEvent.AddNonSerializedListener(this, OnNewGame);
+            CampaignEvents.OnGameLoadedEvent.AddNonSerializedListener(this, OnGameLoaded);
+        }
+
+        public override void SyncData(IDataStore dataStore)
+        {
+            // 铁律：本mod任何序列化/IO异常都必须就地吞掉，绝不能向上冒泡到游戏存读档流程，
+            // 否则可能导致玩家无法保存/读档。内嵌主数据与外部备份相互隔离、互不连累。
+            try
+            {
+                if (dataStore.IsSaving)
+                {
+                    // 主通道：写进游戏存档本身，随存档槽天然隔离，读旧档自动回滚
+                    try { SaveToGameStore(dataStore); }
+                    catch (Exception ex) { MeritModSubModule.LogError("内嵌存档写入异常（不影响游戏保存）", ex); }
+                    // 备份通道：外部扁平文件双写，仅备份/救档；失败与主通道隔离
+                    try { BackupToExternalFile(); }
+                    catch (Exception ex) { MeritModSubModule.LogError("外部备份异常（不影响游戏保存）", ex); }
+                }
+                else if (dataStore.IsLoading)
+                {
+                    MeritDataManager.ClearAll();
+                    // 优先读内嵌；任何异常或无数据都安全回退外部文件迁移
+                    bool loaded = false;
+                    try { loaded = LoadFromGameStore(dataStore); }
+                    catch (Exception ex)
+                    {
+                        loaded = false;
+                        MeritModSubModule.LogError("内嵌存档读取异常，回退外部文件", ex);
+                    }
+                    if (!loaded)
+                    {
+                        try { LoadFromExternalFile(); }
+                        catch (Exception ex) { MeritModSubModule.LogError("外部存档迁移异常（已隔离）", ex); }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritCampaignBehavior.SyncData兜底异常", ex);
+            }
+        }
+
+        // ─── 存档：主数据写入游戏存档（随槽走），外部文件仅备份 + 旧档迁移 ───
+
+        /// <summary>内嵌存档版本号：0=该存档没有我们的数据（旧档/全新档，调用方回退外部文件）；
+        /// 2=旧格式（按类型各一个 List&lt;string&gt;，单条记录可能撞破原生 32KB 上限）；
+        /// 3=整条流分片（Merit_PayloadChunks，根治单条长度悬崖）。</summary>
+        private const int GameStoreVersion = 3;
+
+        /// <summary>内嵌载荷（Ver≥3）：三类大件整条序列化后分片存放；标量仍各自独立 SyncData</summary>
+        private class EmbeddedPayload
+        {
+            public List<TroopBatch> Batches { get; set; }
+            public List<VeteranRecord> Veterans { get; set; }
+            public List<string> Squires { get; set; }
+        }
+
+        /// <summary>存档数据容器（仅用于外部备份/旧档迁移）</summary>
+        private class SaveData
+        {
+            public List<TroopBatch> Batches { get; set; }
+            public List<VeteranRecord> Veterans { get; set; }
+            public int LastSettlementDay { get; set; }
+            public int TotalBattles { get; set; }
+            public int TotalRecruited { get; set; }
+            public int TotalKilled { get; set; }
+            public int TotalDismissed { get; set; }
+            public bool FreezeIsFrozen { get; set; }
+            public int FreezeReason { get; set; }
+            public int FreezeDay { get; set; }
+            public int FreezeTotal { get; set; }
+            public Dictionary<string, int> FreezeFingerprint { get; set; }
+        }
+
+        private static string CampaignId()
+        {
+            string campaignId = "default";
+            try
+            {
+                if (Campaign.Current != null && !string.IsNullOrEmpty(Campaign.Current.UniqueGameId))
+                    campaignId = Campaign.Current.UniqueGameId;
+            }
+            catch { }
+            return campaignId;
+        }
+
+        /// 外部备份/迁移用扁平文件：文档 saves/&lt;战役id&gt;.json（不区分槽，仅备份，不参与主读取）</summary>
+        private static string ExternalBackupPath()
+        {
+            string campaignId = CampaignId();
+            MeritPaths.EnsureSavesDir();
+            string path = Path.Combine(MeritPaths.SavesDir, campaignId + ".json");
+            // 兼容更老的 Modules/MeritMod/saves 目录
+            MeritPaths.MigrateLegacyFile(Path.Combine("saves", campaignId + ".json"), path);
+            return path;
+        }
+
+        /// 写入游戏存档：标量直接存；老兵/批次/侍从三类大件装进一个载荷、整条序列化成字节流后
+        /// 按 28KB 分片，组成 List&lt;string&gt; 再 SyncData。
+        /// 反编译 TaleWorlds.SaveSystem 钉死：容器整体大小走 WriteInt 不受限，但**单个容器元素**
+        /// 的长度用 WriteShort((short)data.GetDataSize()) 写入，上限 32767 字节。旧做法"一个老兵
+        /// 一个元素"会让履历无上限增长的单个记录直接对着该上限，撞破即溢出坏档；
+        /// 改成分片后单个记录无论多长都只是流里的字节，单元素恒为 28000 字符，悬崖消失。</summary>
+        private void SaveToGameStore(IDataStore ds)
+        {
+            int ver = GameStoreVersion;
+            ds.SyncData("Merit_Ver", ref ver);
+
+            int iv;
+            iv = MeritDataManager.LastSettlementDay; ds.SyncData("Merit_LastSettlementDay", ref iv);
+            iv = MeritDataManager.TotalBattles;      ds.SyncData("Merit_TotalBattles", ref iv);
+            iv = MeritDataManager.TotalRecruited;    ds.SyncData("Merit_TotalRecruited", ref iv);
+            iv = MeritDataManager.TotalKilled;       ds.SyncData("Merit_TotalKilled", ref iv);
+            iv = MeritDataManager.TotalDismissed;    ds.SyncData("Merit_TotalDismissed", ref iv);
+
+            bool fzFrozen; int fzReason, fzDay, fzTotal; Dictionary<string, int> fzFp;
+            TroopFreezeGuard.SaveState(out fzFrozen, out fzReason, out fzDay, out fzFp, out fzTotal);
+            ds.SyncData("Merit_FreezeIsFrozen", ref fzFrozen);
+            ds.SyncData("Merit_FreezeReason", ref fzReason);
+            ds.SyncData("Merit_FreezeDay", ref fzDay);
+            ds.SyncData("Merit_FreezeTotal", ref fzTotal);
+            ds.SyncData("Merit_FreezeFingerprint", ref fzFp);
+
+            foreach (VeteranRecord v in MeritDataManager.Veterans) v.CacheServiceDays();
+
+            // Ver≥3 主通道：三类大件整条序列化 + 分片，单个记录不再单独成为存档元素
+            var payload = new EmbeddedPayload
+            {
+                Batches = MeritDataManager.Batches,
+                Veterans = MeritDataManager.Veterans,
+                Squires = SquireManager.SaveToStrings()
+            };
+            byte[] payloadBytes = MeritSaveCodec.ToBytes(
+                JsonConvert.SerializeObject(payload, Formatting.None));
+            List<string> chunks = MeritSaveCodec.SplitToChunks(payloadBytes);
+            ds.SyncData("Merit_PayloadChunks", ref chunks);
+
+            // 完整性校验：长度 + SHA1（读档时不匹配即回退外部备份）
+            string hash = MeritSaveCodec.ComputeSha1(payloadBytes);
+            ds.SyncData("Merit_PayloadHash", ref hash);
+            int rawLen = payloadBytes.Length;
+            ds.SyncData("Merit_PayloadLength", ref rawLen);
+
+            // 荣军院记录：刻意用【独立键】而不塞进上面的 payload —— 改动最小、不触碰既有格式校验逻辑；
+            // 旧档没有这个键时 SyncData 会回填 null，读侧按空列表处理，天然向后兼容（无需升 Merit_Ver）。
+            List<string> halls = MeritHallManager.SaveToStrings();
+            ds.SyncData(MeritHallManager.SaveKey, ref halls);
+
+            // 荣军院「待搬迁源」（批2 两段式搬迁）：同样走独立键，单元素、远小于 32KB 元素硬限；
+            // 旧档读不到这个键 = 没有进行中的搬迁，天然向后兼容。
+            List<string> hallMove = MeritHallManager.SaveMoveToStrings();
+            ds.SyncData(MeritHallManager.SaveKeyMove, ref hallMove);
+
+            // 英灵殿名录：同样走独立键（旧档无此键 → null → 空名录，天然向后兼容）
+            List<string> valhallas = ValhallaManager.SaveToStrings();
+            ds.SyncData(ValhallaManager.SaveKey, ref valhallas);
+        }
+
+        /// <summary>从游戏存档读取。true=读到内嵌数据；false=该存档无内嵌数据（旧档/新档），
+        /// 或新格式载荷校验不通过，两种情况都由调用方回退外部备份文件。</summary>
+        private bool LoadFromGameStore(IDataStore ds)
+        {
+            int ver = 0;
+            ds.SyncData("Merit_Ver", ref ver);
+            if (ver == 0) return false;
+
+            int iv = 0;
+            ds.SyncData("Merit_LastSettlementDay", ref iv); MeritDataManager.LastSettlementDay = iv;
+            ds.SyncData("Merit_TotalBattles", ref iv);      MeritDataManager.TotalBattles = iv;
+            ds.SyncData("Merit_TotalRecruited", ref iv);    MeritDataManager.TotalRecruited = iv;
+            ds.SyncData("Merit_TotalKilled", ref iv);       MeritDataManager.TotalKilled = iv;
+            ds.SyncData("Merit_TotalDismissed", ref iv);    MeritDataManager.TotalDismissed = iv;
+
+            bool fzFrozen = false; int fzReason = 0, fzDay = 0, fzTotal = 0;
+            Dictionary<string, int> fzFp = new Dictionary<string, int>();
+            ds.SyncData("Merit_FreezeIsFrozen", ref fzFrozen);
+            ds.SyncData("Merit_FreezeReason", ref fzReason);
+            ds.SyncData("Merit_FreezeDay", ref fzDay);
+            ds.SyncData("Merit_FreezeTotal", ref fzTotal);
+            ds.SyncData("Merit_FreezeFingerprint", ref fzFp);
+            TroopFreezeGuard.LoadState(fzFrozen, fzReason, fzDay, fzFp, fzTotal);
+
+            if (ver >= 3)
+            {
+                // 新格式：整条流分片。任一步不通过都返回 false，由调用方回退外部备份（数据不丢）
+                List<string> chunks = null; ds.SyncData("Merit_PayloadChunks", ref chunks);
+                string hash = null;         ds.SyncData("Merit_PayloadHash", ref hash);
+                int rawLen = 0;             ds.SyncData("Merit_PayloadLength", ref rawLen);
+
+                byte[] payloadBytes = MeritSaveCodec.JoinFromChunks(chunks);
+                if (payloadBytes == null || payloadBytes.Length == 0)
+                {
+                    MeritModSubModule.LogError("内嵌载荷分片解码失败，回退外部存档",
+                        new InvalidDataException(string.Format("片数={0}", chunks == null ? 0 : chunks.Count)));
+                    return false;
+                }
+                if (rawLen > 0 && payloadBytes.Length != rawLen)
+                {
+                    MeritModSubModule.LogError("内嵌载荷长度不符，回退外部存档",
+                        new InvalidDataException(string.Format("期望{0} 实际{1}", rawLen, payloadBytes.Length)));
+                    return false;
+                }
+                string actualHash = MeritSaveCodec.ComputeSha1(payloadBytes);
+                if (!string.IsNullOrEmpty(hash) && actualHash != hash)
+                {
+                    MeritModSubModule.LogError("内嵌载荷校验失败(SHA1不匹配)，回退外部存档",
+                        new InvalidDataException(string.Format("期望{0} 实际{1}", hash, actualHash)));
+                    return false;
+                }
+
+                EmbeddedPayload payload = null;
+                try { payload = JsonConvert.DeserializeObject<EmbeddedPayload>(MeritSaveCodec.ToText(payloadBytes)); }
+                catch (Exception ex)
+                {
+                    MeritModSubModule.LogError("内嵌载荷反序列化异常，回退外部存档", ex);
+                    return false;
+                }
+
+                MeritDataManager.Batches = (payload != null && payload.Batches != null)
+                    ? payload.Batches : new List<TroopBatch>();
+                MeritDataManager.Veterans = (payload != null && payload.Veterans != null)
+                    ? payload.Veterans : new List<VeteranRecord>();
+                SquireManager.LoadFromStrings(payload != null ? payload.Squires : null);
+                MeritDebug.Log("存档载荷", string.Format("整条流分片读取：{0}片 / {1}字节 / SHA1校验通过",
+                    chunks.Count, payloadBytes.Length));
+            }
+            else
+            {
+                // 旧格式（Ver=2）：按类型各一个 List&lt;string&gt;，逐条反序列化、坏条跳过不连累全档
+                List<string> veterans = null; ds.SyncData("Merit_Veterans", ref veterans);
+                MeritDataManager.Veterans = (veterans ?? new List<string>()).Select(s =>
+                {
+                    try { return JsonConvert.DeserializeObject<VeteranRecord>(s); }
+                    catch { return null; }
+                }).Where(x => x != null).ToList();
+
+                List<string> batches = null; ds.SyncData("Merit_Batches", ref batches);
+                MeritDataManager.Batches = (batches ?? new List<string>()).Select(s =>
+                {
+                    try { return JsonConvert.DeserializeObject<TroopBatch>(s); }
+                    catch { return null; }
+                }).Where(x => x != null).ToList();
+
+                List<string> squires = null; ds.SyncData("Merit_Squires", ref squires);
+                SquireManager.LoadFromStrings(squires);
+                MeritDebug.Log("存档载荷", string.Format("旧格式(Ver={0})读取：批次{1}个 老兵{2}人",
+                    ver, MeritDataManager.Batches.Count, MeritDataManager.Veterans.Count));
+            }
+
+            // 荣军院记录（独立键；旧档无此键 → null → 空列表）
+            List<string> halls = null;
+            ds.SyncData(MeritHallManager.SaveKey, ref halls);
+            MeritHallManager.LoadFromStrings(halls);
+
+            // 荣军院「待搬迁源」（独立键；旧档无此键 → null → 没有进行中的搬迁）
+            List<string> hallMove = null;
+            ds.SyncData(MeritHallManager.SaveKeyMove, ref hallMove);
+            MeritHallManager.LoadMoveFromStrings(hallMove);
+
+            // 英灵殿名录（独立键；旧档无此键 → null → 空名录）
+            List<string> valhallas = null;
+            ds.SyncData(ValhallaManager.SaveKey, ref valhallas);
+            ValhallaManager.LoadFromStrings(valhallas);
+
+            MeritHallManager.SyncDisplayNames();
+            if (MeritHallManager.Halls.Count > 0)
+                MeritDebug.Log("荣军院", string.Format("读档恢复荣军院 {0} 座", MeritHallManager.Halls.Count));
+
+            MeritDataManager.EnsureDefaults();
+            MeritModSubModule.LogInfo(string.Format(
+                "内嵌存档加载：批次{0}个，老兵{1}人，上次结算天数={2}",
+                MeritDataManager.Batches.Count, MeritDataManager.Veterans.Count, MeritDataManager.LastSettlementDay));
+            MeritDebug.DumpState("读档后");
+            return true;
+        }
+
+        /// 外部文件双写备份（保存时执行，仅备份，不参与主读取）</summary>
+        private void BackupToExternalFile()
+        {
+            try
+            {
+                var data = new SaveData
+                {
+                    Batches = MeritDataManager.Batches,
+                    Veterans = MeritDataManager.Veterans,
+                    LastSettlementDay = MeritDataManager.LastSettlementDay,
+                    TotalBattles = MeritDataManager.TotalBattles,
+                    TotalRecruited = MeritDataManager.TotalRecruited,
+                    TotalKilled = MeritDataManager.TotalKilled,
+                    TotalDismissed = MeritDataManager.TotalDismissed
+                };
+                bool fzFrozen; int fzReason, fzDay, fzTotal; Dictionary<string, int> fzFp;
+                TroopFreezeGuard.SaveState(out fzFrozen, out fzReason, out fzDay, out fzFp, out fzTotal);
+                data.FreezeIsFrozen = fzFrozen; data.FreezeReason = fzReason;
+                data.FreezeDay = fzDay; data.FreezeFingerprint = fzFp; data.FreezeTotal = fzTotal;
+                File.WriteAllText(ExternalBackupPath(), JsonConvert.SerializeObject(data, Formatting.None));
+                SquireManager.SaveBackup();
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("外部备份异常", ex);
+            }
+        }
+
+        /// 旧档迁移回退：游戏存档内无内嵌数据时，从外部扁平文件读取（只读，旧档不丢）</summary>
+        private void LoadFromExternalFile()
+        {
+            try
+            {
+                string path = ExternalBackupPath();
+                if (!File.Exists(path))
+                {
+                    MeritModSubModule.LogInfo("无内嵌数据且无外部存档，使用空数据");
+                    SquireManager.LoadBackup();
+                    MeritPaths.TryRemoveLegacyEmptyDirs();
+                    return;
+                }
+                var data = JsonConvert.DeserializeObject<SaveData>(File.ReadAllText(path));
+                if (data != null)
+                {
+                    MeritDataManager.Batches = data.Batches ?? new List<TroopBatch>();
+                    MeritDataManager.Veterans = data.Veterans ?? new List<VeteranRecord>();
+                    MeritDataManager.LastSettlementDay = data.LastSettlementDay;
+                    MeritDataManager.TotalBattles = data.TotalBattles;
+                    MeritDataManager.TotalRecruited = data.TotalRecruited;
+                    MeritDataManager.TotalKilled = data.TotalKilled;
+                    MeritDataManager.TotalDismissed = data.TotalDismissed;
+                    MeritDataManager.EnsureDefaults();
+                    TroopFreezeGuard.LoadState(data.FreezeIsFrozen, data.FreezeReason, data.FreezeDay,
+                        data.FreezeFingerprint, data.FreezeTotal);
+                }
+                MeritModSubModule.LogInfo(string.Format(
+                    "外部存档迁移加载：批次{0}个，老兵{1}人，上次结算天数={2}",
+                    MeritDataManager.Batches.Count, MeritDataManager.Veterans.Count, MeritDataManager.LastSettlementDay));
+                MeritDebug.DumpState("读档后");
+                SquireManager.LoadBackup();
+                MeritPaths.TryRemoveLegacyEmptyDirs();
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("外部存档加载异常", ex);
+                MeritDataManager.ClearAll();
+            }
+        }
+
+        // ─── 事件回调 ───
+
+        private void OnDailyTick()
+        {
+            try
+            {
+                // 先把底层挂起的减员落账（任务消耗等），再做每日对账
+                RosterChangeTracker.FlushPendingLoss();
+                MeritDataManager.OnDailyTick();
+                // 每日对账，修正任何遗漏的数据不一致
+                MeritDataManager.ReconcileOnLoad();
+                // 兜底：补激活旧版本遗留的NotSpawned侍从
+                SquireManager.EnsureSquiresActive();
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("OnDailyTick异常", ex);
+            }
+        }
+
+        private void OnPlayerBattleEnd(MapEvent mapEvent)
+        {
+            try
+            {
+                MeritDebug.Log("战斗事件", string.Format(
+                    "OnPlayerBattleEnd触发, attacker={0}, defender={1}, playerSide={2}",
+                    mapEvent != null && mapEvent.AttackerSide != null ? mapEvent.AttackerSide.LeaderParty?.Name?.ToString() ?? "null" : "null",
+                    mapEvent != null && mapEvent.DefenderSide != null ? mapEvent.DefenderSide.LeaderParty?.Name?.ToString() ?? "null" : "null",
+                    mapEvent != null ? mapEvent.PlayerSide.ToString() : "null"));
+                MeritDataManager.ProcessBattleEnd(mapEvent);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("OnPlayerBattleEnd异常", ex);
+            }
+        }
+
+        /// <summary>
+        /// 任意MapEvent结束：玩家未参战的战斗里，家族带队部队（同伴/侍从）独立结算。
+        /// 玩家参与的战斗由OnPlayerBattleEnd统一处理（其内部已追加同场家族部队），此处跳过避免重复。
+        /// </summary>
+        private void OnAnyMapEventEnded(MapEvent mapEvent)
+        {
+            try
+            {
+                if (mapEvent == null) return;
+                // 战斗结束：冲刷战斗外事件挂起的减员
+                RosterChangeTracker.FlushPendingLoss();
+                if (mapEvent.IsPlayerMapEvent)
+                {
+                    // 兜底：玩家主动撤退等场景 PlayerEncounter.ApplyResults 可能延迟/绕过 OnPlayerBattleEnd，
+                    // 导致roster已扣减但档案未结算。MapEvent真正移除时再保一次，ProcessBattleEnd内部去重不会双算。
+                    MeritDebug.Log("战斗事件", "MapEventEnded玩家战斗兜底结算");
+                    MeritDataManager.ProcessBattleEnd(mapEvent);
+                    return;
+                }
+                MeritDataManager.ProcessAllClanPartyBattles(mapEvent, false);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("OnAnyMapEventEnded异常", ex);
+            }
+        }
+
+        /// <summary>部队被销毁：若为玩家家族带队部队，把其位置下残留存活档案就地封存为阵亡（作纪念）</summary>
+        private void OnMobilePartyDestroyed(MobileParty mobileParty, PartyBase destroyerParty)
+        {
+            try
+            {
+                MeritDataManager.SealDestroyedClanParty(mobileParty);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("OnMobilePartyDestroyed异常", ex);
+            }
+        }
+
+        // ── 部队变更事件处理 ──
+
+        /// <summary>
+        /// 招募士兵（从定居点/名流处）
+        /// 只处理玩家招募，使用追踪器缓存来源，面板关闭时统一写入
+        /// </summary>
+        private void OnTroopRecruited(Hero recruiterHero, Settlement recruitmentSettlement,
+            Hero recruitmentSource, CharacterObject troop, int amount)
+        {
+            try
+            {
+                if (troop == null || amount <= 0) return;
+                if (!MeritDataManager.IsTrackableTroop(troop)) return;
+
+                // 玩家本人招募不依赖本事件（村庄/酒馆/雇佣兵由各自补丁与对账统一处理）
+                if (recruiterHero == null || recruiterHero == Hero.MainHero) return;
+
+                // 仅处理玩家家族带队成员（原生同伴/侍从）独立部队的招募，其他领主不跟踪
+                if (!MeritDataManager.IsClanLeaderHero(recruiterHero)) return;
+
+                string loc = MeritDataManager.GetClanPartyLocationId(recruiterHero);
+                string leaderName = recruiterHero.Name?.ToString() ?? recruiterHero.StringId;
+                string setName = recruitmentSettlement != null
+                    ? (recruitmentSettlement.Name?.ToString() ?? recruitmentSettlement.StringId)
+                    : null;
+                string origin = setName != null
+                    ? string.Format("由{0}在{1}招募", leaderName, setName)
+                    : string.Format("由{0}沿途招募", leaderName);
+
+                int day = MeritDataManager.GetCurrentDay();
+                MeritDataManager.AddTroops(troop.StringId, amount, loc, origin, day, recruitmentSettlement != null ? recruitmentSettlement.StringId : null);
+                MeritDebug.Log("带队招募", string.Format("{0} x{1} → {2} 来源「{3}」",
+                    troop.StringId, amount, loc, origin));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("OnTroopRecruited异常", ex);
+            }
+        }
+
+        /// <summary>
+        /// 士兵升级（保留服役天数和来源）
+        /// </summary>
+        private void OnPlayerUpgradedTroops(CharacterObject fromTroop, CharacterObject toTroop, int number)
+        {
+            try
+            {
+                if (fromTroop == null || toTroop == null || number <= 0) return;
+                // 部队面板打开期间的升级延迟到点完成时由精确转移统一处理（避免与净差重复/冲突）
+                if (PartyScreenSession.IsOpen)
+                {
+                    MeritDebug.Log("升级事件", string.Format(
+                        "面板内升级延迟到关闭统一处理: {0} -> {1} x{2}", fromTroop.StringId, toTroop.StringId, number));
+                    return;
+                }
+
+                MeritDebug.Log("升级事件", string.Format(
+                    "OnPlayerUpgradedTroops触发: {0}({1}) -> {2}({3}) x{4}",
+                    fromTroop.Name, fromTroop.StringId, toTroop.Name, toTroop.StringId, number));
+
+                // 批次数据升级 + 老兵晋升记录（OnTroopsUpgraded内部处理，老兵优先）
+                MeritDataManager.OnTroopsUpgraded(fromTroop, toTroop, number,
+                    MeritDataManager.PlayerPartyLocation);
+
+                MeritModSubModule.LogInfo(string.Format(
+                    "事件-升级：{0} -> {1} x{2}", fromTroop.Name, toTroop.Name, number));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("OnPlayerUpgradedTroops异常", ex);
+            }
+        }
+
+        /// <summary>
+        /// 士兵存入驻军
+        /// </summary>
+        private void OnTroopGivenToSettlement(Hero giverHero, Settlement recipientSettlement,
+            TroopRoster roster)
+        {
+            try
+            {
+                // 只处理玩家存入的士兵
+                if (giverHero != Hero.MainHero) return;
+                if (recipientSettlement == null || roster == null) return;
+
+                string garrisonLoc = recipientSettlement.StringId;
+
+                for (int i = 0; i < roster.Count; i++)
+                {
+                    var el = roster.GetElementCopyAtIndex(i);
+                    if (el.Character != null && MeritDataManager.IsTrackableTroop(el.Character) && el.Number > 0)
+                    {
+                        // 从玩家部队转移批次到驻军
+                        MeritDataManager.TransferBatchesBetweenLocationsPublic(
+                            el.Character.StringId, el.Number,
+                            MeritDataManager.PlayerPartyLocation, garrisonLoc);
+                    }
+                }
+
+                MeritModSubModule.LogInfo(string.Format(
+                    "事件-存入驻军：{0}，{1}种兵", recipientSettlement.Name, roster.Count));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("OnTroopGivenToSettlement异常", ex);
+            }
+        }
+
+        /// <summary>
+        /// 俘虏征召
+        /// </summary>
+        private void OnMainPartyPrisonerRecruited(FlattenedTroopRoster roster)
+        {
+            try
+            {
+                if (roster == null) return;
+
+                int day = MeritDataManager.GetCurrentDay();
+                string origin = string.Format("于{0}从俘虏中征召", MeritDataManager.FormatDay(day));
+
+                // FlattenedTroopRoster每个元素代表单个士兵，按兵种分组计数
+                var counts = new Dictionary<string, int>();
+                foreach (var el in roster)
+                {
+                    if (el.Troop != null && MeritDataManager.IsTrackableTroop(el.Troop))
+                    {
+                        string id = el.Troop.StringId;
+                        if (!counts.ContainsKey(id)) counts[id] = 0;
+                        counts[id]++;
+                    }
+                }
+
+                foreach (var kv in counts)
+                {
+                    SoldierChangeTracker.RecordPrisonerRecruitment(
+                        MBObjectManager.Instance.GetObject<CharacterObject>(kv.Key), kv.Value);
+                }
+
+                MeritModSubModule.LogInfo(string.Format(
+                    "事件-俘虏征召：{0}种兵，共{1}人（已缓存）", counts.Count,
+                    counts.Values.Sum()));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("OnMainPartyPrisonerRecruited异常", ex);
+            }
+        }
+
+        private void OnSettlementOwnerChanged(Settlement settlement, bool openToClaim,
+            Hero newOwner, Hero oldOwner, Hero capturerHero,
+            ChangeOwnerOfSettlementAction.ChangeOwnerOfSettlementDetail detail)
+        {
+            try
+            {
+                // 只有当旧维护者是玩家时才清理（玩家失去驻军）
+                if (oldOwner == Hero.MainHero ||
+                    (oldOwner?.Clan != null && oldOwner.Clan == Clan.PlayerClan))
+                {
+                    MeritDebug.Log("定居点易主", string.Format(
+                        "{0} 从 {1} 易主到 {2}",
+                        settlement != null ? settlement.Name.ToString() : "null",
+                        oldOwner != null ? oldOwner.Name.ToString() : "null",
+                        newOwner != null ? newOwner.Name.ToString() : "null"));
+                    MeritDataManager.OnSettlementLost(settlement);
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("OnSettlementOwnerChanged异常", ex);
+            }
+        }
+
+        private void OnTroopsDeserted(MobileParty party, TroopRoster desertedTroops)
+        {
+            try
+            {
+                if (desertedTroops == null) return;
+
+                int total = 0;
+                for (int i = 0; i < desertedTroops.Count; i++)
+                {
+                    var element = desertedTroops.GetElementCopyAtIndex(i);
+                    if (element.Character != null && MeritDataManager.IsTrackableTroop(element.Character) && element.Number > 0)
+                    {
+                        string locId = party == MobileParty.MainParty
+                            ? MeritDataManager.PlayerPartyLocation
+                            : party?.CurrentSettlement?.StringId;
+                        if (locId != null)
+                        {
+                            MeritDataManager.RemoveTroopsFromBatches(
+                                element.Character.StringId, element.Number, locId);
+                            total += element.Number;
+                        }
+                    }
+                }
+                if (total > 0)
+                    MeritDebug.Log("士兵逃亡", string.Format("{0}人逃亡 @ {1}", total,
+                        party == MobileParty.MainParty ? "player_party" : party?.CurrentSettlement?.StringId ?? "null"));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("OnTroopsDeserted异常", ex);
+            }
+        }
+
+        /// <summary>
+        /// 暗巷占领后玩家留兵驻守：这些兵被原生从主力永久移除，按"任务消耗"遣散档案。
+        /// 反编译依据：SandBox 暗巷 OnPartyScreenDoneClicked 先 MainParty.MemberRoster.RemoveTroop，
+        /// 再抛 CampaignEvents.AlleyOccupiedByPlayer(alley, leftMemberRoster)。
+        /// </summary>
+        private void OnAlleyOccupiedByPlayer(Alley alley, TroopRoster leftRoster)
+        {
+            try
+            {
+                if (leftRoster == null) return;
+                int day = MeritDataManager.GetCurrentDay();
+                int total = 0;
+                for (int i = 0; i < leftRoster.Count; i++)
+                {
+                    var el = leftRoster.GetElementCopyAtIndex(i);
+                    if (el.Character != null && !el.Character.IsHero
+                        && MeritDataManager.IsTrackableTroop(el.Character) && el.Number > 0)
+                    {
+                        int r = MeritDataManager.RemoveTroopsFromBatches(
+                            el.Character.StringId, el.Number,
+                            MeritDataManager.PlayerPartyLocation,
+                            includeVeterans: true, currentDay: day, dismissReason: "任务消耗");
+                        total += r;
+                    }
+                }
+                MeritDebug.Log("暗巷驻守", string.Format(
+                    "{0} 留兵驻守，按任务消耗遣散档案 {1} 人",
+                    alley != null ? alley.Name.ToString() : "暗巷", total));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("OnAlleyOccupiedByPlayer异常", ex);
+            }
+        }
+
+        /// <summary>
+        /// 部队人数变化兜底：只看护玩家主力。当实际人数 < 档案跟踪数，且不在
+        /// 冻结窗口/部队面板/战斗结算/Mission 中时，把差值按"任务消耗"遣散，
+        /// 兜住定居点事件、任务交兵等没有专门事件的静默扣兵路径。
+        /// </summary>
+        private void OnPartySizeChangedSafe(PartyBase party)
+        {
+            try
+            {
+                if (party == null || party != PartyBase.MainParty) return;
+                // 这些场景的人数变化由专门逻辑处理，兜底不介入，避免误扣/重复扣
+                if (TroopFreezeGuard.IsFrozen) return;
+                if (PartyScreenSession.IsOpen) return;
+                if (MeritDataManager.CurrentBattle != null) return;
+                // 底层 RosterChangeTracker 已挂起减员、正在等待紧邻增员配对升级时，
+                // 差值兜底不得在同一调用栈抢先遣散（否则升级会被误判任务消耗）；未配对减员由冲刷点落账
+                if (RosterChangeTracker.HasPendingLoss) return;
+                try { if (TaleWorlds.MountAndBlade.Mission.Current != null) return; }
+                catch { /* 非Mission上下文，忽略，继续检测 */ }
+
+                var roster = party.MemberRoster;
+                if (roster == null) return;
+
+                // 实际在册数量（TroopRosterElement.Number 已含伤员，受伤不会造成差值，安全）
+                var actual = new Dictionary<string, int>();
+                for (int i = 0; i < roster.Count; i++)
+                {
+                    var el = roster.GetElementCopyAtIndex(i);
+                    if (el.Character == null || el.Character.IsHero) continue;
+                    if (!MeritDataManager.IsTrackableTroop(el.Character)) continue;
+                    string id = el.Character.StringId;
+                    actual.TryGetValue(id, out int n);
+                    actual[id] = n + el.Number;
+                }
+
+                // 玩家主力位置下被跟踪的兵种集合
+                var trackedIds = new HashSet<string>();
+                foreach (var v in MeritDataManager.Veterans)
+                    if (v.IsAlive && !v.IsPromoted && v.LocationId == MeritDataManager.PlayerPartyLocation)
+                        trackedIds.Add(v.TroopId);
+                foreach (var b in MeritDataManager.Batches)
+                    if (b.Count > 0 && b.LocationId == MeritDataManager.PlayerPartyLocation)
+                        trackedIds.Add(b.TroopId);
+
+                int day = MeritDataManager.GetCurrentDay();
+                foreach (string id in trackedIds)
+                {
+                    int tracked = MeritDataManager.GetAliveTroopCount(id, MeritDataManager.PlayerPartyLocation);
+                    actual.TryGetValue(id, out int act);
+                    int diff = tracked - act;
+                    if (diff <= 0) continue;
+                    int removed = MeritDataManager.RemoveTroopsFromBatches(
+                        id, diff, MeritDataManager.PlayerPartyLocation,
+                        includeVeterans: true, currentDay: day, dismissReason: "任务消耗");
+                    MeritDebug.Log("事件扣兵兜底", string.Format(
+                        "{0}: 跟踪{1} 实际{2}，按任务消耗遣散{3}人", id, tracked, act, removed));
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("OnPartySizeChangedSafe异常", ex);
+            }
+        }
+
+        private void OnNewGame(CampaignGameStarter starter)
+        {
+            try
+            {
+                MeritDataManager.ClearAll();
+                RosterChangeTracker.ClearSession();
+                // SquireManager.Squires 是静态列表，新开战役必须显式清空，
+                // 否则上一战役的侍从会残留并在首次保存时被写进新档（跨战役串档）
+                SquireManager.Clear();
+            ValhallaManager.Clear();     // 同理：英灵名录也是静态列表，新战役必须显式清空，否则会跨战役串档
+                MeritModSubModule.LogInfo("新游戏，荣誉MOD数据已初始化");
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("OnNewGame异常", ex);
+            }
+        }
+
+        private void OnGameLoaded(CampaignGameStarter starter)
+        {
+            try
+            {
+                // 初始化名字库（导出文化名字JSON + 加载custom.txt）
+                NameLibrary.Initialize();
+
+                // 读档清理底层兵变会话，杜绝跨档残留
+                RosterChangeTracker.ClearSession();
+                // 首次加载时扫描玩家部队
+                MeritDataManager.ScanPlayerPartyOnFirstLoad();
+
+                // 读档后全量对账，修正任何数据不一致
+                MeritDataManager.ReconcileOnLoad();
+                // 旧档自愈：把旧版本遗留、停在NotSpawned的侍从补激活为Active
+                SquireManager.EnsureSquiresActive();
+                // 旧档自愈：修复0.3.4前同伴被同时挂进家族组+同伴组的双挂
+                SquireManager.FixDoubleAttachedCompanions();
+                // 旧档自愈：为缺老兵档案的侍从补建真实持久化晋升档案（面板不再只靠临时合成展示）
+                SquireManager.EnsureSquireVeteranRecords();
+                // 旧档兼容：侍从已达成等阶静默初始化为当前阶（不补历史履历），须在补建档案之后
+                MeritDataManager.InitializeAchievedRanksSilently();
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("OnGameLoaded异常", ex);
+            }
+        }
+    }
+}

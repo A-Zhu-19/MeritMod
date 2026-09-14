@@ -1,0 +1,1989 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Actions;
+using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.CampaignSystem.Settlements;
+using TaleWorlds.CampaignSystem.Party.PartyComponents;
+using TaleWorlds.Core;
+using Helpers;
+using HarmonyLib;
+using TaleWorlds.Library;
+using TaleWorlds.CampaignSystem.MapEvents;
+using TaleWorlds.CampaignSystem.Map;
+using TaleWorlds.CampaignSystem.Roster;
+
+namespace MeritMod.Core
+{
+    /// <summary>
+    /// 侍从独立带队部队的“大脑”（状态机 + 编队 + 位置文本的唯一出口）。
+    /// Follow=跟随玩家（扇形编队、每帧实时追踪）；
+    /// Idle=空闲，自行前往最近非敌对【城镇/城堡】周边（含附属村庄）巡逻，保留原生避战；
+    /// Patrol=巡逻玩家指定的城镇/城堡；Garrison=驻守指定定居点（独立停于城旁、遇攻城参战、不巡逻）；
+    /// Raid=烧村任务（目标队列逐个劫掠、遇强敌避让，全部完成后自动回 Follow 并向玩家汇报）。
+    /// </summary>
+    public static class SquirePartyBrain
+    {
+        // —— 编队参数（照搬原生军团 Army.GetRelativePositionForParty 的间距量级）——
+        private const float SlotSpacing = 0.5f;
+        private const float RowGap = 1.25f;
+        private static Vec2 _lastFacing = new Vec2(0f, -1f);
+
+        // —— Raid 避战参数 ——
+        /// <summary>参战半径内敌军总兵力达到我方多少倍时临时避让（弱敌不逃，直接打/继续烧）</summary>
+        public const float RaidFleeStrengthRatio = 1.5f;
+        // 强敌龟缩的"被包围"保险：半径内敌队>=SwarmMinParties支且累计>=我方*SwarmRatio才判强敌
+        public const float SwarmRatio = 3.0f;
+        public const int SwarmMinParties = 3;
+        /// <summary>滞回：已进入逃离后，敌军降到我方多少倍以下才解除（避免临界反复横跳导致绕村抽搐）</summary>
+        private const float RaidCalmStrengthRatio = 1.0f;
+        /// <summary>强敌避战判定半径=原生遭遇参战半径的该倍率（弱敌清剿圈不受影响）</summary>
+        private const float ThreatRadiusMul = 1.5f;
+        // 滞回状态：是否正在逃离 + 锁定的逃离目标点（不每帧重算，防止方向抖动）
+        private static readonly Dictionary<MobileParty, bool> _raidFleeing = new Dictionary<MobileParty, bool>();
+        private static readonly Dictionary<MobileParty, CampaignVec2> _raidFleeGoal = new Dictionary<MobileParty, CampaignVec2>();
+        // 巡逻/空闲/袭扰通用避战锁定：一旦判定强敌开始规避就锁定，直到拉远到安全距离才解除（锁定期间只避不打）
+        private static readonly Dictionary<MobileParty, bool> _avoiding = new Dictionary<MobileParty, bool>();
+
+        /// <summary>切换任务/部队销毁时清掉避战滞回状态</summary>
+        public static void ResetRaidFleeState(MobileParty mp)
+        {
+            if (mp == null) return;
+            _raidFleeing.Remove(mp);
+            _raidFleeGoal.Remove(mp);
+            _avoiding.Remove(mp);
+        }
+
+        /// <summary>击溃后重建：英雄脱身且无归宿时，在玩家参战半径内随机点重建1人队并回随玩家。返回是否发生重建。</summary>
+        public static bool TryRebuildAfterRout(SquireInfo info)
+        {
+            if (info == null || !info.PendingRebuild) return false;
+            Hero hero = info.GetHero();
+            MobileParty main = MobileParty.MainParty;
+            if (hero == null || main == null) return false;
+
+            if (hero.IsDead)
+            {
+                info.PendingRebuild = false;
+                info.NeedLossReport = false;
+                return false;
+            }
+            // 还在坐牢：等待释放，下轮再评估
+            if (hero.IsPrisoner)
+            {
+                // 诊断：把卡住时的完整状态打出来，便于下次一眼定位断点
+                if (hero.PartyBelongedToAsPrisoner == null)
+                {
+                    // 【兜底自愈】状态不一致：仍是 Prisoner 状态、却已无俘虏归属。
+                    // 原生 PrisonerReleaseCampaignBehavior.DailyHeroTick 的入口条件是
+                    //   !hero.IsPrisoner || hero.PartyBelongedToAsPrisoner == null  → return
+                    // （PrisonerReleaseCampaignBehavior.cs:203），两者缺一就【永久跳过】这个英雄，
+                    // 表现为：一直显示俘虏、找不到人、家族界面无法召回。
+                    // 这属于「释放流程走了一半」，直接按已释放处理让它自愈。
+                    MeritDebug.Log("侍从重建", string.Format(
+                        "[自愈] {0} 卡在俘虏状态(无俘虏归属)：state={1} 定居点={2} 驻扎={3} 部队={4} → 按释放中断处理",
+                        hero.Name, hero.HeroState,
+                        hero.CurrentSettlement != null ? hero.CurrentSettlement.Name.ToString() : "无",
+                        hero.StayingInSettlement != null ? hero.StayingInSettlement.Name.ToString() : "无",
+                        hero.PartyBelongedTo != null ? hero.PartyBelongedTo.Name.ToString() : "无"));
+                    try
+                    {
+                        hero.StayingInSettlement = null;
+                        hero.ChangeState(Hero.CharacterStates.Active);
+                    }
+                    catch (Exception iex) { MeritModSubModule.LogError("俘虏状态自愈异常", iex); }
+                    // 不 return，落下去继续走下面的重建流程
+                }
+                else
+                {
+                    return false;   // 正常坐牢，等原生释放
+                }
+            }
+            // 已有归宿（回到玩家主力 / 已自行带队 / 被编入别处）：取消重建标记
+            if (hero.PartyBelongedTo != null)
+            {
+                info.PendingRebuild = false;
+                if (hero.PartyBelongedTo == main) info.NeedLossReport = false;
+                return false;
+            }
+
+            // 原生 EndCaptivityAction 会把释放的领主 AddHeroWithoutParty 塞进当前定居点，
+            // 并 MakeHeroFugitive 标记逃亡；必须先把人从定居点清出来，否则 CreateLordParty 会冲突
+            Settlement curSet = hero.CurrentSettlement;
+            if (curSet != null)
+            {
+                try
+                {
+                    var mi = typeof(Settlement).GetMethod("RemoveHeroWithoutParty",
+                        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                    mi?.Invoke(curSet, new object[] { hero });
+                }
+                catch { }
+                hero.StayingInSettlement = null;
+            }
+            // 对齐原生 MobilePartyHelper.CreateNewClanMobileParty：若仍残留在玩家主力名册先摘除，避免一人两队
+            if (main.MemberRoster.Contains(hero.CharacterObject))
+                main.MemberRoster.RemoveTroop(hero.CharacterObject);
+
+            CampaignVec2? spawn = FindSpawnNearMainForRebuild(main);
+            if (!spawn.HasValue) return false; // 暂无可导航点（如全海域），下轮再试
+
+            string id = hero.CharacterObject.StringId + "_rout_" + MBRandom.RandomInt(0, 1000000);
+            MobileParty np = LordPartyComponent.CreateLordParty(id, hero, spawn.Value, 0f, null, hero);
+            if (np == null) return false;
+            SquireNavalHelper.EnsureShipsForParty(np); // 按等阶自动配船（战帆；未装DLC内部跳过）
+
+            info.PendingRebuild = false;
+            info.CapturedAwaitRelease = false;
+            info.NeedLossReport = true;
+            info.RaidQueueIds?.Clear();
+            // 清掉上一次任务遗留的一次性汇报标记 —— 否则重建后回到玩家身边会弹出【旧任务】的汇报。
+            // 成因：OnMobilePartyDestroyed 刻意不清 PartyMode（其注释："模式不在此定，重建时统一设为 Returning"），
+            // 于是从「部队被打散」到「重建完成」这段窗口里 PartyMode 仍是 Raid，
+            // 其间 AbortRaid(兵力不足提前回撤) / FinishRaid(村烧完) 会重新立起 NeedRaidReport
+            // 并写入旧任务的 RaidReportFortName（见 SquirePartyBrain.cs 的 AbortRaid/FinishRaid），
+            // 而本方法原先只清 RaidQueueIds，漏掉了这些汇报标记 → 重建后弹旧劫掠汇报。
+            info.NeedRaidReport = false;
+            info.RaidReportFortName = null;
+            info.RaidAbortedTargets?.Clear();
+            info.TargetHeroId = null;
+            info.NeedAssassinateReport = false;
+            ResetRaidFleeState(np);
+            // 返航临时态：逢敌必避、点到点回玩家身边；重建即在参战半径内，下轮检测即汇报后自动转 Follow
+            SetMode(hero, SquirePartyMode.Returning);
+            // 清除原生赋予的 Fugitive 逃亡状态，使英雄成为正常 Active 领主（有独立部队后原生迁移逻辑不再作用于他）
+            hero.ChangeState(Hero.CharacterStates.Active);
+            MeritDebug.Log("侍从重建", string.Format("{0} 部队被击溃，已在玩家参战半径内重建1人队", hero.Name));
+            return true;
+        }
+
+        /// <summary>俘虏状态自检（每小时对"没有独立部队"的侍从调用一次）：
+        /// 修复「卡在 Prisoner 状态但已无俘虏归属」的侍从。
+        /// 该状态下原生 DailyHeroTick 的入口条件永不成立（PrisonerReleaseCampaignBehavior.cs:203），
+        /// 英雄被永久跳过 —— 表现为一直显示俘虏、找不到人、家族界面无法召回。
+        /// 本方法不依赖 PendingRebuild 标记（它可能已丢失），会补回标记并触发自愈重建，
+        /// 使【已经卡住的存档】里那些侍从也能恢复正常。</summary>
+        public static void CheckStuckPrisonerSquire(SquireInfo info)
+        {
+            try
+            {
+                if (info == null) return;
+                Hero hero = info.GetHero();
+                if (hero == null || hero.IsDead) return;
+                if (!hero.IsPrisoner) return;
+                if (hero.PartyBelongedToAsPrisoner != null) return;   // 真在坐牢，交给原生释放
+
+                MeritDebug.Log("侍从重建", string.Format(
+                    "[自检] 侍从 {0} 卡在俘虏状态且无俘虏归属，强制转入重建（state={1}）",
+                    hero.Name, hero.HeroState));
+                info.PendingRebuild = true;      // 补回可能已丢失的重建标记
+                TryRebuildAfterRout(info);
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("CheckStuckPrisonerSquire异常", ex); }
+        }
+
+        /// <summary>在玩家参战半径内(0.3~1.0倍)随机找可导航点；玩家在战斗中则以战场位置为中心。
+        /// 半径内找不到就逐级向外退兜底(1.0~1.5、1.5~2.5倍)，全失败返回null（下轮再试）。</summary>
+        private static CampaignVec2? FindSpawnNearMainForRebuild(MobileParty main)
+        {
+            // 玩家在战斗中：以战场位置为中心（原生 ArmyMenuOverlayVM 同款取法），使侍从直接落在战斗范围内
+            CampaignVec2 centerCv = (main.MapEvent != null) ? main.MapEvent.Position : main.Position;
+            Vec2 center = centerCv.ToVec2();
+            bool onLand = centerCv.IsOnLand;
+            var navType = onLand ? MobileParty.NavigationType.Default : MobileParty.NavigationType.Naval;
+            float joinR = Math.Max(1f, Campaign.Current.Models.EncounterModel.GetEncounterJoiningRadius);
+
+            float[] loK = { 0.3f, 1.0f, 1.5f };
+            float[] hiK = { 1.0f, 1.5f, 2.5f };
+            for (int ring = 0; ring < loK.Length; ring++)
+            {
+                for (int i = 0; i < 8; i++)
+                {
+                    float ang = MBRandom.RandomFloat * MathF.PI * 2f;
+                    float rad = joinR * (loK[ring] + (hiK[ring] - loK[ring]) * MBRandom.RandomFloat);
+                    Vec2 off = new Vec2(MathF.Cos(ang) * rad, MathF.Sin(ang) * rad);
+                    var cand = new CampaignVec2(center + off, onLand);
+                    if (NavigationHelper.IsPositionValidForNavigationType(cand, navType)) return cand;
+                }
+            }
+            return null;
+        }
+
+        // Idle 模式下每支部队选定的“待命定居点”缓存：party StringId -> settlement StringId
+        private static readonly Dictionary<string, string> _idleHome = new Dictionary<string, string>();
+
+        #region 模式
+        public static SquirePartyMode GetMode(Hero leader)
+        {
+            SquireInfo info = SquireManager.GetSquireByHero(leader);
+            return info?.PartyMode ?? SquirePartyMode.Idle;
+        }
+
+        public static bool IsFollow(MobileParty party)
+        {
+            Hero leader = party?.LeaderHero;
+            if (leader == null || !SquireManager.IsSquire(leader)) return false;
+            return GetMode(leader) == SquirePartyMode.Follow;
+        }
+
+        /// <summary>是否为侍从独立带队部队（任意我方接管状态）</summary>
+        public static bool IsSquireParty(MobileParty party)
+        {
+            Hero leader = party?.LeaderHero;
+            return leader != null && SquireManager.IsSquire(leader);
+        }
+
+        public static SquireInfo GetInfo(MobileParty party)
+        {
+            Hero leader = party?.LeaderHero;
+            return leader == null ? null : SquireManager.GetSquireByHero(leader);
+        }
+
+        /// <summary>设置模式并立即下发对应移动指令；返回设置后的模式</summary>
+        public static SquirePartyMode SetMode(Hero leader, SquirePartyMode mode)
+        {
+            SquireInfo info = SquireManager.GetSquireByHero(leader);
+            if (info == null) return SquirePartyMode.Idle;
+            MobileParty mp = SquireFollowBehavior.GetIndependentParty(info);
+            ResetTaskRuntime(mp, info); // 玩家下达新指令：清战损龟缩/卖俘虏/巡逻遍历态
+            info.PartyMode = mode;
+            if (mp != null) ApplyModeOrder(mp, mode, info);
+            return mode;
+        }
+
+        /// <summary>按模式给部队下发一次移动指令（切换/读档/每小时兜底用）</summary>
+        public static void ApplyModeOrder(MobileParty mp, SquirePartyMode mode, SquireInfo info = null)
+        {
+            if (mp == null) return;
+            if (info == null) info = GetInfo(mp);
+            ResetRaidFleeState(mp); // 每次下达新指令清掉避战滞回，避免沿用上一任务的逃离点
+            try
+            {
+                switch (mode)
+                {
+                    case SquirePartyMode.Follow:
+                        mp.SetMoveGoToPoint(MobileParty.MainParty.Position, MobileParty.NavigationType.All);
+                        break;
+                    case SquirePartyMode.Returning:
+                        // 返航初始定向到玩家；逐帧避敌由 DirectIndependentParty->DirectReturning 接管
+                        mp.SetMoveGoToPoint(MobileParty.MainParty.Position, MobileParty.NavigationType.All);
+                        break;
+                    case SquirePartyMode.Patrol:
+                    {
+                        // 指定领地为主城/城堡；实际巡逻锚点在其与附属村庄之间轮换，
+                        // 保证侍从既守大定居点、也会去附属村庄巡一圈（见 PickPatrolAnchorFrom）
+                        Settlement target = PickPatrolAnchorFrom(info?.TargetSettlement);
+                        if (target != null) mp.SetMovePatrolAroundSettlement(target, MobileParty.NavigationType.All, false);
+                        else OrderIdleInternal(mp);
+                        break;
+                    }
+                    case SquirePartyMode.Garrison:
+                    {
+                        Settlement target = info?.TargetSettlement;
+                        if (target == null) { OrderIdleInternal(mp); break; }
+                        // 进城驻守（而不是在城边"防御"）：用原生标准入口让部队成为城内守军。
+                        // 原先的 SetMoveDefendSettlement 只是"在城周边防御待命"，表现为站在城边。
+                        if (mp.CurrentSettlement != target)
+                        {
+                            EnterSettlementAction.ApplyForParty(mp, target);
+                            MeritDebug.Log("侍从AI", string.Format("驻守：进入 {0} 城内", target.Name));
+                        }
+                        break;
+                    }
+                    case SquirePartyMode.Raid:
+                        RaidOrderNext(mp, info);
+                        break;
+                    case SquirePartyMode.Harass:
+                    {
+                        Settlement target = info?.TargetSettlement;
+                        if (target != null) mp.SetMovePatrolAroundSettlement(target, MobileParty.NavigationType.All, false);
+                        else OrderIdleInternal(mp);
+                        break;
+                    }
+                    case SquirePartyMode.Assassinate:
+                    {
+                        // 每帧移动由GetBehaviors接管，这里只做下令瞬间的初始定向
+                        Hero at = info?.TargetHero;
+                        MobileParty ap = at?.PartyBelongedTo;
+                        if (ap != null && ap.IsActive) mp.SetMoveEngageParty(ap, MobileParty.NavigationType.All);
+                        else if (at?.StayingInSettlement != null) mp.SetMoveGoToSettlement(at.StayingInSettlement, MobileParty.NavigationType.All, false);
+                        else OrderIdleInternal(mp);
+                        break;
+                    }
+                    default: // Idle
+                        OrderIdleInternal(mp);
+                        break;
+                }
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("SquirePartyBrain.ApplyModeOrder异常", ex); }
+        }
+
+        /// <summary>巡逻锚点停留时长（游戏小时）：每过这么久轮换到下一个锚点。
+        /// 原生 GetLandPatrolBehavior 是在「单圆内均匀随机」选点（MobilePartyAi.cs:1382-1395），
+        /// 单靠半径覆盖不到附属村庄，故把锚点在「主城/城堡 + 各附属村庄」之间按时间切片轮换。</summary>
+        private const float PatrolAnchorHours = 6f;
+
+        /// <summary>取当前应巡逻的锚点：主城/城堡与各附属村庄按游戏时间轮换。
+        /// 用时间切片而非随机 —— 有序、可预测，不会来回乱跳。</summary>
+        internal static Settlement PickPatrolAnchorFrom(Settlement home)
+        {
+            if (home == null) return null;
+            var list = new List<Settlement>();
+            list.Add(home);
+            if (home.BoundVillages != null)
+            {
+                foreach (Village v in home.BoundVillages)
+                {
+                    if (v?.Settlement != null) list.Add(v.Settlement);
+                }
+            }
+            if (list.Count <= 1) return home;
+            int slice = (int)(CampaignTime.Now.ToHours / PatrolAnchorHours);
+            int idx = ((slice % list.Count) + list.Count) % list.Count;
+            return list[idx];
+        }
+
+        private static void OrderIdleInternal(MobileParty mp)
+        {
+            // 原先用 refresh:true，会按「部队当前位置」重选最近的大城 —— 募兵跑去村庄、战斗被打退到
+            // 别处后，位置一变最近城就变了，表现为「巡逻地点不断变化」。改用已选定的待命锚点
+            // （该城若已不存在，FindIdleHome 内部会自动重算）。
+            Settlement home = FindIdleHome(mp, refresh: false);
+            if (home != null) mp.SetMovePatrolAroundSettlement(PickPatrolAnchorFrom(home), MobileParty.NavigationType.All, false);
+            else mp.SetMoveModeHold();
+        }
+        #endregion
+
+        #region 玩家下达指令
+        /// <summary>巡逻指定定居点（城镇/城堡）</summary>
+        public static void OrderPatrol(Hero leader, Settlement target)
+        {
+            SquireInfo info = SquireManager.GetSquireByHero(leader);
+            if (info == null || target == null) return;
+            info.TargetSettlementId = target.StringId;
+            SetMode(leader, SquirePartyMode.Patrol);
+        }
+
+        /// <summary>驻守指定定居点</summary>
+        public static void OrderGarrison(Hero leader, Settlement target)
+        {
+            SquireInfo info = SquireManager.GetSquireByHero(leader);
+            if (info == null || target == null) return;
+            // 驻守只接受「玩家自己拥有」的据点（逻辑层兜底，防绕过选择列表的其它入口）
+            if (target.OwnerClan == null || target.OwnerClan != Clan.PlayerClan)
+            {
+                InformationManager.DisplayMessage(new InformationMessage(
+                    string.Format("{0} 不是我拥有的据点，无法驻守。", target.Name)));
+                return;
+            }
+            info.TargetSettlementId = target.StringId;
+            SetMode(leader, SquirePartyMode.Garrison);
+        }
+
+        /// <summary>
+        /// 烧村任务：目标为敌方城镇/城堡，劫掠其全部附属村庄（已被烧的自动跳过）。
+        /// </summary>
+        public static void OrderRaid(Hero leader, Settlement fortification)
+        {
+            SquireInfo info = SquireManager.GetSquireByHero(leader);
+            if (info == null || fortification == null) return;
+            info.RaidAbortedTargets?.Clear();
+            // 收集未被烧的附属村庄，按距离侍从当前位置由近到远排序
+            var villages = new List<(string id, float distSq)>();
+            Vec2 leaderPos = (leader.PartyBelongedTo?.Position ?? MobileParty.MainParty.Position).ToVec2();
+            foreach (Village v in fortification.BoundVillages)
+            {
+                if (v?.Settlement == null) continue;
+                if (v.Settlement.Village?.VillageState == Village.VillageStates.Looted) continue;
+                float dSq = leaderPos.DistanceSquared(v.Settlement.Position.ToVec2());
+                villages.Add((v.Settlement.StringId, dSq));
+            }
+            villages.Sort((a, b) => a.distSq.CompareTo(b.distSq));
+            var queue = villages.Select(v => v.id).ToList();
+            info.TargetSettlementId = fortification.StringId;
+            info.RaidQueueIds = queue;
+            MeritDebug.Log("侍从任务", string.Format("{0} 接到烧村命令：目标={1}，待烧村={2}个（按距离排序）",
+                leader.Name?.ToString() ?? "?", fortification.Name?.ToString() ?? "?", queue.Count));
+            SetMode(leader, SquirePartyMode.Raid);
+        }
+
+        /// <summary>袭扰：在敌方定居点附近巡逻，主动攻击敌方部队，不烧村</summary>
+        public static void OrderHarass(Hero leader, Settlement target)
+        {
+            SquireInfo info = SquireManager.GetSquireByHero(leader);
+            if (info == null || target == null) return;
+            info.TargetSettlementId = target.StringId;
+            SetMode(leader, SquirePartyMode.Harass);
+        }
+
+        /// <summary>斩首：追杀指定敌方领主。城外打其部队，城内以该城为袭扰区，擒获后切回跟随回玩家身边交付</summary>
+        public static void OrderAssassinate(Hero leader, Hero target)
+        {
+            SquireInfo info = SquireManager.GetSquireByHero(leader);
+            if (info == null || target == null) return;
+            info.TargetHeroId = target.StringId;
+            info.AssassinateTargetName = target.Name?.ToString() ?? target.StringId;
+            info.NeedAssassinateReport = false;
+            MeritDebug.Log("侍从任务", string.Format("{0} 接到斩首命令：目标={1}",
+                leader.Name?.ToString() ?? "?", info.AssassinateTargetName));
+            SetMode(leader, SquirePartyMode.Assassinate);
+        }
+
+        /// <summary>袭扰模式：评估附近可攻击的敌方部队，返回目标MobileParty（null=无合适目标，继续巡逻）</summary>
+        public static MobileParty EvaluateHarassTarget(MobileParty mp)
+        {
+            if (mp == null || mp.MapFaction == null) return null;
+            float sightRadius = Campaign.Current.Models.EncounterModel.GetEncounterJoiningRadius * 1.5f;
+            float myStrength = mp.Party.NumberOfAllMembers;
+            MobileParty best = null;
+            float bestDistSq = float.MaxValue;
+            Vec2 pos = mp.Position.ToVec2();
+
+            foreach (MobileParty other in MobileParty.All)
+            {
+                if (other == null || other == mp || !other.IsActive) continue;
+                if (other.MapFaction == null || !mp.MapFaction.IsAtWarWith(other.MapFaction)) continue;
+                if (other.IsVillager || other.IsCaravan || other.IsMilitia) continue; // 不追村民/商队/民兵
+                if (IsStationaryNonEngageable(other)) continue; // 不把藏身处驻守队当斩首/接敌目标
+                if (other.LeaderHero == null) continue; // 只打有领主的部队
+                if (other.Party.NumberOfAllMembers <= 0) continue;
+                // 战力可胜：敌方兵力 < 我方1.5倍
+                if (other.Party.NumberOfAllMembers > myStrength * 1.5f) continue;
+                float dSq = pos.DistanceSquared(other.Position.ToVec2());
+                if (dSq > sightRadius * sightRadius) continue;
+                if (dSq < bestDistSq) { bestDistSq = dSq; best = other; }
+            }
+            return best;
+        }
+
+        /// <summary>取消当前任务回到空闲</summary>
+        public static void OrderCancel(Hero leader)
+        {
+            SetMode(leader, SquirePartyMode.Idle);
+        }
+        #endregion
+
+        #region Raid 队列推进
+        /// <summary>为 Raid 部队下发“当前应劫掠村庄”的指令；队列耗尽则结束任务回 Follow</summary>
+        public static void RaidOrderNext(MobileParty mp, SquireInfo info)
+        {
+            if (info == null) { OrderIdleInternal(mp); return; }
+            // 清理已烧完的村
+            info.RaidQueueIds.RemoveAll(id =>
+            {
+                Settlement s = FindSettlement(id);
+                return s == null || (s.Village != null && s.Village.VillageState == Village.VillageStates.Looted);
+            });
+
+            if (info.RaidQueueIds.Count == 0)
+            {
+                FinishRaid(mp, info);
+                return;
+            }
+            Settlement next = FindSettlement(info.RaidQueueIds[0]);
+            if (next == null)
+            {
+                info.RaidQueueIds.RemoveAt(0);
+                RaidOrderNext(mp, info);
+                return;
+            }
+#if VERSION_1_3
+            mp.SetMoveRaidSettlement(next, MobileParty.NavigationType.All);
+#else
+            mp.SetMoveRaidSettlement(next, MobileParty.NavigationType.All, false);
+#endif
+        }
+
+        /// <summary>Raid 部队每小时推进：兵力不足回撤、被驱赶目标跳过、当前目标烧完切下一个</summary>
+        public static void RaidHourlyTick(MobileParty mp, SquireInfo info)
+        {
+            if (info == null || info.PartyMode != SquirePartyMode.Raid || mp == null) return;
+
+            // 1) 兵力不足提前回撤：可参战兵员/总兵力 < MCM阈值
+            int total = mp.Party.NumberOfAllMembers;
+            if (total > 0)
+            {
+                float ratio = (float)mp.Party.NumberOfHealthyMembers / (float)total;
+                float retreatRatio = MeritModSettings.Instance?.SquireRaidRetreatRatio ?? 0.5f;
+                if (ratio < retreatRatio)
+                {
+                    AbortRaid(mp, info, string.Format("可参战{0}/总{1}（{2:P0}），兵力不足",
+                        mp.Party.NumberOfHealthyMembers, total, ratio));
+                    return;
+                }
+            }
+
+            Settlement cur = mp.TargetSettlement;
+
+            // 2) 当前目标已被驱赶放弃 → 跳过
+            if (cur != null && info.RaidAbortedTargets.Contains(cur.StringId))
+            {
+                info.RaidQueueIds.Remove(cur.StringId);
+                MeritDebug.Log("侍从任务", string.Format("{0} 跳过被驱赶目标 {1}",
+                    mp.LeaderHero?.Name?.ToString() ?? "?", cur.Name?.ToString() ?? "?"));
+                RaidOrderNext(mp, info);
+                return;
+            }
+
+            // 3) 当前目标已烧完（或部队已不在劫掠状态）→ 推进
+            if (cur == null || (cur.Village != null && cur.Village.VillageState == Village.VillageStates.Looted))
+            {
+                RaidOrderNext(mp, info);
+                return;
+            }
+            // 4) 目标与队首不一致（被外部改动）时重新对齐
+            if (info.RaidQueueIds.Count > 0 && cur.StringId != info.RaidQueueIds[0])
+            {
+                RaidOrderNext(mp, info);
+            }
+        }
+
+        /// <summary>兵力不足提前回撤：回 Follow 并标记汇报（走与 FinishRaid 相同的汇报线）</summary>
+        private static void AbortRaid(MobileParty mp, SquireInfo info, string reason)
+        {
+            string fortName = info.TargetSettlement?.Name?.ToString() ?? "目标";
+            MeritDebug.Log("侍从任务", string.Format("{0} 提前回撤（{1}），目标={2}",
+                mp.LeaderHero?.Name?.ToString() ?? "?", reason, fortName));
+            info.RaidQueueIds.Clear();
+            info.RaidAbortedTargets?.Clear();
+            info.NeedRaidReport = true;
+            info.RaidReportFortName = fortName;
+            info.PartyMode = SquirePartyMode.Follow;
+            ResetRaidFleeState(mp);
+            ApplyModeOrder(mp, SquirePartyMode.Follow, info);
+            InformationManager.DisplayMessage(new InformationMessage(
+                string.Format("{0}因{1}，已停止劫掠并带残部返回您身边。",
+                    mp.LeaderHero?.Name?.ToString() ?? "侍从", reason)));
+        }
+
+        /// <summary>全部村烧完：回 Follow 并标记需要向玩家汇报</summary>
+        private static void FinishRaid(MobileParty mp, SquireInfo info)
+        {
+            string fortName = info.TargetSettlement?.Name?.ToString() ?? "目标";
+            MeritDebug.Log("侍从任务", string.Format("{0} 完成烧村任务（{1}），返回玩家身边", mp.LeaderHero?.Name?.ToString() ?? "?", fortName));
+            info.RaidQueueIds.Clear();
+            info.RaidAbortedTargets?.Clear();
+            info.NeedRaidReport = true;
+            info.RaidReportFortName = fortName;
+            info.PartyMode = SquirePartyMode.Follow;
+            ApplyModeOrder(mp, SquirePartyMode.Follow, info);
+            InformationManager.DisplayMessage(new InformationMessage(
+                string.Format("{0}已完成对{1}周边的劫掠，正在返回您身边。", mp.LeaderHero?.Name?.ToString() ?? "侍从", fortName)));
+        }
+
+        private static Settlement FindSettlement(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return null;
+            return Settlement.All.FirstOrDefault(s => s != null && s.StringId == id);
+        }
+        #endregion
+
+        #region Raid 避战
+        /// <summary>
+        /// 评估 Raid 部队附近威胁：视野半径内与我方交战的敌军总兵力 ≥ 我方×倍率时，返回避让目标点；否则返回null。
+        /// </summary>
+        public static CampaignVec2? EvaluateRaidFleePoint(MobileParty self)
+        {
+            if (self == null) return null;
+            try
+            {
+                // 检测半径用“敌方参战距离”（可加入战斗的半径），而非我方视野，避免很远就无脑逃
+                float joinR = Campaign.Current.Models.EncounterModel.GetEncounterJoiningRadius;
+                int myStrength = Math.Max(1, self.Party.NumberOfAllMembers);
+                bool wasFleeing = _raidFleeing.TryGetValue(self, out bool f0) && f0;
+                // 滞回：逃离中用 1.5 倍参战半径扫描，且威胁降到 1.0 倍以下才解除，临界不抖动
+                float detectR = wasFleeing ? joinR * 1.5f : joinR;
+                float detectSq = detectR * detectR;
+
+                int enemyStrength = 0;
+                Vec2 nearestEnemy = Vec2.Zero;
+                float nearestSq = float.MaxValue;
+                foreach (MobileParty other in MobileParty.All)
+                {
+                    if (other == null || other == self || !other.IsActive) continue;
+                    IFaction mf = self.MapFaction;
+                    if (mf == null || other.MapFaction == null || !mf.IsAtWarWith(other.MapFaction)) continue;
+                    if (other.IsCaravan || other.IsVillager) continue; // 商队/村民不算战斗威胁
+                    if (IsStationaryNonEngageable(other)) continue; // 藏身处驻守队不计入烧村强敌兵力
+                    float dSq = self.Position.DistanceSquared(other.Position);
+                    if (dSq > detectSq) continue;
+                    enemyStrength += other.Party.NumberOfAllMembers;
+                    if (dSq < nearestSq) { nearestSq = dSq; nearestEnemy = other.Position.ToVec2(); }
+                }
+
+                // 阈值：未逃离时 ≥1.5 倍才逃；已逃离时要 <1.0 倍才停（弱敌直接放行原生劫掠/接战）
+                float threshold = wasFleeing ? RaidCalmStrengthRatio : RaidFleeStrengthRatio;
+                bool shouldFlee = enemyStrength >= myStrength * threshold;
+                if (!shouldFlee)
+                {
+                    if (wasFleeing) ResetRaidFleeState(self);
+                    return null;
+                }
+
+                _raidFleeing[self] = true;
+                // 首次被驱赶：把当前目标村标记为放弃，威胁解除后不再回头
+                if (!wasFleeing && self.TargetSettlement != null && self.TargetSettlement.IsVillage)
+                {
+                    SquireInfo sInfo = GetInfo(self);
+                    if (sInfo != null && !sInfo.RaidAbortedTargets.Contains(self.TargetSettlement.StringId))
+                    {
+                        sInfo.RaidAbortedTargets.Add(self.TargetSettlement.StringId);
+                        MeritDebug.Log("侍从任务", string.Format("{0} 在 {1} 被强敌驱赶，放弃该目标",
+                            self.LeaderHero?.Name?.ToString() ?? "?", self.TargetSettlement.Name?.ToString() ?? "?"));
+                    }
+                }
+                // 已锁定逃离点且尚未走到（离目标还远）→ 维持原方向，不每帧重算，杜绝绕圈抽搐
+                if (wasFleeing && _raidFleeGoal.TryGetValue(self, out CampaignVec2 locked))
+                {
+                    if (self.Position.DistanceSquared(locked) > joinR * joinR * 0.25f) return locked;
+                }
+
+                Vec2 selfPos = self.Position.ToVec2();
+                MobileParty main = MobileParty.MainParty;
+                Vec2 dir;
+                if (main != null && main != self)
+                {
+                    // 优先朝玩家方向撤
+                    dir = (main.Position.ToVec2() - selfPos).Normalized();
+                }
+                else
+                {
+                    // 无玩家则背向最近敌军
+                    dir = (selfPos - nearestEnemy).Normalized();
+                }
+                if (dir.LengthSquared < 1e-6f)
+                {
+                    // 兜底：任意固定方向，避免目标点与自身重合
+                    dir = new Vec2(1f, 0f);
+                }
+                Vec2 target = selfPos + dir * joinR * 2f;
+                var goal = new CampaignVec2(target, !self.IsCurrentlyAtSea);
+                _raidFleeGoal[self] = goal;
+                return goal;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("EvaluateRaidFleePoint异常", ex);
+                return null;
+            }
+        }
+        #endregion
+
+        // ========== 自动募兵：无兵员冷却（settlement.StringId -> 冷却到期天数） ==========
+        private static readonly Dictionary<string, int> _noRecruitCooldown = new Dictionary<string, int>();
+        private const int NoRecruitCooldownHours = 24; // 无兵员定居点冷却24游戏小时
+        private const int RecruitPauseAfterEmpty = 3; // 连续3个定居点无兵员则暂停
+        private static int _consecutiveEmptyCount = 0;
+        private static int _recruitPauseUntilDay = -1; // 募兵暂停到第几天
+
+        #region 自动募兵
+        /// <summary>
+        /// 自动募兵：非跟随状态下、AutoRecruit开启、人数不足时，就近前往友方/中立定居点招募。
+        /// 返回 true 表示已接管移动（正在前往募兵或正在招募），调用方不应再 ApplyModeOrder 覆盖。
+        /// 返回 false 表示未接管（人数已满/无条件/已招满），调用方应恢复原模式。
+        /// </summary>
+        public static bool TryAutoRecruit(MobileParty mp, SquireInfo info)
+        {
+            if (mp == null || info == null || !info.AutoRecruit) return false;
+            if (info.PartyMode == SquirePartyMode.Follow || info.PartyMode == SquirePartyMode.Raid) return false;
+            if (mp.MapEvent != null || mp.SiegeEvent != null) return false;
+
+            // 募兵暂停中（连续空跑后暂停一段时间）
+            int nowDay = (int)CampaignTime.Now.ToDays;
+            if (_recruitPauseUntilDay > nowDay) return false;
+            if (_recruitPauseUntilDay > 0 && _recruitPauseUntilDay <= nowDay)
+            {
+                _recruitPauseUntilDay = -1;
+                _consecutiveEmptyCount = 0;
+                MeritDebug.Log("侍从募兵", "暂停结束，恢复募兵");
+            }
+
+            float targetRatio = MeritModSettings.Instance?.SquireRecruitTargetRatio ?? 0.8f;
+            int limit = mp.Party.PartySizeLimit;
+            // 双保险：募兵目标绝不超过该侍从等阶带队上限(25/50/100)，防止任何时刻取到原生容量而补超
+            Hero recruitLeader = mp.LeaderHero;
+            if (recruitLeader != null && SquireManager.IsSquire(recruitLeader))
+            {
+                int rankCap = SquireRank.GetLeaderCap(recruitLeader);
+                if (rankCap > 0 && rankCap < limit) limit = rankCap;
+            }
+            int current = mp.Party.NumberOfAllMembers;
+            int target = (int)(limit * targetRatio);
+            if (current >= target) { _consecutiveEmptyCount = 0; return false; }
+
+            Hero leader = mp.LeaderHero;
+            if (leader == null) return false;
+
+            // 巡逻模式：自动招募只限「当前大型定居点 + 其附属村庄」，不跑出领地找兵
+            HashSet<string> recruitScope = GetPatrolRecruitScope(info);
+
+            // 已在定居点内 → 执行招募
+            Settlement here = mp.CurrentSettlement;
+            if (here != null && here.Notables != null)
+            {
+                // 巡逻模式下若当前据点不在领地范围内，不招募（继续巡逻，不脱离路线）
+                if (recruitScope != null && !recruitScope.Contains(here.StringId)) return false;
+                int recruited = RecruitFromSettlement(mp, info, here, target - current);
+                if (recruited > 0)
+                {
+                    _consecutiveEmptyCount = 0;
+                    MeritDebug.Log("侍从募兵", string.Format("{0} 在 {1} 招募{2}人",
+                        leader.Name?.ToString() ?? "?", here.Name?.ToString() ?? "?", recruited));
+                }
+                else
+                {
+                    // 招募到0人 → 该定居点加入冷却，避免立刻回来
+                    MarkNoRecruitCooldown(here);
+                    _consecutiveEmptyCount++;
+                    MeritDebug.Log("侍从募兵", string.Format("{0} 无兵员，加入冷却(连续{1}个)",
+                        here.Name?.ToString() ?? "?", _consecutiveEmptyCount));
+                    // 连续N个定居点无兵员 → 暂停募兵一段时间
+                    if (_consecutiveEmptyCount >= RecruitPauseAfterEmpty)
+                    {
+                        _recruitPauseUntilDay = nowDay + 1; // 暂停1游戏天
+                        _consecutiveEmptyCount = 0;
+                        MeritDebug.Log("侍从募兵", "连续空跑，暂停募兵1天");
+                        return false;
+                    }
+                }
+                // 招满了 → 不接管，恢复原模式
+                int after = mp.Party.NumberOfAllMembers;
+                if (after >= target) return false;
+                // 没招满 → 前往下一个最近的有兵员定居点（排除当前+冷却列表）
+                Settlement next = FindNearestRecruitableSettlement(mp, here, leader, recruitScope);
+                if (next == null) return false;
+                mp.SetMoveGoToSettlement(next, MobileParty.NavigationType.All, false);
+                return true;
+            }
+
+            // 不在定居点 → 找最近的有兵员定居点前往
+            Settlement targetSettlement = FindNearestRecruitableSettlement(mp, null, leader, recruitScope);
+            if (targetSettlement == null) return false;
+
+            mp.SetMoveGoToSettlement(targetSettlement, MobileParty.NavigationType.All, false);
+            return true;
+        }
+
+        /// <summary>标记定居点为近期无兵员（冷却NoRecruitCooldownHours小时）</summary>
+        private static void MarkNoRecruitCooldown(Settlement s)
+        {
+            if (s == null || string.IsNullOrEmpty(s.StringId)) return;
+            int expireDay = (int)CampaignTime.Now.ToDays;
+            // 简化：按天计数，冷却1天内不再选
+            _noRecruitCooldown[s.StringId] = expireDay + 1;
+        }
+
+        /// <summary>检查定居点是否在无兵员冷却中</summary>
+        private static bool IsInNoRecruitCooldown(Settlement s)
+        {
+            if (s == null || string.IsNullOrEmpty(s.StringId)) return false;
+            if (!_noRecruitCooldown.TryGetValue(s.StringId, out int expireDay)) return false;
+            int nowDay = (int)CampaignTime.Now.ToDays;
+            if (nowDay >= expireDay) { _noRecruitCooldown.Remove(s.StringId); return false; }
+            return true;
+        }
+
+        /// <summary>检查定居点是否有可招募兵员（有权限+至少一个非null VolunteerType）</summary>
+        private static bool HasRecruitableVolunteers(Settlement s, Hero leader)
+        {
+            if (s == null || s.Notables == null || leader == null) return false;
+            try
+            {
+                foreach (Hero notable in s.Notables)
+                {
+                    if (notable == null || !notable.IsAlive) continue;
+                    if (notable.VolunteerTypes == null) continue;
+                    int maxIndex = Campaign.Current.Models.VolunteerModel.MaximumIndexHeroCanRecruitFromHero(leader, notable);
+                    for (int i = 0; i < maxIndex && i < notable.VolunteerTypes.Length; i++)
+                    {
+                        if (notable.VolunteerTypes[i] != null) return true;
+                    }
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        /// <summary>从定居点的 notable 处招募，返回实际招募人数</summary>
+        private static int RecruitFromSettlement(MobileParty mp, SquireInfo info, Settlement settlement, int maxCount)
+        {
+            if (settlement?.Notables == null || maxCount <= 0) return 0;
+            Hero leader = mp.LeaderHero;
+            if (leader == null) return 0;
+
+            int recruited = 0;
+            try
+            {
+                foreach (Hero notable in settlement.Notables)
+                {
+                    if (notable == null || !notable.IsAlive) continue;
+                    if (notable.VolunteerTypes == null) continue;
+
+                    int maxIndex = Campaign.Current.Models.VolunteerModel.MaximumIndexHeroCanRecruitFromHero(leader, notable);
+                    for (int i = 0; i < maxIndex && i < notable.VolunteerTypes.Length; i++)
+                    {
+                        if (recruited >= maxCount) return recruited;
+                        CharacterObject troop = notable.VolunteerTypes[i];
+                        if (troop == null) continue;
+                        if (mp.Party.NumberOfAllMembers >= mp.Party.PartySizeLimit) return recruited;
+
+                        int cost = Campaign.Current.Models.PartyWageModel.GetTroopRecruitmentCost(troop, leader).RoundedResultNumber;
+                        // 从侍从英雄（玩家金库）扣费，recipient=null 表示花费
+                        if (leader.Gold < cost) continue;
+
+                        GiveGoldAction.ApplyBetweenCharacters(leader, null, cost, true);
+                        notable.VolunteerTypes[i] = null;
+                        mp.AddElementToMemberRoster(troop, 1);
+                        CampaignEventDispatcher.Instance.OnTroopRecruited(leader, settlement, notable, troop, 1);
+                        recruited++;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("RecruitFromSettlement异常", ex);
+            }
+            return recruited;
+        }
+
+        /// <summary>找最近的可募兵定居点（友方/中立、非被围非被劫、有兵员、不在冷却），可排除指定定居点</summary>
+        /// <summary>巡逻模式的自动招募范围：当前大型定居点 + 其全部附属村庄。
+        /// 非 Patrol 模式或无目标据点时返回 null（表示不限制，沿用原行为）。</summary>
+        private static HashSet<string> GetPatrolRecruitScope(SquireInfo info)
+        {
+            if (info == null || info.PartyMode != SquirePartyMode.Patrol) return null;
+            Settlement home = info.TargetSettlement;
+            if (home == null) return null;
+            var set = new HashSet<string>(StringComparer.Ordinal);
+            if (!string.IsNullOrEmpty(home.StringId)) set.Add(home.StringId);
+            if (home.BoundVillages != null)
+            {
+                foreach (Village v in home.BoundVillages)
+                {
+                    if (v?.Settlement != null && !string.IsNullOrEmpty(v.Settlement.StringId))
+                        set.Add(v.Settlement.StringId);
+                }
+            }
+            return set.Count > 0 ? set : null;
+        }
+
+        private static Settlement FindNearestRecruitableSettlement(MobileParty mp, Settlement exclude, Hero leader, HashSet<string> scope = null)
+        {
+            Settlement best = null;
+            float bestSq = float.MaxValue;
+            Vec2 pos = mp.Position.ToVec2();
+            IFaction mf = mp.MapFaction;
+
+            foreach (Settlement s in Settlement.All)
+            {
+                if (s == null) continue;
+                if (scope != null && !scope.Contains(s.StringId)) continue;   // 巡逻模式：自动招募只限本领地
+                if (exclude != null && s.StringId == exclude.StringId) continue;
+                if (IsInNoRecruitCooldown(s)) continue;
+                if (s.IsUnderSiege) continue;
+                if (s.Village != null && (s.Village.VillageState == Village.VillageStates.Looted
+                    || s.Village.VillageState == Village.VillageStates.BeingRaided)) continue;
+                if (mf != null && s.MapFaction != null && mf.IsAtWarWith(s.MapFaction)) continue;
+                if (!s.IsTown && !s.IsVillage) continue;
+                // 兵员检查：必须有可招募的志愿者，避免围着空村子打转
+                if (!HasRecruitableVolunteers(s, leader)) continue;
+
+                float dSq = pos.DistanceSquared(s.Position.ToVec2());
+                if (dSq < bestSq) { bestSq = dSq; best = s; }
+            }
+            return best;
+        }
+        #endregion
+
+        #region 跟随编队
+        public static List<MobileParty> GetOrderedFollowers()
+        {
+            var list = new List<MobileParty>();
+            foreach (SquireInfo info in SquireManager.Squires)
+            {
+                if (info == null || info.PartyMode != SquirePartyMode.Follow) continue;
+                MobileParty mp = SquireFollowBehavior.GetIndependentParty(info);
+                if (mp != null && mp.IsActive) list.Add(mp);
+            }
+            return list.OrderBy(p => p.LeaderHero?.StringId ?? "", StringComparer.Ordinal).ToList();
+        }
+
+        public static CampaignVec2 GetFollowTarget(MobileParty self)
+        {
+            MobileParty main = MobileParty.MainParty;
+            if (main == null) return self.Position;
+
+            Vec2 facing = GetPlayerFacing(main);
+            List<MobileParty> order = GetOrderedFollowers();
+            int n = order.FindIndex(p => p == self);
+            if (n < 0) n = 0;
+            int total = Math.Max(1, order.Count);
+
+            Vec2 local = FormationSlotLocal(n, total, self);
+            Vec2 world = main.Position.ToVec2() + facing.TransformToParentUnitF(local);
+            return new CampaignVec2(world, !self.IsCurrentlyAtSea);
+        }
+
+        private static Vec2 GetPlayerFacing(MobileParty main)
+        {
+            try
+            {
+                Vec2 dir = (main.NextTargetPosition.ToVec2() - main.Position.ToVec2());
+                if (dir.LengthSquared > 1e-6f) _lastFacing = dir.Normalized();
+            }
+            catch { }
+            return _lastFacing;
+        }
+
+        private static Vec2 FormationSlotLocal(int n, int total, MobileParty self)
+        {
+            float num4 = MathF.Ceiling(-1f + MathF.Sqrt(1f + 8f * (total - 1))) / 4f * SlotSpacing * 0.5f + SlotSpacing;
+            int row = MathF.Ceiling((-1f + MathF.Sqrt(1f + 8f * (n + 2))) / 2f) - 1;
+            int colRaw = n + 1 - row * (row + 1) / 2;
+            bool oddRow = (row & 1) != 0;
+            int side = (((colRaw & 1) != 0) ? (-1 - colRaw) : colRaw) >> 1;
+            if (oddRow) side = -side;
+            float jitterX = (((n * 37) % 100) / 100f - 0.5f) * 0.15f;
+            float jitterY = (((n * 53) % 100) / 100f - 0.5f) * 0.15f;
+            float x = (oddRow ? (-SlotSpacing * 0.5f) : 0f) + side * num4 + jitterX;
+            float y = (-row + jitterY) * RowGap * 0.3f;
+            return new Vec2(x, y);
+        }
+        #endregion
+
+        #region 巡逻/袭扰/俘虏/战损撤退 统一AI决策
+        // —— 参数 ——
+        /// <summary>俘虏数超过俘虏上限的该比例时，前往最近非敌对城镇/城堡上交</summary>
+        private const float DumpPrisonerRatio = 0.5f;
+        /// <summary>可参战/总兵力 低于该比例判定为残血（战损撤退）</summary>
+        private const float MaulRetreatRatio = 0.5f;
+        /// <summary>残血撤退后，可参战/总兵力 恢复到该比例以上才解除龟缩（滞回，避免临界抖动）</summary>
+        private const float RetreatRecoverRatio = 0.6f;
+        /// <summary>部队总人数低于该值不触发整方撤退（小队个位数伤亡不判残）</summary>
+        private const int MaulMinPartySize = 5;
+        /// <summary>每支部队当前锁定的游走坐标（运行时）：锁定后抵达/超时前不重取，避免每帧随机点导致摇摆抽搐</summary>
+        private static readonly Dictionary<string, CampaignVec2> _wanderPoint = new Dictionary<string, CampaignVec2>();
+        /// <summary>当前游走坐标锁定时刻(天)</summary>
+        private static readonly Dictionary<string, double> _wanderLockDay = new Dictionary<string, double>();
+        /// <summary>单个游走点锁定超过该天数(=12游戏小时)仍未抵达则重取</summary>
+        private const double WanderPointTimeoutDays = 12.0 / 24.0;
+        /// <summary>袭扰/斩首在敌方城周边的机动与索敌半径</summary>
+        private const float EnemyFortRoamRadius = 18f;
+        // 巡逻/空闲主动接敌半径：只打附近的弱敌，避免锁定领地边缘远敌长途追击、看着像原地不动
+        private const float SquirePatrolEngageRadius = 12f;
+        /// <summary>领地半径=到最远附属村距离+边距，并夹在[Min,Max]</summary>
+        private const float TerritoryMargin = 8f, TerritoryMinRadius = 12f, TerritoryMaxRadius = 60f;
+        // ── 领地圆（寻敌范围的唯一口径）：主城/城堡一个圆 + 每个附属村庄各一个圆，取并集 ──
+        // 取代原先"以主城为心、半径覆盖到最远村"的单一大圆 —— 那个大圆会把城与村之间的空地也算进领地。
+        private const float FortCircleRadius = 16f;      // 主城/城堡圆半径
+        private const float VillageCircleRadius = 10f;   // 附属村庄圆半径
+        /// <summary>追击放弃阈值：目标跑出领地圆 1.5 倍即解除索敌、返回巡逻</summary>
+        private const float ChaseExitMul = 1.5f;
+
+        /// <summary>GetBehaviors 决策结果：行为 + 目标对象/坐标</summary>
+        public sealed class AiDirective
+        {
+            public AiBehavior Behavior;
+            public IInteractablePoint Object;
+            public CampaignVec2 Point;
+            public AiDirective(AiBehavior b, IInteractablePoint o, CampaignVec2 p)
+            { Behavior = b; Object = o; Point = p; }
+        }
+
+        /// <summary>玩家下达新指令时清掉战损/卖俘虏/巡逻遍历的运行时态</summary>
+        public static void ResetTaskRuntime(MobileParty mp, SquireInfo info)
+        {
+            if (info != null)
+            {
+                info.Retreating = false;
+                info.RetreatSettlementId = null;
+                info.SellingPrisoners = false;
+                info.PatrolVisitedIds?.Clear();
+            }
+            if (mp != null)
+            {
+                _wanderPoint.Remove(mp.StringId);
+                _wanderLockDay.Remove(mp.StringId);
+            }
+        }
+
+        // —— AI决策追踪（仅状态变化时打印，用于定位卡分支）——
+        private static readonly Dictionary<string, string> _aiTrace = new Dictionary<string, string>();
+        private static readonly Dictionary<string, string> _lastTraceSig = new Dictionary<string, string>();
+        private static void SetAiTrace(MobileParty mp, string text)
+        {
+            if (mp != null) _aiTrace[mp.StringId] = text;
+        }
+        /// <summary>决策出口状态变化时打印一条（相同状态不重复刷屏），dir为null表示放行原生</summary>
+        public static void TraceIfChanged(MobileParty mp, AiDirective dir)
+        {
+            if (mp == null) return;
+            string key = mp.StringId;
+            if (!_aiTrace.TryGetValue(key, out string tr) || string.IsNullOrEmpty(tr)) return;
+            string sig = tr + " => " + (dir != null ? dir.Behavior.ToString() : "null(放行原生)");
+            if (_lastTraceSig.TryGetValue(key, out string last) && last == sig) return;
+            _lastTraceSig[key] = sig;
+            MeritDebug.Log("侍从AI决策", (mp.LeaderHero?.Name?.ToString() ?? "?") + " " + sig);
+        }
+
+        /// <summary>
+        /// 巡逻/袭扰/空闲 的每帧AI决策（GetBehaviors 接管用）。返回 null 表示放行原生。
+        /// 优先级：战损龟缩 > 俘虏上交 > （巡逻：强敌龟缩/袭扰：强敌拉开）> 弱敌进攻 > 折返/区域机动。
+        /// </summary>
+        /// <summary>自建移动指令下发前：部队若仍停留在定居点内(CurrentSettlement非空)，原生不会把它移动到野外，
+        /// 必须先 LeaveSettlementAction 出城，否则会卡在城门口。仅对需要物理移动到野外的行为生效；战斗/围城中不处理。</summary>
+        public static void EnsureLeaveSettlementForMove(MobileParty mp, AiBehavior beh)
+        {
+            if (mp == null || mp.CurrentSettlement == null) return;
+            if (mp.MapEvent != null || mp.SiegeEvent != null) return;
+            if (beh != AiBehavior.GoToPoint && beh != AiBehavior.FleeToPoint && beh != AiBehavior.EngageParty) return;
+            try
+            {
+                // ⚠️ 防护：LeaveSettlementAction.ApplyForParty 内部有一段
+                //   if (attachedParty == MobileParty.MainParty && PlayerEncounter.Current != null)
+                //       PlayerEncounter.Finish();
+                // 即"当 mp 是军团领袖、且其军团里附着着玩家主力"时，会清掉玩家的
+                // Campaign.Current.PlayerEncounter / LocationEncounter，破坏玩家当前遭遇（城镇内直接崩）。
+                // 侍从部队成为军团领袖的概率很低，但一旦命中就是硬伤：宁可这一轮不出城（最多卡一下），
+                // 也不能把玩家的遭遇清掉。
+                if (mp.Army != null && mp.Army.LeaderParty == mp)
+                {
+                    foreach (MobileParty ap in mp.Army.LeaderParty.AttachedParties)
+                    {
+                        if (ap == MobileParty.MainParty)
+                        {
+                            MeritDebug.Log("侍从AI", "该部队是含玩家主力的军团领袖，跳过离城（保护玩家遭遇）");
+                            return;
+                        }
+                    }
+                }
+                string sn = mp.CurrentSettlement.Name?.ToString() ?? "?";
+                LeaveSettlementAction.ApplyForParty(mp);
+                MeritDebug.Log("侍从AI", string.Format("部队停留于{0}，先离城再执行{1}", sn, beh));
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("EnsureLeaveSettlementForMove异常", ex); }
+        }
+
+        /// <summary>跟随模式：玩家进城时把侍从一并送入城内。
+        /// 原因：Follow 段由自建 GetBehaviors 接管（为保留扇形编队），绕过了原生 GetFollowBehavior
+        /// 自带的「玩家进定居点就进城」分支（MobilePartyAi.cs:674-680），导致侍从被指向城内编队点
+        /// 却进不去，只能在城门口原地打转。
+        /// 返回 true 表示玩家在城内（本帧侍从应保持不动，不再下发编队点）。</summary>
+        public static bool EnsureFollowEnterSettlement(MobileParty mp)
+        {
+            if (mp == null) return false;
+            MobileParty main = MobileParty.MainParty;
+            if (main == null) return false;
+            Settlement ps = main.CurrentSettlement;
+            if (ps == null) return false;                  // 玩家在野外 → 交给编队跟随
+            if (mp.CurrentSettlement == ps) return true;   // 已在同一城内，保持不动
+            if (mp.MapEvent != null || mp.SiegeEvent != null) return false;
+            try
+            {
+                EnterSettlementAction.ApplyForParty(mp, ps);
+                MeritDebug.Log("侍从AI", string.Format("跟随：玩家在{0}内，侍从一并进城", ps.Name?.ToString() ?? "?"));
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("EnsureFollowEnterSettlement异常", ex); }
+            return true;
+        }
+
+        public static AiDirective DirectIndependentParty(MobileParty mp, SquireInfo info)
+        {
+            if (mp == null || info == null) return null;
+            // 战斗/攻城进行中不接管大地图移动
+            if (mp.MapEvent != null || mp.SiegeEvent != null) { SetAiTrace(mp, "战斗/围城中"); return null; }
+
+            SquirePartyMode mode = info.PartyMode;
+            SetAiTrace(mp, string.Format("入口 {0} 位于{1} 兵员{2}/{3} 龟缩={4} 卖俘={5} 自募={6}",
+                mode, mp.CurrentSettlement != null ? mp.CurrentSettlement.Name?.ToString() : "野外",
+                mp.Party.NumberOfHealthyMembers, mp.Party.NumberOfAllMembers,
+                info.Retreating, info.SellingPrisoners, info.AutoRecruit));
+            // Follow/Raid 各有专门逻辑，不在此接管
+            if (mode == SquirePartyMode.Follow || mode == SquirePartyMode.Raid)
+                return null;
+            // Garrison：已进城则由原生管（城内守军，攻城时自动参战）；不在目标城内则自己回去
+            if (mode == SquirePartyMode.Garrison)
+            {
+                Settlement gtarget = info.TargetSettlement;
+                if (gtarget == null) return null;
+                if (mp.CurrentSettlement == gtarget) { SetAiTrace(mp, "驻守中（城内）"); return null; }
+                SetAiTrace(mp, "回城驻守 -> " + (gtarget.Name?.ToString() ?? "?"));
+                return new AiDirective(AiBehavior.GoToSettlement, gtarget.Party, CampaignVec2.Zero);
+            }
+
+            // 击溃重建后返航：优先级高于募兵/龟缩/卖俘，逢敌必避、点到点回玩家身边，绝不主动接战
+            if (mode == SquirePartyMode.Returning)
+                return DirectReturning(mp);
+
+            // 自动募兵优先：需要募兵时由其下发前往定居点指令，本帧放行原生执行该指令
+            if (TryAutoRecruit(mp, info)) { SetAiTrace(mp, "自动募兵接管(放行原生)"); return null; }
+
+            // 优先级0：战损撤退龟缩（所有模式通用）
+            if (info.Retreating)
+            {
+                int tot0 = mp.Party.NumberOfAllMembers;
+                if (tot0 > 0 && (float)mp.Party.NumberOfHealthyMembers / tot0 >= RetreatRecoverRatio)
+                {
+                    // 兵员恢复 → 解除龟缩，回到当前任务
+                    info.Retreating = false;
+                    info.RetreatSettlementId = null;
+                }
+                else
+                {
+                    Settlement fort = FindSettlement(info.RetreatSettlementId) ?? FindNearestNonHostileFort(mp);
+                    if (fort != null)
+                    {
+                        info.RetreatSettlementId = fort.StringId;
+                        SetAiTrace(mp, "战损龟缩->" + (fort.Name?.ToString() ?? "?"));
+                        return new AiDirective(AiBehavior.GoToSettlement, fort.Party, CampaignVec2.Zero);
+                    }
+                }
+            }
+
+            // 优先级1：俘虏超上限50% → 去最近非敌对城镇/城堡上交
+            if (ShouldDumpPrisoners(mp)) info.SellingPrisoners = true;
+            if (info.SellingPrisoners)
+            {
+                Settlement here = mp.CurrentSettlement;
+                if (here != null && (here.IsTown || here.IsCastle))
+                {
+                    DumpPrisoners(mp, here);
+                    info.SellingPrisoners = false;
+                }
+                else
+                {
+                    Settlement fort = FindNearestNonHostileFort(mp);
+                    if (fort != null) { SetAiTrace(mp, "上交俘虏前往" + (fort.Name?.ToString() ?? "?")); return new AiDirective(AiBehavior.GoToSettlement, fort.Party, CampaignVec2.Zero); }
+                    info.SellingPrisoners = false; // 找不到可去的城，放弃本轮
+                }
+            }
+
+            // 锚点与寻敌范围：Patrol/Idle 用己方指定的据点（或最近非敌对城），Harass 用目标敌城
+            bool isTerritoryPatrol = (mode == SquirePartyMode.Patrol || mode == SquirePartyMode.Idle);
+            Settlement roamHome = (mode == SquirePartyMode.Patrol || mode == SquirePartyMode.Harass)
+                ? (info.TargetSettlement ?? FindIdleHome(mp, refresh: false))
+                : FindIdleHome(mp, refresh: false);
+            // 寻敌范围 = 领地圆并集（主城/城堡一个圆 + 每个附属村庄各一个圆），取代原先覆盖最远村的单一大圆。
+            // Harass 同样用目标敌城及其附属村的圆集；斩首等其它模式不设圆集（沿用原半径口径）。
+            Vec2 homeCenter = roamHome != null ? roamHome.GatePosition.ToVec2() : mp.Position.ToVec2();
+            List<TerritoryCircle> searchCircles = (isTerritoryPatrol || mode == SquirePartyMode.Harass)
+                ? BuildTerritoryCircles(roamHome)
+                : null;
+            float engageRadius = EnemyFortRoamRadius;   // 仅在无圆集时作为回退口径
+
+            // 追击放弃：已锁定目标跑出领地圆 1.5 倍 → 解除索敌、回锚点巡逻
+            if (searchCircles != null && searchCircles.Count > 0
+                && mp.ShortTermBehavior == AiBehavior.EngageParty
+                && mp.ShortTermTargetParty != null && mp.ShortTermTargetParty.IsActive
+                && !IsInsideTerritory(mp.ShortTermTargetParty.Position.ToVec2(), searchCircles, ChaseExitMul))
+            {
+                Settlement back = roamHome ?? FindNearestNonHostileFort(mp);
+                if (back != null)
+                {
+                    SetAiTrace(mp, "追击超出领地1.5倍，回巡逻");
+                    // 取消索敌：先 Hold 清掉当前 EngageParty 短期状态，再重新下发原生巡逻指令，然后放行原生。
+                    try
+                    {
+                        mp.SetMoveModeHold();
+                        mp.SetMovePatrolAroundSettlement(back, MobileParty.NavigationType.All, false);
+                    }
+                    catch (Exception ex) { MeritModSubModule.LogError("追击放弃回落巡逻异常", ex); }
+                    return null;
+                }
+            }
+
+            // 敌情评估（找弱敌用领地圆集；强敌仍用函数内部贴身参战半径判定）
+            EvaluateLocalThreat(mp, engageRadius, out bool strongThreat, out MobileParty weakTarget,
+                out int dbgMy, out int dbgTotal, out int dbgParties, out int dbgStrongest, searchCircles);
+            string weakName = weakTarget != null ? (weakTarget.LeaderHero != null ? weakTarget.LeaderHero.Name?.ToString() : weakTarget.Name?.ToString()) : "无";
+            float joinR = Campaign.Current.Models.EncounterModel.GetEncounterJoiningRadius;
+            // 避战滞回锁定：贴身圈强敌触发，锁定后扩大半径+降到平静线才解除；锁定中只避不打
+            bool avoid = AvoidLockTick(mp, strongThreat);
+            SetAiTrace(mp, string.Format("敌情 避战={0} 强敌={1} 弱敌={2} 我健康{3} 贴身R{4:F1}内[最强单支{5} 累计{6}/{7}队 单支阈值{8:F0} 包围需{9}队且{10}人] 清剿R{11:F1} 锚点{12}",
+                avoid, strongThreat, weakName, dbgMy, joinR, dbgStrongest, dbgTotal, dbgParties,
+                dbgMy * RaidFleeStrengthRatio, SwarmMinParties, (int)(dbgMy * SwarmRatio),
+                engageRadius, roamHome != null ? roamHome.Name?.ToString() : "无"));
+
+            if (mode == SquirePartyMode.Harass)
+            {
+                // 袭扰：避战锁定优先拉开(只逃不打)；安全后弱敌进攻；无敌军在目标区域机动搜索
+                if (avoid)
+                {
+                    CampaignVec2? away = PointAwayFromNearestEnemy(mp);
+                    if (away.HasValue) { SetAiTrace(mp, "袭扰避战拉开(锁定)"); return new AiDirective(AiBehavior.FleeToPoint, null, away.Value); }
+                }
+                if (weakTarget != null)
+                    return new AiDirective(AiBehavior.EngageParty, weakTarget.Party, CampaignVec2.Zero);
+                return new AiDirective(AiBehavior.GoToPoint, null, PickTerritoryWanderPoint(mp, info, roamHome, EnemyFortRoamRadius));
+            }
+
+            if (mode == SquirePartyMode.Assassinate)
+            {
+                AiDirective assa = DirectAssassinate(mp, info);
+                if (assa != null) return assa;
+                // 返回null=任务已终结并切回Follow，本帧放行原生
+                SetAiTrace(mp, "斩首任务终结(放行原生)");
+                return null;
+            }
+
+            // Patrol / Idle：避战锁定时龟缩锚点城(无锚点则就近非敌对城)，锁定中不接战；安全后弱敌优先进攻，无敌在领地内锁点游走
+            if (avoid)
+            {
+                Settlement fort = roamHome ?? FindNearestNonHostileFort(mp);
+                if (fort != null)
+                {
+                    SetAiTrace(mp, "避战龟缩(锁定)->" + (fort.Name?.ToString() ?? "?"));
+                    return new AiDirective(AiBehavior.GoToSettlement, fort.Party, CampaignVec2.Zero);
+                }
+            }
+            if (weakTarget != null)
+                return new AiDirective(AiBehavior.EngageParty, weakTarget.Party, CampaignVec2.Zero);
+            // 领地内无敌可打：放行原生，由原生执行"围绕选中大型定居点巡逻"。
+            // 巡逻指令本身已由 ApplyModeOrder 的 Patrol 分支下发：mp.SetMovePatrolAroundSettlement(target, …)。
+            // ⚠️ 这里绝不能再返回 PatrolAroundPoint —— 那会覆盖掉原生的巡逻状态，且该行为需要原生
+            // AIBehaviorData(settlement,…) 上下文配合，我们只从 GetBehaviors 返回"行为名+坐标"给不了 → 部队原地不动。
+            // 索敌范围（领地圆集）只用于上面判断"圈内有没有敌人可打"，与巡逻范围无关。
+            Settlement patrolHome = roamHome ?? FindNearestNonHostileFort(mp);
+            if (patrolHome != null)
+            {
+                SetAiTrace(mp, "原生巡逻->" + (patrolHome.Name?.ToString() ?? "?"));
+                return null;
+            }
+            return new AiDirective(AiBehavior.GoToPoint, null, PickTerritoryWanderPoint(mp, info, roamHome, null));
+        }
+
+        // —— 击溃重建后返航（Returning）：残队逢敌必避，无敌点到点回玩家身边 ——
+        /// <summary>返航逐帧决策：警戒圈内任一可交战敌队(不分强弱)即背向撤离(FleeToPoint)，否则朝玩家 GoToPoint。
+        /// 到玩家参战半径由 SquireFollowBehavior.CheckLossReports 开汇报对话并把模式切回 Follow。</summary>
+        private static AiDirective DirectReturning(MobileParty mp)
+        {
+            MobileParty main = MobileParty.MainParty;
+            Hero leader = mp.LeaderHero;
+            if (main == null || main == mp || leader == null)
+            {
+                // 异常兜底：无法返航则转空闲，避免卡在 Returning
+                if (leader != null) SetMode(leader, SquirePartyMode.Idle);
+                return null;
+            }
+            // 逢敌必避：警戒圈内有敌即向最近敌的反方向撤离（只逃不打，绝不 Engage）
+            if (HasAnyHostileInRadius(mp, SquirePatrolEngageRadius))
+            {
+                CampaignVec2? away = PointAwayFromNearestEnemy(mp);
+                if (away.HasValue)
+                {
+                    SetAiTrace(mp, "返航避敌拉开");
+                    return new AiDirective(AiBehavior.FleeToPoint, null, away.Value);
+                }
+            }
+            SetAiTrace(mp, "返航朝玩家");
+            return new AiDirective(AiBehavior.GoToPoint, null, GetFollowTarget(mp));
+        }
+
+        /// <summary>半径内是否存在任一可交战敌对部队（村民/商队/民兵/藏深处驻守队不计，健康兵为0不计）</summary>
+        private static bool HasAnyHostileInRadius(MobileParty mp, float radius)
+        {
+            if (mp?.MapFaction == null) return false;
+            float rSq = radius * radius;
+            Vec2 pos = mp.Position.ToVec2();
+            foreach (MobileParty o in MobileParty.All)
+            {
+                if (o == null || o == mp || !o.IsActive || o.MapFaction == null) continue;
+                if (!mp.MapFaction.IsAtWarWith(o.MapFaction)) continue;
+                if (o.IsVillager || o.IsCaravan || o.IsMilitia) continue;
+                if (IsStationaryNonEngageable(o)) continue;
+                if (o.Party.NumberOfHealthyMembers <= 0) continue;
+                if (pos.DistanceSquared(o.Position.ToVec2()) <= rSq) return true;
+            }
+            return false;
+        }
+
+        // —— 斩首行动 ——
+        /// <summary>
+        /// 斩首每帧决策：城外带队→全图Engage；龟缩城内→城外机动打周边；已被本队俘虏→切跟随返程交付；
+        /// 目标死亡/被他人俘虏→任务终结回跟随。返回null表示任务终结放行原生。
+        /// </summary>
+        private static AiDirective DirectAssassinate(MobileParty mp, SquireInfo info)
+        {
+            Hero target = info.TargetHero;
+            // AliveHeroes查不到=已死亡；任务终结
+            if (target == null) { EndAssassinate(info); return null; }
+
+            // 已被本队俘虏进侍从俘虏栏 → 斩首成功，切跟随回玩家身边（到身边由CheckAssassinateReports交付+开对话）
+            if (mp.PrisonRoster != null && mp.PrisonRoster.Contains(target.CharacterObject))
+            {
+                BeginAssassinateReturn(info, target);
+                return new AiDirective(AiBehavior.GoToPoint, null, GetFollowTarget(mp));
+            }
+
+            // 目标是囚犯但不在本队（被他人俘虏）→ 无法夺取，任务终结
+            if (target.IsPrisoner) { EndAssassinate(info); return null; }
+
+            MobileParty tp = target.PartyBelongedTo;
+            // 目标在城外带队（部队活跃 且 当前不驻留任何定居点）：全图追踪接战。
+            // 关键：领主龟缩城内时其 MobileParty 仍 IsActive，只是 CurrentSettlement 非空；
+            // 这种情况绝不能 EngageParty，否则会一直盯着墙内部队、堵在门口永远接不上战，必须落到城内袭扰分支。
+            if (tp != null && tp.IsActive && tp != mp && tp.CurrentSettlement == null)
+            {
+                return new AiDirective(AiBehavior.EngageParty, tp.Party, CampaignVec2.Zero);
+            }
+
+            // 目标龟缩城内：优先取其部队驻留城(CurrentSettlement)，其次英雄本人StayingInSettlement。
+            // 以该城+附属村为袭扰区：周边弱敌先打、强敌拉开，无敌时在城外巡逻点机动等其露头（不堵城门）。
+            // 一旦目标出城(CurrentSettlement变null)，下一帧自动回到上面的EngageParty全图追击。
+            Settlement fort = (tp != null && tp.CurrentSettlement != null)
+                ? tp.CurrentSettlement
+                : target.StayingInSettlement;
+            if (fort != null)
+            {
+                EvaluateLocalThreat(mp, EnemyFortRoamRadius, out bool strong, out MobileParty weak,
+                    out _, out _, out _, out _);
+                if (weak != null) return new AiDirective(AiBehavior.EngageParty, weak.Party, CampaignVec2.Zero);
+                if (strong)
+                {
+                    CampaignVec2? away = PointAwayFromNearestEnemy(mp);
+                    if (away.HasValue) return new AiDirective(AiBehavior.FleeToPoint, null, away.Value);
+                }
+                return new AiDirective(AiBehavior.GoToPoint, null, PickTerritoryWanderPoint(mp, info, fort, EnemyFortRoamRadius));
+            }
+
+            // 过渡帧（刚脱身/无部队无定居点）：原地等待下一帧重判
+            return new AiDirective(AiBehavior.GoToPoint, null, mp.Position);
+        }
+
+        /// <summary>斩首成功：标记待汇报交付，切回跟随模式回到玩家身边</summary>
+        private static void BeginAssassinateReturn(SquireInfo info, Hero target)
+        {
+            if (info.NeedAssassinateReport) return;
+            info.NeedAssassinateReport = true;
+            info.AssassinateTargetName = target.Name?.ToString() ?? info.AssassinateTargetName;
+            info.PartyMode = SquirePartyMode.Follow;
+            MeritDebug.Log("侍从斩首", string.Format("已生擒{0}，切跟随返程交付玩家", info.AssassinateTargetName));
+        }
+
+        /// <summary>斩首任务终结（目标死亡/被他人俘）：清目标、回跟随，不汇报</summary>
+        private static void EndAssassinate(SquireInfo info)
+        {
+            info.TargetHeroId = null;
+            info.NeedAssassinateReport = false;
+            info.PartyMode = SquirePartyMode.Follow;
+        }
+
+        /// <summary>斩首返程到玩家身边、开汇报对话前：把目标领主从侍从俘虏栏转到玩家俘虏栏</summary>
+        public static void DeliverAssassinationPrisoner(MobileParty mp, SquireInfo info)
+        {
+            try
+            {
+                if (mp?.PrisonRoster == null || MobileParty.MainParty?.PrisonRoster == null) return;
+                if (string.IsNullOrEmpty(info.TargetHeroId)) return;
+                Hero t = Campaign.Current.AliveHeroes.FirstOrDefault(h => h != null && h.StringId == info.TargetHeroId);
+                if (t == null) return;
+                CharacterObject co = t.CharacterObject;
+                if (mp.PrisonRoster.Contains(co))
+                {
+                    mp.PrisonRoster.RemoveTroop(co, 1);
+                    MobileParty.MainParty.PrisonRoster.AddToCounts(co, 1, false);
+                    MeritDebug.Log("侍从斩首", string.Format("已将{0}交付玩家俘虏栏", t.Name));
+                }
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("DeliverAssassinationPrisoner异常", ex); }
+        }
+
+        /// <summary>巡逻实体锚点：城镇/城堡用城门外GatePosition（可达），村庄用其陆地坐标</summary>
+        private static CampaignVec2 SettlementAnchor(Settlement s)
+        {
+            if (s == null) return new CampaignVec2(Vec2.Zero, true);
+            if (s.IsTown || s.IsCastle) return s.GatePosition;
+            return s.Position;
+        }
+
+        /// <summary>领地圆：圆心 + 半径（多圆并集构成寻敌/巡逻领地）</summary>
+        internal struct TerritoryCircle
+        {
+            public Vec2 Center;
+            public float Radius;
+            public TerritoryCircle(Vec2 center, float radius) { Center = center; Radius = radius; }
+        }
+
+        /// <summary>构建领地圆集：主城/城堡一个圆 + 每个附属村庄各一个圆。
+        /// 只列大型定居点（城镇/城堡）——传入的 home 本身即由调用方保证是 IsTown/IsCastle。</summary>
+        internal static List<TerritoryCircle> BuildTerritoryCircles(Settlement home)
+        {
+            var circles = new List<TerritoryCircle>();
+            if (home == null) return circles;
+            circles.Add(new TerritoryCircle(SettlementAnchor(home).ToVec2(), FortCircleRadius));
+            if (home.BoundVillages != null)
+            {
+                foreach (Village v in home.BoundVillages)
+                {
+                    if (v?.Settlement == null) continue;
+                    circles.Add(new TerritoryCircle(v.Settlement.Position.ToVec2(), VillageCircleRadius));
+                }
+            }
+            return circles;
+        }
+
+        /// <summary>点是否落在领地圆集内（mul 用于放大：追击判定用 ChaseExitMul=1.5）</summary>
+        internal static bool IsInsideTerritory(Vec2 p, List<TerritoryCircle> circles, float mul = 1f)
+        {
+            if (circles == null || circles.Count == 0) return false;
+            for (int i = 0; i < circles.Count; i++)
+            {
+                float r = circles[i].Radius * mul;
+                if (p.DistanceSquared(circles[i].Center) <= r * r) return true;
+            }
+            return false;
+        }
+
+        /// <summary>领地半径：以锚点为中心覆盖到最远附属村，再加边距，夹在[12,60]；无附属村给基本巡逻圈</summary>
+        private static float GetTerritoryRadius(Settlement home, Vec2 center)
+        {
+            float farthestSq = 0f;
+            if (home != null && home.BoundVillages != null)
+            {
+                foreach (Village v in home.BoundVillages)
+                {
+                    if (v?.Settlement == null) continue;
+                    float dSq = (v.Settlement.Position.ToVec2() - center).LengthSquared;
+                    if (dSq > farthestSq) farthestSq = dSq;
+                }
+            }
+            float r = (float)Math.Sqrt(farthestSq) + TerritoryMargin;
+            if (r < TerritoryMinRadius) r = TerritoryMinRadius;
+            if (r > TerritoryMaxRadius) r = TerritoryMaxRadius;
+            return r;
+        }
+
+        /// <summary>巡逻游走半径（供原生 MobilePartyAIModel.GetPatrolRadius 使用）：
+        /// 以主城/城堡锚点为中心、覆盖全部附属村的等效单圆半径。
+        /// 领地圆集(多圆并集)仍专用于索敌与追击判定；本方法只把「巡逻游走范围」折算成一个半径，
+        /// 交给原生 GetLandPatrolBehavior / GetNavalPatrolBehavior 去选点与锁点。</summary>
+        internal static float GetPatrolTerritoryRadius(Settlement home)
+        {
+            if (home == null) return 0f;
+            return GetTerritoryRadius(home, SettlementAnchor(home).ToVec2());
+        }
+
+        /// <summary>领地/区域内锁坐标游走：取一个可达点并锁定，抵达或超时才换，绝不每帧重抽（治摇摆抽搐）。
+        /// fixedRadius=null 按己方领地半径；传值=袭扰/斩首在敌方城周边固定半径。
+        /// circles 非空时改用【领地圆集】：随机挑一个圆（主城圆或某个附属村圆）在该圆内取点 —— 这是巡逻的正式口径，
+        /// 取代原先"围绕主城锚点的大圆环带"（那种取法会让部队跑在城与村之间的空地上）。</summary>
+        private static CampaignVec2 PickTerritoryWanderPoint(MobileParty mp, SquireInfo info, Settlement home, float? fixedRadius,
+            List<TerritoryCircle> circles = null)
+        {
+            CampaignVec2 fallback = mp.Position;
+            if (home == null) return fallback;
+            CampaignVec2 center = SettlementAnchor(home);
+            Vec2 c = center.ToVec2();
+            float outer = fixedRadius ?? GetTerritoryRadius(home, c);
+            float inner = outer * 0.35f;
+            string key = mp.StringId;
+            float arriveR = Campaign.Current.Models.EncounterModel.GetEncounterJoiningRadius * 0.6f;
+            float arriveSq = arriveR * arriveR;
+            double nowDay = CampaignTime.Now.ToDays;
+
+            bool needNew;
+            CampaignVec2 cur;
+            if (!_wanderPoint.TryGetValue(key, out cur))
+            {
+                needNew = true;
+            }
+            else
+            {
+                bool closeEnough = mp.Position.DistanceSquared(cur.ToVec2()) <= arriveSq;
+                bool timedOut = _wanderLockDay.TryGetValue(key, out double ld) && nowDay - ld > WanderPointTimeoutDays;
+                needNew = closeEnough || timedOut;
+            }
+            if (needNew)
+            {
+                CampaignVec2 rp;
+                if (circles != null && circles.Count > 0)
+                {
+                    // 领地圆集：随机挑一个圆，在该圆内取可达点（取不到就用圆心兜底）
+                    int idx = MBRandom.RandomInt(0, circles.Count);
+                    if (idx >= circles.Count) idx = circles.Count - 1;
+                    Vec2 cc = circles[idx].Center;
+                    float cr = circles[idx].Radius;
+                    CampaignVec2 ringCenter = new CampaignVec2(cc, true);
+                    rp = TryReachableRing(ringCenter, cr, 0f);
+                    if (!rp.IsNonZero() || rp.ToVec2().DistanceSquared(cc) < 1f) rp = ringCenter;
+                }
+                else
+                {
+                    rp = TryReachableRing(center, outer, inner);
+                    // 环带取不到可达点 → 缩小到内圈再试一次
+                    if (!rp.IsNonZero() || rp.ToVec2().DistanceSquared(c) < 1f)
+                        rp = TryReachableRing(center, outer * 0.5f, 0f);
+                }
+                cur = rp.IsNonZero() ? rp : center;
+                _wanderPoint[key] = cur;
+                _wanderLockDay[key] = nowDay;
+                MeritDebug.Log("侍从AI", string.Format("巡逻锁点 {0} -> {1}",
+                    circles != null && circles.Count > 0 ? "领地圆集" : string.Format("outer={0:F1}/inner={1:F1}", outer, inner),
+                    cur.ToVec2()));
+            }
+            return cur;
+        }
+
+        /// <summary>在中心[inner,outer]环带内取寻路可达点；异常安全返回中心</summary>
+        private static CampaignVec2 TryReachableRing(CampaignVec2 center, float outer, float inner)
+        {
+            try
+            {
+                return NavigationHelper.FindReachablePointAroundPosition(
+                    center, MobileParty.NavigationType.All, outer, inner, true);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("TryReachableRing异常", ex);
+                return center;
+            }
+        }
+
+        /// <summary>是否为不可在野外交战的目标（对齐原生 MobileParty.FindNextLocatable 的排除规则）：
+        /// 藏身处首领队(IsBanditBossParty)、当前驻在藏身处的队、或驻在据点里且既非驻军也非领主带队的队。
+        /// 这些队伍不会出来野战，把它们当目标只会让侍从冲到据点(尤其藏身处)门口钉住不动。</summary>
+        private static bool IsStationaryNonEngageable(MobileParty o)
+        {
+            if (o == null) return true;
+            if (o.IsBanditBossParty) return true;
+            Settlement cs = o.CurrentSettlement;
+            if (cs != null)
+            {
+                if (cs.IsHideout) return true;
+                if (!o.IsGarrison && !o.IsLordParty) return true;
+            }
+            return false;
+        }
+
+        /// <summary>评估参战半径内敌情：strongThreat=敌军总兵力≥我方1.5倍；weakTarget=可战胜(单支&lt;1.5倍)中最近一支</summary>
+        /// <summary>统计半径内可交战敌队(排除村民/商队/民兵/藏深处驻守队)的健康兵力：最强单支、累计、队数</summary>
+        private static void CountHostileInRadius(MobileParty mp, float radius, out int strongest, out int total, out int parties)
+        {
+            strongest = 0; total = 0; parties = 0;
+            if (mp?.MapFaction == null) return;
+            float rSq = radius * radius;
+            Vec2 pos = mp.Position.ToVec2();
+            foreach (MobileParty o in MobileParty.All)
+            {
+                if (o == null || o == mp || !o.IsActive || o.MapFaction == null) continue;
+                if (!mp.MapFaction.IsAtWarWith(o.MapFaction)) continue;
+                if (o.IsVillager || o.IsCaravan || o.IsMilitia) continue;
+                if (IsStationaryNonEngageable(o)) continue;
+                int oc = o.Party.NumberOfHealthyMembers;
+                if (oc <= 0) continue;
+                if (pos.DistanceSquared(o.Position.ToVec2()) > rSq) continue;
+                parties++; total += oc; if (oc > strongest) strongest = oc;
+            }
+        }
+
+        /// <summary>巡逻/空闲/袭扰避战滞回：未锁定时由贴身圈强敌 strongNow 触发；锁定后扩大到 R×2、威胁降到平静线以下才解除。
+        /// 返回当前是否应处于避战态；锁定期间调用方只规避、不得 Engage，避免“回城/接敌”相反指令在边界互抢造成卡门。</summary>
+        private static bool AvoidLockTick(MobileParty mp, bool strongNow)
+        {
+            if (mp == null) return false;
+            bool was = _avoiding.TryGetValue(mp, out bool a) && a;
+            if (!was)
+            {
+                if (strongNow) { _avoiding[mp] = true; return true; }
+                return false;
+            }
+            float joinR = Campaign.Current.Models.EncounterModel.GetEncounterJoiningRadius * ThreatRadiusMul;
+            // 解除与触发同口径(参战半径×ThreatRadiusMul)；靠触发1.5/解除1.0兵力双阈值防边界横跳
+            CountHostileInRadius(mp, joinR, out int strongest, out int total, out int parties);
+            int my = Math.Max(1, mp.Party.NumberOfHealthyMembers);
+            bool stillThreat = strongest > my * RaidCalmStrengthRatio
+                               || (parties >= SwarmMinParties && total >= my * SwarmRatio);
+            if (stillThreat) return true;
+            _avoiding.Remove(mp);
+            return false;
+        }
+
+        #region 领地清剿强锁定
+        /// <summary>强锁定阈值：同一支部队被「清剿未接管」打断这么多次后锁死</summary>
+        private const int ChaseLockBreakThreshold = 3;
+        /// <summary>强锁定最长持续时间（游戏天）：追不上就放弃，避免无限追</summary>
+        private const double ChaseLockMaxDays = 0.5;
+
+        /// <summary>取当前强锁定目标；内含两种自动解除：「目标已被打败」与「追不上超时 0.5 天」。
+        /// 返回非 null 表示应由我们完全接管追击该目标，且可突破领地限制、不依赖原生评分。</summary>
+        public static MobileParty GetChaseLockTarget(SquireInfo info)
+        {
+            if (info == null || string.IsNullOrEmpty(info.ChaseLockTargetId)) return null;
+            try
+            {
+                MobileParty target = Campaign.Current?.CampaignObjectManager?.Find<MobileParty>(info.ChaseLockTargetId);
+                if (target == null || !target.IsActive)
+                {
+                    MeritDebug.Log("侍从清剿", "锁定目标已被打败，解除强锁定");
+                    ClearChaseLock(info);
+                    return null;
+                }
+                if (CampaignTime.Now.ToDays - info.ChaseLockStartDay > ChaseLockMaxDays)
+                {
+                    MeritDebug.Log("侍从清剿", string.Format("锁定{0}超过{1}天仍未结束，判定追不上，解除强锁定",
+                        target.Name?.ToString() ?? "?", ChaseLockMaxDays));
+                    ClearChaseLock(info);
+                    return null;
+                }
+                return target;
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("GetChaseLockTarget异常", ex); return null; }
+        }
+
+        /// <summary>登记一次「清剿成功接管」：同一目标保持计数（仍在追同一支部队），换目标则重开计数。</summary>
+        public static void NoteChaseProgress(SquireInfo info, MobileParty weakTarget)
+        {
+            if (info == null || weakTarget == null || string.IsNullOrEmpty(weakTarget.StringId)) return;
+            if (info.ChaseLastTargetId != weakTarget.StringId)
+            {
+                info.ChaseLastTargetId = weakTarget.StringId;
+                info.ChaseBreakCount = 0;
+            }
+        }
+
+        /// <summary>登记一次「清剿未能接管」（目标跑出领地 / 领地内已无弱敌 / 原生抢走了决策）。
+        /// 同一支部队累计达到 ChaseLockBreakThreshold 次即转入强锁定。</summary>
+        public static void NoteChaseBreak(SquireInfo info)
+        {
+            if (info == null) return;
+            try
+            {
+                info.ChaseBreakCount++;
+                if (info.ChaseBreakCount >= ChaseLockBreakThreshold && !string.IsNullOrEmpty(info.ChaseLastTargetId))
+                {
+                    info.ChaseLockTargetId = info.ChaseLastTargetId;
+                    info.ChaseLockStartDay = CampaignTime.Now.ToDays;
+                    MeritDebug.Log("侍从清剿", string.Format(
+                        "同一目标被中断{0}次，转入强锁定（突破领地，直到打败才停）", info.ChaseBreakCount));
+                }
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("NoteChaseBreak异常", ex); }
+        }
+
+        /// <summary>解除强锁定（目标被击败 / 追不上超时）。</summary>
+        private static void ClearChaseLock(SquireInfo info)
+        {
+            if (info == null) return;
+            info.ChaseLockTargetId = null;
+            info.ChaseLockStartDay = 0;
+            info.ChaseLastTargetId = null;
+            info.ChaseBreakCount = 0;
+        }
+        #endregion
+
+        /// <summary>领地圆集内的可打弱敌 —— 供原生 AI 模型在「原生评分不足以夺权」时主动出击，
+        /// 实现「有敌军→战斗，没敌军→原生巡逻」：本方法返回非 null 即表示该出击。
+        /// 复用既有 EvaluateLocalThreat 的强弱口径（目标兵力 ≤ 我 × RaidFleeStrengthRatio），
+        /// 索敌范围为领地圆集（主城/城堡 + 各附属村庄）；侧翼有强敌时返回 null，不主动挑事。</summary>
+        public static MobileParty FindTerritoryWeakTarget(MobileParty mp)
+        {
+            if (mp == null) return null;
+            try
+            {
+                if (mp.MapEvent != null || mp.SiegeEvent != null) return null;
+                SquireInfo info = GetInfo(mp);
+                if (info == null) return null;
+                // 只在巡逻/空闲模式下清剿：Raid/Harass/Assassinate 各有自己的任务目标
+                // （劫掠村庄/袭扰敌境/斩首），若被清剿夺权会打断任务流程。
+                if (info.PartyMode != SquirePartyMode.Patrol && info.PartyMode != SquirePartyMode.Idle)
+                    return null;
+                Settlement home = info.TargetSettlement;
+                if (home == null) home = FindIdleHome(mp, refresh: false);   // 空闲侍从用固定待命锚点
+                if (home == null) return null;
+
+                List<TerritoryCircle> circles = BuildTerritoryCircles(home);
+                EvaluateLocalThreat(mp, EnemyFortRoamRadius, out bool strong, out MobileParty weak,
+                    out int _, out int _, out int _, out int _, circles);
+                if (strong) return null;      // 有强敌在侧，交给原生避战，不主动挑事
+                return weak;
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("FindTerritoryWeakTarget异常", ex); return null; }
+        }
+
+        private static void EvaluateLocalThreat(MobileParty mp, float radius, out bool strongThreat, out MobileParty weakTarget,
+            out int dbgMy, out int dbgTotal, out int dbgParties, out int dbgStrongest,
+            List<TerritoryCircle> searchCircles = null)
+        {
+            strongThreat = false;
+            weakTarget = null;
+            dbgMy = 0; dbgTotal = 0; dbgParties = 0; dbgStrongest = 0;
+            if (mp == null || mp.MapFaction == null) return;
+            float rSq = radius * radius;
+            // 强敌威胁圈=原生可参战(遭遇加入)半径×ThreatRadiusMul：进入此圈的强敌才触发龟缩，圈外大队不影响积极清剿
+            float threatR = Campaign.Current.Models.EncounterModel.GetEncounterJoiningRadius * ThreatRadiusMul;
+            float threatRSq = threatR * threatR;
+            // 一律按健康兵员对比战力（不含伤兵）
+            int my = Math.Max(1, mp.Party.NumberOfHealthyMembers);
+            int threatTotal = 0;     // 贴身圈内敌军健康累计
+            int threatParties = 0;   // 贴身圈内敌军队数
+            int strongestThreat = 0; // 贴身圈内最强单支健康兵力
+            float weakBestSq = float.MaxValue;
+            Vec2 pos = mp.Position.ToVec2();
+            foreach (MobileParty o in MobileParty.All)
+            {
+                if (o == null || o == mp || !o.IsActive) continue;
+                if (o.MapFaction == null || !mp.MapFaction.IsAtWarWith(o.MapFaction)) continue;
+                if (o.IsVillager || o.IsCaravan || o.IsMilitia) continue; // 村民/商队/民兵不算战斗目标
+                if (IsStationaryNonEngageable(o)) continue; // 藏身处驻守队/驻点不出来的队不当野外目标
+                int oc = o.Party.NumberOfHealthyMembers;
+                if (oc <= 0) continue;
+                float dSq = pos.DistanceSquared(o.Position.ToVec2());
+                // 索敌（弱敌）范围：优先用「主城 + 各附属村」的领地圆并集；未提供圆集时才回退旧单一半径
+                bool inSearchRange = (searchCircles != null && searchCircles.Count > 0)
+                    ? IsInsideTerritory(o.Position.ToVec2(), searchCircles, 1f)
+                    : (dSq <= rSq);
+                if (!inSearchRange) continue;
+                // 整个清剿圈(领地)内找最近的可打弱敌 -> 积极清剿
+                if (oc <= my * RaidFleeStrengthRatio && dSq < weakBestSq)
+                { weakBestSq = dSq; weakTarget = o; }
+                // 仅贴身威胁圈内累计强敌
+                if (dSq <= threatRSq)
+                {
+                    threatTotal += oc;
+                    threatParties++;
+                    if (oc > strongestThreat) strongestThreat = oc;
+                }
+            }
+            // 龟缩口径：贴身圈内有单支打不过(>1.5倍)，或贴身被多支包围(>=3支且累计>=3倍)；圈外敌军不算强敌
+            bool singleStrong = strongestThreat > my * RaidFleeStrengthRatio;
+            bool swarmed = threatParties >= SwarmMinParties && threatTotal >= my * SwarmRatio;
+            strongThreat = singleStrong || swarmed;
+            dbgMy = my; dbgTotal = threatTotal; dbgParties = threatParties; dbgStrongest = strongestThreat;
+        }
+
+        /// <summary>背向最近敌军的撤离点（袭扰遇强敌拉开距离用）</summary>
+        private static CampaignVec2? PointAwayFromNearestEnemy(MobileParty mp)
+        {
+            if (mp?.MapFaction == null) return null;
+            float r = Campaign.Current.Models.EncounterModel.GetEncounterJoiningRadius;
+            MobileParty nearest = null;
+            float nd = float.MaxValue;
+            Vec2 pos = mp.Position.ToVec2();
+            foreach (MobileParty o in MobileParty.All)
+            {
+                if (o == null || o == mp || !o.IsActive || o.MapFaction == null) continue;
+                if (!mp.MapFaction.IsAtWarWith(o.MapFaction)) continue;
+                if (o.IsVillager || o.IsCaravan || o.IsMilitia) continue;
+                if (IsStationaryNonEngageable(o)) continue; // 撤离方向也不以藏身处驻守队为参照
+                float dSq = pos.DistanceSquared(o.Position.ToVec2());
+                if (dSq < nd) { nd = dSq; nearest = o; }
+            }
+            if (nearest == null) return null;
+            Vec2 dir = (pos - nearest.Position.ToVec2()).Normalized();
+            if (dir.LengthSquared < 1e-6f) dir = new Vec2(1f, 0f);
+            return new CampaignVec2(pos + dir * r * 2f, !mp.IsCurrentlyAtSea);
+        }
+
+        /// <summary>找距部队最近的非敌对（不交战）城镇/城堡，用于卖俘虏/龟缩</summary>
+        public static Settlement FindNearestNonHostileFort(MobileParty mp)
+        {
+            if (mp == null) return null;
+            Settlement best = null;
+            float bd = float.MaxValue;
+            IFaction mf = mp.MapFaction;
+            foreach (Settlement s in Settlement.All)
+            {
+                if (s == null || !(s.IsTown || s.IsCastle)) continue;
+                if (mf != null && s.MapFaction != null && mf.IsAtWarWith(s.MapFaction)) continue;
+                float d = mp.Position.DistanceSquared(s.Position);
+                if (d < bd) { bd = d; best = s; }
+            }
+            return best;
+        }
+
+        // —— 俘虏上交 ——
+        private static bool ShouldDumpPrisoners(MobileParty mp)
+        {
+            if (mp?.PrisonRoster == null) return false;
+            int lim = mp.Party.PrisonerSizeLimit;
+            if (lim <= 0) return false;
+            return mp.PrisonRoster.TotalManCount > (int)(lim * DumpPrisonerRatio);
+        }
+
+        /// <summary>把部队俘虏全部转入定居点监狱（AI部队无交易界面，走"上交清空"，无第纳尔收入）</summary>
+        private static void DumpPrisoners(MobileParty mp, Settlement fort)
+        {
+            try
+            {
+                if (mp.PrisonRoster == null || mp.PrisonRoster.TotalManCount == 0) return;
+                if (fort?.Party == null) return;      // 买家（据点）必须存在
+
+                // ① 英雄俘虏必须走原生 TransferPrisonerAction：
+                //    直接 AddToCounts 塞进地牢只会搬roster数据，不会更新 Hero.IsPrisoner / CaptorParty
+                //    等状态，领主会变成「关在牢里的自由人」。原生样板见 PatrolPartiesCampaignBehavior.cs:558-564。
+                //    先收集再转移 —— Apply 会改动 PrisonRoster，不能在遍历中直接调。
+                var heroPrisoners = new List<CharacterObject>();
+                foreach (TroopRosterElement e in mp.PrisonRoster.GetTroopRoster())
+                {
+                    if (e.Character != null && e.Character.HeroObject != null) heroPrisoners.Add(e.Character);
+                }
+                foreach (CharacterObject co in heroPrisoners)
+                {
+                    try { TransferPrisonerAction.Apply(co, mp.Party, fort.Party); }
+                    catch (Exception hex) { MeritModSubModule.LogError("DumpPrisoners英雄转移异常", hex); }
+                }
+
+                // ② 其余普通俘虏走原生 SellPrisonersAction（2026-09-12 维护者确认接受赎金收入）：
+                //    SellPrisonersAction.cs:68-84 对 IsMobile 的 seller 取 sellerParty.LeaderHero 作收款人
+                //    —— 赎金直接进侍从队长口袋（非移动部队才会归据点）；同时白拿
+                //    SkillLevelingManager.OnPrisonerSell 技能经验与 OnPrisonerSold /
+                //    OnPrisonerDonatedToSettlement 两个事件。原生样板见 PatrolPartiesCampaignBehavior.cs:565-568。
+                int n = mp.PrisonRoster.TotalManCount;
+                if (n > 0)
+                {
+                    SellPrisonersAction.ApplyForAllPrisoners(mp.Party, fort.Party);
+                    // 兜底：原生正常会清空 roster，这里只防意外残留
+                    if (mp.PrisonRoster.TotalManCount > 0) mp.PrisonRoster.Clear();
+                }
+                MeritDebug.Log("侍从俘虏", string.Format("{0} 在{1}上交俘虏{2}人(其中英雄{3}名，赎金归自己)",
+                    mp.LeaderHero?.Name?.ToString() ?? "?", fort.Name?.ToString() ?? "?", n, heroPrisoners.Count));
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("DumpPrisoners异常", ex); }
+        }
+
+        /// <summary>
+        /// 战损整方撤退（所有模式通用，高频Tick调用）：侍从在【非玩家亲战】的坐镇战斗中
+        /// 可参战/总兵力&lt;50%时，反射复刻原生 CheckSideRunAway，令其所在整方撤退并标记战后龟缩。
+        /// </summary>
+        public static void ForceSideRetreatIfMauled()
+        {
+            MobileParty main = MobileParty.MainParty;
+            foreach (SquireInfo info in SquireManager.Squires)
+            {
+                if (info == null) continue;
+                MobileParty mp = SquireFollowBehavior.GetIndependentParty(info);
+                if (mp == null || !mp.IsActive) continue;
+                MapEvent ev = mp.MapEvent;
+                if (ev == null) continue;
+                if (main != null && ev == main.MapEvent) continue;      // 玩家亲自参战的那场不干预
+                if (ev.RetreatingSide != BattleSideEnum.None) continue; // 已有一方在撤
+                int total = mp.Party.NumberOfAllMembers;
+                if (total < MaulMinPartySize) continue;
+                int healthy = mp.Party.NumberOfHealthyMembers;
+                if ((float)healthy / total >= MaulRetreatRatio) continue;
+                try
+                {
+                    MapEventSide sideData = mp.Party.MapEventSide;
+                    if (sideData == null) continue;
+                    BattleSideEnum side = sideData.MissionSide;
+                    int pursuit = Campaign.Current.Models.CombatSimulationModel.GetPursuitRoundCount(ev);
+                    AccessTools.PropertySetter(typeof(MapEvent), "RetreatingSide")?.Invoke(ev, new object[] { side });
+                    AccessTools.PropertySetter(typeof(MapEvent), "PursuitRoundNumber")?.Invoke(ev, new object[] { pursuit });
+                    info.Retreating = true;
+                    Settlement fort = FindNearestNonHostileFort(mp);
+                    info.RetreatSettlementId = fort?.StringId;
+                    MeritDebug.Log("侍从战损", string.Format(
+                        "{0} 可参战{1}/{2}低于{3:P0}，令所部整方撤退，战后龟缩{4}",
+                        mp.LeaderHero?.Name?.ToString() ?? "?", healthy, total, MaulRetreatRatio,
+                        fort?.Name?.ToString() ?? "最近城"));
+                }
+                catch (Exception ex) { MeritModSubModule.LogError("ForceSideRetreatIfMauled异常", ex); }
+            }
+        }
+        #endregion
+
+        #region Idle 待命定居点（只选城镇/城堡）
+        /// <summary>找距部队最近的非敌对、非藏身处【城镇/城堡】作为 Idle 巡逻/待命锚点</summary>
+        public static Settlement FindIdleHome(MobileParty self, bool refresh)
+        {
+            string key = self?.StringId ?? "";
+            if (!refresh && _idleHome.TryGetValue(key, out var cached))
+            {
+                Settlement cs = Settlement.All.FirstOrDefault(x => x != null && x.StringId == cached);
+                if (cs != null) return cs;
+            }
+            Settlement best = null;
+            float bestD = float.MaxValue;
+            try
+            {
+                IFaction playerFaction = Clan.PlayerClan?.MapFaction;
+                foreach (Settlement s in Settlement.All)
+                {
+                    if (s == null || s.IsHideout) continue;
+                    if (!(s.IsTown || s.IsCastle)) continue; // 只在大型定居点周边待命
+                    if (playerFaction != null && s.MapFaction != null && playerFaction.IsAtWarWith(s.MapFaction)) continue;
+                    float d = s.Position.DistanceSquared(self.Position);
+                    if (d < bestD) { bestD = d; best = s; }
+                }
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("FindIdleHome异常", ex); }
+            if (best != null) _idleHome[key] = best.StringId;
+            return best;
+        }
+        #endregion
+
+        #region 家族界面位置文本
+        public static string GetLocationText(MobileParty party)
+        {
+            if (party == null) return "";
+            Hero leader = party.LeaderHero;
+            if (leader == null || !SquireManager.IsSquire(leader)) return null;
+            SquireInfo info = SquireManager.GetSquireByHero(leader);
+            SquirePartyMode mode = info?.PartyMode ?? SquirePartyMode.Idle;
+            if (info.Retreating)
+            {
+                Settlement rt = FindSettlement(info.RetreatSettlementId);
+                return rt != null ? string.Format("战损撤退至{0}", rt.Name) : "战损撤退中";
+            }
+            switch (mode)
+            {
+                case SquirePartyMode.Follow:
+                    return "跟随玩家部队";
+                case SquirePartyMode.Patrol:
+                {
+                    Settlement t = info.TargetSettlement;
+                    return t != null ? string.Format("巡逻于{0}", t.Name) : "巡逻中";
+                }
+                case SquirePartyMode.Garrison:
+                {
+                    Settlement t = info.TargetSettlement;
+                    return t != null ? string.Format("驻守{0}", t.Name) : "驻守中";
+                }
+                case SquirePartyMode.Raid:
+                {
+                    Settlement t = info.TargetSettlement;
+                    int remain = info.RaidQueueIds?.Count ?? 0;
+                    return t != null ? string.Format("劫掠{0}周边(余{1})", t.Name, remain) : "劫掠中";
+                }
+                case SquirePartyMode.Harass:
+                {
+                    Settlement ht = info.TargetSettlement;
+                    return ht != null ? string.Format("袭扰{0}周边", ht.Name) : "袭扰中";
+                }
+                case SquirePartyMode.Assassinate:
+                {
+                    string tn = info.AssassinateTargetName;
+                    if (info.NeedAssassinateReport) return string.Format("押解{0}返回", tn);
+                    return string.IsNullOrEmpty(tn) ? "斩首行动中" : string.Format("追杀{0}", tn);
+                }
+                case SquirePartyMode.Returning:
+                    return "返回玩家身边";
+                default:
+                {
+                    Settlement home = FindIdleHome(party, refresh: false);
+                    return home != null ? string.Format("在{0}待命", home.Name) : "空闲待命";
+                }
+            }
+        }
+
+        /// <summary>家族右侧状态行用的短状态词</summary>
+        public static string GetStateShortText(SquireInfo info)
+        {
+            if (info == null) return "";
+            if (info.Retreating) return "撤退";
+            switch (info.PartyMode)
+            {
+                case SquirePartyMode.Follow: return "跟随玩家";
+                case SquirePartyMode.Patrol: return "巡逻";
+                case SquirePartyMode.Garrison: return "驻守";
+                case SquirePartyMode.Raid: return "劫掠";
+                case SquirePartyMode.Harass: return "袭扰";
+                case SquirePartyMode.Assassinate: return info.NeedAssassinateReport ? "押解" : "斩首";
+                case SquirePartyMode.Returning: return "返回中";
+                default: return "待命";
+            }
+        }
+        #endregion
+    }
+}

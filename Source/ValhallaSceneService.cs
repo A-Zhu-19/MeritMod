@@ -1,0 +1,226 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.AgentOrigins;
+using TaleWorlds.Core;
+using TaleWorlds.CampaignSystem.Settlements;
+using TaleWorlds.CampaignSystem.Settlements.Locations;
+using TaleWorlds.Localization;
+
+namespace MeritMod.Core
+{
+    /// <summary>
+    /// 英灵殿 · 场景服务（阶段 2）
+    ///
+    /// 【做法】照抄荣军院酒馆（`MeritHallTavernService`）那一套：不走 LocationEncounter，
+    ///   直接 `CampaignMission.OpenIndoorMission(scene, 1, loc, null)` 开一个 Mission，
+    ///   借「当前文化的主楼场景」（城镇 `lordshall` 用的那些 keep 场景）。
+    ///
+    /// 【主楼场景表（2026-09-14 实测自 settlements.xml，**不能猜**）】
+    ///   帝国     `empire_castle_keep_a_l1_interior`
+    ///   瓦兰迪亚 `european_castle_keep_a_l1_interior`  ← ⚠️ 不叫 vlandia_*！
+    ///   斯特吉亚 `sturgia_castle_keep_a_l2_interior`
+    ///   阿塞莱   `aserai_castle_keep_a_l1_interior`
+    ///   库塞特   `khuzait_castle_keep_a_l1_interior`
+    ///   巴旦尼亚 `battania_castle_keep_a_l1_interior`
+    ///   诺德     `nord_keep_interior_lv1`（海战 DLC；没装 DLC 时不会有 nord 村庄 ⇒ 永不命中）
+    ///
+    /// 【殿守站位（2026-09-14 扫描 7 个场景的 `scene.xscene` 得出）】
+    ///   `sp_guard_unarmed`（守卫位）6/7 文化有，**诺德没有**；`npc_wait` 7/7 全有 ⇒ 诺德退回 `npc_wait`。
+    ///   ⚠️ 网上常见的 `sp_guard_castle` 在**主楼场景里根本不存在**（那是城堡门口用的），用了 NPC 就不会出现。
+    ///
+    /// 【原生 NPC 为何不会涌进来】与酒馆同理：我们的 location 是自定义 StringId、定居点是村庄，
+    ///   原生那些生成者要么要求 `settlement.IsTown`、要么要求 Location.StringId 恰为
+    ///   `"tavern"` / `"center"` / `"village_center"` ⇒ 一个都不会被触发。
+    /// </summary>
+    public static class ValhallaSceneService
+    {
+        /// <summary>我们英灵殿 location 的 StringId。
+        /// ⚠️ **绝不能**叫 `lordshall` / `center` / `village_center` —— 那会唤醒原生 NPC 生成者。</summary>
+        public const string ValhallaLocationId = "merit_valhalla_loc";
+
+        /// <summary>文化 id → 该文化的主楼（lordshall）场景名。</summary>
+        private static readonly Dictionary<string, string> CultureToKeepScene = new Dictionary<string, string>
+        {
+            { "empire",   "empire_castle_keep_a_l1_interior" },
+            { "vlandia",  "european_castle_keep_a_l1_interior" },
+            { "sturgia",  "sturgia_castle_keep_a_l2_interior" },
+            { "aserai",   "aserai_castle_keep_a_l1_interior" },
+            { "khuzait",  "khuzait_castle_keep_a_l1_interior" },
+            { "battania", "battania_castle_keep_a_l1_interior" },
+            { "nord",     "nord_keep_interior_lv1" },
+        };
+
+        /// <summary>兜底场景（帝国主楼，场景目录确认存在）</summary>
+        private const string FallbackScene = "empire_castle_keep_a_l1_interior";
+
+        /// <summary>殿守首选站位：守卫位</summary>
+        private const string KeeperSpawnTag = "sp_guard_unarmed";
+        /// <summary>殿守兜底站位：通用等待位（7/7 文化都有，诺德靠它）</summary>
+        private const string KeeperFallbackSpawnTag = "npc_wait";
+
+        // ───────────────────────── 场景解析 ─────────────────────────
+
+        /// <summary>按荣军院所在村庄的原生文化取主楼场景名；解析不到用兜底场景</summary>
+        public static string GetKeepScene(Settlement hall)
+        {
+            try
+            {
+                string culture = MeritHallTavernService.ResolveNativeCultureId(hall);
+                if (!string.IsNullOrEmpty(culture))
+                {
+                    string scene;
+                    if (CultureToKeepScene.TryGetValue(culture, out scene)) return scene;
+                }
+            }
+            catch { }
+            return FallbackScene;
+        }
+
+        /// <summary>殿守站位：诺德的主楼没有守卫位 ⇒ 退回通用等待位</summary>
+        private static string GetKeeperSpawnTag(string cultureId)
+        {
+            if (string.Equals(cultureId, "nord", StringComparison.OrdinalIgnoreCase))
+                return KeeperFallbackSpawnTag;
+            return KeeperSpawnTag;
+        }
+
+        // ───────────────────────── 开场景 ─────────────────────────
+
+        /// <summary>打开英灵殿场景（借当前文化的主楼）</summary>
+        public static bool OpenValhalla(Settlement hall, out string reason)
+        {
+            reason = null;
+            try
+            {
+                if (hall == null || hall.LocationComplex == null)
+                {
+                    reason = "据点无效";
+                    return false;
+                }
+
+                string scene = GetKeepScene(hall);
+                Location loc = BuildValhallaLocation(hall, scene);
+                if (loc == null)
+                {
+                    reason = "英灵殿场景创建失败";
+                    return false;
+                }
+
+                CampaignMission.OpenIndoorMission(scene, 1, loc, null);
+
+                MeritDebug.Log("英灵殿", string.Format("打开英灵殿：文化={0} 场景={1} 殿守站位={2}",
+                    MeritHallTavernService.ResolveNativeCultureId(hall) ?? "(未知)",
+                    scene,
+                    GetKeeperSpawnTag(MeritHallTavernService.ResolveNativeCultureId(hall))));
+                return true;
+            }
+            catch (Exception ex)
+            {
+                reason = "打开英灵殿时发生异常（详见运行日志）";
+                MeritModSubModule.LogError("ValhallaSceneService.OpenValhalla异常", ex);
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 手工构造英灵殿 Location（不走 XML）。
+        /// ⚠️ `ownerComplex` 不能为 null —— `Location.AddCharacter` 对英雄会调
+        ///   `_ownerComplex.RemoveCharacterIfExists(...)`（Location.cs:249-252），传 null 会 NRE。
+        /// </summary>
+        private static Location BuildValhallaLocation(Settlement hall, string scene)
+        {
+            try
+            {
+                // sceneNames 是 string[4]：索引 0..3 对应 XML 的 scene_name / scene_name_1/2/3
+                var sceneNames = new string[4];
+                for (int i = 0; i < 4; i++) sceneNames[i] = scene;
+
+                var name = new TextObject("英灵殿");
+                Location loc = new Location(
+                    ValhallaLocationId,
+                    name,
+                    name,
+                    30,               // prosperityMax
+                    true,             // isIndoor（主楼是室内场景）
+                    false,            // canBeReserved
+                    "CanAlways",      // playerCanEnter
+                    "CanAlways",      // playerCanSee
+                    "CanAlways",      // aiCanExit
+                    "CanAlways",      // aiCanEnter
+                    sceneNames,
+                    hall.LocationComplex);
+
+                AddKeeper(loc, hall);
+                return loc;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("ValhallaSceneService.BuildValhallaLocation异常", ex);
+                return null;
+            }
+        }
+
+        // ───────────────────────── 殿守 NPC ─────────────────────────
+
+        /// <summary>
+        /// 放置殿守 NPC（英灵殿的交互对象）。
+        /// 用原生**文化守卫模板**（`CultureObject.Guard`）—— 与"守殿者"的身份最贴。
+        /// 做法照抄 `MeritHallTavernService.AddNativeNpc`：`_settlement` 骨架 + 随机年龄 + LocationCharacter。
+        /// </summary>
+        private static void AddKeeper(Location loc, Settlement hall)
+        {
+            try
+            {
+                CultureObject culture = hall != null ? hall.Culture : null;
+                if (culture == null)
+                {
+                    MeritDebug.Log("英灵殿", "殿守放置跳过：据点无文化");
+                    return;
+                }
+
+                CharacterObject co = culture.Guard;
+                if (co == null) co = culture.BasicTroop;   // 该文化没配守卫 → 退回基础兵
+                if (co == null)
+                {
+                    MeritDebug.Log("英灵殿", "殿守放置跳过：文化没有可用的守卫/基础兵模板");
+                    return;
+                }
+
+                // 骨架带 "_settlement" 后缀（定居点动作集绑在它上面）+ 随机年龄 —— 原生同款
+                Monster monster = FaceGen.GetMonsterWithSuffix(co.Race, "_settlement");
+                int minAge = 30, maxAge = 55;
+                try
+                {
+                    Campaign.Current.Models.AgeModel.GetAgeLimitForLocation(co, out minAge, out maxAge);
+                }
+                catch { }
+
+                AgentData agentData = new AgentData(new SimpleAgentOrigin(co))
+                    .Monster(monster)
+                    .Age(TaleWorlds.Core.MBRandom.RandomInt(minAge, maxAge));
+
+                string actionSet = ActionSetCode.GenerateActionSetNameWithSuffix(
+                    agentData.AgentMonster, agentData.AgentIsFemale, "_guard");
+
+                var lc = new LocationCharacter(
+                    agentData,
+                    SandBoxManager.Instance.AgentBehaviorManager.AddWandererBehaviors,
+                    GetKeeperSpawnTag(culture.StringId),
+                    true,
+                    LocationCharacter.CharacterRelations.Neutral,
+                    actionSet,
+                    false);    // 殿守穿装备（不是便装）
+
+                loc.AddCharacter(lc);
+                MeritDebug.Log("英灵殿", string.Format("殿守已放置：兵种={0} 站位={1}",
+                    co.StringId, GetKeeperSpawnTag(culture.StringId)));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("ValhallaSceneService.AddKeeper异常", ex);
+            }
+        }
+    }
+}

@@ -1,0 +1,1008 @@
+using System;
+using System.Collections.Generic;
+using Helpers;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Encounters;
+using TaleWorlds.CampaignSystem.GameMenus;
+using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.CampaignSystem.Settlements;
+using TaleWorlds.Core;
+using TaleWorlds.Library;
+using TaleWorlds.Localization;
+
+namespace MeritMod.Core
+{
+    /// <summary>
+    /// 荣军院菜单行为（现行方案 = B：荣军院走**原生村庄菜单**）。
+    ///
+    /// 【为什么不自己开菜单】原生 PlayerTownVisitCampaignBehavior.cs:153-162 在 "village" 菜单里
+    /// 注册了「招募志愿兵 / 买产品 / 在领地上走走 / 在此等待 / 离开」等一整套 —— 自建菜单会把这些
+    /// 全部丢掉（与"招募、补给必须保留"冲突），还要自己处理 MenuOverlayType（配图）与
+    /// 「离开定居点」（必须 LeaveSettlement + Finish，见文件末尾）。故只**追加**选项 + **改写文案**。
+    ///
+    /// 【本类的三件事】
+    ///   ① 追加荣军院专属选项：改造为荣军院 / 取用荣军院物资 / 撤销荣军院 / 搬迁荣军院（两段式）；
+    ///   ② 在菜单初始化后把文案改成荣军院措辞（监听 CampaignEvents.AfterGameMenuInitializedEvent）；
+    ///   ③ 改造 / 撤销成功后菜单立即刷新（MeritHallManager 内已调 MenuContext.Refresh）。
+    /// </summary>
+    public class MeritHallMenuBehavior : CampaignBehaviorBase
+    {
+        private const string MenuId = "village";
+
+        /// <summary>荣军院酒馆的菜单 id。
+        /// ⚠️ 为什么是「子菜单」而不是「进酒馆场景」：村庄的 LocationComplex 里只有一个 location
+        /// （`Modules\SandBox\ModuleData\location_complex_templates.xml` 的 `village_complex`
+        /// 只定义了 `village_center`，`Passages` 为空），**没有 tavern location**；
+        /// 要真加一个必须改 location_complex_templates.xml + settlements.xml，
+        /// 会与所有地图/定居点 mod 冲突 ⇒ 酒馆做成村庄菜单的子菜单，与村庄一体。</summary>
+        private const string TavernMenuId = "merit_hall_tavern";
+
+        /// <summary>英灵殿的菜单 id（同样是村庄菜单的**子菜单**，理由与酒馆一致）。</summary>
+        private const string ValhallaMenuId = "merit_hall_valhalla";
+
+        /// <summary>原生 village 菜单的标题文本（还原用；见 PlayerTownVisitCampaignBehavior.cs:153）</summary>
+        private const string NativeVillageMenuText = "{=!}{SETTLEMENT_INFO}";
+
+        /// <summary>荣军院菜单标题。⚠️ 不要以 "{=" 开头 —— TextObject.GetLocalizedText 会把
+        /// "{=xxx}" 当本地化 ID 去查表，纯文本才会原样显示（已反编译核实）。</summary>
+        private const string HallMenuText =
+            "你来到了「{MERIT_HALL_NAME}」。这里安顿着为你的家族效力的老兵。{MERIT_HALL_PROSPERITY}";
+
+        /// <summary>原生村庄选项 → 荣军院措辞。只改文案，**功能一律不动**。</summary>
+        private static readonly Dictionary<string, string> HallOptionTexts = new Dictionary<string, string>
+        {
+            { "recruit_volunteers", "征募新兵" },
+            // 「买产品」(trade) 不在这里改文案 —— 荣军院菜单里它被整项隐掉，改走「取用荣军院物资」
+            { "village_center", "巡视荣军院" },
+            { "village_wait", "在此休整" },
+        };
+
+        /// <summary>原生选项文案缓存：GameMenu 实例是**全局共享**的，改了 Text.Value 是永久改动，
+        /// 所以必须记下原始值，进普通村庄时还原（否则所有村子都显示荣军院措辞）。</summary>
+        private static readonly Dictionary<string, string> NativeOptionTexts = new Dictionary<string, string>();
+
+        /// <summary>原生选项的**原条件委托**缓存（同上，进非荣军院时必须还原）</summary>
+        private static readonly Dictionary<string, GameMenuOption.OnConditionDelegate> NativeOptionConditions =
+            new Dictionary<string, GameMenuOption.OnConditionDelegate>();
+
+        public override void RegisterEvents()
+        {
+            CampaignEvents.OnSessionLaunchedEvent.AddNonSerializedListener(this, OnSessionLaunched);
+            // 菜单初始化完成、界面激活之前触发 —— 在这里改文案，界面一定读得到
+            CampaignEvents.AfterGameMenuInitializedEvent.AddNonSerializedListener(this, OnAfterGameMenuInitialized);
+        }
+
+        public override void SyncData(IDataStore dataStore) { }
+
+        private void OnSessionLaunched(CampaignGameStarter starter)
+        {
+            try
+            {
+                // ① 改造为荣军院（只在「还不是荣军院」时出现）
+                starter.AddGameMenuOption(MenuId, "merit_hall_convert", "改造为荣军院",
+                    MeritHallConvertCondition, MeritHallConvertConsequence);
+
+                // ② 取用荣军院物资（只在「是荣军院」时出现）
+                //    数据源 = **Settlement.ItemRoster**（`Settlement.ItemRoster => Party.ItemRoster`）——
+                //    就是原生村庄「买产品」界面**左侧那份村庄库存**（村民产出的食物/原材料）。
+                //    原生「买产品」走 InventoryScreenHelper.OpenScreenAsTrade(..., isTrading: true) 要花钱；
+                //    这里改走 OpenScreenAsStash(..., isTrading: false) ⇒ **不花钱、直接拿**（同一个界面布局）。
+                //    同时把原生「买产品」在荣军院菜单里隐掉 —— 见 ApplyNativeOptionGating()。
+                starter.AddGameMenuOption(MenuId, "merit_hall_take", "取用荣军院物资",
+                    MeritHallTakeCondition, MeritHallTakeConsequence);
+
+                // ③ 撤销荣军院（只在「是荣军院」时出现；不限归属，用于救回早期误改的村庄）
+                starter.AddGameMenuOption(MenuId, "merit_hall_restore", "撤销荣军院（还原为村庄）",
+                    MeritHallRestoreCondition, MeritHallRestoreConsequence);
+
+                // ④ 搬迁（批2 · 两段式）：
+                //    第一段 = 在荣军院点「搬迁荣军院（另择一地）」记下源；
+                //    第二段 = 走到玩家自己的另一座村庄点「迁入荣军院」完成；中途可随时取消。
+                //    ⚠️ 玩家按家族等级可以有 1~6 座荣军院，"搬哪一座"必须由玩家指定，
+                //       而弹列表选择要自建面板 —— 两段式让"走位"承担选择，零新 UI。
+                starter.AddGameMenuOption(MenuId, "merit_hall_move_begin", "搬迁荣军院（另择一地）",
+                    MeritHallMoveBeginCondition, MeritHallMoveBeginConsequence);
+
+                starter.AddGameMenuOption(MenuId, "merit_hall_move_cancel", "取消荣军院搬迁",
+                    MeritHallMoveCancelCondition, MeritHallMoveCancelConsequence);
+
+                // 本项文本在 ApplyOwnOptionTexts 里按源荣军院名字动态改写（「迁入荣军院（自「XXX」）」）
+                starter.AddGameMenuOption(MenuId, "merit_hall_move_here", "迁入荣军院",
+                    MeritHallMoveHereCondition, MeritHallMoveHereConsequence);
+
+                // ④b 英灵殿（只在「是荣军院」时出现）—— 与酒馆并列的村庄菜单**子菜单**
+                starter.AddGameMenuOption(MenuId, "merit_hall_valhalla_enter", "走进英灵殿",
+                    MeritHallValhallaEnterCondition, MeritHallValhallaEnterConsequence);
+
+                // 英灵殿菜单本体：MenuOverlayType 与村庄菜单保持一致，避免配图错误 / 红色 temp 占位
+                starter.AddGameMenu(ValhallaMenuId, "英灵殿", null, GameMenu.MenuOverlayType.SettlementWithBoth);
+
+                // 【阶段 2】走进英灵殿**场景**：借当前文化对应的主楼（lordshall）场景（ValhallaSceneService）。
+                // ⚠️ 出口同样用原生「离开」键 —— 与酒馆/村庄中心一致。
+                starter.AddGameMenuOption(ValhallaMenuId, "merit_hall_valhalla_scene", "进入英灵殿",
+                    args => true, MeritHallValhallaSceneConsequence);
+
+                // 【阶段 3】安放 / 取出英灵
+                //   安放 = 把侍从当前状态**复制**成快照录入名录（⚠️ 不消耗侍从，原侍从照常留在队里）
+                //   取出 = 用快照**新建**一位英雄与档案（不夺舍、不替换任何现有 NPC）
+                starter.AddGameMenuOption(ValhallaMenuId, "merit_hall_valhalla_deposit", "安放英灵（录入）",
+                    args => true, MeritHallValhallaDepositConsequence);
+
+                starter.AddGameMenuOption(ValhallaMenuId, "merit_hall_valhalla_retrieve", "取出英灵（召唤）",
+                    args => true, MeritHallValhallaRetrieveConsequence);
+
+                starter.AddGameMenuOption(ValhallaMenuId, "merit_hall_valhalla_remove", "遣散英灵（从名录删除）",
+                    args => true, MeritHallValhallaRemoveConsequence);
+
+                starter.AddGameMenuOption(ValhallaMenuId, "merit_hall_valhalla_back", "返回村庄",
+                    args => true, args => { GameMenu.SwitchToMenu(MenuId); });
+
+                // ⑤ 荣军院酒馆（只在「是荣军院」时出现）—— 村庄菜单的**子菜单**，不是独立场景。
+                //    原因见类顶部 TavernMenuId 的注释（村庄 LocationComplex 里只有 village_center）。
+                starter.AddGameMenuOption(MenuId, "merit_hall_tavern_enter", "荣军院酒馆",
+                    MeritHallTavernEnterCondition, MeritHallTavernEnterConsequence);
+
+                // 酒馆菜单本体：MenuOverlayType 与村庄菜单保持一致，避免配图错误 / 红色 temp 占位
+                starter.AddGameMenu(TavernMenuId, "荣军院酒馆", null, GameMenu.MenuOverlayType.SettlementWithBoth);
+
+                // 【第二步】走进酒馆**场景**：借当前文化对应的城镇酒馆场景（MeritHallTavernService）。
+                // ⚠️ 出口用原生「离开」键 —— 村庄中心场景本身也没有 passage，原生村庄就是这么出场景的。
+                starter.AddGameMenuOption(TavernMenuId, "merit_hall_tavern_enter_scene", "走进酒馆",
+                    args => true, MeritHallTavernEnterSceneConsequence);
+
+                // 【第三步】荣军院面板（汇总）：Layer 叠加显示，不切换场景（用全限定名避免额外 using）
+                starter.AddGameMenuOption(TavernMenuId, "merit_hall_panel", "查看荣军院人手",
+                    args => true, args => { MeritMod.UI.TavernPanelManager.Open(); });
+
+                // 「返回村庄」不是"离开定居点"，所以用 SwitchToMenu 切回村庄菜单本身
+                // （⚠️ 千万别用 ExitToLast 去"离开村庄"——那是另一码事，见 LeaveSettlementLikeNative）
+                starter.AddGameMenuOption(TavernMenuId, "merit_hall_tavern_back", "返回村庄",
+                    args => true, args => { GameMenu.SwitchToMenu(MenuId); });
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHallMenuBehavior.OnSessionLaunched异常", ex);
+            }
+        }
+
+        // ==================== 文案改造 ====================
+
+        private void OnAfterGameMenuInitialized(MenuCallbackArgs args)
+        {
+            try
+            {
+                if (args == null) return;
+                var ctx = args.MenuContext;
+                if (ctx == null) return;
+                GameMenu menu = ctx.GameMenu;
+                if (menu == null || menu.StringId != MenuId) return;   // 只关心村庄菜单，其余零开销返回
+
+                Settlement s = Settlement.CurrentSettlement;
+                bool isHall = IsCurrentHall(s);
+
+                ApplyMenuTitle(menu, s, isHall);
+                ApplyOptionTexts(menu, isHall);
+                ApplyNativeOptionGating(menu, isHall);
+                ApplyOwnOptionTexts(menu);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHall 菜单文案改写异常", ex);
+            }
+        }
+
+        /// <summary>改菜单顶部介绍文本。非荣军院时还原成原生占位符（原生 init 已重设 SETTLEMENT_INFO，故自动正确）</summary>
+        private static void ApplyMenuTitle(GameMenu menu, Settlement s, bool isHall)
+        {
+            TextObject title = menu.GetText();
+            if (title == null) return;
+
+            if (!isHall)
+            {
+                if (title.Value != NativeVillageMenuText) title.Value = NativeVillageMenuText;
+                return;
+            }
+
+            title.Value = HallMenuText;
+            try { title.SetTextVariable("MERIT_HALL_NAME", s.Name); } catch { }
+            try { title.SetTextVariable("MERIT_HALL_PROSPERITY", BuildProsperityText(s)); } catch { }
+        }
+
+        /// <summary>繁荣度文案：与原生 SetIntroductionText 同款调用（村庄版本）</summary>
+        private static TextObject BuildProsperityText(Settlement s)
+        {
+            try
+            {
+                string variation = s.SettlementComponent.GetProsperityLevel().ToString();
+                return GameTexts.FindText("str_village_long_prosperity", variation);
+            }
+            catch
+            {
+                return TextObject.GetEmpty();
+            }
+        }
+
+        /// <summary>改选项文案（带原生值缓存，保证进普通村庄时能还原）</summary>
+        private static void ApplyOptionTexts(GameMenu menu, bool isHall)
+        {
+            foreach (GameMenuOption opt in menu.MenuOptions)
+            {
+                if (opt == null || opt.Text == null) continue;
+                string id = opt.IdString;
+                if (id == null || !HallOptionTexts.ContainsKey(id)) continue;
+
+                if (!NativeOptionTexts.ContainsKey(id)) NativeOptionTexts[id] = opt.Text.Value;
+
+                string want = isHall ? HallOptionTexts[id] : NativeOptionTexts[id];
+                if (!string.IsNullOrEmpty(want) && opt.Text.Value != want) opt.Text.Value = want;
+            }
+        }
+
+        // ==================== 选项：改造 / 仓库 / 撤销 ====================
+
+        private static bool IsCurrentHall(Settlement s)
+        {
+            try { return s != null && MeritHallManager.IsMeritHall(s); }
+            catch { return false; }
+        }
+
+        /// <summary>条件：玩家家族的村庄、尚未改造、且未达数量上限 → 可点；已是荣军院则不显示本项</summary>
+        private bool MeritHallConvertCondition(MenuCallbackArgs args)
+        {
+            try
+            {
+                Settlement s = Settlement.CurrentSettlement;
+                if (IsCurrentHall(s)) return false;    // 已经是荣军院：这一项没有意义，直接隐藏
+
+                string reason;
+                bool ok = MeritHallManager.CanConvert(s, out reason);
+
+                args.IsEnabled = ok;
+                if (!ok && !string.IsNullOrEmpty(reason))
+                {
+                    try { args.Tooltip = new TextObject(reason); } catch { }
+                }
+                return true;   // 未改造时始终显示（置灰），让玩家知道此处可改造
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHallConvertCondition异常", ex);
+                return false;
+            }
+        }
+
+        /// <summary>执行改造：先弹窗让玩家自由命名，确认后再改造</summary>
+        private void MeritHallConvertConsequence(MenuCallbackArgs args)
+        {
+            try
+            {
+                Settlement s = Settlement.CurrentSettlement;
+                string reason;
+                if (!MeritHallManager.CanConvert(s, out reason))
+                {
+                    if (!string.IsNullOrEmpty(reason))
+                        InformationManager.DisplayMessage(new InformationMessage(reason));
+                    return;
+                }
+
+                // 弹窗输入名字（参照 MeritPanelVM.cs:435 的既有用法；
+                // 旧版本没有 ShowTextInputPrompt，统一走 ShowTextInquiry + TextInquiryData）
+                var inquiryData = new TextInquiryData(
+                    titleText: "改造为荣军院",
+                    text: "为这座荣军院取个名字：",
+                    isAffirmativeOptionShown: true,
+                    isNegativeOptionShown: true,
+                    affirmativeText: "确认改造",
+                    negativeText: "取消",
+                    affirmativeAction: new Action<string>(OnHallNameConfirmed),
+                    negativeAction: null,
+                    shouldInputBeObfuscated: false,
+                    textCondition: new Func<string, Tuple<bool, string>>(input =>
+                        !string.IsNullOrEmpty(input) && input.Trim().Length <= 20
+                            ? new Tuple<bool, string>(true, "")
+                            : new Tuple<bool, string>(false, "名字不能为空、且不超过20个字符")),
+                    soundEventPath: "",
+                    defaultInputText: "荣军院"
+                );
+                InformationManager.ShowTextInquiry(inquiryData, false, false);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHallConvertConsequence异常", ex);
+            }
+        }
+
+        /// <summary>弹窗确认回调：用玩家输入的名字执行改造</summary>
+        private void OnHallNameConfirmed(string input)
+        {
+            try
+            {
+                MeritHallManager.Convert(Settlement.CurrentSettlement, input);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("OnHallNameConfirmed异常", ex);
+            }
+        }
+
+        /// <summary>荣军院菜单里把原生「买产品」整项隐掉（配合 ApplyNativeOptionGating）</summary>
+        private static bool HallTradeHiddenCondition(MenuCallbackArgs args)
+        {
+            return false;   // condition 返回 false ⇒ 该选项不显示（GameMenuOption.GetConditionsHold 的语义）
+        }
+
+        /// <summary>条件：当前是荣军院 → 显示「取用荣军院物资」</summary>
+        private bool MeritHallTakeCondition(MenuCallbackArgs args)
+        {
+            try
+            {
+                Settlement s = Settlement.CurrentSettlement;
+                if (!IsCurrentHall(s)) return false;
+                if (s.ItemRoster == null) return false;
+
+                args.optionLeaveType = GameMenuOption.LeaveType.Trade;   // 与原生「买产品」同款图标
+                return true;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHallTakeCondition异常", ex);
+                return false;
+            }
+        }
+
+        /// <summary>取用荣军院物资：直接打开**村庄库存**（Settlement.ItemRoster）的存取界面。
+        ///
+        /// 对照原生（PlayerTownVisitCampaignBehavior.cs:1360-1363 的 village/trade 处理器）：
+        ///   原生 = OpenScreenAsTrade(ItemRoster, Village)  → 内部 isTrading: **true**（花钱买）
+        ///   这里 = OpenScreenAsStash(ItemRoster)           → 内部 isTrading: **false**（免费直接拿）
+        /// 两者界面布局一致（左侧都是村庄那份库存），只是收不收钱的区别。
+        /// </summary>
+        private void MeritHallTakeConsequence(MenuCallbackArgs args)
+        {
+            try
+            {
+                Settlement s = Settlement.CurrentSettlement;
+                if (!IsCurrentHall(s) || s.ItemRoster == null) return;
+                InventoryScreenHelper.OpenScreenAsStash(s.ItemRoster);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHallTakeConsequence异常", ex);
+            }
+        }
+
+        /// <summary>
+        /// 隐掉原生「买产品」：把它的 `OnCondition` 换成恒 false。
+        ///
+        /// ⚠️ 为什么改 OnCondition 而**不能**改 OnConsequence：
+        ///   `MenuContext.OnConsequence(opt)` 只查 `GameMenuCallbackManager` 里的 (menuId, optionId)
+        ///   handler 表（原生该选项注册时 consequence 传的就是 null），**根本不读** `opt.OnConsequence`
+        ///   ⇒ 换 consequence 委托无效；
+        ///   而 `GameMenuOption.GetConditionsHold` 是**直接调用** `opt.OnCondition` 并采用它的返回值
+        ///   ⇒ 改 condition 有效。
+        /// 原生委托缓存起来，进非荣军院时还原（GameMenu 实例是共享的）。
+        /// </summary>
+        private static void ApplyNativeOptionGating(GameMenu menu, bool isHall)
+        {
+            const string TradeOptionId = "trade";
+            foreach (GameMenuOption opt in menu.MenuOptions)
+            {
+                if (opt == null || opt.IdString != TradeOptionId) continue;
+
+                if (!NativeOptionConditions.ContainsKey(TradeOptionId))
+                    NativeOptionConditions[TradeOptionId] = opt.OnCondition;
+
+                if (isHall)
+                {
+                    opt.OnCondition = HallTradeHiddenCondition;
+                }
+                else if (NativeOptionConditions[TradeOptionId] != null)
+                {
+                    opt.OnCondition = NativeOptionConditions[TradeOptionId];
+                }
+                return;
+            }
+        }
+
+        /// <summary>条件：当前是荣军院 → 显示并可撤销（不限归属，用于纠错）</summary>
+        private bool MeritHallRestoreCondition(MenuCallbackArgs args)
+        {
+            try
+            {
+                Settlement s = Settlement.CurrentSettlement;
+                string reason;
+                bool ok = MeritHallManager.CanRestore(s, out reason);
+
+                args.IsEnabled = ok;
+                if (!ok && !string.IsNullOrEmpty(reason))
+                {
+                    try { args.Tooltip = new TextObject(reason); } catch { }
+                }
+                return true;   // 是荣军院时始终显示，便于纠错
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHallRestoreCondition异常", ex);
+                return false;
+            }
+        }
+
+        /// <summary>执行撤销</summary>
+        private void MeritHallRestoreConsequence(MenuCallbackArgs args)
+        {
+            try
+            {
+                MeritHallManager.Restore(Settlement.CurrentSettlement);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHallRestoreConsequence异常", ex);
+            }
+        }
+
+        // ==================== 选项：搬迁（批2 · 两段式）====================
+
+        /// <summary>① 搬迁荣军院：当前是荣军院即可发起</summary>
+        private bool MeritHallMoveBeginCondition(MenuCallbackArgs args)
+        {
+            try
+            {
+                Settlement s = Settlement.CurrentSettlement;
+                if (!IsCurrentHall(s)) return false;
+
+                // 已经在搬迁中就不必再发起
+                return MeritHallManager.GetPendingMoveSource() == null;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHallMoveBeginCondition异常", ex);
+                return false;
+            }
+        }
+
+        private void MeritHallMoveBeginConsequence(MenuCallbackArgs args)
+        {
+            try
+            {
+                MeritHallManager.BeginMove(Settlement.CurrentSettlement);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHallMoveBeginConsequence异常", ex);
+            }
+            RefreshCurrentMenu();
+        }
+
+        /// <summary>② 取消搬迁：只要在搬迁中，任何村庄菜单里都能看到</summary>
+        private bool MeritHallMoveCancelCondition(MenuCallbackArgs args)
+        {
+            try { return MeritHallManager.GetPendingMoveSource() != null; }
+            catch { return false; }
+        }
+
+        private void MeritHallMoveCancelConsequence(MenuCallbackArgs args)
+        {
+            try
+            {
+                MeritHallManager.CancelMove();
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHallMoveCancelConsequence异常", ex);
+            }
+            RefreshCurrentMenu();
+        }
+
+        /// <summary>③ 迁入荣军院：在搬迁中 + 当前是玩家自己的村庄 + 不是源、也不是荣军院</summary>
+        private bool MeritHallMoveHereCondition(MenuCallbackArgs args)
+        {
+            try
+            {
+                Settlement s = Settlement.CurrentSettlement;
+                if (s == null) return false;
+
+                Settlement src = MeritHallManager.GetPendingMoveSource();
+                if (src == null) return false;
+                if (src == s) return false;          // 源自己那里不显示（那里显示的是「取消」）
+                if (IsCurrentHall(s)) return false;  // 已经是荣军院的目标不显示
+                if (!s.IsVillage) return false;
+                if (s.OwnerClan != Clan.PlayerClan) return false;
+
+                return true;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHallMoveHereCondition异常", ex);
+                return false;
+            }
+        }
+
+        private void MeritHallMoveHereConsequence(MenuCallbackArgs args)
+        {
+            try
+            {
+                Settlement src = MeritHallManager.GetPendingMoveSource();
+                Settlement to = Settlement.CurrentSettlement;
+
+                string reason;
+                if (!MeritHallManager.MoveHall(src, to, out reason))
+                {
+                    if (!string.IsNullOrEmpty(reason))
+                        InformationManager.DisplayMessage(new InformationMessage(reason));
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHallMoveHereConsequence异常", ex);
+            }
+            RefreshCurrentMenu();
+        }
+
+        /// <summary>
+        /// 我们自己那几个选项的**动态文本**：把「迁入荣军院」显示成「迁入荣军院（自「XXX」）」，
+        /// 让玩家一眼看出搬的是哪一座。选项的 TextObject 是共享实例，所以每次都按当前状态重写。
+        /// </summary>
+        private static void ApplyOwnOptionTexts(GameMenu menu)
+        {
+            const string MoveHereOptionId = "merit_hall_move_here";
+            string want = "迁入荣军院";
+
+            try
+            {
+                Settlement src = MeritHallManager.GetPendingMoveSource();
+                if (src != null)
+                {
+                    MeritHallRecord rec = MeritHallManager.FindHall(src);
+                    string srcName = rec != null && !string.IsNullOrEmpty(rec.DisplayName)
+                        ? rec.DisplayName
+                        : src.Name.ToString();
+                    want = string.Format("迁入荣军院（自「{0}」）", srcName);
+                }
+            }
+            catch { }
+
+            foreach (GameMenuOption opt in menu.MenuOptions)
+            {
+                if (opt == null || opt.Text == null || opt.IdString != MoveHereOptionId) continue;
+                if (opt.Text.Value != want) opt.Text.Value = want;
+                return;
+            }
+        }
+
+        // ==================== 选项：荣军院酒馆 ====================
+
+        /// <summary>条件：当前是荣军院 → 显示「荣军院酒馆」</summary>
+        private bool MeritHallTavernEnterCondition(MenuCallbackArgs args)
+        {
+            try
+            {
+                return IsCurrentHall(Settlement.CurrentSettlement);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHallTavernEnterCondition异常", ex);
+                return false;
+            }
+        }
+
+        /// <summary>进入酒馆子菜单（人还在据点里，只是换菜单；不是"离开定居点"）</summary>
+        private void MeritHallTavernEnterConsequence(MenuCallbackArgs args)
+        {
+            try
+            {
+                GameMenu.SwitchToMenu(TavernMenuId);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHallTavernEnterConsequence异常", ex);
+            }
+        }
+
+        /// <summary>【第二步】真正走进酒馆**场景**（借当前文化对应的城镇酒馆场景）。
+        /// 场景名与 Location 的构造都在 MeritHallTavernService 里，见那里的详细注释。</summary>
+        private void MeritHallTavernEnterSceneConsequence(MenuCallbackArgs args)
+        {
+            try
+            {
+                string reason;
+                if (!MeritHallTavernService.OpenHallTavern(Settlement.CurrentSettlement, out reason))
+                {
+                    if (!string.IsNullOrEmpty(reason))
+                        InformationManager.DisplayMessage(new InformationMessage(reason));
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHallTavernEnterSceneConsequence异常", ex);
+            }
+        }
+
+        // ==================== 选项：英灵殿 ====================
+
+        /// <summary>条件：当前是荣军院 → 显示「走进英灵殿」</summary>
+        private bool MeritHallValhallaEnterCondition(MenuCallbackArgs args)
+        {
+            try
+            {
+                return IsCurrentHall(Settlement.CurrentSettlement);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHallValhallaEnterCondition异常", ex);
+                return false;
+            }
+        }
+
+        /// <summary>进入英灵殿子菜单（人还在据点里，只是换菜单）</summary>
+        private void MeritHallValhallaEnterConsequence(MenuCallbackArgs args)
+        {
+            try
+            {
+                GameMenu.SwitchToMenu(ValhallaMenuId);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHallValhallaEnterConsequence异常", ex);
+            }
+        }
+
+        /// <summary>【阶段 2】真正走进英灵殿**场景**（借当前文化的主楼场景）。
+        /// 场景名与 Location 构造都在 ValhallaSceneService 里，见那里的详细注释。</summary>
+        private void MeritHallValhallaSceneConsequence(MenuCallbackArgs args)
+        {
+            try
+            {
+                string reason;
+                if (!ValhallaSceneService.OpenValhalla(Settlement.CurrentSettlement, out reason))
+                {
+                    if (!string.IsNullOrEmpty(reason))
+                        InformationManager.DisplayMessage(new InformationMessage(reason));
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHallValhallaSceneConsequence异常", ex);
+            }
+        }
+
+        // ==================== 阶段 3：安放 / 取出英灵 ====================
+
+        /// <summary>安放英灵：列出队里的侍从 → 捕获快照 → 录入名录（**不消耗侍从**）</summary>
+        private void MeritHallValhallaDepositConsequence(MenuCallbackArgs args)
+        {
+            try
+            {
+                var elements = new List<InquiryElement>();
+                foreach (var info in SquireManager.Squires)
+                {
+                    if (info == null || string.IsNullOrEmpty(info.HeroStringId)) continue;
+
+                    Hero hero = MeritDataManager.FindBoundHero(info.HeroStringId);
+                    if (hero == null || !hero.IsAlive) continue;
+
+                    string label = string.Format("{0}（等级 {1}）", hero.Name, hero.Level);
+                    elements.Add(new InquiryElement(info.HeroStringId, label, null));
+                }
+
+                if (elements.Count == 0)
+                {
+                    InformationManager.DisplayMessage(new InformationMessage("队伍里没有可以安放的侍从"));
+                    return;
+                }
+
+                var data = new MultiSelectionInquiryData(
+                    titleText: "安放英灵",
+                    descriptionText: "选择要录入英灵殿的侍从。\n录入只是把他的当前状态复制成一份英灵快照，不会消耗侍从，他仍会留在你的队伍里。",
+                    inquiryElements: elements,
+                    isExitShown: true,
+                    minSelectableOptionCount: 1,
+                    maxSelectableOptionCount: 1,
+                    affirmativeText: "安放",
+                    negativeText: "取消",
+                    affirmativeAction: new Action<List<InquiryElement>>(chosen =>
+                    {
+                        if (chosen != null && chosen.Count > 0 && chosen[0].Identifier is string heroId)
+                            DepositSquireToValhalla(heroId);
+                    }),
+                    negativeAction: null,
+                    soundEventPath: "",
+                    isSeachAvailable: false);
+                MBInformationManager.ShowMultiSelectionInquiry(data, false);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHallValhallaDepositConsequence异常", ex);
+            }
+        }
+
+        /// <summary>把指定侍从捕获成英灵快照并录入名录</summary>
+        private void DepositSquireToValhalla(string heroStringId)
+        {
+            try
+            {
+                Hero hero = MeritDataManager.FindBoundHero(heroStringId);
+                if (hero == null)
+                {
+                    InformationManager.DisplayMessage(new InformationMessage("安放失败：找不到该侍从"));
+                    return;
+                }
+
+                // 找到他的士兵档案（名字三段与功勋留档从这里取）
+                VeteranRecord record = null;
+                var info = SquireManager.Squires.Find(s => s.HeroStringId == heroStringId);
+                if (info != null && !string.IsNullOrEmpty(info.SourceVeteranId))
+                {
+                    record = MeritDataManager.Veterans.Find(v => v.InstanceId == info.SourceVeteranId);
+                }
+
+                ValhallaHero snap = ValhallaSnapshotService.Capture(
+                    hero, record, (int)SquireManager.PromoteIdentity.Squire);
+                if (snap == null)
+                {
+                    InformationManager.DisplayMessage(new InformationMessage("安放失败：捕获快照出错（详见运行日志）"));
+                    return;
+                }
+
+                // 【同源检测】名录里已有同一个侍从的旧快照 → 让玩家选 覆盖 / 另存 / 取消
+                // （覆盖正是"让英灵随侍从成长一起变强"的途径）
+                ValhallaHero existing = ValhallaManager.Heroes.Find(h =>
+                    h != null && !string.IsNullOrEmpty(h.SourceHeroStringId)
+                    && h.SourceHeroStringId == hero.StringId);
+
+                if (existing != null)
+                {
+                    ShowSameSourceDialog(existing, snap);
+                    return;
+                }
+
+                if (ValhallaManager.Add(snap))
+                {
+                    InformationManager.DisplayMessage(new InformationMessage(string.Format(
+                        "已安放英灵：{0}（名录共 {1} 位）", snap.DisplayName, ValhallaManager.Heroes.Count)));
+                }
+                else
+                {
+                    InformationManager.DisplayMessage(new InformationMessage("安放失败：该英灵已在名录中"));
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("DepositSquireToValhalla异常", ex);
+            }
+        }
+
+        /// <summary>同源英灵弹窗：覆盖 / 另存 / 取消</summary>
+        private void ShowSameSourceDialog(ValhallaHero existing, ValhallaHero fresh)
+        {
+            try
+            {
+                var elements = new List<InquiryElement>
+                {
+                    new InquiryElement("overwrite", "覆盖 —— 用当前状态更新这份英灵（他会随侍从成长一起变强）", null),
+                    new InquiryElement("saveas", "另存 —— 保留旧的那份，再存一份现在的他", null),
+                    new InquiryElement("cancel", "取消 —— 什么都不做", null),
+                };
+
+                var data = new MultiSelectionInquiryData(
+                    titleText: "发现同源英灵",
+                    descriptionText: string.Format(
+                        "名录里已经有「{0}」的英灵了（安放于第 {1} 天，等级 {2}）。\n这次要如何处理这份新快照？",
+                        existing.DisplayName, existing.SavedDay, existing.Level),
+                    inquiryElements: elements,
+                    isExitShown: true,
+                    minSelectableOptionCount: 1,
+                    maxSelectableOptionCount: 1,
+                    affirmativeText: "确定",
+                    negativeText: "取消",
+                    affirmativeAction: new Action<List<InquiryElement>>(chosen =>
+                    {
+                        if (chosen == null || chosen.Count == 0) return;
+                        string id = chosen[0].Identifier as string;
+
+                        if (id == "overwrite")
+                        {
+                            // 沿用同一个 SnapshotId（保持名录里的位置），内容换成新的
+                            fresh.SnapshotId = existing.SnapshotId;
+                            ValhallaManager.Remove(existing.SnapshotId);
+                            ValhallaManager.Add(fresh);
+                            InformationManager.DisplayMessage(new InformationMessage(string.Format(
+                                "英灵已更新：{0}（等级 {1}）", fresh.DisplayName, fresh.Level)));
+                        }
+                        else if (id == "saveas")
+                        {
+                            if (ValhallaManager.Add(fresh))
+                            {
+                                InformationManager.DisplayMessage(new InformationMessage(string.Format(
+                                    "已另存英灵：{0}（名录共 {1} 位）", fresh.DisplayName, ValhallaManager.Heroes.Count)));
+                            }
+                        }
+                        // cancel：什么都不做
+                    }),
+                    negativeAction: null,
+                    soundEventPath: "",
+                    isSeachAvailable: false);
+                MBInformationManager.ShowMultiSelectionInquiry(data, false);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("ShowSameSourceDialog异常", ex);
+            }
+        }
+
+        /// <summary>取出英灵：列出名录 → 选一个 → 新建英雄与档案（不夺舍）</summary>
+        private void MeritHallValhallaRetrieveConsequence(MenuCallbackArgs args)
+        {
+            try
+            {
+                if (ValhallaManager.IsEmpty)
+                {
+                    InformationManager.DisplayMessage(new InformationMessage("英灵殿里还没有英灵，先安放一位吧"));
+                    return;
+                }
+
+                var elements = new List<InquiryElement>();
+                foreach (ValhallaHero h in ValhallaManager.Heroes)
+                {
+                    if (h == null) continue;
+                    string label = string.Format("{0}（等级 {1}｜战功留档 {2}）",
+                        h.DisplayName, h.Level, h.TotalKills);
+                    elements.Add(new InquiryElement(h.SnapshotId, label, null));
+                }
+
+                var data = new MultiSelectionInquiryData(
+                    titleText: "取出英灵",
+                    descriptionText: "选择要召唤回世的英灵。\n召唤会新建一位英雄与一份档案（不会占用或替换任何现有角色）。",
+                    inquiryElements: elements,
+                    isExitShown: true,
+                    minSelectableOptionCount: 1,
+                    maxSelectableOptionCount: 1,
+                    affirmativeText: "召唤",
+                    negativeText: "取消",
+                    affirmativeAction: new Action<List<InquiryElement>>(chosen =>
+                    {
+                        if (chosen != null && chosen.Count > 0 && chosen[0].Identifier is string id)
+                            RetrieveValhallaById(id);
+                    }),
+                    negativeAction: null,
+                    soundEventPath: "",
+                    isSeachAvailable: false);
+                MBInformationManager.ShowMultiSelectionInquiry(data, false);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHallValhallaRetrieveConsequence异常", ex);
+            }
+        }
+
+        /// <summary>按快照 id 取出英灵（新建英雄 + 新档案）</summary>
+        private void RetrieveValhallaById(string snapshotId)
+        {
+            try
+            {
+                ValhallaHero snap = ValhallaManager.Get(snapshotId);
+                if (snap == null)
+                {
+                    InformationManager.DisplayMessage(new InformationMessage("召唤失败：名录里找不到该英灵"));
+                    return;
+                }
+
+                VeteranRecord newRecord;
+                Hero hero = ValhallaSnapshotService.Restore(snap, out newRecord);
+                if (hero == null)
+                {
+                    InformationManager.DisplayMessage(new InformationMessage("召唤失败：建立英雄出错（详见运行日志）"));
+                    return;
+                }
+
+                InformationManager.DisplayMessage(new InformationMessage(string.Format(
+                    "英灵已归来：{0}", hero.Name)));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("RetrieveValhallaById异常", ex);
+            }
+        }
+
+        /// <summary>遣散英灵：把名录里的这份快照删掉（**只删名录条目，不波及任何在世角色**）</summary>
+        private void MeritHallValhallaRemoveConsequence(MenuCallbackArgs args)
+        {
+            try
+            {
+                if (ValhallaManager.IsEmpty)
+                {
+                    InformationManager.DisplayMessage(new InformationMessage("英灵殿里还没有英灵"));
+                    return;
+                }
+
+                var elements = new List<InquiryElement>();
+                foreach (ValhallaHero h in ValhallaManager.Heroes)
+                {
+                    if (h == null) continue;
+                    string label = string.Format("{0}（等级 {1}｜战功留档 {2}）",
+                        h.DisplayName, h.Level, h.TotalKills);
+                    elements.Add(new InquiryElement(h.SnapshotId, label, null));
+                }
+
+                var data = new MultiSelectionInquiryData(
+                    titleText: "遣散英灵",
+                    descriptionText: "选择要从名录中删掉的英灵。\n删除只影响名录里的这份快照，不会波及任何在世角色。",
+                    inquiryElements: elements,
+                    isExitShown: true,
+                    minSelectableOptionCount: 1,
+                    maxSelectableOptionCount: 1,
+                    affirmativeText: "删除",
+                    negativeText: "取消",
+                    affirmativeAction: new Action<List<InquiryElement>>(chosen =>
+                    {
+                        if (chosen != null && chosen.Count > 0 && chosen[0].Identifier is string id)
+                        {
+                            if (ValhallaManager.Remove(id))
+                            {
+                                InformationManager.DisplayMessage(new InformationMessage(string.Format(
+                                    "已遣散一位英灵（名录余 {0} 位）", ValhallaManager.Heroes.Count)));
+                            }
+                        }
+                    }),
+                    negativeAction: null,
+                    soundEventPath: "",
+                    isSeachAvailable: false);
+                MBInformationManager.ShowMultiSelectionInquiry(data, false);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHallValhallaRemoveConsequence异常", ex);
+            }
+        }
+
+        /// <summary>刷新当前菜单（重跑 init 链 ⇒ 选项可见性与文案一起重算）</summary>
+        private static void RefreshCurrentMenu()
+        {
+            try
+            {
+                if (Campaign.Current == null) return;
+                var ctx = Campaign.Current.CurrentMenuContext;
+                if (ctx != null) ctx.Refresh();
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("RefreshCurrentMenu异常", ex);
+            }
+        }
+
+        // ==================== 原生「离开定居点」样板 ====================
+
+        /// <summary>
+        /// 离开定居点 —— 逐条照抄原生
+        /// PlayerTownVisitCampaignBehavior.game_menu_settlement_leave_on_consequence
+        /// （反编译源码 v1.4 第 1054-1068 行 / v1.3 同签名同语义）。
+        ///
+        /// ⚠️ 教训（2026-09-13 实测踩过）：**绝不能**用 GameMenu.ExitToLast() 离开据点。
+        ///    那只切换菜单，玩家部队仍停在据点内、PlayerEncounter 也没结束 → 表现就是
+        ///    "人在村里出不来"。真正的离开必须：挪到城门口 → LeaveSettlement() → Finish()。
+        ///
+        /// 现行方案 B 已改走原生村庄菜单，本方法当前**未被调用**，保留作为以后自建菜单的样板。
+        /// 原生末尾还有 Campaign.Current.SaveHandler.SignalAutoSave()，此处不调用，
+        /// 以免在玩家没预期的时机触发自动存档。
+        /// </summary>
+        private static void LeaveSettlementLikeNative()
+        {
+            MobileParty main = MobileParty.MainParty;
+            if (main == null) return;
+
+            Settlement current = main.CurrentSettlement;
+            if (current != null) main.Position = current.GatePosition;
+
+            if (main.Army != null)
+            {
+                foreach (MobileParty attached in main.AttachedParties)
+                {
+                    if (attached != null) attached.Position = main.Position;
+                }
+            }
+
+            PlayerEncounter.LeaveSettlement();
+            PlayerEncounter.Finish();
+            main.SetMoveModeHold();
+        }
+    }
+}

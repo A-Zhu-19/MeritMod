@@ -1,0 +1,172 @@
+﻿using System.Collections.Generic;
+using HarmonyLib;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.MapEvents;
+using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.Core;
+using TaleWorlds.Library;
+
+namespace MeritMod.Core
+{
+    /// <summary>
+    /// 补丁BattleSimulation.SimulateBattle
+    /// 在坐镇指挥/自动战斗开始时注入MeritBattleObserver，结束时统计侍从击杀数
+    /// 参考ProwessMod BattleSimulationPatch
+    /// 安全设计：用字典按BattleSimulation实例保存状态，避免递归/嵌套调用覆盖
+    /// </summary>
+    [HarmonyPatch(typeof(BattleSimulation), "SimulateBattle")]
+    internal static class BattleSimulationPatch
+    {
+        // 按BattleSimulation实例保存原observer和我们的装饰器
+        private static readonly Dictionary<BattleSimulation, IBattleObserver> _originalObservers
+            = new Dictionary<BattleSimulation, IBattleObserver>();
+        private static readonly Dictionary<BattleSimulation, MeritBattleObserver> _meritObservers
+            = new Dictionary<BattleSimulation, MeritBattleObserver>();
+
+        static void Prefix(BattleSimulation __instance)
+        {
+            try
+            {
+                // 保存当前实例的原observer
+                IBattleObserver original = __instance.BattleObserver;
+                _originalObservers[__instance] = original;
+
+                // 创建装饰器包装原observer，注入到当前实例
+                MeritBattleObserver meritObserver = new MeritBattleObserver(original);
+                _meritObservers[__instance] = meritObserver;
+                __instance.BattleObserver = meritObserver;
+
+                MeritDebug.Log("坐镇模拟", "BattleSimulation.Prefix: 已注入MeritBattleObserver");
+            }
+            catch (System.Exception ex)
+            {
+                MeritModSubModule.LogError("BattleSimulationPatch.Prefix异常", ex);
+            }
+        }
+
+        static void Postfix(BattleSimulation __instance)
+        {
+            try
+            {
+                Dictionary<string, int> heroKills = null;
+
+                // 从字典取出当前实例对应的装饰器，获取击杀数据
+                if (_meritObservers.TryGetValue(__instance, out MeritBattleObserver meritObserver))
+                {
+                    heroKills = meritObserver.GetSessionHeroKills();
+                    meritObserver.ClearSession();
+                    _meritObservers.Remove(__instance);
+                }
+
+                // 恢复当前实例的原observer
+                if (_originalObservers.TryGetValue(__instance, out IBattleObserver original))
+                {
+                    __instance.BattleObserver = original;
+                    _originalObservers.Remove(__instance);
+                }
+
+                // 坐镇战斗完整结算：遍历所有非玩家MapEvent，找到包含家族部队的战斗并结算
+                SettleSettlementClanPartyBattles();
+
+                // 将侍从击杀写入CurrentBattle（供ProcessBattleEnd统一处理）
+                if (heroKills != null && heroKills.Count > 0)
+                {
+                    // 确保CurrentBattle存在
+                    if (MeritDataManager.CurrentBattle == null)
+                    {
+                        MapEvent playerMapEvent = FindPlayerMapEvent();
+                        if (playerMapEvent != null)
+                        {
+                            MeritDataManager.BeginBattle(playerMapEvent);
+                            MeritDebug.Log("坐镇模拟", "Postfix: 战场数据已从MapEvent初始化");
+                        }
+                    }
+
+                    if (MeritDataManager.CurrentBattle != null)
+                    {
+                        int total = 0;
+                        foreach (var kv in heroKills)
+                        {
+                            if (kv.Value > 0)
+                            {
+                                MeritDataManager.CurrentBattle.AddHeroKill(kv.Key, kv.Value);
+                                total += kv.Value;
+                                MeritDebug.Log("坐镇侍从击杀", string.Format("  {0}: {1}人", kv.Key, kv.Value));
+                            }
+                        }
+                        MeritDebug.Log("坐镇模拟", string.Format("Postfix: 共{0}个侍从，总击杀{1}人", heroKills.Count, total));
+                    }
+                    else
+                    {
+                        MeritDebug.Log("坐镇模拟", "Postfix: CurrentBattle为null，无法写入侍从击杀");
+                    }
+                }
+            }
+            catch (System.Exception ex)
+            {
+                MeritModSubModule.LogError("BattleSimulationPatch.Postfix异常", ex);
+            }
+        }
+
+        /// <summary>
+        /// 坐镇战斗完整结算：遍历所有进行中的非玩家MapEvent，找到包含玩家家族部队的战斗并调用ProcessAllClanPartyBattles。
+        /// ProcessAllClanPartyBattles内部会逐支部队结算击杀/伤亡，并通过ProcessLeaderBattleStats给带队侍从加领兵记录。
+        /// </summary>
+        private static void SettleSettlementClanPartyBattles()
+        {
+            try
+            {
+                var mapEvents = Campaign.Current?.MapEventManager?.MapEvents;
+                if (mapEvents == null) return;
+
+                foreach (MapEvent mapEvent in mapEvents)
+                {
+                    if (mapEvent == null || mapEvent.IsPlayerMapEvent) continue;
+                    // 检查该MapEvent是否包含玩家家族的部队（同伴/侍从带队）
+                    bool hasClanParty = false;
+                    var sides = new[] { mapEvent.AttackerSide, mapEvent.DefenderSide };
+                    foreach (var side in sides)
+                    {
+                        if (side?.Parties == null) continue;
+                        foreach (var mep in side.Parties)
+                        {
+                            MobileParty mp = mep?.Party?.MobileParty;
+                            if (mp != null && MeritDataManager.IsPlayerClanLedParty(mp))
+                            {
+                                hasClanParty = true;
+                                break;
+                            }
+                        }
+                        if (hasClanParty) break;
+                    }
+                    if (!hasClanParty) continue;
+
+                    MeritDebug.Log("坐镇模拟", string.Format("发现家族部队坐镇战斗: attacker={0}, defender={1}",
+                        mapEvent.AttackerSide?.LeaderParty?.Name?.ToString() ?? "?",
+                        mapEvent.DefenderSide?.LeaderParty?.Name?.ToString() ?? "?"));
+                    MeritDataManager.ProcessAllClanPartyBattles(mapEvent, false);
+                }
+            }
+            catch (System.Exception ex)
+            {
+                MeritModSubModule.LogError("SettleSettlementClanPartyBattles异常", ex);
+            }
+        }
+
+        /// <summary>
+        /// 从MapEventManager查找玩家参与的MapEvent
+        /// </summary>
+        private static MapEvent FindPlayerMapEvent()
+        {
+            var mapEvents = Campaign.Current?.MapEventManager?.MapEvents;
+            if (mapEvents == null) return null;
+
+            foreach (MapEvent mapEvent in mapEvents)
+            {
+                if (mapEvent.IsPlayerMapEvent && !mapEvent.IsFinalized)
+                    return mapEvent;
+            }
+            return null;
+        }
+    }
+}

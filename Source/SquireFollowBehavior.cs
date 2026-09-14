@@ -1,0 +1,430 @@
+using System;
+using System.Collections.Generic;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Encounters;
+using TaleWorlds.CampaignSystem.Actions;
+using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.CampaignSystem.Settlements;
+
+namespace MeritMod.Core
+{
+    /// <summary>
+    /// 侍从部队行为驱动：读档恢复、每小时兜底重下指令、Raid队列推进、任务完成贴近玩家后主动汇报、部队被歼灭时清理。
+    /// 具体“该怎么动/编队/去哪个定居点/避战”全部收敛在 SquirePartyBrain；本类只做事件挂载与生命周期。
+    /// </summary>
+    public class SquireFollowBehavior : CampaignBehaviorBase
+    {
+        private CampaignTime _lastReportCheck;
+        private CampaignTime _lastMaulCheck;
+        private static bool _promotionThanksUrgent;
+        /// <summary>主动解散瞬时标记：ApplyForDisbanding 先触发 OnPartyDisbanded 再以 destroyer=null 触发销毁，
+        /// 用它在同一同步调用栈内区分“真解散(不重建)”与“突围逃亡(销毁也传null,要重建)”，消费即移除。</summary>
+        private static readonly HashSet<string> _disbandedLeaderIds = new HashSet<string>();
+
+        public override void RegisterEvents()
+        {
+            CampaignEvents.OnSessionLaunchedEvent.AddNonSerializedListener(this, OnSessionLaunched);
+            CampaignEvents.HourlyTickEvent.AddNonSerializedListener(this, RefreshAll);
+            CampaignEvents.TickEvent.AddNonSerializedListener(this, OnTick);
+            CampaignEvents.MobilePartyDestroyed.AddNonSerializedListener(this, OnMobilePartyDestroyed);
+            // 玩家主动解散（独有事件；突围逃亡不触发）——登记后不重建
+            CampaignEvents.OnPartyDisbandedEvent.AddNonSerializedListener(this, OnPartyDisbanded);
+            // 英雄变逃亡：战后当场突围(自由身)立即重建；获释中途转Fugitive不在此建(等释放事件栈末)
+            CampaignEvents.CharacterBecameFugitiveEvent.AddNonSerializedListener(this, OnCharacterBecameFugitive);
+            // 侍从被俘释放的瞬间立即重建（抢在原生把逃亡领主塞进定居点/重组部队之前）
+            CampaignEvents.HeroPrisonerReleased.AddNonSerializedListener(this, OnHeroPrisonerReleased);
+            // 部队创建：侍从独立带队部队诞生时按等阶自动配船（战帆航海，未装DLC内部自动跳过）
+            CampaignEvents.MobilePartyCreated.AddNonSerializedListener(this, OnMobilePartyCreated);
+            // 原生建队/总督候选排除侍从：原为 Harmony 补丁，改用官方事件（语义完全等价，见 Hero.cs:1855/1982）
+            CampaignEvents.CanHeroLeadPartyEvent.AddNonSerializedListener(this, OnCanHeroLeadParty);
+            CampaignEvents.CanBeGovernorOrHavePartyRoleEvent.AddNonSerializedListener(this, OnCanBeGovernorOrHavePartyRole);
+        }
+
+        public override void SyncData(IDataStore dataStore) { }
+
+        /// <summary>部队创建回调：仅对侍从独立部队自动配船，内部做幂等与DLC守卫</summary>
+        private void OnMobilePartyCreated(MobileParty party)
+        {
+            try { SquireNavalHelper.EnsureShipsForParty(party); }
+            catch (Exception ex) { MeritModSubModule.LogError("OnMobilePartyCreated配船异常", ex); }
+        }
+
+        /// <summary>
+        /// 原生"能否带队"判定回调：未自己带队的侍从不出现在原生建队候选里。
+        /// 原为 Harmony Postfix 补丁 Hero.CanLeadParty；改用官方事件后语义完全等价
+        /// —— 原生方法体就是 result=true 后派发本事件（Hero.cs:1855）。
+        /// </summary>
+        private void OnCanHeroLeadParty(Hero hero, ref bool result)
+        {
+            try
+            {
+                if (result && hero != null && SquireManager.IsSquire(hero)
+                    && !(hero.PartyBelongedTo != null && hero.PartyBelongedTo.LeaderHero == hero))
+                    result = false;
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("OnCanHeroLeadParty异常", ex); }
+        }
+
+        /// <summary>
+        /// 原生"能否任总督/部队职务"判定回调：同上。
+        /// 原为 Harmony Postfix 补丁 Hero.CanBeGovernorOrHavePartyRole（Hero.cs:1982）。
+        /// </summary>
+        private void OnCanBeGovernorOrHavePartyRole(Hero hero, ref bool result)
+        {
+            try
+            {
+                if (result && hero != null && SquireManager.IsSquire(hero)
+                    && !(hero.PartyBelongedTo != null && hero.PartyBelongedTo.LeaderHero == hero))
+                    result = false;
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("OnCanBeGovernorOrHavePartyRole异常", ex); }
+        }
+
+        private void OnSessionLaunched(CampaignGameStarter starter) { RefreshAll(); _lastReportCheck = CampaignTime.Now; }
+
+        /// <summary>高频tick：仅做“任务完成回身边后主动汇报”的轻量距离检测（约每0.5游戏小时一次）</summary>
+        private void OnTick(float dt)
+        {
+            try
+            {
+                // 晋升感谢紧急通道：不等待0.5h节流，晋升后立即尝试开对话
+                if (_promotionThanksUrgent)
+                {
+                    _promotionThanksUrgent = false;
+                    CheckPromotionThanks();
+                }
+                // 战损整方撤退：坐镇战斗逐回合推进，用独立短节流(0.05h≈3分钟)高频检测
+                if (CampaignTime.Now >= _lastMaulCheck + CampaignTime.Hours(0.05f))
+                {
+                    _lastMaulCheck = CampaignTime.Now;
+                    SquirePartyBrain.ForceSideRetreatIfMauled();
+                }
+                if (CampaignTime.Now < _lastReportCheck + CampaignTime.Hours(0.5f)) return;
+                _lastReportCheck = CampaignTime.Now;
+                CheckRebuilds();
+                CheckRaidReports();
+                CheckLossReports();
+                CheckAssassinateReports();
+                CheckPromotionThanks();
+                MaintainRaidParties();
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("SquireFollowBehavior.OnTick异常", ex); }
+        }
+
+        /// <summary>每小时/读档：对所有独立带队的侍从按其模式重新下发指令；Raid额外推进队列</summary>
+        public static void RefreshAll()
+        {
+            try
+            {
+                if (MobileParty.MainParty == null) return;
+                foreach (SquireInfo info in SquireManager.Squires)
+                {
+                    if (info == null) continue;
+                    // 荣军院驻留者：他本来就是"没有带队"的形态（人在荣军院里当私人头人）。
+                    // ⚠️ 必须在这里跳过，否则会被下面的俘虏自愈分支当成"需要重建部队"而拉回去。
+                    if (MeritHallStationService.IsStationed(info)) continue;
+                    MobileParty mp = GetIndependentParty(info);
+                    if (mp == null)
+                    {
+                        // 没有独立部队：可能是「卡在 Prisoner 状态但已无俘虏归属」——
+                        // 这种状态下原生释放检查会永久跳过它（PrisonerReleaseCampaignBehavior.cs:203），
+                        // 必须主动自检拉回来，否则侍从会永久消失（找不到人、无法召回）。
+                        SquirePartyBrain.CheckStuckPrisonerSquire(info);
+                        continue;
+                    }
+                    SquireNavalHelper.EnsureShipsForParty(mp); // 每小时兜底：扩员后运力不足自动补船（未装战帆内部跳过）
+                    if (info.PartyMode == SquirePartyMode.Raid)
+                        SquirePartyBrain.RaidHourlyTick(mp, info);
+                    else if (!SquirePartyBrain.TryAutoRecruit(mp, info))
+                        // Patrol/Harass/Idle 的实际移动由 GetBehaviors 每帧决策，这里仅每小时兜底重下一次模式指令
+                        SquirePartyBrain.ApplyModeOrder(mp, info.PartyMode, info);
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquireFollowBehavior.RefreshAll异常", ex);
+            }
+        }
+
+
+        /// <summary>高频维护Raid模式：每0.5h重发劫掠指令，防止原生AI覆盖导致中断回头</summary>
+        private void MaintainRaidParties()
+        {
+            try
+            {
+                foreach (SquireInfo info in SquireManager.Squires)
+                {
+                    if (info == null || info.PartyMode != SquirePartyMode.Raid) continue;
+                    MobileParty mp = GetIndependentParty(info);
+                    if (mp == null || !mp.IsActive) continue;
+                    if (mp.MapEvent != null) continue; // 战斗中不干扰
+                    // 正在劫掠中不重发（避免打断劫掠进度）
+                    if (mp.ShortTermBehavior == AiBehavior.RaidSettlement) continue;
+                    SquirePartyBrain.RaidHourlyTick(mp, info);
+                }
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("MaintainRaidParties异常", ex); }
+        }
+        /// <summary>Raid完成、处于返回跟随且标记NeedRaidReport的部队，进入玩家相遇半径后主动开对话汇报</summary>
+        private void CheckRaidReports()
+        {
+            try
+            {
+                MobileParty main = MobileParty.MainParty;
+                if (main == null) return;
+                float joinR = Campaign.Current.Models.EncounterModel.GetEncounterJoiningRadius;
+                float rSq = joinR * joinR;
+                foreach (SquireInfo info in SquireManager.Squires)
+                {
+                    if (info == null || !info.NeedRaidReport) continue;
+                    MobileParty mp = GetIndependentParty(info);
+                    if (mp == null) continue;
+                    if (mp.Position.DistanceSquared(main.Position) <= rSq
+                        && SquireReportOpener.TryOpenConversation(mp))
+                    {
+                        // 对话成功开启时立即清除标志，不依赖对话线consequence（主动开对话时序下consequence可能未执行）
+                        info.NeedRaidReport = false;
+                    }
+                }
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("CheckRaidReports异常", ex); }
+        }
+
+        /// <summary>玩家主动解散独有事件：登记瞬时标记，供紧随其后(同调用栈)的 OnMobilePartyDestroyed 判定为真解散、不重建</summary>
+        private void OnPartyDisbanded(MobileParty party, Settlement related)
+        {
+            try
+            {
+                Hero leader = party?.LeaderHero;
+                if (leader != null && SquireManager.IsSquire(leader) && !string.IsNullOrEmpty(leader.StringId))
+                    _disbandedLeaderIds.Add(leader.StringId);
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("OnPartyDisbanded异常", ex); }
+        }
+
+        /// <summary>销毁瞬间(尤其被俘销毁)队长常已脱钩：优先 LeaderHero，否则用部队 StringId 剥离
+        /// 原生 _party_N 与我方 _rout_N 后缀反查侍从英雄（CreateLordParty 时部队id=队长英雄id+后缀）。</summary>
+        private static Hero ResolveRoutLeader(MobileParty party)
+        {
+            Hero direct = party?.LeaderHero;
+            if (direct != null && SquireManager.IsSquire(direct)) return direct;
+            try
+            {
+                string pid = party?.StringId;
+                if (!string.IsNullOrEmpty(pid))
+                {
+                    string id = pid;
+                    for (int i = 0; i < 4; i++)
+                        id = System.Text.RegularExpressions.Regex.Replace(id, @"_(party|rout)_[0-9]+$", "");
+                    Hero h = Hero.FindFirst(x => x != null && x.StringId == id);
+                    if (h != null && SquireManager.IsSquire(h)) return h;
+                }
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("ResolveRoutLeader异常", ex); }
+            return null;
+        }
+
+        private void OnMobilePartyDestroyed(MobileParty party, PartyBase destroyer)
+        {
+            try
+            {
+                Hero leader = ResolveRoutLeader(party);
+                if (leader == null) return;
+                SquireInfo info = SquireManager.GetSquireByHero(leader) ?? SquireManager.GetSquireByStringId(leader.StringId);
+                if (info == null) return;
+                SquirePartyBrain.ResetRaidFleeState(party);
+
+                // 主动解散：ApplyForDisbanding 先触发 OnPartyDisbanded 登记，此处消费标记，不重建并清任务态
+                bool disbanded = !string.IsNullOrEmpty(leader.StringId) && _disbandedLeaderIds.Remove(leader.StringId);
+                if (disbanded)
+                {
+                    info.PendingRebuild = false;
+                    info.CapturedAwaitRelease = false;
+                    info.NeedLossReport = false;
+                    info.PartyMode = SquirePartyMode.Idle;
+                    info.RaidQueueIds?.Clear();
+                    info.NeedRaidReport = false;
+                    info.TargetSettlementId = null;
+                    info.TargetHeroId = null;
+                    info.NeedAssassinateReport = false;
+                    MeritDebug.Log("侍从重建", string.Format("{0} 的部队被主动解散，不重建", leader.Name));
+                    return;
+                }
+
+                // 被击溃：被抓销毁(destroyer!=null)与当场突围(MakeHeroFugitive内部以null销毁)都算击溃，一律待重建；
+                // 此刻是否已被俘决定重建时机——被俘等释放事件栈末，自由身则由 OnCharacterBecameFugitive 立即建
+                info.CapturedAwaitRelease = leader.IsPrisoner;
+                info.PendingRebuild = true;
+                info.NeedLossReport = true;
+                // 清一次性任务态；模式不在此定，重建时统一设为 Returning
+                info.RaidQueueIds?.Clear();
+                info.NeedRaidReport = false;
+                info.TargetHeroId = null;
+                info.NeedAssassinateReport = false;
+                MeritDebug.Log("侍从重建", string.Format("{0} 的部队被击溃，待重建(被俘={1})", leader.Name, info.CapturedAwaitRelease));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquireFollowBehavior.OnMobilePartyDestroyed异常", ex);
+            }
+        }
+
+        /// <summary>英雄变逃亡：战后当场突围(自由身、从未被俘)立即重建，抢在原生每日迁移把他瞬移进定居点之前；
+        /// 获释流程中途转Fugitive(CapturedAwaitRelease=true)不在此建，交给 OnHeroPrisonerReleased 栈末统一处理</summary>
+        private void OnCharacterBecameFugitive(Hero hero, bool showNotification)
+        {
+            try
+            {
+                if (hero == null || !SquireManager.IsSquire(hero)) return;
+                SquireInfo info = SquireManager.GetSquireByHero(hero);
+                if (info == null || !info.PendingRebuild || info.CapturedAwaitRelease) return;
+                SquirePartyBrain.TryRebuildAfterRout(info);
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("OnCharacterBecameFugitive异常", ex); }
+        }
+
+        /// <summary>侍从被俘释放：EndCaptivityAction 栈末(状态已稳定、AddHeroWithoutParty之后)触发，
+        /// 是获释路径最干净的重建时机；TryRebuild 内部会把人从定居点清出、在玩家参战半径内成军</summary>
+        private void OnHeroPrisonerReleased(Hero prisoner, PartyBase party, IFaction capturerFaction, EndCaptivityDetail detail, bool showNotification)
+        {
+            try
+            {
+                if (prisoner == null || !SquireManager.IsSquire(prisoner)) return;
+                SquireInfo info = SquireManager.GetSquireByHero(prisoner);
+                if (info == null || !info.PendingRebuild) return;
+                info.CapturedAwaitRelease = false;
+                SquirePartyBrain.TryRebuildAfterRout(info);
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("OnHeroPrisonerReleased异常", ex); }
+        }
+
+
+        /// <summary>扫描待重建侍从：脱身即重建（被俘/逃亡会在Brain内继续等待）</summary>
+        private void CheckRebuilds()
+        {
+            try
+            {
+                foreach (SquireInfo info in SquireManager.Squires)
+                {
+                    if (info != null && info.PendingRebuild) SquirePartyBrain.TryRebuildAfterRout(info);
+                }
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("CheckRebuilds异常", ex); }
+        }
+
+        /// <summary>击溃重建即在参战半径内，下一轮检测即主动开对话汇报损失（重建同时直接转跟随，无返航过程）</summary>
+        private void CheckLossReports()
+        {
+            try
+            {
+                MobileParty main = MobileParty.MainParty;
+                if (main == null) return;
+                float joinR = Campaign.Current.Models.EncounterModel.GetEncounterJoiningRadius;
+                float rSq = joinR * joinR;
+                foreach (SquireInfo info in SquireManager.Squires)
+                {
+                    if (info == null || !info.NeedLossReport || info.PendingRebuild) continue;
+                    MobileParty mp = GetIndependentParty(info);
+                    if (mp == null) continue;
+                    if (mp.Position.DistanceSquared(main.Position) <= rSq
+                        && SquireReportOpener.TryOpenConversation(mp))
+                    {
+                        info.NeedLossReport = false; // 对话成功开启时立即清除，不依赖consequence
+                        // 返航到此完成：先汇报损失，随后自动回到跟随，再由玩家对话改令
+                        if (info.PartyMode == SquirePartyMode.Returning && mp.LeaderHero != null)
+                            SquirePartyBrain.SetMode(mp.LeaderHero, SquirePartyMode.Follow);
+                    }
+                }
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("CheckLossReports异常", ex); }
+        }
+
+
+        /// <summary>斩首成功返程：进入玩家相遇半径后先交付俘虏再主动开汇报对话</summary>
+        private void CheckAssassinateReports()
+        {
+            try
+            {
+                MobileParty main = MobileParty.MainParty;
+                if (main == null) return;
+                float joinR = Campaign.Current.Models.EncounterModel.GetEncounterJoiningRadius;
+                float rSq = joinR * joinR;
+                foreach (SquireInfo info in SquireManager.Squires)
+                {
+                    if (info == null || !info.NeedAssassinateReport) continue;
+                    MobileParty mp = GetIndependentParty(info);
+                    if (mp == null) continue;
+                    if (mp.Position.DistanceSquared(main.Position) <= rSq)
+                    {
+                        // 先把生擒的目标领主转到玩家俘虏栏，再开对话
+                        SquirePartyBrain.DeliverAssassinationPrisoner(mp, info);
+                        if (SquireReportOpener.TryOpenConversation(mp))
+                            info.NeedAssassinateReport = false;
+                    }
+                }
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("CheckAssassinateReports异常", ex); }
+        }
+
+        /// <summary>检测晋升后待感谢的侍从，条件满足时开启对话</summary>
+        /// <summary>晋升后立即触发感谢对话检测（绕过0.5h节流），由OnProficiencyConfirmed调用</summary>
+        public static void TriggerPromotionThanksUrgent()
+        {
+            _promotionThanksUrgent = true;
+        }
+
+        private void CheckPromotionThanks()
+        {
+            try
+            {
+                Hero hero = SquirePromotionService.ConsumePendingThanksHero();
+                if (hero == null) return;
+                if (!SquireReportOpener.TryOpenConversationWithHeroInParty(hero))
+                {
+                    // 条件不满足（如MapState未激活），放回队列并保持紧急标志，下一帧继续试
+                    SquirePromotionService.SetPendingThanksHero(hero);
+                    _promotionThanksUrgent = true;
+                    MeritDebug.Log("晋升", "感谢对话条件未满足，下一帧重试");
+                }
+                else
+                {
+                    MeritDebug.Log("晋升", string.Format("已开启{0}的感谢对话", hero.Name?.ToString() ?? "?"));
+                }
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("CheckPromotionThanks异常", ex); }
+        }
+        /// <summary>该侍从当前是否独立带领一支非玩家主力的活跃部队</summary>
+        public static MobileParty GetIndependentParty(SquireInfo info)
+        {
+            Hero h = info?.GetHero();
+            if (h == null) return null;
+            MobileParty mp = h.PartyBelongedTo;
+            if (mp == null || !mp.IsActive || mp == MobileParty.MainParty) return null;
+            if (mp.LeaderHero != h) return null;
+            return mp;
+        }
+
+        /// <summary>切换 Follow/Idle，返回切换后是否为跟随（供对话 consequence 使用）</summary>
+        public static bool ToggleFollow(Hero squireHero)
+        {
+            SquireInfo info = SquireManager.GetSquireByHero(squireHero);
+            if (info == null) return false;
+            SquirePartyMode next = info.PartyMode == SquirePartyMode.Follow ? SquirePartyMode.Idle : SquirePartyMode.Follow;
+            return SquirePartyBrain.SetMode(squireHero, next) == SquirePartyMode.Follow;
+        }
+
+        /// <summary>某侍从是否处于跟随状态（独立带队且模式为Follow）</summary>
+        public static bool IsFollowing(Hero squireHero)
+        {
+            if (squireHero == null || !SquireManager.IsSquire(squireHero)) return false;
+            SquireInfo info = SquireManager.GetSquireByHero(squireHero);
+            return info != null && info.PartyMode == SquirePartyMode.Follow && GetIndependentParty(info) != null;
+        }
+
+        /// <summary>某部队是否为跟随中的侍从部队（各 patch 统一入口）</summary>
+        public static bool IsFollowingParty(MobileParty party)
+        {
+            return SquirePartyBrain.IsFollow(party);
+        }
+    }
+}

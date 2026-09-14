@@ -1,0 +1,764 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Newtonsoft.Json;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.CampaignSystem.Party.PartyComponents;
+using TaleWorlds.CampaignSystem.Settlements;
+using TaleWorlds.Core;
+using TaleWorlds.Library;
+
+namespace MeritMod.Core
+{
+    /// <summary>
+    /// 侍从额外信息（不存储Hero对象本身，原生存档已管理Hero）
+    /// </summary>
+    /// <summary>侍从独立带队部队的行为模式（状态机）。Idle=空闲待命(默认), Follow=跟随玩家；后续扩展 Garrison驻守/Patrol巡逻</summary>
+    public enum SquirePartyMode
+    {
+        Idle = 0,      // 空闲：自行前往最近非敌对城镇/城堡周边巡逻
+        Follow = 1,    // 跟随玩家（扇形编队、实时追踪）
+        Garrison = 2,  // 驻守指定定居点（保持独立、停于城旁，遇攻城参战，不巡逻）
+        Patrol = 3,    // 巡逻指定定居点（逻辑同Idle，锚点由玩家指定）
+        Raid = 4,      // 烧村任务（带目标队列，逐个劫掠、避战，完成后自动回Follow）
+        Harass = 5,    // 袭扰：在敌方定居点附近巡逻，主动攻击敌方部队，不烧村
+        Assassinate = 6, // 斩首：追杀指定敌方领主，击溃并俘虏后带回玩家身边交付
+        Returning = 7, // 击溃重建后返航：逢敌必避、点到点返回玩家身边，到身边先汇报损失再自动转Follow
+
+        // ── 荣军院驻留（模块2）──
+        // ⚠️ 上面 0~7 **全部**是"侍从带着自己的队伍"的状态（Follow 也只是他的队在跟着玩家跑），
+        //    一律**不允许**驻留；唯一允许驻留的前提是"侍从本人进了玩家队伍"（没有自己的部队）。
+        // 驻留期间他是荣军院的"私人头人"（Occupation.Headman），不带队、不计入原生头人数量统计。
+        // 落库时用本值表示"已驻留"，具体哪座荣军院见 SquireInfo.StationedHallId。
+        Stationed = 8
+    }
+
+    /// <summary>
+    /// 荣军院酒馆里侍从担任的岗位（模块2 第三步）。
+    /// · **手动指派**（玩家在面板上选）：老板 / 侍女 / 乐师 / 佣兵
+    /// · **随机安排**（系统从驻留者里挑）：赌客 / 顾客
+    /// 站位的实现是"场景站位点 tag"（见 MeritHallTavernService），本枚举只表达意图。
+    /// </summary>
+    public enum MeritHallTavernRole
+    {
+        None = 0,          // 未指派 → 由系统随机安排（先占赌客位，其余当顾客）
+        Tavernkeeper = 1,  // 老板（spawnpoint_tavernkeeper）
+        Wench = 2,         // 侍女（sp_tavern_wench）
+        Musician = 3,      // 乐师（musician）
+        Mercenary = 4,     // 佣兵（spawnpoint_mercenary）
+        Gambler = 5,       // 赌客（gambler_npc）
+        Customer = 6,      // 顾客（npc_common）
+    }
+
+    [Serializable]
+    public class SquireInfo
+    {
+        /// <summary>称呼默认值</summary>
+        public const string DefaultPlayerTitle = "老大";
+        /// <summary>绑定的Hero.StringId（squire_前缀）</summary>
+        public string HeroStringId { get; set; }
+
+        /// <summary>来源老兵档案InstanceId</summary>
+        public string SourceVeteranId { get; set; }
+
+        /// <summary>晋升前兵种ID</summary>
+        public string SourceTroopId { get; set; }
+
+        /// <summary>晋升时的总击杀数</summary>
+        public int KillsAtPromotion { get; set; }
+
+        /// <summary>晋升时的服役天数</summary>
+        public int ServiceDaysAtPromotion { get; set; }
+
+        /// <summary>晋升日期（游戏天数）</summary>
+        public int PromotionDay { get; set; }
+
+        /// <summary>玩家命名前缀</summary>
+        public string CustomPrefix { get; set; }
+
+        /// <summary>文化随机后缀</summary>
+        public string CultureSuffix { get; set; }
+
+        /// <summary>选用的装备套索引</summary>
+        public int EquipmentSetIndex { get; set; }
+
+        /// <summary>该侍从对玩家的专属称呼（每侍从独立，可在对话中自定义，默认"老大"）</summary>
+        public string PlayerTitle { get; set; }
+        /// <summary>【旧档迁移用】旧版本的跟随布尔，仅在 EnsureDefaults 读取一次映射到 PartyModeRaw，新逻辑勿再使用</summary>
+        public bool FollowingPlayer { get; set; }
+
+        /// <summary>部队行为模式原始值（参与存档）：0=空闲待命,1=跟随玩家（默认0，保证旧档/新侍从默认不跟随）</summary>
+        public int PartyModeRaw { get; set; }
+
+        /// <summary>部队行为模式（运行时用，不单独序列化）</summary>
+        [JsonIgnore]
+        public SquirePartyMode PartyMode
+        {
+            get => (SquirePartyMode)PartyModeRaw;
+            set => PartyModeRaw = (int)value;
+        }
+
+        /// <summary>是否处于跟随模式（语义替代旧 FollowingPlayer）</summary>
+        [JsonIgnore]
+        public bool IsFollowMode => PartyMode == SquirePartyMode.Follow;
+
+        /// <summary>Patrol/Garrison 的指定定居点StringId；Raid 时记录下令的主城（用于汇报文本）</summary>
+        public string TargetSettlementId { get; set; }
+
+        /// <summary>【荣军院驻留】所驻留荣军院的 Settlement.StringId（null / 空 = 未驻留）。
+        /// 驻留期间：本人从玩家队伍移出 → 进入该定居点（`Hero.StayingInSettlement`），
+        /// 并成为该村的"私人头人"（`Occupation.Headman`）。详见 MeritHallStationService。</summary>
+        public string StationedHallId { get; set; }
+
+        /// <summary>【酒馆岗位】驻留期间在荣军院酒馆里担任的岗位（`(int)MeritHallTavernRole`）。
+        /// 0 = 未指派（按"随机岗"处理：由系统安排成顾客/赌客）。
+        /// 玩家手动指派的只有 老板/侍女/乐师/佣兵 四个；赌客与顾客由系统从驻留者里随机选。</summary>
+        public int TavernRoleRaw { get; set; }
+
+        /// <summary>Raid 待劫掠村庄 Settlement StringId 队列（按序执行，烧完一个出队一个）</summary>
+        public List<string> RaidQueueIds { get; set; } = new List<string>();
+
+        /// <summary>本次劫掠任务中被驱赶放弃的村庄id（被赶一次就永久放弃，不再回头）</summary>
+        public List<string> RaidAbortedTargets { get; set; } = new List<string>();
+
+        /// <summary>自动募兵开关：非跟随状态下就近前往定居点招募，招满即走</summary>
+        public bool AutoRecruit { get; set; }
+
+        /// <summary>刚晋升待感谢（对话后清除）</summary>
+        public bool JustPromoted { get; set; }
+
+        /// <summary>Raid完成后需要向玩家主动汇报（回到玩家身边时触发对话）</summary>
+        public bool NeedRaidReport { get; set; }
+
+        /// <summary>汇报时用的目标主城名</summary>
+        public string RaidReportFortName { get; set; }
+
+        /// <summary>独立部队被击溃（非玩家主动解散）后待重建：等英雄脱身/获释后在玩家参战半径内重建1人队</summary>
+        public bool PendingRebuild { get; set; }
+
+        /// <summary>击溃时队长是否被敌方俘虏（参与存档）：true=等OnHeroPrisonerReleased栈末重建；false=当场突围，OnCharacterBecameFugitive即重建</summary>
+        public bool CapturedAwaitRelease { get; set; }
+
+        /// <summary>击溃重建后需要向玩家汇报损失（重建即在参战半径内，下次检测即触发对话）</summary>
+        public bool NeedLossReport { get; set; }
+
+        /// <summary>斩首目标领主 Hero.StringId（Assassinate模式用）</summary>
+        public string TargetHeroId { get; set; }
+        /// <summary>斩首成功（目标已被侍从俘虏）待回玩家身边汇报并交付俘虏</summary>
+        public bool NeedAssassinateReport { get; set; }
+        /// <summary>斩首汇报文本里显示的目标领主名字</summary>
+        public string AssassinateTargetName { get; set; }
+
+        // —— 领地清剿强锁定（2026-09-12 维护者定稿规则）——
+        // 只打领地内的敌人；追出领地暂时返回；同一支部队来回超过 3 次 → 强锁定：
+        // 突破领地限制、由 MeritMobilePartyAIModel 完全接管（不依赖原生评分），直到打败目标才停止；
+        // 追不上（锁定满 0.5 游戏天仍未结束）自动解除。
+
+        /// <summary>领地清剿：最近一次追击的目标部队 StringId（用于判断是否为「同一支部队」）</summary>
+        public string ChaseLastTargetId { get; set; }
+
+        /// <summary>领地清剿：同一目标被「清剿未接管」打断的累计次数，达到阈值转入强锁定</summary>
+        public int ChaseBreakCount { get; set; }
+
+        /// <summary>领地清剿强锁定：锁定的目标部队 StringId（非空=锁定中）</summary>
+        public string ChaseLockTargetId { get; set; }
+
+        /// <summary>领地清剿强锁定：锁定开始时的游戏天数（用于「追不上 0.5 天」自动解除）</summary>
+        public double ChaseLockStartDay { get; set; }
+
+        // ─── 巡逻/袭扰/战损撤退 运行时状态（不序列化，读档后按当前态势自动重建）───
+        /// <summary>巡逻已访问点id（动态权重：优先去没去过的；全访问过一轮后清空重来）</summary>
+        [JsonIgnore]
+        public List<string> PatrolVisitedIds { get; set; } = new List<string>();
+        /// <summary>正在前往上交俘虏（防止反复触发）</summary>
+        [JsonIgnore]
+        public bool SellingPrisoners { get; set; }
+        /// <summary>战损>50%撤退龟缩中（所有模式通用）：中断任务撤往 RetreatSettlementId</summary>
+        [JsonIgnore]
+        public bool Retreating { get; set; }
+        /// <summary>撤退龟缩目标定居点id（最近己方城镇/城堡）</summary>
+        [JsonIgnore]
+        public string RetreatSettlementId { get; set; }
+
+        [JsonIgnore]
+        public Hero TargetHero
+        {
+            get
+            {
+                if (string.IsNullOrEmpty(TargetHeroId)) return null;
+                return Campaign.Current?.AliveHeroes?.FirstOrDefault(h => h != null && h.StringId == TargetHeroId);
+            }
+        }
+
+        [JsonIgnore]
+        public Settlement TargetSettlement
+        {
+            get
+            {
+                if (string.IsNullOrEmpty(TargetSettlementId)) return null;
+                return TaleWorlds.CampaignSystem.Settlements.Settlement.All.FirstOrDefault(s => s != null && s.StringId == TargetSettlementId);
+            }
+        }
+
+        /// <summary>是否已阵亡（运行时从Hero状态同步）</summary>
+        [JsonIgnore]
+        public bool IsDead => GetHero() == null || !GetHero().IsAlive;
+
+        private Hero _cachedHero;
+
+        public Hero GetHero()
+        {
+            if (_cachedHero != null && _cachedHero.IsAlive) return _cachedHero;
+            _cachedHero = Campaign.Current?.AliveHeroes?.FirstOrDefault(h => h.StringId == HeroStringId);
+            return _cachedHero;
+        }
+
+        public void EnsureDefaults()
+        {
+            if (string.IsNullOrEmpty(HeroStringId)) HeroStringId = "";
+            if (string.IsNullOrEmpty(SourceVeteranId)) SourceVeteranId = "";
+            if (string.IsNullOrEmpty(SourceTroopId)) SourceTroopId = "";
+            if (string.IsNullOrEmpty(CustomPrefix)) CustomPrefix = "";
+            if (string.IsNullOrEmpty(CultureSuffix)) CultureSuffix = "";
+            if (string.IsNullOrEmpty(PlayerTitle)) PlayerTitle = DefaultPlayerTitle;
+            // 旧档迁移：旧版 FollowingPlayer=true 且新模式仍为默认Idle时，转为Follow（只生效一次）
+            if (FollowingPlayer && PartyModeRaw == (int)SquirePartyMode.Idle) PartyModeRaw = (int)SquirePartyMode.Follow;
+            if (TargetSettlementId == null) TargetSettlementId = "";
+            if (RaidQueueIds == null) RaidQueueIds = new List<string>();
+        }
+    }
+
+    /// <summary>
+    /// 侍从管理器——平行于原生同伴的独立容器
+    /// 存档：文档/Configs/MeritMod/saves/{UniqueGameId}_squires.json（旧版在Modules/MeritMod/saves，自动迁移）
+    /// </summary>
+    public static class SquireManager
+    {
+        public static List<SquireInfo> Squires { get; private set; } = new List<SquireInfo>();
+
+        private static string SaveDir => MeritPaths.SavesDir;
+
+        private static string GameId()
+        {
+            try
+            {
+                if (Campaign.Current != null && !string.IsNullOrEmpty(Campaign.Current.UniqueGameId))
+                    return Campaign.Current.UniqueGameId;
+            }
+            catch { }
+            return "default";
+        }
+
+        /// 外部备份/迁移用扁平文件：文档 saves/&lt;战役id&gt;_squires.json（仅备份，不参与主读取）</summary>
+        private static string GetBackupPath()
+        {
+            string gameId = GameId();
+            MeritPaths.EnsureSavesDir();
+            string flat = Path.Combine(SaveDir, gameId + "_squires.json");
+            MeritPaths.MigrateLegacyFile(Path.Combine("saves", gameId + "_squires.json"), flat);
+            return flat;
+        }
+
+        /// 内嵌存档：把每个侍从序列化成一个字符串</summary>
+        public static List<string> SaveToStrings()
+        {
+            try
+            {
+                return Squires.Select(s => JsonConvert.SerializeObject(s, Formatting.None)).ToList();
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquireManager.SaveToStrings异常", ex);
+                return new List<string>();
+            }
+        }
+
+        /// 内嵌存档：从字符串列表恢复，并补扫 AliveHeroes 里漏登记的侍从</summary>
+        public static void LoadFromStrings(List<string> strings)
+        {
+            Squires = new List<SquireInfo>();
+            try
+            {
+                if (strings != null)
+                {
+                    foreach (string s in strings)
+                    {
+                        try
+                        {
+                            var info = JsonConvert.DeserializeObject<SquireInfo>(s);
+                            if (info != null) { info.EnsureDefaults(); Squires.Add(info); }
+                        }
+                        catch { }
+                    }
+                }
+                RecoverFromAliveHeroes();
+                MeritDebug.Log("存档", string.Format("内嵌侍从加载：{0}人", Squires.Count));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquireManager.LoadFromStrings异常", ex);
+                Squires = new List<SquireInfo>();
+            }
+        }
+
+        /// 扫描 AliveHeroes，把 squire_/knight_/companion_ 前缀但漏登记的英雄补回侍从列表</summary>
+        private static void RecoverFromAliveHeroes()
+        {
+            if (Campaign.Current == null) return;
+            foreach (var hero in Campaign.Current.AliveHeroes)
+            {
+                if (IsSquire(hero) && !Squires.Any(s => s.HeroStringId == hero.StringId))
+                {
+                    // P2：尽量用老兵档案回填关联（BoundHeroStringId 指向该英雄的晋升档案），
+                    // 能接上则补全源档案/晋升日/晋升时战功；接不上才留空（面板侧再合成展示）
+                    VeteranRecord vet = null;
+                    try
+                    {
+                        vet = MeritDataManager.Veterans?.FirstOrDefault(
+                            v => !string.IsNullOrEmpty(v.BoundHeroStringId) && v.BoundHeroStringId == hero.StringId);
+                    }
+                    catch { vet = null; }
+
+                    var info = new SquireInfo
+                    {
+                        HeroStringId = hero.StringId,
+                        SourceVeteranId = vet?.InstanceId ?? "",
+                        SourceTroopId = vet?.TroopId ?? (hero.CharacterObject?.StringId ?? ""),
+                        PromotionDay = vet?.PromotedDay ?? 0,
+                        KillsAtPromotion = vet?.TotalKills ?? 0,
+                        ServiceDaysAtPromotion = vet != null ? vet.ServiceDays : 0,
+                        // ⚠️ **绝不把英雄全名当称号**！那会让英灵快照取到「称号 = 全名」，
+                        //    拼出来就是「方骑队长 阿托巴德 方骑队长 阿托巴德」这种双份。
+                        //    这里留空，后续由晋升流程 / 玩家改名 / 英灵登记补齐。
+                        CustomPrefix = "",
+                        CultureSuffix = ""
+                    };
+                    Squires.Add(info);
+                    MeritDebug.Log("存档", string.Format("从Hero恢复侍从: {0}{1}",
+                        hero.StringId, vet != null ? "（已回填源老兵档案 " + vet.InstanceId + "）" : "（无匹配老兵档案）"));
+                }
+            }
+            foreach (var s in Squires) s.EnsureDefaults();
+
+            // ⚠️ 名字自愈：名字的**权威源是侍从记录**（SquireInfo），回填到对应档案。
+            //    历史上两处各存一份，老档必然存在不一致（曾导致英灵名字拼成双份）。
+            foreach (var s in Squires) SyncNamesToRecord(s);
+        }
+
+        /// <summary>把侍从记录的称号/角色名回填到对应档案（名称以侍从记录为权威源）</summary>
+        private static void SyncNamesToRecord(SquireInfo info)
+        {
+            try
+            {
+                if (info == null || string.IsNullOrEmpty(info.HeroStringId)) return;
+                if (MeritDataManager.Veterans == null) return;
+
+                var rec = MeritDataManager.Veterans.Find(v =>
+                    !string.IsNullOrEmpty(v.BoundHeroStringId) && v.BoundHeroStringId == info.HeroStringId);
+                if (rec == null) return;
+
+                if (!string.IsNullOrEmpty(info.CustomPrefix)) rec.CustomName = info.CustomPrefix;
+                if (!string.IsNullOrEmpty(info.CultureSuffix)) rec.GivenName = info.CultureSuffix;
+            }
+            catch { /* 自愈失败不影响主流程 */ }
+        }
+
+        /// <summary>注册一个新侍从</summary>
+        public static void RegisterSquire(SquireInfo info)
+        {
+            if (info == null || string.IsNullOrEmpty(info.HeroStringId)) return;
+            info.EnsureDefaults();
+            Squires.Add(info);
+            MeritDebug.Log("侍从", string.Format("注册侍从: {0} (来源:{1})", info.HeroStringId, info.SourceTroopId));
+        }
+
+        /// <summary>通过Hero查找SquireInfo</summary>
+        public static SquireInfo GetSquireByHero(Hero hero)
+        {
+            if (hero == null) return null;
+            return Squires.FirstOrDefault(s => s.HeroStringId == hero.StringId);
+        }
+
+        /// <summary>通过HeroStringId查找</summary>
+        public static SquireInfo GetSquireByStringId(string stringId)
+        {
+            if (string.IsNullOrEmpty(stringId)) return null;
+            return Squires.FirstOrDefault(s => s.HeroStringId == stringId);
+        }
+
+        /* ============================================================
+         * 侍从身份唯一判定入口（路线A：物理借Lord壳，逻辑身份只认这里）
+         * 规范：全项目判断“是不是侍从”只允许调用 IsSquire / IsSquireId，
+         *       禁止再手写 StartsWith("squire_")、禁止查 Veterans 或账本反推身份。
+         * 判定只依赖 Hero/CharacterObject 的 StringId 前缀（随原生存档持久化），
+         *       不依赖 Squires 账本，因此旧档侍从天然可被识别。
+         * ============================================================ */
+        public const string SquireIdPrefix = "squire_";
+        /// <summary>晋升为领主(交还原生、不接管)的英雄id前缀</summary>
+        public const string KnightIdPrefix = "knight_";
+        /// <summary>晋升为同伴(原生Companion、占同伴上限)的英雄id前缀</summary>
+        public const string CompanionIdPrefix = "companion_";
+
+        /// <summary>晋升身份：侍从(我方私兵体系) / 领主(原生家族封臣) / 同伴(原生Companion)</summary>
+        public enum PromoteIdentity { Squire = 0, Lord = 1, Companion = 2 }
+
+        /// <summary>按身份取英雄StringId前缀（IsSquire只认squire_，另两种天然不进侍从体系）</summary>
+        public static string GetIdentityPrefix(PromoteIdentity identity)
+        {
+            switch (identity)
+            {
+                case PromoteIdentity.Lord: return KnightIdPrefix;
+                case PromoteIdentity.Companion: return CompanionIdPrefix;
+                default: return SquireIdPrefix;
+            }
+        }
+
+        /// <summary>身份中文名（履历/提示用）</summary>
+        public static string GetIdentityName(PromoteIdentity identity)
+        {
+            switch (identity)
+            {
+                case PromoteIdentity.Lord: return "领主";
+                case PromoteIdentity.Companion: return "同伴";
+                default: return "侍从";
+            }
+        }
+
+        /// <summary>身份判定核心：只认 StringId 前缀</summary>
+        public static bool IsSquireId(string stringId)
+        {
+            return !string.IsNullOrEmpty(stringId) && stringId.StartsWith(SquireIdPrefix, StringComparison.Ordinal);
+        }
+
+        /// <summary>是否为侍从（Hero 版本）</summary>
+        public static bool IsSquire(Hero hero)
+        {
+            return hero != null && IsSquireId(hero.StringId);
+        }
+
+        /// <summary>是否为侍从（CharacterObject 版本；侍从的 Hero 与 CharacterObject 共用同一 squire_ id）</summary>
+        public static bool IsSquire(CharacterObject character)
+        {
+            return character != null && IsSquireId(character.StringId);
+        }
+
+        /// <summary>
+        /// 实时统计当前存活侍从数量（遍历 AliveHeroes 用 IsSquire 判定，不依赖账本是否加载完整）
+        /// </summary>
+        public static int CountAliveSquires()
+        {
+            if (Campaign.Current == null) return 0;
+            int count = 0;
+            foreach (Hero hero in Campaign.Current.AliveHeroes)
+            {
+                if (IsSquire(hero) && hero.IsAlive)
+                {
+                    // 荣军院驻留者：人正在荣军院当私人头人，不带队、也不该占带队名额
+                    if (MeritHallStationService.IsStationed(hero)) continue;
+                    count++;
+                }
+            }
+            return count;
+        }
+
+        /// <summary>获取当前存活侍从数量（实时统计，等价于 CountAliveSquires）</summary>
+        public static int GetAliveSquireCount()
+        {
+            return CountAliveSquires();
+        }
+
+        /// <summary>获取所有侍从Hero（存活+阵亡）</summary>
+        public static List<Hero> GetAllSquireHeroes()
+        {
+            var result = new List<Hero>();
+            foreach (var s in Squires)
+            {
+                var hero = s.GetHero();
+                if (hero != null) result.Add(hero);
+            }
+            return result;
+        }
+
+        /// <summary>
+        /// 旧档自愈：旧版本晋升的侍从从未ChangeState(Active)，HeroState停在NotSpawned，
+        /// 导致部分原生系统不承认其存在（像在酒馆/未生成）。读档与每日tick时对存活侍从：
+        /// 仅把仍处NotSpawned者补激活（不碰Prisoner/Dead/Fugitive等状态），并校正缺失的部队关联。
+        /// 只作用于本mod侍从（IsSquire），绝不触碰原生英雄。
+        /// </summary>
+        public static void EnsureSquiresActive()
+        {
+            try
+            {
+                if (Campaign.Current == null) return;
+                int activated = 0;
+                foreach (Hero hero in Campaign.Current.AliveHeroes)
+                {
+                    if (!IsSquire(hero) || !hero.IsAlive) continue;
+
+                    // 仅补NotSpawned -> Active（精准命中旧bug，避免误改囚犯/逃亡等状态）
+                    // PartyBelongedTo由roster入队链路与存档序列化保持，其setter非public，无需也不应外部强设
+                    if (hero.IsNotSpawned)
+                    {
+                        hero.ChangeState(Hero.CharacterStates.Active);
+                        activated++;
+                        MeritDebug.Log("侍从自愈", string.Format("{0} 补激活 NotSpawned->Active (现IsActive={1}, PartyBelongedTo={2})",
+                            hero.StringId, hero.IsActive,
+                            hero.PartyBelongedTo != null ? hero.PartyBelongedTo.Name?.ToString() ?? "?" : "null"));
+                    }
+                }
+                if (activated > 0)
+                    MeritDebug.Log("侍从自愈", string.Format("完成：补激活{0}人", activated));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("EnsureSquiresActive异常", ex);
+            }
+        }
+
+        /// <summary>
+        /// 旧档自愈：修复0.3.4之前"晋升同伴"被同时挂进家族(领主缓存)和同伴缓存的双挂问题。
+        /// 正常原生同伴 _clan=null、只靠 CompanionOf 归属玩家家族；旧bug在创建时多设了 hero.Clan=PlayerClan，
+        /// 其setter无条件 OnLordAdded 把人塞进家族/领主组。这里对"CompanionOf=玩家族 且 裸_clan也=玩家族"的同伴，
+        /// 把 _clan 置回 null（setter 会 OnLordRemoved 摘除家族组，_companionOf 字段独立、不受影响，同伴身份保留）。
+        /// </summary>
+        public static void FixDoubleAttachedCompanions()
+        {
+            try
+            {
+                Clan clan = Clan.PlayerClan;
+                if (clan == null || clan.Companions == null) return;
+                // Hero公开Clan属性getter=CompanionOf??_clan，无法区分，反射读裸 _clan 字段
+                var clanField = typeof(Hero).GetField("_clan",
+                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                if (clanField == null) return;
+                int fixedN = 0;
+                foreach (Hero comp in clan.Companions.ToList())
+                {
+                    if (comp == null || comp.CompanionOf != clan) continue;
+                    if (!(clanField.GetValue(comp) is Clan rawClan) || rawClan != clan) continue;
+                    // setter 赋 null：_clan.OnLordRemoved 摘除家族/领主缓存；_companionOf 不动，getter 仍返回玩家家族
+                    comp.Clan = null;
+                    fixedN++;
+                    MeritDebug.Log("同伴自愈", string.Format(
+                        "{0} 从家族/领主缓存摘除（保留CompanionOf同伴身份）", comp.Name?.ToString() ?? comp.StringId));
+                }
+                if (fixedN > 0)
+                    MeritModSubModule.LogInfo("旧档自愈：修复双挂同伴 " + fixedN + " 人（家族+同伴重复）");
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("FixDoubleAttachedCompanions异常", ex);
+            }
+        }
+
+        /// <summary>
+        /// 旧档/异常自愈：为"已有侍从注册(SquireInfo)但缺对应老兵档案"的侍从补建一条真实、持久化的
+        /// 晋升档案（BoundHeroStringId 绑定英雄、PromotedDay 置位即 IsPromoted，不会被炮灰纪念裁剪），
+        /// 并回填 SquireInfo.SourceVeteranId，使后续战功/履历有处可记。幂等：能关联到档案的不重复建。
+        /// </summary>
+        public static void EnsureSquireVeteranRecords()
+        {
+            try
+            {
+                int created = 0;
+                int nowDay = MeritDataManager.GetCurrentDay();
+                foreach (SquireInfo info in Squires.ToList())
+                {
+                    if (info == null || string.IsNullOrEmpty(info.HeroStringId)) continue;
+
+                    bool has = false;
+                    if (!string.IsNullOrEmpty(info.SourceVeteranId))
+                        has = MeritDataManager.Veterans.Any(v => v.InstanceId == info.SourceVeteranId);
+                    if (!has)
+                        has = MeritDataManager.Veterans.Any(v => v.BoundHeroStringId == info.HeroStringId);
+                    if (has) continue;
+
+                    Hero hero = MeritDataManager.FindBoundHero(info.HeroStringId);
+                    int promotedDay = info.PromotionDay > 0 ? info.PromotionDay : nowDay;
+                    string troopId = !string.IsNullOrEmpty(info.SourceTroopId)
+                        ? info.SourceTroopId
+                        : (hero != null && hero.CharacterObject != null ? hero.CharacterObject.StringId : "");
+
+                    var rec = new VeteranRecord
+                    {
+                        InstanceId = Guid.NewGuid().ToString("N"),
+                        TroopId = troopId,
+                        EnlistDay = promotedDay,
+                        OriginText = "侍从档案缺失补建",
+                        LocationId = "player_party",
+                        TotalKills = info.KillsAtPromotion,
+                        PromotedDay = promotedDay,
+                        BoundHeroStringId = info.HeroStringId,
+                        CustomName = info.CustomPrefix,
+                        // ⚠️ 用侍从记录里的**真实角色名**（CultureSuffix），不要现随机取一个 ——
+                        //    否则召唤出的英灵会得到一个与原件完全无关的新名字
+                        GivenName = !string.IsNullOrEmpty(info.CultureSuffix)
+                            ? info.CultureSuffix
+                            : MeritDataManager.PickSoldierName(troopId),
+                        History = new List<VeteranHistoryEntry>()
+                    };
+                    rec.ServiceDays = info.ServiceDaysAtPromotion;
+                    rec.EnsureDefaults();
+                    MeritDataManager.Veterans.Add(rec);
+                    info.SourceVeteranId = rec.InstanceId;
+                    created++;
+                    MeritDebug.Log("侍从自愈", string.Format("{0} 缺失老兵档案，已补建真实晋升档案({1})",
+                        info.HeroStringId, rec.InstanceId));
+                }
+                if (created > 0)
+                    MeritModSubModule.LogInfo(string.Format("侍从档案自愈：补建缺失晋升档案 {0} 份", created));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("EnsureSquireVeteranRecords异常", ex);
+            }
+        }
+
+        /// 外部备份写入（保存时双写）</summary>
+        public static void SaveBackup()
+        {
+            try
+            {
+                Directory.CreateDirectory(SaveDir);
+                string json = JsonConvert.SerializeObject(Squires, Formatting.Indented);
+                File.WriteAllText(GetBackupPath(), json);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquireManager.SaveBackup异常", ex);
+            }
+        }
+
+        /// 旧档迁移回退：从外部扁平文件读取</summary>
+        public static void LoadBackup()
+        {
+            Squires = new List<SquireInfo>();
+            try
+            {
+                string path = GetBackupPath();
+                if (File.Exists(path))
+                {
+                    Squires = JsonConvert.DeserializeObject<List<SquireInfo>>(File.ReadAllText(path))
+                             ?? new List<SquireInfo>();
+                    foreach (var s in Squires) s.EnsureDefaults();
+                }
+                RecoverFromAliveHeroes();
+                MeritDebug.Log("存档", string.Format("外部侍从迁移加载：{0}人", Squires.Count));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquireManager.LoadBackup异常", ex);
+                Squires = new List<SquireInfo>();
+            }
+        }
+
+        /// <summary>清除所有数据（新游戏时调用）</summary>
+        public static void Clear()
+        {
+            Squires = new List<SquireInfo>();
+        }
+    }
+
+    /// <summary>
+    /// 侍从等级（按绑定老兵档案的累计战功MeritScore，实时计算、只增不减）：
+    /// 一级≥1000战功=带队上限25；二级≥3000=50；三级≥10000=100。
+    /// 老兵晋升门槛为1000，正常晋升的侍从出生即一级；旧档战功不足者为0级、不覆盖原生带兵上限。
+    /// </summary>
+    public static class SquireRank
+    {
+        public const int Rank1Merit = 1000;
+        public const int Rank2Merit = 3000;
+        public const int Rank3Merit = 10000;
+        public const int Rank1Cap = 25;
+        public const int Rank2Cap = 50;
+        public const int Rank3Cap = 100;
+
+        /// <summary>取侍从绑定老兵档案的当前累计战功</summary>
+        public static int GetSquireMerit(Hero squire)
+        {
+            if (squire == null) return 0;
+            VeteranRecord vet = MeritDataManager.Veterans.FirstOrDefault(v =>
+                !string.IsNullOrEmpty(v.BoundHeroStringId) && v.BoundHeroStringId == squire.StringId);
+            return vet?.MeritScore ?? 0;
+        }
+
+        /// <summary>按战功值定等级1/2/3；不足1000返回0</summary>
+        public static int GetRankByMerit(int merit)
+        {
+            if (merit >= Rank3Merit) return 3;
+            if (merit >= Rank2Merit) return 2;
+            if (merit >= Rank1Merit) return 1;
+            return 0;
+        }
+
+        /// <summary>侍从当前等级（读绑定档案战功）</summary>
+        public static int GetRank(Hero squire) => GetRankByMerit(GetSquireMerit(squire));
+
+        /// <summary>该等级独立部队单支部队带兵上限；0级返回-1表示不覆盖原生上限</summary>
+        public static int GetLeaderCap(Hero squire)
+        {
+            switch (GetRank(squire))
+            {
+                case 3: return Rank3Cap;
+                case 2: return Rank2Cap;
+                case 1: return Rank1Cap;
+                default: return -1;
+            }
+        }
+
+        /// <summary>等级头衔名：1见习侍从 / 2熟练侍从 / 3见习骑士</summary>
+        public static string GetRankName(int rank)
+        {
+            switch (rank)
+            {
+                case 3: return "见习骑士";
+                case 2: return "熟练侍从";
+                case 1: return "见习侍从";
+                default: return "未授衔";
+            }
+        }
+
+        public static string GetRankName(Hero squire) => GetRankName(GetRank(squire));
+
+        /// <summary>升到下一级所需战功门槛；已是3级返回-1(满级)</summary>
+        public static int GetNextRankMerit(int rank)
+        {
+            if (rank <= 0) return Rank1Merit;
+            if (rank == 1) return Rank2Merit;
+            if (rank == 2) return Rank3Merit;
+            return -1;
+        }
+
+        /// <summary>完整头衔"1级 见习侍从"；按战功值（面板档案可能取不到Hero时用）</summary>
+        public static string GetRankTitleByMerit(int merit)
+        {
+            int r = GetRankByMerit(merit);
+            return r >= 1 ? string.Format("{0}级 {1}", r, GetRankName(r)) : "未授衔";
+        }
+
+        public static string GetRankTitle(Hero squire) => GetRankTitleByMerit(GetSquireMerit(squire));
+
+        /// <summary>玩家可同时拥有的侍从独立部队支数上限 = 玩家家族等级×2</summary>
+        public static int GetSquirePartyCapacity()
+        {
+            Clan pc = Clan.PlayerClan;
+            return pc != null ? pc.Tier * 2 : 0;
+        }
+
+        /// <summary>当前在外独立带队的侍从部队支数</summary>
+        public static int GetCurrentSquirePartyCount()
+        {
+            Clan pc = Clan.PlayerClan;
+            if (pc == null || pc.WarPartyComponents == null) return 0;
+            int n = 0;
+            foreach (WarPartyComponent comp in pc.WarPartyComponents)
+            {
+                Hero l = comp?.MobileParty?.LeaderHero;
+                if (l != null && SquireManager.IsSquire(l)) n++;
+            }
+            return n;
+        }
+    }
+}

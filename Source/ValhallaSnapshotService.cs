@@ -1,0 +1,617 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.CharacterDevelopment;
+using TaleWorlds.Core;
+using TaleWorlds.Localization;
+
+namespace MeritMod.Core
+{
+    /// <summary>
+    /// 英灵快照服务：Hero ⇄ ValhallaHero 的双向转换。
+    ///
+    /// 已核实的关键 API（反编译确认，勿凭猜改动）：
+    /// · 外观：`Hero.StaticBodyProperties { get; set; }` + `Age/Weight/Build` 均可写；
+    ///   `StaticBodyProperties` 有公开构造函数，存 8 个 ulong KeyPart 即可往返。
+    /// · 属性：`Hero.CharacterAttributes` 返回的接口对象实际是 `PropertyOwner&lt;CharacterAttribute&gt;`，
+    ///   **强转即可调用公开的 `SetPropertyValue`** —— 绕开 internal 的 SetAttributeValueInternal。
+    /// · 技能：`GetSkillValue` / `SetSkillValue`；等级：`public int Level` 字段；特质：`SetTraitLevel`。
+    /// · Hero **没有** Experience 字段，所以快照只存等级。
+    /// </summary>
+    public static class ValhallaSnapshotService
+    {
+        // ───────── 固定清单（原生定义，数量固定） ─────────
+
+        private static readonly CharacterAttribute[] AttributeList =
+        {
+            DefaultCharacterAttributes.Vigor,
+            DefaultCharacterAttributes.Control,
+            DefaultCharacterAttributes.Endurance,
+            DefaultCharacterAttributes.Cunning,
+            DefaultCharacterAttributes.Social,
+            DefaultCharacterAttributes.Intelligence,
+        };
+
+        private static readonly SkillObject[] SkillList =
+        {
+            DefaultSkills.OneHanded, DefaultSkills.TwoHanded, DefaultSkills.Polearm,
+            DefaultSkills.Bow, DefaultSkills.Crossbow, DefaultSkills.Throwing,
+            DefaultSkills.Riding, DefaultSkills.Athletics, DefaultSkills.Crafting,
+            DefaultSkills.Tactics, DefaultSkills.Scouting, DefaultSkills.Roguery,
+            DefaultSkills.Charm, DefaultSkills.Leadership, DefaultSkills.Trade,
+            DefaultSkills.Steward, DefaultSkills.Medicine, DefaultSkills.Engineering,
+        };
+
+        private static readonly TraitObject[] TraitList =
+        {
+            DefaultTraits.Mercy, DefaultTraits.Valor, DefaultTraits.Honor,
+            DefaultTraits.Generosity, DefaultTraits.Calculating,
+        };
+
+        // ───────────────────────── 捕获：Hero → 快照 ─────────────────────────
+
+        /// <summary>
+        /// 把一个英雄的完整状态读成快照。
+        /// </summary>
+        /// <param name="hero">源英雄</param>
+        /// <param name="srcRecord">该英雄对应的士兵档案（名字三段与功勋从这里取，可为 null）</param>
+        /// <param name="identityRaw">身份（SquireManager.PromoteIdentity 的整数值）</param>
+        public static ValhallaHero Capture(Hero hero, VeteranRecord srcRecord, int identityRaw)
+        {
+            if (hero == null) return null;
+
+            try
+            {
+                ValhallaHero snap = new ValhallaHero();
+                snap.SnapshotId = Guid.NewGuid().ToString("N");
+                snap.SavedDay = MeritDataManager.GetCurrentDay();
+                snap.SourceHeroStringId = hero.StringId;
+                snap.TroopId = srcRecord != null && !string.IsNullOrEmpty(srcRecord.TroopId)
+                    ? srcRecord.TroopId
+                    : (hero.CharacterObject != null ? hero.CharacterObject.StringId : null);
+                snap.IdentityRaw = identityRaw;
+
+                // ── 名字 ──
+                // ⚠️ 称号/角色名的**权威来源是侍从记录**（`SquireInfo.CustomPrefix` / `CultureSuffix`
+                //    是晋升时写进去的），而档案的 `CustomName` / `GivenName` 可能是老档补的、
+                //    或历史上被污染过的数据（曾导致「称号 名字 称号 名字」双份，且会随召唤传染下去）。
+                snap.SourceGivenName = srcRecord != null ? srcRecord.GivenName : null;
+
+                SquireInfo squireInfo = null;
+                try
+                {
+                    squireInfo = SquireManager.Squires.Find(s => s != null && s.HeroStringId == hero.StringId);
+                }
+                catch { }
+
+                if (squireInfo != null
+                    && (!string.IsNullOrEmpty(squireInfo.CustomPrefix) || !string.IsNullOrEmpty(squireInfo.CultureSuffix)))
+                {
+                    snap.Title = squireInfo.CustomPrefix;
+                    snap.RoleName = !string.IsNullOrEmpty(squireInfo.CultureSuffix)
+                        ? squireInfo.CultureSuffix
+                        : ExtractRoleName(hero, snap.Title, snap.SourceGivenName);
+                }
+                else
+                {
+                    snap.Title = srcRecord != null ? srcRecord.CustomName : null;
+                    snap.RoleName = ExtractRoleName(hero, snap.Title, snap.SourceGivenName);
+                }
+
+                // ── 外观 ──
+                snap.Age = hero.Age;
+                snap.Weight = hero.Weight;
+                snap.Build = hero.Build;
+                StaticBodyProperties sbp = hero.StaticBodyProperties;
+                snap.StaticBodyKeys = string.Join(",", new[]
+                {
+                    sbp.KeyPart1, sbp.KeyPart2, sbp.KeyPart3, sbp.KeyPart4,
+                    sbp.KeyPart5, sbp.KeyPart6, sbp.KeyPart7, sbp.KeyPart8,
+                });
+
+                // ── 成长 ──
+                snap.Level = hero.Level;
+                foreach (CharacterAttribute a in AttributeList)
+                {
+                    if (a != null) snap.Attributes[a.StringId] = hero.GetAttributeValue(a);
+                }
+                foreach (SkillObject s in SkillList)
+                {
+                    if (s != null) snap.Skills[s.StringId] = hero.GetSkillValue(s);
+                }
+                foreach (TraitObject t in TraitList)
+                {
+                    if (t != null) snap.Traits[t.StringId] = hero.GetTraitLevel(t);
+                }
+
+                // ── 装备 ──
+                snap.BattleEquipment = CaptureEquipment(hero.BattleEquipment);
+                snap.CivilianEquipment = CaptureEquipment(hero.CivilianEquipment);
+
+                // ── 背景 ──
+                snap.EncyclopediaText = hero.EncyclopediaText != null ? hero.EncyclopediaText.ToString() : null;
+
+                // ── 功勋留档 ──
+                if (srcRecord != null)
+                {
+                    snap.ServiceDays = srcRecord.ServiceDays;
+                    snap.TotalKills = srcRecord.TotalKills;
+                    snap.TotalLordKills = srcRecord.TotalLordKills;
+                }
+
+                MeritDebug.Log("英灵", string.Format(
+                    "捕获完成 名字={0} 等级={1} 技能{2}项 特质{3}项 装备{4}+{5}件",
+                    snap.DisplayName, snap.Level, snap.Skills.Count, snap.Traits.Count,
+                    snap.BattleEquipment.Count, snap.CivilianEquipment.Count));
+                return snap;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("ValhallaSnapshotService.Capture 异常", ex);
+                return null;
+            }
+        }
+
+        // ───────────────────────── 还原：快照 → 新 Hero ─────────────────────────
+
+        /// <summary>
+        /// 用快照**新建**一个英雄（不夺舍、不替换任何现有 NPC），并同时新建对应的士兵档案。
+        /// </summary>
+        /// <param name="snap">英灵快照</param>
+        /// <param name="record">产出的档案（取出时的侍从档案）</param>
+        /// <returns>新英雄；失败返回 null</returns>
+        public static Hero Restore(ValhallaHero snap, out VeteranRecord record)
+        {
+            record = null;
+            if (snap == null || string.IsNullOrEmpty(snap.TroopId)) return null;
+
+            try
+            {
+                // ① 新建档案（= 取出这一刻的侍从档案）
+                record = new VeteranRecord(snap.TroopId, snap.SavedDay, "player_party", 0,
+                    "自英灵殿召唤", null);
+                // 角色名同样做一次"剥称号前缀"的防御 —— 否则污染数据会随召唤一代代传下去
+                string roleName = snap.RoleName;
+                if (!string.IsNullOrEmpty(snap.Title) && !string.IsNullOrEmpty(roleName)
+                    && roleName.StartsWith(snap.Title, StringComparison.Ordinal))
+                {
+                    roleName = roleName.Substring(snap.Title.Length).Trim();
+                }
+
+                record.GivenName = !string.IsNullOrEmpty(roleName) ? roleName : snap.SourceGivenName;
+                // 【英灵标识】称号加「英灵·」前缀 —— 召唤出的英雄与原件同名会分不清，
+                // 称号本来就是"身份标签"的位置，加在这里最自然（不动角色名）。
+                record.CustomName = BuildValhallaTitle(snap.Title);
+                record.ServiceDays = snap.ServiceDays;
+                record.TotalKills = snap.TotalKills;
+                record.TotalLordKills = snap.TotalLordKills;
+                MeritDataManager.Veterans.Add(record);
+
+                // ② 建 Hero 骨架（复用晋升的创建序列，保证原生事件顺序安全）
+                SquireManager.PromoteIdentity identity = SquireManager.PromoteIdentity.Squire;
+                try { identity = (SquireManager.PromoteIdentity)snap.IdentityRaw; }
+                catch { identity = SquireManager.PromoteIdentity.Squire; }
+
+                Hero hero = SquirePromotionService.PromoteVeteran(
+                    record, record.CustomName, record.GivenName, null, null, identity);
+                if (hero == null)
+                {
+                    MeritDebug.Log("英灵", "还原失败：PromoteVeteran 返回 null");
+                    return null;
+                }
+
+                // ③ 用快照逐项覆盖
+                ApplySnapshot(hero, snap);
+
+                MeritDebug.Log("英灵", string.Format("还原完成 名字={0} 等级={1} 装备{2}+{3}件",
+                    snap.DisplayName, hero.Level,
+                    snap.BattleEquipment.Count, snap.CivilianEquipment.Count));
+                return hero;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("ValhallaSnapshotService.Restore 异常", ex);
+                return null;
+            }
+        }
+
+        /// <summary>英灵称号前缀（用于区分召唤出的英灵与原件）</summary>
+        public const string ValhallaTitlePrefix = "英灵·";
+
+        /// <summary>把称号加工成英灵称号：加「英灵·」前缀（已带则不重复加）</summary>
+        public static string BuildValhallaTitle(string title)
+        {
+            if (string.IsNullOrEmpty(title)) return "英灵";
+            if (title.StartsWith(ValhallaTitlePrefix, StringComparison.Ordinal)) return title;
+            return ValhallaTitlePrefix + title;
+        }
+
+        /// <summary>
+        /// 从英雄全名里反推角色名（去掉称号前缀）。英雄全名的构成是「称号 + 角色名」
+        /// （`SquirePromotionService.SetHeroName(fullPrefix, finalSuffix)`），所以剥掉称号即可。
+        /// 反推不出来时才退回档案里的 GivenName。
+        /// </summary>
+        private static string ExtractRoleName(Hero hero, string title, string fallback)
+        {
+            try
+            {
+                string full = (hero != null && hero.Name != null) ? hero.Name.ToString() : null;
+                if (!string.IsNullOrEmpty(full))
+                {
+                    full = full.Trim();
+                    if (!string.IsNullOrEmpty(title) && full.StartsWith(title, StringComparison.Ordinal))
+                    {
+                        string rest = full.Substring(title.Length).Trim();
+                        if (!string.IsNullOrEmpty(rest)) return rest;
+                    }
+                    return full;
+                }
+            }
+            catch { }
+            return fallback;
+        }
+
+        /// <summary>把快照覆盖到英雄身上（外观/属性/技能/特质/等级/装备/百科）</summary>
+        public static void ApplySnapshot(Hero hero, ValhallaHero snap)
+        {
+            if (hero == null || snap == null) return;
+
+            // 外观（⚠️ Hero.Age 是只读计算属性 ⇒ 只能通过 SetBirthDay 反推年龄）
+            try
+            {
+                hero.Weight = snap.Weight;
+                hero.Build = snap.Build;
+                // Hero.Age 只读 ⇒ 通过生日反推：生日 = 现在 - 年龄（ToYears 是 double，Years() 要 float）
+                hero.SetBirthDay(CampaignTime.Years((float)(CampaignTime.Now.ToYears - snap.Age)));
+                ulong[] keys = ParseStaticKeys(snap.StaticBodyKeys);
+                if (keys != null && keys.Length == 8)
+                {
+                    hero.StaticBodyProperties = new StaticBodyProperties(
+                        keys[0], keys[1], keys[2], keys[3], keys[4], keys[5], keys[6], keys[7]);
+                }
+            }
+            catch (Exception ex) { MeritDebug.Log("英灵", "还原外观异常: " + ex.Message); }
+
+            // 属性（强转 PropertyOwner 写，绕开 internal 方法）
+            try
+            {
+                PropertyOwner<CharacterAttribute> owner =
+                    hero.CharacterAttributes as PropertyOwner<CharacterAttribute>;
+                if (owner != null)
+                {
+                    foreach (KeyValuePair<string, int> kv in snap.Attributes)
+                    {
+                        CharacterAttribute attr = FindAttribute(kv.Key);
+                        if (attr != null) owner.SetPropertyValue(attr, kv.Value);
+                    }
+                }
+                else
+                {
+                    MeritDebug.Log("英灵", "属性还原失败：CharacterAttributes 不是 PropertyOwner（原生结构可能变了）");
+                }
+            }
+            catch (Exception ex) { MeritDebug.Log("英灵", "还原属性异常: " + ex.Message); }
+
+            // 技能
+            try
+            {
+                foreach (KeyValuePair<string, int> kv in snap.Skills)
+                {
+                    SkillObject skill = FindSkill(kv.Key);
+                    if (skill != null) hero.SetSkillValue(skill, kv.Value);
+                }
+            }
+            catch (Exception ex) { MeritDebug.Log("英灵", "还原技能异常: " + ex.Message); }
+
+            // 特质
+            try
+            {
+                foreach (KeyValuePair<string, int> kv in snap.Traits)
+                {
+                    TraitObject trait = FindTrait(kv.Key);
+                    if (trait != null) hero.SetTraitLevel(trait, kv.Value);
+                }
+            }
+            catch (Exception ex) { MeritDebug.Log("英灵", "还原特质异常: " + ex.Message); }
+
+            // 等级
+            try { hero.Level = snap.Level; }
+            catch (Exception ex) { MeritDebug.Log("英灵", "还原等级异常: " + ex.Message); }
+
+            // 装备
+            try
+            {
+                RestoreEquipment(hero.BattleEquipment, snap.BattleEquipment);
+                RestoreEquipment(hero.CivilianEquipment, snap.CivilianEquipment);
+            }
+            catch (Exception ex) { MeritDebug.Log("英灵", "还原装备异常: " + ex.Message); }
+
+            // 百科
+            try
+            {
+                if (!string.IsNullOrEmpty(snap.EncyclopediaText))
+                {
+                    hero.EncyclopediaText = new TextObject(snap.EncyclopediaText, null);
+                }
+            }
+            catch (Exception ex) { MeritDebug.Log("英灵", "还原百科异常: " + ex.Message); }
+        }
+
+        // ───────────────────────── 逐字段比对（阶段 1 的验收手段） ─────────────────────────
+
+        /// <summary>比对原英雄与还原英雄，返回人可读的差异报告（无差异时返回"全部一致"）</summary>
+        public static string Compare(Hero a, Hero b)
+        {
+            if (a == null || b == null) return "比对失败：英雄为空";
+
+            StringBuilder sb = new StringBuilder();
+            int diffs = 0;
+
+            DiffF(sb, ref diffs, "Age", a.Age, b.Age);
+            DiffF(sb, ref diffs, "Weight", a.Weight, b.Weight);
+            DiffF(sb, ref diffs, "Build", a.Build, b.Build);
+            DiffI(sb, ref diffs, "Level", a.Level, b.Level);
+
+            if (a.StaticBodyProperties.KeyPart1 != b.StaticBodyProperties.KeyPart1
+                || a.StaticBodyProperties.KeyPart8 != b.StaticBodyProperties.KeyPart8)
+            {
+                sb.Append("外观KeyPart: 不一致; ");
+                diffs++;
+            }
+
+            foreach (CharacterAttribute attr in AttributeList)
+            {
+                if (attr == null) continue;
+                DiffI(sb, ref diffs, "属性." + attr.StringId,
+                    a.GetAttributeValue(attr), b.GetAttributeValue(attr));
+            }
+            foreach (SkillObject sk in SkillList)
+            {
+                if (sk == null) continue;
+                DiffI(sb, ref diffs, "技能." + sk.StringId,
+                    a.GetSkillValue(sk), b.GetSkillValue(sk));
+            }
+            foreach (TraitObject tr in TraitList)
+            {
+                if (tr == null) continue;
+                DiffI(sb, ref diffs, "特质." + tr.StringId,
+                    a.GetTraitLevel(tr), b.GetTraitLevel(tr));
+            }
+
+            int eqA = CountEquipment(a.BattleEquipment);
+            int eqB = CountEquipment(b.BattleEquipment);
+            if (eqA != eqB) { sb.AppendFormat("战斗装备件数 {0}→{1}; ", eqA, eqB); diffs++; }
+            eqA = CountEquipment(a.CivilianEquipment);
+            eqB = CountEquipment(b.CivilianEquipment);
+            if (eqA != eqB) { sb.AppendFormat("民用装备件数 {0}→{1}; ", eqA, eqB); diffs++; }
+
+            if (diffs == 0) return "全部一致 ✅";
+            return string.Format("{0} 处差异：{1}", diffs, sb.ToString().TrimEnd(' ', ';'));
+        }
+
+        // ───────────────────────── 内部工具 ─────────────────────────
+
+        /// <summary>
+        /// 真实的装备槽位（**显式列举**）。
+        /// ⚠️ 不要用 `Enum.GetValues(typeof(EquipmentIndex))`：那个枚举里同一槽位有多个别名
+        ///   （`Head` / `ArmorItemBeginSlot` / `NonWeaponItemBeginSlot` 都是 5），会重复访问；
+        ///   而且还会带出 `None = -1` 这种非槽位值。
+        /// </summary>
+        private static readonly EquipmentIndex[] RealEquipmentSlots =
+        {
+            EquipmentIndex.Weapon0, EquipmentIndex.Weapon1,
+            EquipmentIndex.Weapon2, EquipmentIndex.Weapon3,
+            EquipmentIndex.Head, EquipmentIndex.Body, EquipmentIndex.Leg,
+            EquipmentIndex.Gloves, EquipmentIndex.Cape,
+            EquipmentIndex.Horse, EquipmentIndex.HorseHarness,
+        };
+
+        private static List<EquipSlotSnapshot> CaptureEquipment(Equipment equipment)
+        {
+            List<EquipSlotSnapshot> list = new List<EquipSlotSnapshot>();
+            if (equipment == null) return list;
+
+            foreach (EquipmentIndex idx in RealEquipmentSlots)
+            {
+                try
+                {
+                    EquipmentElement el = equipment[idx];
+                    if (el.Item == null) continue;
+                    list.Add(new EquipSlotSnapshot
+                    {
+                        Slot = (int)idx,
+                        ItemId = el.Item.StringId,
+                        ModifierId = el.ItemModifier != null ? el.ItemModifier.StringId : null,
+                        // ⚠️ 外观覆盖必须一起存，否则头盔等会丢外观
+                        CosmeticItemId = el.CosmeticItem != null ? el.CosmeticItem.StringId : null,
+                    });
+                }
+                catch { /* 个别槽位不可读，跳过 */ }
+            }
+            return list;
+        }
+
+        private static void RestoreEquipment(Equipment equipment, List<EquipSlotSnapshot> snap)
+        {
+            if (equipment == null || snap == null) return;
+
+            var om = Game.Current != null ? Game.Current.ObjectManager : null;
+            if (om == null) return;
+
+            foreach (EquipSlotSnapshot s in snap)
+            {
+                try
+                {
+                    ItemObject item = om.GetObject<ItemObject>(s.ItemId);
+                    if (item == null) continue;
+                    ItemModifier mod = string.IsNullOrEmpty(s.ModifierId)
+                        ? null
+                        : om.GetObject<ItemModifier>(s.ModifierId);
+                    // ⚠️ 外观覆盖要一起还原（漏了头盔等会没模型）
+                    ItemObject cosmetic = string.IsNullOrEmpty(s.CosmeticItemId)
+                        ? null
+                        : om.GetObject<ItemObject>(s.CosmeticItemId);
+                    equipment[(EquipmentIndex)s.Slot] = new EquipmentElement(item, mod, cosmetic);
+                }
+                catch (Exception ex)
+                {
+                    MeritDebug.Log("英灵", string.Format("还原装备槽 {0} 异常: {1}", s.Slot, ex.Message));
+                }
+            }
+        }
+
+        private static int CountEquipment(Equipment equipment)
+        {
+            int n = 0;
+            if (equipment == null) return 0;
+            foreach (EquipmentIndex idx in RealEquipmentSlots)
+            {
+                try { if (equipment[idx].Item != null) n++; } catch { }
+            }
+            return n;
+        }
+
+        private static ulong[] ParseStaticKeys(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return null;
+            string[] parts = text.Split(',');
+            if (parts.Length != 8) return null;
+
+            ulong[] keys = new ulong[8];
+            for (int i = 0; i < 8; i++)
+            {
+                if (!ulong.TryParse(parts[i].Trim(), out keys[i])) return null;
+            }
+            return keys;
+        }
+
+        private static CharacterAttribute FindAttribute(string id)
+        {
+            foreach (CharacterAttribute a in AttributeList)
+            {
+                if (a != null && string.Equals(a.StringId, id, StringComparison.OrdinalIgnoreCase)) return a;
+            }
+            return null;
+        }
+
+        private static SkillObject FindSkill(string id)
+        {
+            foreach (SkillObject s in SkillList)
+            {
+                if (s != null && string.Equals(s.StringId, id, StringComparison.OrdinalIgnoreCase)) return s;
+            }
+            return null;
+        }
+
+        private static TraitObject FindTrait(string id)
+        {
+            foreach (TraitObject t in TraitList)
+            {
+                if (t != null && string.Equals(t.StringId, id, StringComparison.OrdinalIgnoreCase)) return t;
+            }
+            return null;
+        }
+
+        private static void DiffI(StringBuilder sb, ref int diffs, string label, int a, int b)
+        {
+            if (a != b) { sb.AppendFormat("{0} {1}→{2}; ", label, a, b); diffs++; }
+        }
+
+        private static void DiffF(StringBuilder sb, ref int diffs, string label, float a, float b)
+        {
+            if (Math.Abs(a - b) > 0.01f) { sb.AppendFormat("{0} {1:F2}→{2:F2}; ", label, a, b); diffs++; }
+        }
+
+        // ───────────────────────── 阶段 1 自检（MCM 按钮调用） ─────────────────────────
+
+        /// <summary>
+        /// 自检：取一名已晋升的侍从 → 捕获快照 → JSON 往返 → 逐字段比对。
+        /// **不建新英雄、不改动原英雄**，可反复点。
+        /// </summary>
+        public static string RunSelfTest()
+        {
+            try
+            {
+                if (Campaign.Current == null) return "英灵自检：请先进入存档（主菜单无战役数据）";
+
+                VeteranRecord rec = MeritDataManager.Veterans.FirstOrDefault(
+                    v => v != null && v.IsPromoted && !string.IsNullOrEmpty(v.BoundHeroStringId));
+                if (rec == null) return "英灵自检：没有已晋升的侍从可供测试";
+
+                Hero hero = Hero.Find(rec.BoundHeroStringId);
+                if (hero == null) return "英灵自检：侍从英雄未加载（可能不在队伍中）";
+
+                ValhallaHero snap = Capture(hero, rec, (int)SquireManager.PromoteIdentity.Squire);
+                if (snap == null) return "英灵自检：捕获失败（详见运行日志）";
+
+                string json = Newtonsoft.Json.JsonConvert.SerializeObject(snap);
+                ValhallaHero back = Newtonsoft.Json.JsonConvert.DeserializeObject<ValhallaHero>(json);
+                if (back == null) return "英灵自检：反序列化失败";
+
+                string cmp = CompareSnapshots(snap, back);
+                string summary = string.Format(
+                    "英灵自检：{0}｜等级{1} 属性{2} 技能{3} 特质{4} 装备{5}+{6}｜JSON {7} 字节｜往返比对：{8}",
+                    snap.DisplayName, snap.Level, snap.Attributes.Count, snap.Skills.Count,
+                    snap.Traits.Count, snap.BattleEquipment.Count, snap.CivilianEquipment.Count,
+                    json.Length, cmp);
+                MeritDebug.Log("英灵", summary);
+                return summary;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("英灵自检异常", ex);
+                return "英灵自检异常：" + ex.Message;
+            }
+        }
+
+        /// <summary>比对两个快照的字段（用于 JSON 往返验证）</summary>
+        public static string CompareSnapshots(ValhallaHero a, ValhallaHero b)
+        {
+            if (a == null || b == null) return "快照为空";
+
+            StringBuilder sb = new StringBuilder();
+            int diffs = 0;
+
+            if (a.Title != b.Title) { sb.Append("Title; "); diffs++; }
+            if (a.RoleName != b.RoleName) { sb.Append("RoleName; "); diffs++; }
+            if (a.TroopId != b.TroopId) { sb.Append("TroopId; "); diffs++; }
+            if (Math.Abs(a.Age - b.Age) > 0.01f) { sb.Append("Age; "); diffs++; }
+            if (Math.Abs(a.Weight - b.Weight) > 0.001f) { sb.Append("Weight; "); diffs++; }
+            if (Math.Abs(a.Build - b.Build) > 0.001f) { sb.Append("Build; "); diffs++; }
+            if (a.StaticBodyKeys != b.StaticBodyKeys) { sb.Append("StaticBodyKeys; "); diffs++; }
+            if (a.Level != b.Level) { sb.Append("Level; "); diffs++; }
+            if ((a.EncyclopediaText ?? "") != (b.EncyclopediaText ?? "")) { sb.Append("百科文本; "); diffs++; }
+
+            diffs += DiffDict(sb, "属性", a.Attributes, b.Attributes);
+            diffs += DiffDict(sb, "技能", a.Skills, b.Skills);
+            diffs += DiffDict(sb, "特质", a.Traits, b.Traits);
+
+            if (a.BattleEquipment.Count != b.BattleEquipment.Count) { sb.Append("战斗装备件数; "); diffs++; }
+            if (a.CivilianEquipment.Count != b.CivilianEquipment.Count) { sb.Append("民用装备件数; "); diffs++; }
+
+            if (diffs == 0) return "全部一致 ✅";
+            return string.Format("{0} 处不一致：{1}", diffs, sb.ToString().TrimEnd(' ', ';'));
+        }
+
+        private static int DiffDict(StringBuilder sb, string label,
+            Dictionary<string, int> a, Dictionary<string, int> b)
+        {
+            if (a == null || b == null) return a == b ? 0 : 1;
+
+            int n = 0;
+            foreach (KeyValuePair<string, int> kv in a)
+            {
+                int v;
+                if (!b.TryGetValue(kv.Key, out v) || v != kv.Value)
+                {
+                    sb.Append(label).Append('.').Append(kv.Key).Append("; ");
+                    n++;
+                }
+            }
+            if (a.Count != b.Count) n++;
+            return n;
+        }
+    }
+}

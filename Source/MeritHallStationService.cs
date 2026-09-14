@@ -1,0 +1,214 @@
+using System;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Actions;
+using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.CampaignSystem.Settlements;
+using TaleWorlds.Library;
+
+namespace MeritMod.Core
+{
+    /// <summary>
+    /// 荣军院 · 侍从驻留服务（模块2 第一步）
+    ///
+    /// 【定位】驻留者 = 荣军院的**私人头人 / 直控的村庄领导者**：
+    ///   · 真·原生头人身份（`Occupation.Headman`），走原生名流体系（会出现在村庄场景/人物列表/招募栏位）
+    ///   · 但**禁止发布任务**（见 MeritHallIssueBlocker）
+    ///   · 用 `squire_` 前缀天然区分「侍从头人」与「普通头人」
+    ///   · **不计入原生头人数量**（原生统计读 `CharacterObject.Occupation`，侍从那个仍是 Lord）⇒ 天然是"额外头人"
+    ///
+    /// 【唯一允许驻留的前提】侍从**本人进了玩家队伍**（`PartyBelongedTo == MainParty`）。
+    ///   ⚠️ `SquirePartyMode` 的 0~7 **全部**是"侍从带着自己的队伍"的状态（`Follow` 也只是他的队在跟着玩家跑），
+    ///      这些状态一律**不允许**驻留 ⇒ 因此驻留全程**不涉及销毁部队**（他本来就没有自己的部队）。
+    ///
+    /// 【驻留动作顺序（不能错）】见 Station()：
+    ///   ① 从玩家队伍移出 → ② 进入荣军院 → ③ 设头人身份 → ④ Power 拉满（规避每天 2% 被抹除）
+    ///
+    /// 【依据（反编译 v1.4.8）】
+    ///   · `Hero.SetNewOccupation`（Hero.cs:1278-1283）—— 唯一职业写入口，会发 HeroOccupationChangedEvent
+    ///   · `Hero.AddPower`（Hero.cs:1296，public）
+    ///   · `EnterSettlementAction.ApplyForCharacterOnly(Hero, Settlement)`（EnterSettlementAction.cs:96-100）
+    ///     —— 内部就是 `hero.StayingInSettlement = settlement`（setter 自带 Add/RemoveHeroWithoutParty）
+    ///   · `Hero.PartyBelongedTo`（判断"人在玩家队伍里"；原生同款用法见 DefaultHeroAgentLocationModel.cs:16）
+    ///   · `MobileParty.MemberRoster.RemoveTroop(CharacterObject)`（原生同款见 DisableHeroAction.cs:19）
+    ///   · 抹除分支：`NotablesCampaignBehavior.CheckAndMakeNotableDisappear`（:295-307），
+    ///     触发条件是 `Power < NotableDisappearPowerLimit`（=100，DefaultNotablePowerModel.cs:41），
+    ///     概率 `(100-Power)/100 × 0.02` ⇒ **Power 拉高即永不触发**
+    /// </summary>
+    public static class MeritHallStationService
+    {
+        /// <summary>驻留时给头人加到的 Power 下限。原生抹除阈值是 100（NotableDisappearPowerLimit），
+        /// 留足余量避免被其它逻辑扣下去。</summary>
+        private const float HeadmanPowerFloor = 150f;
+
+        // ───────────────────────── 查询 ─────────────────────────
+
+        /// <summary>该侍从档案是否处于驻留状态（给遍历 SquireManager.Squires 的地方用）</summary>
+        public static bool IsStationed(SquireInfo info)
+        {
+            try
+            {
+                return info != null
+                    && info.PartyModeRaw == (int)SquirePartyMode.Stationed
+                    && !string.IsNullOrEmpty(info.StationedHallId);
+            }
+            catch { return false; }
+        }
+
+        /// <summary>该侍从是否处于驻留状态</summary>
+        public static bool IsStationed(Hero hero)
+        {
+            try
+            {
+                SquireInfo info = SquireManager.GetSquireByHero(hero);
+                return info != null
+                    && info.PartyModeRaw == (int)SquirePartyMode.Stationed
+                    && !string.IsNullOrEmpty(info.StationedHallId);
+            }
+            catch { return false; }
+        }
+
+        /// <summary>该英雄是否「荣军院侍从头人」（= 驻留中的侍从）。
+        /// 这就是"区分侍从头人与普通头人"的唯一判定：<c>IsHeadman &amp;&amp; IsSquire</c>。</summary>
+        public static bool IsHallHeadman(Hero hero)
+        {
+            try { return hero != null && hero.IsHeadman && SquireManager.IsSquire(hero); }
+            catch { return false; }
+        }
+
+        /// <summary>某荣军院（或全部，hall 传 null）当前驻留的侍从数</summary>
+        public static int CountStationed(Settlement hall = null)
+        {
+            int n = 0;
+            try
+            {
+                if (SquireManager.Squires == null) return 0;
+                for (int i = 0; i < SquireManager.Squires.Count; i++)
+                {
+                    SquireInfo info = SquireManager.Squires[i];
+                    if (info == null || string.IsNullOrEmpty(info.StationedHallId)) continue;
+                    if (hall != null && info.StationedHallId != hall.StringId) continue;
+                    n++;
+                }
+            }
+            catch { }
+            return n;
+        }
+
+        /// <summary>能否驻留。reason 为不能的原因（可直接给玩家看）</summary>
+        public static bool CanStation(Hero hero, Settlement hall, out string reason)
+        {
+            reason = null;
+            if (hero == null) { reason = "无效的侍从"; return false; }
+            if (!SquireManager.IsSquire(hero)) { reason = "只有侍从可以驻留荣军院"; return false; }
+            if (!hero.IsAlive) { reason = "该侍从已不在人世"; return false; }
+            if (hero.IsPrisoner) { reason = "该侍从正处于被俘状态"; return false; }
+            if (hall == null || !MeritHallManager.IsMeritHall(hall)) { reason = "这里不是荣军院"; return false; }
+            if (IsStationed(hero)) { reason = "该侍从已经在荣军院驻留中"; return false; }
+
+            // ⚠️ 唯一允许：本人就在玩家队伍里（没有自己的部队）
+            if (hero.PartyBelongedTo != MobileParty.MainParty)
+            {
+                reason = "该侍从正带着自己的部队。请先解除带队（让他回到你的队伍）再驻留。";
+                return false;
+            }
+            return true;
+        }
+
+        // ───────────────────────── 驻留 / 召回 ─────────────────────────
+
+        /// <summary>
+        /// 驻留：把侍从变成荣军院的私人头人。
+        /// ⚠️ 步骤顺序不能改（先把人从玩家队伍移出，再进定居点，最后改身份）。
+        /// </summary>
+        public static bool Station(Hero hero, Settlement hall, out string reason)
+        {
+            if (!CanStation(hero, hall, out reason)) return false;
+
+            SquireInfo info = SquireManager.GetSquireByHero(hero);
+            if (info == null) { reason = "找不到该侍从的档案"; return false; }
+
+            try
+            {
+                // ① 从玩家队伍移出（他本来就没有自己的部队，所以无需 DestroyPartyAction）
+                MobileParty.MainParty.MemberRoster.RemoveTroop(hero.CharacterObject);
+
+                // ② ⚠️⚠️ 必须**先改身份、再进定居点**！顺序反了头人就进不了 Settlement.Notables（招募栏位也不会出现）。
+                //    原因：`Settlement.AddHeroWithoutParty` 内部会调 `CollectNotablesToCache()`，
+                //    它按 `item.IsNotable` 过滤（Settlement.cs:933-943）。若先驻留，那一刻 Occupation 还是 Lord ⇒ 不进 Notables；
+                //    而 `SetNewOccupation` 自己**不会**触发 Notables 重建（只有 Add/RemoveHeroWithoutParty 会）。
+                hero.SetNewOccupation(Occupation.Headman);
+
+                // ③ 进入荣军院（= hero.StayingInSettlement = hall；setter 自动 AddHeroWithoutParty
+                //    → CollectNotablesToCache，此刻 IsNotable 已为 true ⇒ 正确进入 Notables / 招募栏位）
+                EnterSettlementAction.ApplyForCharacterOnly(hero, hall);
+
+                // ④ 加固：Power 拉高 ⇒ 永不进入「名流消失」分支（每天 2% 抹除）
+                //    HomeSettlement 由原生 Hero.UpdateHomeSettlement 依 IsNotable + CurrentSettlement 自动设置，
+                //    这里不动它（避免额外风险）。
+                try
+                {
+                    if (hero.Power < HeadmanPowerFloor) hero.AddPower(HeadmanPowerFloor - hero.Power);
+                }
+                catch (Exception ex)
+                {
+                    MeritModSubModule.LogError("MeritHallStationService 加固Power异常", ex);
+                }
+
+                // ⑤ 落库状态
+                info.StationedHallId = hall.StringId;
+                info.PartyModeRaw = (int)SquirePartyMode.Stationed;
+
+                MeritDebug.Log("荣军院", string.Format("{0} 已驻留荣军院 {1}，成为私人头人（Power={2:F0}）",
+                    hero.StringId, hall.StringId, hero.Power));
+                InformationManager.DisplayMessage(new InformationMessage(string.Format(
+                    "{0} 已驻留荣军院，成为这里的头人。", hero.Name)));
+                return true;
+            }
+            catch (Exception ex)
+            {
+                reason = "驻留过程中发生异常（详见运行日志）";
+                MeritModSubModule.LogError("MeritHallStationService.Station异常", ex);
+                return false;
+            }
+        }
+
+        /// <summary>召回：把驻留的侍从恢复成普通侍从（回到玩家队伍）。
+        /// 反向执行：清头人身份 → 离开定居点 → 加回玩家队伍 → 落库 Follow。</summary>
+        public static bool Recall(Hero hero, out string reason)
+        {
+            reason = null;
+            if (hero == null) { reason = "无效的侍从"; return false; }
+            if (!IsStationed(hero)) { reason = "该侍从并未驻留荣军院"; return false; }
+
+            SquireInfo info = SquireManager.GetSquireByHero(hero);
+            if (info == null) { reason = "找不到该侍从的档案"; return false; }
+
+            try
+            {
+                // ① 先恢复职业（否则读档时的 clan 缓存重建路径会按 Headman 走）
+                hero.SetNewOccupation(Occupation.Lord);
+
+                // ② 离开荣军院
+                if (hero.StayingInSettlement != null)
+                    LeaveSettlementAction.ApplyForCharacterOnly(hero);
+
+                // ③ 加回玩家队伍，并落回 Follow 模式（写回后由 SquireFollowBehavior 接管）
+                MobileParty.MainParty.MemberRoster.AddToCounts(hero.CharacterObject, 1, false);
+
+                info.StationedHallId = null;
+                info.PartyModeRaw = (int)SquirePartyMode.Follow;
+
+                MeritDebug.Log("荣军院", string.Format("{0} 已从荣军院召回", hero.StringId));
+                InformationManager.DisplayMessage(new InformationMessage(string.Format(
+                    "{0} 已被召回，回到你的队伍。", hero.Name)));
+                return true;
+            }
+            catch (Exception ex)
+            {
+                reason = "召回过程中发生异常（详见运行日志）";
+                MeritModSubModule.LogError("MeritHallStationService.Recall异常", ex);
+                return false;
+            }
+        }
+    }
+}

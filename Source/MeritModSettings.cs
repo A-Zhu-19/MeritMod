@@ -1,0 +1,175 @@
+using System;
+using MCM.Abstractions.Attributes;
+using MCM.Abstractions.Attributes.v2;
+using MCM.Abstractions.Base.Global;
+using TaleWorlds.Library;
+
+namespace MeritMod
+{
+    /// <summary>
+    /// MeritMod 全局设置
+    /// 参考SmithMod的MCM设置格式
+    /// </summary>
+    public sealed class MeritModSettings : AttributeGlobalSettings<MeritModSettings>
+    {
+        public override string Id => "MeritMod_GlobalSettings";
+        public override string DisplayName => "W-MeritMod 功勋晋升";
+        public override string FolderName => "MeritMod";
+        public override string FormatType => "json";
+
+        public MeritModSettings()
+        {
+            ExportNameLibrary = () =>
+            {
+                string result = NameLibrary.ManualExport();
+                InformationManager.DisplayMessage(new InformationMessage(result));
+            };
+
+            RunValhallaSelfTest = () =>
+            {
+                string result = MeritMod.Core.ValhallaSnapshotService.RunSelfTest();
+                InformationManager.DisplayMessage(new InformationMessage(result));
+            };
+        }
+
+        // ── 晋升设置 ──
+
+        [SettingPropertyInteger(
+            "每服役天数给自由熟练度",
+            0,
+            100,
+            RequireRestart = false,
+            HintText = "每服役1天获得的自由熟练度，默认1")]
+        [SettingPropertyGroup("晋升设置/自由熟练度")]
+        public int ProficiencyPerServiceDay { get; set; } = 1;
+
+        [SettingPropertyInteger(
+            "每击杀给自由熟练度",
+            0,
+            100,
+            RequireRestart = false,
+            HintText = "每击杀1人获得的自由熟练度，默认1")]
+        [SettingPropertyGroup("晋升设置/自由熟练度")]
+        public int ProficiencyPerKill { get; set; } = 1;
+
+        [SettingPropertyInteger(
+            "每X战功给1属性点",
+            1,
+            100000,
+            RequireRestart = false,
+            HintText = "晋升时每累计X战功给1点自由属性点，默认100")]
+        [SettingPropertyGroup("晋升设置/属性点")]
+        public int MeritPerAttributePoint { get; set; } = 100;
+
+        [SettingPropertyInteger(
+            "每X战功给1专精点",
+            1,
+            100000,
+            RequireRestart = false,
+            HintText = "晋升时每累计X战功给1点自由专精点，默认100")]
+        [SettingPropertyGroup("晋升设置/专精点")]
+        public int MeritPerFocusPoint { get; set; } = 100;
+
+        // ── 战斗统计设置（双互斥开关：恒有且仅有一个为true）──
+
+        private bool _useRealisticDistribution = true;
+        private bool _useClassicDistribution = false;
+
+        [SettingPropertyBool(
+            "真实击杀分配（默认）",
+            RequireRestart = false,
+            HintText = "同兵种老兵随机均分击杀、斩将随机归属，不跨兵种树抢功；无同兵种老兵则击杀浪费。与经典模式互斥")]
+        [SettingPropertyGroup("战斗统计/击杀分配")]
+        public bool UseRealisticDistribution
+        {
+            get => _useRealisticDistribution;
+            set
+            {
+                if (_useRealisticDistribution == value) return;
+                _useRealisticDistribution = value;
+                if (value) _useClassicDistribution = false;
+                else if (!_useClassicDistribution) _useClassicDistribution = true; // 不允许两项全关
+                OnPropertyChanged(nameof(UseRealisticDistribution));
+                OnPropertyChanged(nameof(UseClassicDistribution));
+            }
+        }
+
+        [SettingPropertyBool(
+            "经典抢功模式",
+            RequireRestart = false,
+            HintText = "少数最强老兵吃全部击杀、斩将归最强者，无老兵时击杀按1/10分给同升级树。与真实模式互斥")]
+        [SettingPropertyGroup("战斗统计/击杀分配")]
+        public bool UseClassicDistribution
+        {
+            get => _useClassicDistribution;
+            set
+            {
+                if (_useClassicDistribution == value) return;
+                _useClassicDistribution = value;
+                if (value) _useRealisticDistribution = false;
+                else if (!_useRealisticDistribution) _useRealisticDistribution = true; // 不允许两项全关
+                OnPropertyChanged(nameof(UseRealisticDistribution));
+                OnPropertyChanged(nameof(UseClassicDistribution));
+            }
+        }
+
+        // ── 侍从设置 ──
+
+        [SettingPropertyBool(
+            "向侍从发放日薪",
+            RequireRestart = false,
+            HintText = "玩家部队中的侍从每日按等级领军饷，默认开启")]
+        [SettingPropertyGroup("侍从设置")]
+        public bool SquireWageEnabled { get; set; } = true;
+
+        [SettingPropertyFloatingInteger(
+            "独立行动速度倍率",
+            1.0f, 3.0f, "0.00",
+            RequireRestart = false,
+            HintText = "侍从执行巡逻/驻守/烧村/待命等独立任务时的速度=玩家速度×此倍率，默认1.20")]
+        [SettingPropertyGroup("侍从设置/部队移速")]
+        public float SquireIndependentSpeedMult { get; set; } = 1.2f;
+
+        [SettingPropertyFloatingInteger(
+            "遇敌逃离速度倍率",
+            1.0f, 4.0f, "0.00",
+            RequireRestart = false,
+            HintText = "烧村时遭遇压倒性敌军、或独立行动中逃跑时的速度=玩家速度×此倍率，默认1.20")]
+        [SettingPropertyGroup("侍从设置/部队移速")]
+        public float SquireFleeSpeedMult { get; set; } = 1.2f;
+
+        [SettingPropertyFloatingInteger(
+            "劫掠回撤兵力比例",
+            0.3f, 0.8f, "0.00",
+            RequireRestart = false,
+            HintText = "烧村中可参战兵员/总兵力低于此值时提前回撤汇报，默认0.50")]
+        [SettingPropertyGroup("侍从设置/劫掠AI")]
+        public float SquireRaidRetreatRatio { get; set; } = 0.5f;
+
+        [SettingPropertyFloatingInteger(
+            "自动募兵上限比例",
+            0.5f, 1.0f, "0.00",
+            RequireRestart = false,
+            HintText = "自动募兵招到部队上限×此比例即停，默认0.80")]
+        [SettingPropertyGroup("侍从设置/自动募兵")]
+        public float SquireRecruitTargetRatio { get; set; } = 0.8f;
+
+        // ── 名字库设置 ──
+
+        [SettingPropertyButton(
+            "重新导出原生名字库",
+            RequireRestart = false,
+            HintText = "导出各文化原生名字并合并到custom.txt，玩家自填名字保留")]
+        [SettingPropertyGroup("名字库设置")]
+        public Action ExportNameLibrary { get; set; }
+
+        // ── 英灵殿（阶段 1 自检）──
+
+        [SettingPropertyButton(
+            "英灵殿自检（快照往返）",
+            RequireRestart = false,
+            HintText = "取一名已晋升侍从做快照捕获+JSON往返+逐字段比对，结果打在运行日志与屏幕消息上；不改动任何英雄，可反复点")]
+        [SettingPropertyGroup("英灵殿")]
+        public Action RunValhallaSelfTest { get; set; }
+    }
+}

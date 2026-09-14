@@ -1,0 +1,395 @@
+﻿using System.Reflection;
+using HarmonyLib;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.GameComponents;
+using TaleWorlds.CampaignSystem.ComponentInterfaces;
+using TaleWorlds.CampaignSystem.Map;
+using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.CampaignSystem.Party.PartyComponents;
+using TaleWorlds.CampaignSystem.Roster;
+using Helpers;
+using TaleWorlds.Library;
+using TaleWorlds.Core;
+using TaleWorlds.Localization;
+using TaleWorlds.CampaignSystem.ViewModelCollection.ClanManagement;
+
+namespace MeritMod.Core
+{
+    /// <summary>
+    /// 侍从部队速度修正（直接补丁 MobileParty.CalculateSpeed 返回值，绕过 PartySpeedModel 被其他mod替换的问题）：
+    /// · 跟随中且在参战范围内：与玩家同速；
+    /// · 跟随中但脱离范围：2倍速度快速靠近；
+    /// · 独立行动：玩家速度×独立倍率（MCM可调，默认1.2）；
+    /// · 遇敌逃离：玩家速度×逃离倍率（MCM可调，默认1.2）。
+    /// </summary>
+    [HarmonyPatch(typeof(MobileParty), "CalculateSpeed")]
+    public static class SquireFollowSpeedPatch
+    {
+        private const float DefaultIndependentMult = 1.2f;
+        private const float DefaultFleeMult = 1.2f;
+        private static bool _recursing;
+        private static int _logFrameCounter;
+
+        public static void Postfix(MobileParty __instance, ref float __result)
+        {
+            if (_recursing || __instance == null) return;
+            Hero leader0 = __instance.LeaderHero;
+            if (leader0 == null || !SquireManager.IsSquire(leader0)) return;
+            MobileParty main = MobileParty.MainParty;
+            if (main == null || main == __instance) return;
+
+            try
+            {
+                _recursing = true;
+                // 读取玩家当前实际速度（进入补丁后玩家主力不是侍从，直接返回，不会无限递归）
+                float playerSpeed = main.Speed;
+                _recursing = false;
+                if (playerSpeed <= 0.01f) return;
+
+                float current = __result;
+                SquireInfo speedInfo = SquireManager.GetSquireByHero(leader0);
+                if (speedInfo == null) return;
+
+                // MCM倍率
+                float independentMult = DefaultIndependentMult, fleeMult = DefaultFleeMult;
+                var ms = MeritMod.MeritModSettings.Instance;
+                if (ms != null)
+                {
+                    independentMult = ms.SquireIndependentSpeedMult;
+                    fleeMult = ms.SquireFleeSpeedMult;
+                }
+
+                float target;
+                bool isFollow = speedInfo.PartyMode == SquirePartyMode.Follow;
+                if (isFollow)
+                {
+                    // 判断是否脱离参战范围
+                    float joinRadius = Campaign.Current.Models.EncounterModel.GetEncounterJoiningRadius;
+                    bool outOfRange = __instance.Position.DistanceSquared(main.Position) > joinRadius * joinRadius;
+                    if (outOfRange)
+                    {
+                        // 脱离范围：2倍速度快速靠近
+                        target = playerSpeed * 2f;
+                    }
+                    else
+                    {
+                        // 范围内：与玩家同速
+                        target = playerSpeed;
+                    }
+                }
+                else
+                {
+                    bool fleeing = __instance.ShortTermBehavior == AiBehavior.FleeToPoint
+                                || __instance.ShortTermBehavior == AiBehavior.FleeToParty
+                                || __instance.ShortTermBehavior == AiBehavior.FleeToGate;
+                    float mult = fleeing ? fleeMult : independentMult;
+                    target = MathF.Max(current, playerSpeed * mult);
+                }
+
+                // 跟随直接覆盖为目标速度；独立取较大值
+                if (isFollow)
+                {
+                    __result = target;
+                }
+                else
+                {
+                    float delta = target - current;
+                    if (delta > 0.01f) __result = target;
+                }
+
+                _logFrameCounter++;
+                if (_logFrameCounter % 120 == 0)
+                {
+                    MeritDebug.Log("速度修正", string.Format(
+                        "{0}: mode={1}, player={2:F2}, current={3:F2}, result={4:F2}",
+                        leader0.Name, isFollow ? "Follow" : "Independent",
+                        playerSpeed, current, __result));
+                }
+            }
+            catch (System.Exception ex)
+            {
+                _recursing = false;
+                MeritModSubModule.LogError("SquireFollowSpeedPatch异常", ex);
+            }
+        }
+    }
+
+        /// 军团拦截：侍从是私兵，任何军团(玩家自建或AI领主发起)都不得将其部队拉入。
+    /// MobileParty.Army 的 setter 在 value!=null 时执行 OnAddPartyInternal，是所有入军路径的唯一下游，在此一处封死；退团放行。
+    /// </summary>
+    [HarmonyPatch(typeof(MobileParty), "Army", MethodType.Setter)]
+    public static class SquireArmyJoinBlockPatch
+    {
+        public static bool Prefix(MobileParty __instance, Army value)
+        {
+            // 玩家主力永不拦截（主角不可能是侍从，冗余保险）
+            if (value != null && __instance != null && !__instance.IsMainParty
+                && __instance.LeaderHero != null
+                && SquireManager.IsSquire(__instance.LeaderHero))
+            {
+                // 诊断日志：打印StringId前缀，实测可验证"被拦的只有squire_，原生同伴从不命中"
+                MeritDebug.Log("军团拦截", string.Format(
+                    "阻止侍从部队加入军团: {0} (id={1}), 军团长={2}",
+                    __instance.LeaderHero.Name, __instance.LeaderHero.StringId,
+                    value.LeaderParty?.LeaderHero?.Name?.ToString() ?? "null"));
+                return false;
+            }
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// 自主决策锁：仅锁"跟随中"的侍从（强制false，原生不重评initiative，保证队形不被回领地/巡逻等覆盖）。
+    /// Idle 空闲侍从不锁，原生避战/机动等自主行为正常生效，增强存活率。
+    /// </summary>
+    // 【已迁移到 GameModel】原 SquireFollowInitiativeLockPatch（Harmony 拦
+    // DefaultMobilePartyAIModel.ShouldPartyCheckInitiativeBehavior）已移除，
+    // 改为在 MeritMobilePartyAIModel 中覆写同一方法（官方 Model 扩展点）。
+
+    /// <summary>
+    /// 自建部队AI（核心）：接管 MobilePartyAi.GetBehaviors。
+    /// Follow：输出 GoToPoint 到 Brain 算出的"玩家位置+扇形编队位"，跳过全部原生逻辑，由 SetAiBehavior 直奔该点；
+    /// Idle/其他：放行原生（DefaultBehavior 已被设为巡逻最近定居点，且 initiative 不锁，含原生避战）。
+    /// </summary>
+    [HarmonyPatch(typeof(MobilePartyAi), "GetBehaviors")]
+    public static class SquireFollowAiPatch
+    {
+        private static int _dbg;
+        public static bool Prefix(
+            MobilePartyAi __instance,
+            out AiBehavior bestAiBehavior,
+            out IInteractablePoint behaviorObject,
+            out CampaignVec2 bestTargetPoint)
+        {
+            MobileParty mp = SquireAiFieldCache.GetParty(__instance);
+            // 跟随：完全接管，直奔玩家正后方扇形编队点
+            if (SquireFollowBehavior.IsFollowingParty(mp))
+            {
+                // 玩家在定居点内 → 侍从一并进城。补回原生 GetFollowBehavior 自带的进城分支
+                // （MobilePartyAi.cs:674-680）——它被本补丁的接管绕过了，导致侍从对着城内编队点
+                // 却进不去，只能在城门口原地打转。城内不驱动移动，保持 Hold 即可。
+                if (SquirePartyBrain.EnsureFollowEnterSettlement(mp))
+                {
+                    bestAiBehavior = AiBehavior.Hold;
+                    behaviorObject = null;
+                    bestTargetPoint = CampaignVec2.Zero;
+                    return false;
+                }
+                // 玩家已出城：若侍从仍留在城内，先离城再跟随
+                SquirePartyBrain.EnsureLeaveSettlementForMove(mp, AiBehavior.GoToPoint);
+
+                bestAiBehavior = AiBehavior.GoToPoint;
+                behaviorObject = null;
+                bestTargetPoint = SquirePartyBrain.GetFollowTarget(mp);
+                if ((++_dbg % 120) == 0)
+                    MeritDebug.Log("侍从AI", "GetBehaviors接管跟随: " + (mp?.LeaderHero?.Name?.ToString() ?? "?") + " -> " + bestTargetPoint.ToVec2());
+                return false;
+            }
+            // Raid 遇压倒性敌军：接管为朝避让点逃离；无威胁时放行原生继续劫掠
+            if (mp != null && SquirePartyBrain.IsSquireParty(mp)
+                && SquirePartyBrain.GetMode(mp.LeaderHero) == SquirePartyMode.Raid)
+            {
+                CampaignVec2? flee = SquirePartyBrain.EvaluateRaidFleePoint(mp);
+                if (flee.HasValue)
+                {
+                    bestAiBehavior = AiBehavior.FleeToPoint;
+                    behaviorObject = null;
+                    bestTargetPoint = flee.Value;
+                    return false;
+                }
+            }
+            // Harass/Assassinate：走自建决策（遇敌进攻、强敌龟缩/拉开、俘虏上交、战损龟缩）
+            // Patrol/Idle（阶段二/三改造）：不再接管，放行原生 —— 原生 case AiBehavior.PatrolAroundPoint
+            // （MobilePartyAi.cs:542）会自行选择陆地/海上巡逻算法，自带锁点（离目标点还远就不换点）、
+            // 朝向偏置、概率门控、海军安全区避让；巡逻半径由 MeritMobilePartyAIModel.GetPatrolRadius
+            // 提供（侍从领地半径），巡逻锚点由 SquirePartyBrain.PickPatrolAnchorFrom 在
+            // 「主城/城堡 + 各附属村庄」之间轮换；领地圆集仍由 SquirePartyBrain 负责索敌与追击判定。
+            // 空闲(Idle)同样表现为原生巡逻 —— ApplyModeOrder 已按固定待命锚点下过巡逻令。
+            if (mp != null && SquirePartyBrain.IsSquireParty(mp))
+            {
+                SquireInfo di = SquireManager.GetSquireByHero(mp.LeaderHero);
+                SquirePartyMode dm = di?.PartyMode ?? SquirePartyMode.Idle;
+                if (dm == SquirePartyMode.Harass || dm == SquirePartyMode.Assassinate)
+                {
+                    SquirePartyBrain.AiDirective dir = SquirePartyBrain.DirectIndependentParty(mp, di);
+                    SquirePartyBrain.TraceIfChanged(mp, dir);
+                    if (dir != null)
+                    {
+                        SquirePartyBrain.EnsureLeaveSettlementForMove(mp, dir.Behavior);
+                        SquireNavalHelper.FixDirectivePoint(mp, dir); // 去定居点补门/港点，点类指令吸附可通行面，防直线卡山/卡岸
+                        bestAiBehavior = dir.Behavior;
+                        behaviorObject = dir.Object;
+                        bestTargetPoint = dir.Point;
+                        return false;
+                    }
+                }
+            }
+            // Garrison/Raid无威胁 及非侍从：赋默认out后放行原生
+            bestAiBehavior = AiBehavior.Hold;
+            behaviorObject = null;
+            bestTargetPoint = CampaignVec2.Zero;
+            return true;
+        }
+    }
+
+    /// <summary>MobilePartyAi 私有字段反射缓存（避免依赖 Harmony ___字段名注入的不确定性）</summary>
+    internal static class SquireAiFieldCache
+    {
+        private static FieldInfo _partyField;
+        private static FieldInfo _nextCheckField;
+
+        public static MobileParty GetParty(MobilePartyAi ai)
+        {
+            if (ai == null) return null;
+            if (_partyField == null) _partyField = AccessTools.Field(typeof(MobilePartyAi), "_mobileParty");
+            return _partyField != null ? _partyField.GetValue(ai) as MobileParty : null;
+        }
+
+        public static void SetNextCheckNow(MobilePartyAi ai)
+        {
+            if (ai == null) return;
+            if (_nextCheckField == null) _nextCheckField = AccessTools.Field(typeof(MobilePartyAi), "_nextAiCheckTime");
+            _nextCheckField?.SetValue(ai, CampaignTime.Now);
+        }
+    }
+
+    /// <summary>
+    /// 实时跟随：原生 MobilePartyAi.Tick 内部用 _nextAiCheckTime 门控，约0.25游戏小时才 TickInternal 一次，
+    /// 导致跟随部队朝"旧锚点"走、一段段跳。对跟随中的侍从每次 Tick 都把门控时间拨到当前，
+    /// 使其每帧都进入 GetBehaviors 刷新编队目标点（Campaign 每帧对所有部队调一次 Ai.Tick）。
+    /// </summary>
+        [HarmonyPatch(typeof(MobilePartyAi), "Tick")]
+        public static class SquireAiRealtimePatch
+        {
+            public static void Prefix(MobilePartyAi __instance)
+            {
+                MobileParty mp = SquireAiFieldCache.GetParty(__instance);
+                if (mp != null && mp.LeaderHero != null && SquireManager.IsSquire(mp.LeaderHero)
+                    && (SquireFollowBehavior.IsFollowingParty(mp)
+                        || SquirePartyBrain.GetMode(mp.LeaderHero) == SquirePartyMode.Raid
+                        // Patrol/Idle 已交还原生（阶段二/三）：原生巡逻自带锁点、不需要每帧重算，
+                        // 故不再拨门控时间，它们按原生 AiCheckInterval(0.25h) 思考。
+                        || SquirePartyBrain.GetMode(mp.LeaderHero) == SquirePartyMode.Harass
+                        || SquirePartyBrain.GetMode(mp.LeaderHero) == SquirePartyMode.Assassinate))
+                {
+                    SquireAiFieldCache.SetNextCheckNow(__instance);
+                }
+            }
+        }
+
+    /// <summary>
+    /// 部队上限补偿：侍从独立带队部队也计入家族 WarPartyComponents，会占用原生带队名额。
+    /// 对玩家家族，把上限 += 当前侍从带队部队数，做到"侍从部队不占正常同伴部队名额"。
+    /// </summary>
+    // 【已迁移到 GameModel】原 SquirePartyLimitPatch（Harmony 拦 DefaultClanTierModel.GetPartyLimitForTier）
+    // 已移除，改为 MeritClanTierModel 覆写同一方法（官方 Model 扩展点）。
+
+    /// <summary>
+    /// 阻断"侍从独立部队自动遭遇玩家"：侍从跟随/行动时会永久贴在玩家遭遇半径内，
+    /// EncounterManager 每帧做自动遭遇检测，导致对话刚结束、时间流逝又反复弹出与玩家的遭遇/对话。
+    /// 根因：CanPartyInteract 只检查"被接近目标(玩家)"的 ShouldBeIgnored，给侍从设 IgnoreForHours 无效。
+    /// 这里在自动遭遇入口拦截"发起方=玩家侍从 且 交互目标=玩家主力"的情况。
+    /// 玩家主动点击侍从对话、我方任务汇报(RestartPlayerEncounter直接调用)均不走此自动检测，不受影响。
+    /// </summary>
+    /// <summary>
+    /// 侍从等级带兵上限：侍从独立部队的成员上限按等级固定为 一级25/二级50/三级100，
+    /// 覆盖原生按领导力/家族等级计算的上限；0级(旧档战功不足1000)不覆盖。
+    /// </summary>
+    // 【已迁移到原生事件】原 SquireBlockVanillaPartyPatch1 / SquireBlockVanillaPartyPatch2 两个 Harmony 补丁
+    // （拦 Hero.CanLeadParty 与 Hero.CanBeGovernorOrHavePartyRole 并用 Postfix 置 false）已移除。
+    // 现改为在 SquireFollowBehavior.RegisterEvents 中订阅官方事件：
+    //   CampaignEvents.CanHeroLeadPartyEvent / CampaignEvents.CanBeGovernorOrHavePartyRoleEvent
+    // 语义完全等价 —— 原生这两个方法体就是「bool result = true; 派发事件(ref result); return result」
+    // （Hero.cs:1855 / Hero.cs:1982），我们只是在事件里把 result 改成 false。
+
+    /// <summary>
+    /// 【根治】直接改 PartyBase.PartySizeLimit 的 getter 返回值。
+    /// 家族界面X/X、右侧详情、部队规模判定全部读这个属性；不依赖 PartySizeLimitModel 具体实现，
+    /// 即使其他mod替换了部队规模模型也必定命中（DefaultPartySizeLimitModel补丁作为双保险保留）。
+    /// </summary>
+    [HarmonyPatch(typeof(PartyBase), "get_PartySizeLimit")]
+    public static class SquireRankSizeLimitGetterPatch
+    {
+        public static void Postfix(PartyBase __instance, ref int __result)
+        {
+            if (__instance == null || !__instance.IsMobile) return;
+            Hero leader = __instance.MobileParty?.LeaderHero;
+            if (leader == null || !SquireManager.IsSquire(leader)) return;
+            int cap = SquireRank.GetLeaderCap(leader);
+            if (cap > 0) __result = cap;
+        }
+    }
+
+    /// <summary>家族界面部队列表：侍从部队行在"当前/上限"后追加等级头衔与战功升级进度</summary>
+    [HarmonyPatch(typeof(ClanPartyItemVM), "UpdateProperties")]
+    public static class SquireClanPartyRankTextPatch
+    {
+        public static void Postfix(ClanPartyItemVM __instance)
+        {
+            try
+            {
+                PartyBase pb = __instance?.Party;
+                Hero leader = pb?.MobileParty?.LeaderHero;
+                if (leader == null || !SquireManager.IsSquire(leader)) return;
+                int merit = SquireRank.GetSquireMerit(leader);
+                int rank = SquireRank.GetRankByMerit(merit);
+                // 仅追加当前位阶名称（见习侍从/熟练侍从/见习骑士）
+                __instance.PartySizeText = string.Format("{0}  {1}", __instance.PartySizeText, SquireRank.GetRankName(rank));
+            }
+            catch { }
+        }
+    }
+
+    // 【已迁移到 GameModel】原 SquireRankPartySizePatch 与 SquireRankAssumedSizePatch
+    // （Harmony 分别拦 DefaultPartySizeLimitModel.GetPartyMemberSizeLimit 与
+    //   GetAssumedPartySizeForLordParty）已移除，改为 MeritPartySizeLimitModel 覆写这两个方法。
+
+    /// <summary>超编兜底：分兵完成若仍超位阶上限(如其他mod绕过界面限制)，侍从口吻提醒但不返还，由玩家自行调整</summary>
+    [HarmonyPatch(typeof(PartyScreenHelper), "OpenScreenAsCreateClanPartyForHeroPartyScreenClosed")]
+    public static class SquireCreatePartyOvercapWarnPatch
+    {
+        public static void Postfix(PartyBase leftOwnerParty, TroopRoster leftMemberRoster, bool fromCancel)
+        {
+            try
+            {
+                if (fromCancel || leftMemberRoster == null) return;
+                Hero hero = leftOwnerParty?.MobileParty?.LeaderHero;
+                if (hero == null)
+                {
+                    // 新队引用尚未就绪时退化为按待建队长id取
+                    string lid = PartyScreenSession.PendingCreatePartyLeaderId;
+                    if (!string.IsNullOrEmpty(lid))
+                        hero = Game.Current.ObjectManager.GetObject<Hero>(lid);
+                }
+                if (hero == null || !SquireManager.IsSquire(hero)) return;
+                int cap = SquireRank.GetLeaderCap(hero);
+                int cnt = leftMemberRoster.TotalManCount;
+                if (cap > 0 && cnt > cap)
+                {
+                    InformationManager.DisplayMessage(new InformationMessage(
+                        string.Format("{0}：老大，我眼下最多带得动{1}人，这回分了{2}人，怕是指挥不动，还请您调整。",
+                            hero.Name, cap, cnt)));
+                }
+            }
+            catch (System.Exception ex) { MeritModSubModule.LogError("侍从超编提醒异常", ex); }
+        }
+    }
+
+    [HarmonyPatch(typeof(EncounterManager), "HandleEncounterForMobileParty")]
+    public static class SquireAutoEncounterBlockPatch
+    {
+        public static bool Prefix(MobileParty mobileParty)
+        {
+            if (mobileParty == null) return true;
+            MobileParty main = MobileParty.MainParty;
+            if (main == null || mobileParty == main) return true;
+            Hero leader = mobileParty.LeaderHero;
+            if (leader == null || !SquireManager.IsSquire(leader)) return true;
+            if (mobileParty.Ai != null
+                && mobileParty.Ai.AiBehaviorInteractable is PartyBase pb
+                && pb == PartyBase.MainParty)
+                return false;
+            return true;
+        }
+    }
+}

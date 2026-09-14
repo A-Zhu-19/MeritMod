@@ -1,0 +1,16 @@
+# ---- build artifacts ----
+bin/
+obj/
+BuildOutput/
+*.pdb
+
+# ---- IDE / editor ----
+.vs/
+*.user
+*.suo
+*.swp
+*~
+
+# ---- OS ----
+Thumbs.db
+desktop.ini

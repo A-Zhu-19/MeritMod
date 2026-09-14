@@ -1,0 +1,725 @@
+<?xml version="1.0" encoding="utf-8"?>
+<NameGroups>
+  <!-- ========== 帝国 Empire：拜占庭帝国原型 ========== -->
+  <NameGroup Culture="Empire">
+    <male>
+      <!-- 贵族/军官全名：200条（名+家族氏） -->
+      <Name>阿莱克修斯·科穆宁</Name><Name>阿莱克修斯·杜卡斯</Name><Name>阿莱克修斯·拉斯卡里斯</Name><Name>阿莱克修斯·帕里奥洛格斯</Name><Name>阿莱克修斯·安杰洛斯</Name>
+      <Name>阿莱克修斯·坎塔库泽努斯</Name><Name>阿莱克修斯·福卡斯</Name><Name>阿莱克修斯·莫诺马赫</Name><Name>阿莱克修斯·布林尼奥斯</Name><Name>阿莱克修斯·瓦塔泽斯</Name>
+      <Name>约翰·科穆宁</Name><Name>约翰·杜卡斯</Name><Name>约翰·拉斯卡里斯</Name><Name>约翰·帕里奥洛格斯</Name><Name>约翰·安杰洛斯</Name>
+      <Name>约翰·坎塔库泽努斯</Name><Name>约翰·福卡斯</Name><Name>约翰·莫诺马赫</Name><Name>约翰·布林尼奥斯</Name><Name>约翰·瓦塔泽斯</Name>
+      <Name>君士坦丁·科穆宁</Name><Name>君士坦丁·杜卡斯</Name><Name>君士坦丁·拉斯卡里斯</Name><Name>君士坦丁·帕里奥洛格斯</Name><Name>君士坦丁·安杰洛斯</Name>
+      <Name>君士坦丁·坎塔库泽努斯</Name><Name>君士坦丁·福卡斯</Name><Name>君士坦丁·莫诺马赫</Name><Name>君士坦丁·布林尼奥斯</Name><Name>君士坦丁·瓦塔泽斯</Name>
+      <Name>巴西尔·科穆宁</Name><Name>巴西尔·杜卡斯</Name><Name>巴西尔·拉斯卡里斯</Name><Name>巴西尔·帕里奥洛格斯</Name><Name>巴西尔·安杰洛斯</Name>
+      <Name>巴西尔·坎塔库泽努斯</Name><Name>巴西尔·福卡斯</Name><Name>巴西尔·莫诺马赫</Name><Name>巴西尔·布林尼奥斯</Name><Name>巴西尔·瓦塔泽斯</Name>
+      <Name>曼努埃尔·科穆宁</Name><Name>曼努埃尔·杜卡斯</Name><Name>曼努埃尔·拉斯卡里斯</Name><Name>曼努埃尔·帕里奥洛格斯</Name><Name>曼努埃尔·安杰洛斯</Name>
+      <Name>曼努埃尔·坎塔库泽努斯</Name><Name>曼努埃尔·福卡斯</Name><Name>曼努埃尔·莫诺马赫</Name><Name>曼努埃尔·布林尼奥斯</Name><Name>曼努埃尔·瓦塔泽斯</Name>
+      <Name>安德罗尼库斯·科穆宁</Name><Name>安德罗尼库斯·杜卡斯</Name><Name>安德罗尼库斯·拉斯卡里斯</Name><Name>安德罗尼库斯·帕里奥洛格斯</Name><Name>安德罗尼库斯·安杰洛斯</Name>
+      <Name>安德罗尼库斯·坎塔库泽努斯</Name><Name>安德罗尼库斯·福卡斯</Name><Name>安德罗尼库斯·莫诺马赫</Name><Name>安德罗尼库斯·布林尼奥斯</Name><Name>安德罗尼库斯·瓦塔泽斯</Name>
+      <Name>尼基弗鲁斯·科穆宁</Name><Name>尼基弗鲁斯·杜卡斯</Name><Name>尼基弗鲁斯·拉斯卡里斯</Name><Name>尼基弗鲁斯·帕里奥洛格斯</Name><Name>尼基弗鲁斯·安杰洛斯</Name>
+      <Name>尼基弗鲁斯·坎塔库泽努斯</Name><Name>尼基弗鲁斯·福卡斯</Name><Name>尼基弗鲁斯·莫诺马赫</Name><Name>尼基弗鲁斯·布林尼奥斯</Name><Name>尼基弗鲁斯·瓦塔泽斯</Name>
+      <Name>罗曼努斯·科穆宁</Name><Name>罗曼努斯·杜卡斯</Name><Name>罗曼努斯·拉斯卡里斯</Name><Name>罗曼努斯·帕里奥洛格斯</Name><Name>罗曼努斯·安杰洛斯</Name>
+      <Name>罗曼努斯·坎塔库泽努斯</Name><Name>罗曼努斯·福卡斯</Name><Name>罗曼努斯·莫诺马赫</Name><Name>罗曼努斯·布林尼奥斯</Name><Name>罗曼努斯·瓦塔泽斯</Name>
+      <Name>利奥·科穆宁</Name><Name>利奥·杜卡斯</Name><Name>利奥·拉斯卡里斯</Name><Name>利奥·帕里奥洛格斯</Name><Name>利奥·安杰洛斯</Name>
+      <Name>利奥·坎塔库泽努斯</Name><Name>利奥·福卡斯</Name><Name>利奥·莫诺马赫</Name><Name>利奥·布林尼奥斯</Name><Name>利奥·瓦塔泽斯</Name>
+      <Name>米哈伊尔·科穆宁</Name><Name>米哈伊尔·杜卡斯</Name><Name>米哈伊尔·拉斯卡里斯</Name><Name>米哈伊尔·帕里奥洛格斯</Name><Name>米哈伊尔·安杰洛斯</Name>
+      <Name>米哈伊尔·坎塔库泽努斯</Name><Name>米哈伊尔·福卡斯</Name><Name>米哈伊尔·莫诺马赫</Name><Name>米哈伊尔·布林尼奥斯</Name><Name>米哈伊尔·瓦塔泽斯</Name>
+      <Name>伊萨克·科穆宁</Name><Name>伊萨克·杜卡斯</Name><Name>伊萨克·拉斯卡里斯</Name><Name>伊萨克·帕里奥洛格斯</Name><Name>伊萨克·安杰洛斯</Name>
+      <Name>伊萨克·坎塔库泽努斯</Name><Name>伊萨克·福卡斯</Name><Name>伊萨克·莫诺马赫</Name><Name>伊萨克·布林尼奥斯</Name><Name>伊萨克·瓦塔泽斯</Name>
+      <Name>斯蒂芬·科穆宁</Name><Name>斯蒂芬·杜卡斯</Name><Name>斯蒂芬·拉斯卡里斯</Name><Name>斯蒂芬·帕里奥洛格斯</Name><Name>斯蒂芬·安杰洛斯</Name>
+      <Name>斯蒂芬·坎塔库泽努斯</Name><Name>斯蒂芬·福卡斯</Name><Name>斯蒂芬·莫诺马赫</Name><Name>斯蒂芬·布林尼奥斯</Name><Name>斯蒂芬·瓦塔泽斯</Name>
+      <Name>乔治·科穆宁</Name><Name>乔治·杜卡斯</Name><Name>乔治·拉斯卡里斯</Name><Name>乔治·帕里奥洛格斯</Name><Name>乔治·安杰洛斯</Name>
+      <Name>乔治·坎塔库泽努斯</Name><Name>乔治·福卡斯</Name><Name>乔治·莫诺马赫</Name><Name>乔治·布林尼奥斯</Name><Name>乔治·瓦塔泽斯</Name>
+      <Name>彼得·科穆宁</Name><Name>彼得·杜卡斯</Name><Name>彼得·拉斯卡里斯</Name><Name>彼得·帕里奥洛格斯</Name><Name>彼得·安杰洛斯</Name>
+      <Name>彼得·坎塔库泽努斯</Name><Name>彼得·福卡斯</Name><Name>彼得·莫诺马赫</Name><Name>彼得·布林尼奥斯</Name><Name>彼得·瓦塔泽斯</Name>
+      <Name>保罗·科穆宁</Name><Name>保罗·杜卡斯</Name><Name>保罗·拉斯卡里斯</Name><Name>保罗·帕里奥洛格斯</Name><Name>保罗·安杰洛斯</Name>
+      <Name>保罗·坎塔库泽努斯</Name><Name>保罗·福卡斯</Name><Name>保罗·莫诺马赫</Name><Name>保罗·布林尼奥斯</Name><Name>保罗·瓦塔泽斯</Name>
+      <Name>季米特里·科穆宁</Name><Name>季米特里·杜卡斯</Name><Name>季米特里·拉斯卡里斯</Name><Name>季米特里·帕里奥洛格斯</Name><Name>季米特里·安杰洛斯</Name>
+      <Name>季米特里·坎塔库泽努斯</Name><Name>季米特里·福卡斯</Name><Name>季米特里·莫诺马赫</Name><Name>季米特里·布林尼奥斯</Name><Name>季米特里·瓦塔泽斯</Name>
+      <Name>大卫·科穆宁</Name><Name>大卫·杜卡斯</Name><Name>大卫·拉斯卡里斯</Name><Name>大卫·帕里奥洛格斯</Name><Name>大卫·安杰洛斯</Name>
+      <Name>大卫·坎塔库泽努斯</Name><Name>大卫·福卡斯</Name><Name>大卫·莫诺马赫</Name><Name>大卫·布林尼奥斯</Name><Name>大卫·瓦塔泽斯</Name>
+      <Name>所罗门·科穆宁</Name><Name>所罗门·杜卡斯</Name><Name>所罗门·拉斯卡里斯</Name><Name>所罗门·帕里奥洛格斯</Name><Name>所罗门·安杰洛斯</Name>
+      <Name>所罗门·坎塔库泽努斯</Name><Name>所罗门·福卡斯</Name><Name>所罗门·莫诺马赫</Name><Name>所罗门·布林尼奥斯</Name><Name>所罗门·瓦塔泽斯</Name>
+      <Name>莫里斯·科穆宁</Name><Name>莫里斯·杜卡斯</Name><Name>莫里斯·拉斯卡里斯</Name><Name>莫里斯·帕里奥洛格斯</Name><Name>莫里斯·安杰洛斯</Name>
+      <Name>莫里斯·坎塔库泽努斯</Name><Name>莫里斯·福卡斯</Name><Name>莫里斯·莫诺马赫</Name><Name>莫里斯·布林尼奥斯</Name><Name>莫里斯·瓦塔泽斯</Name>
+      <Name>希拉克略·科穆宁</Name><Name>希拉克略·杜卡斯</Name><Name>希拉克略·拉斯卡里斯</Name><Name>希拉克略·帕里奥洛格斯</Name><Name>希拉克略·安杰洛斯</Name>
+      <Name>希拉克略·坎塔库泽努斯</Name><Name>希拉克略·福卡斯</Name><Name>希拉克略·莫诺马赫</Name><Name>希拉克略·布林尼奥斯</Name><Name>希拉克略·瓦塔泽斯</Name>
+
+      <!-- 普通士兵单名：200条 -->
+      <Name>利奥</Name><Name>约翰</Name><Name>米哈伊尔</Name><Name>乔治</Name><Name>彼得</Name><Name>保罗</Name><Name>季米特里</Name><Name>伊萨克</Name><Name>斯蒂芬</Name><Name>大卫</Name>
+      <Name>所罗门</Name><Name>莫里斯</Name><Name>希拉克略</Name><Name>君士坦斯</Name><Name>瓦伦斯</Name><Name>阿卡狄乌斯</Name><Name>霍诺留斯</Name><Name>芝诺</Name><Name>阿纳斯塔修斯</Name><Name>狄奥多西</Name>
+      <Name>查士丁尼</Name><Name>查士丁</Name><Name>提比略</Name><Name>格雷戈里</Name><Name>克里索斯托</Name><Name>亚他那修</Name><Name>西里尔</Name><Name>马克</Name><Name>路加</Name><Name>马太</Name>
+      <Name>雅各</Name><Name>安德烈</Name><Name>腓力</Name><Name>巴多罗买</Name><Name>多马</Name><Name>达太</Name><Name>西门</Name><Name>犹大</Name><Name>尼古拉斯</Name><Name>安东尼</Name>
+      <Name>塞巴斯蒂安</Name><Name>德米特里</Name><Name>尤西比乌斯</Name><Name>奥利金</Name><Name>亚历山大</Name><Name>塞奥多西</Name><Name>阿卡迪乌斯</Name><Name>霍诺里乌斯</Name><Name>福卡斯</Name><Name>君士坦丁四世</Name>
+      <Name>利奥三世</Name><Name>君士坦丁五世</Name><Name>利奥四世</Name><Name>君士坦丁六世</Name><Name>尼基弗鲁斯一世</Name><Name>米哈伊尔一世</Name><Name>利奥五世</Name><Name>米哈伊尔二世</Name><Name>狄奥菲洛斯</Name><Name>米哈伊尔三世</Name>
+      <Name>巴西尔一世</Name><Name>利奥六世</Name><Name>君士坦丁七世</Name><Name>罗曼努斯一世</Name><Name>尼基弗鲁斯二世</Name><Name>约翰一世</Name><Name>巴西尔二世</Name><Name>君士坦丁八世</Name><Name>罗曼努斯三世</Name><Name>米哈伊尔四世</Name>
+      <Name>米哈伊尔五世</Name><Name>君士坦丁九世</Name><Name>米哈伊尔六世</Name><Name>伊萨克一世</Name><Name>君士坦丁十世</Name><Name>罗曼努斯四世</Name><Name>米哈伊尔七世</Name><Name>尼基弗鲁斯三世</Name><Name>阿莱克修斯一世</Name><Name>约翰二世</Name>
+      <Name>曼努埃尔一世</Name><Name>阿莱克修斯二世</Name><Name>安德罗尼库斯一世</Name><Name>伊萨克二世</Name><Name>阿莱克修斯三世</Name><Name>阿莱克修斯四世</Name><Name>阿莱克修斯五世</Name><Name>西奥多一世</Name><Name>约翰三世</Name><Name>西奥多二世</Name>
+      <Name>约翰四世</Name><Name>米哈伊尔八世</Name><Name>安德罗尼库斯二世</Name><Name>米哈伊尔九世</Name><Name>安德罗尼库斯三世</Name><Name>约翰五世</Name><Name>约翰六世</Name><Name>曼努埃尔二世</Name><Name>约翰八世</Name><Name>君士坦丁十一世</Name>
+      <Name>克里斯托斯</Name><Name>康斯坦丁</Name><Name>迪米特里奥斯</Name><Name>乔治奥斯</Name><Name>尼古劳斯</Name><Name>帕纳吉奥蒂斯</Name><Name>斯皮里宗</Name><Name>瓦西里奥斯</Name><Name>扬尼斯</Name><Name>康斯坦丁诺斯</Name>
+      <Name>阿塔纳修斯</Name><Name>埃夫斯塔西奥斯</Name><Name>格里戈里奥斯</Name><Name>约阿尼斯</Name><Name>列奥尼达斯</Name><Name>帕纳约蒂斯</Name><Name>斯皮罗斯</Name><Name>瓦西里斯</Name><Name>阿加顿</Name><Name>阿加皮奥斯</Name>
+      <Name>阿格拉伊奥斯</Name><Name>阿伊阿科斯</Name><Name>阿尔凯奥斯</Name><Name>阿尔西比亚德斯</Name><Name>阿马扎斯帕斯</Name><Name>阿明塔斯</Name><Name>阿那克萨哥拉</Name><Name>阿那克西曼德</Name><Name>阿那克西美尼</Name><Name>安提柯</Name>
+      <Name>安提帕特</Name><Name>阿波罗尼奥斯</Name><Name>阿里斯塔克斯</Name><Name>阿里斯托芬</Name><Name>亚里士多德</Name><Name>阿塔罗斯</Name><Name>阿提库斯</Name><Name>卡利马科斯</Name><Name>卡桑德</Name><Name>克律西波斯</Name>
+      <Name>西塞罗</Name><Name>克利奥门尼斯</Name><Name>克拉特斯</Name><Name>库诺斯</Name><Name>德谟克利特</Name><Name>狄摩西尼</Name><Name>第欧根尼</Name><Name>伊壁鸠鲁</Name><Name>埃拉托色尼</Name><Name>欧几里得</Name>
+      <Name>欧里庇得斯</Name><Name>盖伦</Name><Name>赫拉克利特</Name><Name>希罗多德</Name><Name>荷马</Name><Name>赫西俄德</Name><Name>希波克拉底</Name><Name>伊索</Name><Name>品达</Name><Name>柏拉图</Name>
+      <Name>普鲁塔克</Name><Name>毕达哥拉斯</Name><Name>索福克勒斯</Name><Name>修昔底德</Name><Name>色诺芬</Name><Name>宙斯</Name><Name>波塞冬</Name><Name>哈迪斯</Name><Name>阿波罗</Name><Name>阿瑞斯</Name>
+      <Name>赫耳墨斯</Name><Name>赫菲斯托斯</Name><Name>狄俄尼索斯</Name><Name>厄洛斯</Name><Name>克洛诺斯</Name><Name>乌拉诺斯</Name><Name>普罗米修斯</Name><Name>俄狄浦斯</Name><Name>珀尔修斯</Name><Name>赫拉克勒斯</Name>
+      <Name>忒修斯</Name><Name>伊阿宋</Name><Name>奥德修斯</Name><Name>阿喀琉斯</Name><Name>赫克托尔</Name><Name>帕里斯</Name><Name>阿伽门农</Name><Name>墨涅拉俄斯</Name><Name>涅斯托尔</Name><Name>埃阿斯</Name>
+    </male>
+    <female>
+      <!-- 贵族/军官全名：50条 -->
+      <Name>佐伊·科穆宁</Name><Name>佐伊·杜卡斯</Name><Name>佐伊·拉斯卡里斯</Name><Name>佐伊·帕里奥洛格斯</Name><Name>佐伊·安杰洛斯</Name>
+      <Name>佐伊·坎塔库泽努斯</Name><Name>佐伊·福卡斯</Name><Name>佐伊·莫诺马赫</Name><Name>佐伊·布林尼奥斯</Name><Name>佐伊·瓦塔泽斯</Name>
+      <Name>狄奥多拉·科穆宁</Name><Name>狄奥多拉·杜卡斯</Name><Name>狄奥多拉·拉斯卡里斯</Name><Name>狄奥多拉·帕里奥洛格斯</Name><Name>狄奥多拉·安杰洛斯</Name>
+      <Name>狄奥多拉·坎塔库泽努斯</Name><Name>狄奥多拉·福卡斯</Name><Name>狄奥多拉·莫诺马赫</Name><Name>狄奥多拉·布林尼奥斯</Name><Name>狄奥多拉·瓦塔泽斯</Name>
+      <Name>艾琳·科穆宁</Name><Name>艾琳·杜卡斯</Name><Name>艾琳·拉斯卡里斯</Name><Name>艾琳·帕里奥洛格斯</Name><Name>艾琳·安杰洛斯</Name>
+      <Name>艾琳·坎塔库泽努斯</Name><Name>艾琳·福卡斯</Name><Name>艾琳·莫诺马赫</Name><Name>艾琳·布林尼奥斯</Name><Name>艾琳·瓦塔泽斯</Name>
+      <Name>安娜·科穆宁</Name><Name>安娜·杜卡斯</Name><Name>安娜·拉斯卡里斯</Name><Name>安娜·帕里奥洛格斯</Name><Name>安娜·安杰洛斯</Name>
+      <Name>安娜·坎塔库泽努斯</Name><Name>安娜·福卡斯</Name><Name>安娜·莫诺马赫</Name><Name>安娜·布林尼奥斯</Name><Name>安娜·瓦塔泽斯</Name>
+      <Name>玛丽亚·科穆宁</Name><Name>玛丽亚·杜卡斯</Name><Name>玛丽亚·拉斯卡里斯</Name><Name>玛丽亚·帕里奥洛格斯</Name><Name>玛丽亚·安杰洛斯</Name>
+      <Name>玛丽亚·坎塔库泽努斯</Name><Name>玛丽亚·福卡斯</Name><Name>玛丽亚·莫诺马赫</Name><Name>玛丽亚·布林尼奥斯</Name><Name>玛丽亚·瓦塔泽斯</Name>
+
+      <!-- 普通士兵单名：50条 -->
+      <Name>佐伊</Name><Name>狄奥多拉</Name><Name>艾琳</Name><Name>安娜</Name><Name>玛丽亚</Name><Name>欧多西亚</Name><Name>塞奥法诺</Name><Name>海伦娜</Name><Name>玛尔塔</Name><Name>玛格丽塔</Name>
+      <Name>卡塔琳娜</Name><Name>索菲亚</Name><Name>阿加莎</Name><Name>阿纳斯塔西娅</Name><Name>安德罗尼卡</Name><Name>安东尼娅</Name><Name>芭芭拉</Name><Name>卡珊德拉</Name><Name>达芙妮</Name><Name>狄米特拉</Name>
+      <Name>埃琳娜</Name><Name>尤多西亚</Name><Name>欧律狄刻</Name><Name>奥林匹亚</Name><Name>潘多拉</Name><Name>佩内洛普</Name><Name>菲洛梅娜</Name><Name>瑞亚</Name><Name>普尔菲罗格妮塔</Name><Name>阿芙罗狄蒂</Name>
+      <Name>阿尔忒弥斯</Name><Name>雅典娜</Name><Name>得墨忒耳</Name><Name>赫拉</Name><Name>赫斯提亚</Name><Name>伊西斯</Name><Name>朱诺</Name><Name>维纳斯</Name><Name>戴安娜</Name><Name>弗洛拉</Name>
+      <Name>露娜</Name><Name>维多利亚</Name><Name>克洛伊</Name><Name>达娜厄</Name><Name>欧罗巴</Name><Name>海伦</Name><Name>伊俄</Name><Name>勒达</Name><Name>美杜莎</Name><Name>珀耳塞福涅</Name>
+    </female>
+  </NameGroup>
+
+  <!-- ========== 瓦兰迪亚 Vlandia：诺曼法兰西+兰开斯特英格兰原型 ========== -->
+  <NameGroup Culture="Vlandia">
+    <male>
+      <!-- 贵族/军官全名：200条 -->
+      <Name>威廉·兰开斯特</Name><Name>威廉·约克</Name><Name>威廉·博福特</Name><Name>威廉·珀西</Name><Name>威廉·内维尔</Name>
+      <Name>威廉·金雀花</Name><Name>威廉·安茹</Name><Name>威廉·诺曼底</Name><Name>威廉·佛兰德斯</Name><Name>威廉·布列塔尼</Name>
+      <Name>亨利·兰开斯特</Name><Name>亨利·约克</Name><Name>亨利·博福特</Name><Name>亨利·珀西</Name><Name>亨利·内维尔</Name>
+      <Name>亨利·金雀花</Name><Name>亨利·安茹</Name><Name>亨利·诺曼底</Name><Name>亨利·佛兰德斯</Name><Name>亨利·布列塔尼</Name>
+      <Name>理查·兰开斯特</Name><Name>理查·约克</Name><Name>理查·博福特</Name><Name>理查·珀西</Name><Name>理查·内维尔</Name>
+      <Name>理查·金雀花</Name><Name>理查·安茹</Name><Name>理查·诺曼底</Name><Name>理查·佛兰德斯</Name><Name>理查·布列塔尼</Name>
+      <Name>爱德华·兰开斯特</Name><Name>爱德华·约克</Name><Name>爱德华·博福特</Name><Name>爱德华·珀西</Name><Name>爱德华·内维尔</Name>
+      <Name>爱德华·金雀花</Name><Name>爱德华·安茹</Name><Name>爱德华·诺曼底</Name><Name>爱德华·佛兰德斯</Name><Name>爱德华·布列塔尼</Name>
+      <Name>托马斯·兰开斯特</Name><Name>托马斯·约克</Name><Name>托马斯·博福特</Name><Name>托马斯·珀西</Name><Name>托马斯·内维尔</Name>
+      <Name>托马斯·金雀花</Name><Name>托马斯·安茹</Name><Name>托马斯·诺曼底</Name><Name>托马斯·佛兰德斯</Name><Name>托马斯·布列塔尼</Name>
+      <Name>罗杰·兰开斯特</Name><Name>罗杰·约克</Name><Name>罗杰·博福特</Name><Name>罗杰·珀西</Name><Name>罗杰·内维尔</Name>
+      <Name>罗杰·金雀花</Name><Name>罗杰·安茹</Name><Name>罗杰·诺曼底</Name><Name>罗杰·佛兰德斯</Name><Name>罗杰·布列塔尼</Name>
+      <Name>拉尔夫·兰开斯特</Name><Name>拉尔夫·约克</Name><Name>拉尔夫·博福特</Name><Name>拉尔夫·珀西</Name><Name>拉尔夫·内维尔</Name>
+      <Name>拉尔夫·金雀花</Name><Name>拉尔夫·安茹</Name><Name>拉尔夫·诺曼底</Name><Name>拉尔夫·佛兰德斯</Name><Name>拉尔夫·布列塔尼</Name>
+      <Name>休·兰开斯特</Name><Name>休·约克</Name><Name>休·博福特</Name><Name>休·珀西</Name><Name>休·内维尔</Name>
+      <Name>休·金雀花</Name><Name>休·安茹</Name><Name>休·诺曼底</Name><Name>休·佛兰德斯</Name><Name>休·布列塔尼</Name>
+      <Name>罗伯特·兰开斯特</Name><Name>罗伯特·约克</Name><Name>罗伯特·博福特</Name><Name>罗伯特·珀西</Name><Name>罗伯特·内维尔</Name>
+      <Name>罗伯特·金雀花</Name><Name>罗伯特·安茹</Name><Name>罗伯特·诺曼底</Name><Name>罗伯特·佛兰德斯</Name><Name>罗伯特·布列塔尼</Name>
+      <Name>盖伊·兰开斯特</Name><Name>盖伊·约克</Name><Name>盖伊·博福特</Name><Name>盖伊·珀西</Name><Name>盖伊·内维尔</Name>
+      <Name>盖伊·金雀花</Name><Name>盖伊·安茹</Name><Name>盖伊·诺曼底</Name><Name>盖伊·佛兰德斯</Name><Name>盖伊·布列塔尼</Name>
+      <Name>杰弗里·兰开斯特</Name><Name>杰弗里·约克</Name><Name>杰弗里·博福特</Name><Name>杰弗里·珀西</Name><Name>杰弗里·内维尔</Name>
+      <Name>杰弗里·金雀花</Name><Name>杰弗里·安茹</Name><Name>杰弗里·诺曼底</Name><Name>杰弗里·佛兰德斯</Name><Name>杰弗里·布列塔尼</Name>
+      <Name>沃尔特·兰开斯特</Name><Name>沃尔特·约克</Name><Name>沃尔特·博福特</Name><Name>沃尔特·珀西</Name><Name>沃尔特·内维尔</Name>
+      <Name>沃尔特·金雀花</Name><Name>沃尔特·安茹</Name><Name>沃尔特·诺曼底</Name><Name>沃尔特·佛兰德斯</Name><Name>沃尔特·布列塔尼</Name>
+      <Name>哈罗德·兰开斯特</Name><Name>哈罗德·约克</Name><Name>哈罗德·博福特</Name><Name>哈罗德·珀西</Name><Name>哈罗德·内维尔</Name>
+      <Name>哈罗德·金雀花</Name><Name>哈罗德·安茹</Name><Name>哈罗德·诺曼底</Name><Name>哈罗德·佛兰德斯</Name><Name>哈罗德·布列塔尼</Name>
+      <Name>阿尔弗雷德·兰开斯特</Name><Name>阿尔弗雷德·约克</Name><Name>阿尔弗雷德·博福特</Name><Name>阿尔弗雷德·珀西</Name><Name>阿尔弗雷德·内维尔</Name>
+      <Name>阿尔弗雷德·金雀花</Name><Name>阿尔弗雷德·安茹</Name><Name>阿尔弗雷德·诺曼底</Name><Name>阿尔弗雷德·佛兰德斯</Name><Name>阿尔弗雷德·布列塔尼</Name>
+      <Name>埃德蒙·兰开斯特</Name><Name>埃德蒙·约克</Name><Name>埃德蒙·博福特</Name><Name>埃德蒙·珀西</Name><Name>埃德蒙·内维尔</Name>
+      <Name>埃德蒙·金雀花</Name><Name>埃德蒙·安茹</Name><Name>埃德蒙·诺曼底</Name><Name>埃德蒙·佛兰德斯</Name><Name>埃德蒙·布列塔尼</Name>
+      <Name>埃塞斯坦·兰开斯特</Name><Name>埃塞斯坦·约克</Name><Name>埃塞斯坦·博福特</Name><Name>埃塞斯坦·珀西</Name><Name>埃塞斯坦·内维尔</Name>
+      <Name>埃塞斯坦·金雀花</Name><Name>埃塞斯坦·安茹</Name><Name>埃塞斯坦·诺曼底</Name><Name>埃塞斯坦·佛兰德斯</Name><Name>埃塞斯坦·布列塔尼</Name>
+      <Name>戈德温·兰开斯特</Name><Name>戈德温·约克</Name><Name>戈德温·博福特</Name><Name>戈德温·珀西</Name><Name>戈德温·内维尔</Name>
+      <Name>戈德温·金雀花</Name><Name>戈德温·安茹</Name><Name>戈德温·诺曼底</Name><Name>戈德温·佛兰德斯</Name><Name>戈德温·布列塔尼</Name>
+      <Name>西蒙·兰开斯特</Name><Name>西蒙·约克</Name><Name>西蒙·博福特</Name><Name>西蒙·珀西</Name><Name>西蒙·内维尔</Name>
+      <Name>西蒙·金雀花</Name><Name>西蒙·安茹</Name><Name>西蒙·诺曼底</Name><Name>西蒙·佛兰德斯</Name><Name>西蒙·布列塔尼</Name>
+      <Name>詹姆斯·兰开斯特</Name><Name>詹姆斯·约克</Name><Name>詹姆斯·博福特</Name><Name>詹姆斯·珀西</Name><Name>詹姆斯·内维尔</Name>
+      <Name>詹姆斯·金雀花</Name><Name>詹姆斯·安茹</Name><Name>詹姆斯·诺曼底</Name><Name>詹姆斯·佛兰德斯</Name><Name>詹姆斯·布列塔尼</Name>
+      <Name>查尔斯·兰开斯特</Name><Name>查尔斯·约克</Name><Name>查尔斯·博福特</Name><Name>查尔斯·珀西</Name><Name>查尔斯·内维尔</Name>
+      <Name>查尔斯·金雀花</Name><Name>查尔斯·安茹</Name><Name>查尔斯·诺曼底</Name><Name>查尔斯·佛兰德斯</Name><Name>查尔斯·布列塔尼</Name>
+
+      <!-- 普通士兵单名：200条 -->
+      <Name>威廉</Name><Name>亨利</Name><Name>理查</Name><Name>爱德华</Name><Name>托马斯</Name><Name>罗杰</Name><Name>拉尔夫</Name><Name>休</Name><Name>罗伯特</Name><Name>盖伊</Name>
+      <Name>杰弗里</Name><Name>沃尔特</Name><Name>哈罗德</Name><Name>阿尔弗雷德</Name><Name>埃德蒙</Name><Name>埃塞斯坦</Name><Name>戈德温</Name><Name>西蒙</Name><Name>詹姆斯</Name><Name>查尔斯</Name>
+      <Name>杰克</Name><Name>汤姆</Name><Name>威尔</Name><Name>本</Name><Name>萨姆</Name><Name>哈里</Name><Name>迪克</Name><Name>比尔</Name><Name>乔治</Name><Name>约翰</Name>
+      <Name>彼得</Name><Name>保罗</Name><Name>理查德</Name><Name>尼克</Name><Name>托尼</Name><Name>麦克</Name><Name>大卫</Name><Name>丹尼尔</Name><Name>马修</Name><Name>安德鲁</Name>
+      <Name>史蒂芬</Name><Name>马克</Name><Name>卢克</Name><Name>艾伦</Name><Name>阿尔文</Name><Name>巴塞洛缪</Name><Name>本杰明</Name><Name>卡文</Name><Name>克里斯托弗</Name><Name>克莱夫</Name>
+      <Name>科林</Name><Name>康拉德</Name><Name>戴夫</Name><Name>丹尼斯</Name><Name>德里克</Name><Name>唐纳德</Name><Name>道格拉斯</Name><Name>达德利</Name><Name>邓肯</Name><Name>埃德加</Name>
+      <Name>埃德温</Name><Name>伊桑</Name><Name>尤金</Name><Name>以斯拉</Name><Name>费利克斯</Name><Name>弗朗西斯</Name><Name>弗兰克</Name><Name>弗雷德里克</Name><Name>加布里埃尔</Name><Name>加雷斯</Name>
+      <Name>加里</Name><Name>加文</Name><Name>杰拉德</Name><Name>吉尔伯特</Name><Name>格伦</Name><Name>戈登</Name><Name>格雷厄姆</Name><Name>格兰特</Name><Name>格雷戈里</Name><Name>哈米什</Name>
+      <Name>哈维</Name><Name>海登</Name><Name>赫伯特</Name><Name>霍雷肖</Name><Name>霍华德</Name><Name>休伯特</Name><Name>伊恩</Name><Name>艾萨克</Name><Name>伊斯梅尔</Name><Name>伊万</Name>
+      <Name>杰里米</Name><Name>杰西</Name><Name>乔纳森</Name><Name>乔丹</Name><Name>约瑟夫</Name><Name>约书亚</Name><Name>朱利安</Name><Name>贾斯汀</Name><Name>基思</Name><Name>肯尼斯</Name>
+      <Name>凯文</Name><Name>基利安</Name><Name>拉里</Name><Name>劳伦斯</Name><Name>利</Name><Name>伦纳德</Name><Name>莱斯特</Name><Name>刘易斯</Name><Name>利亚姆</Name><Name>洛根</Name>
+      <Name>路易斯</Name><Name>马尔科姆</Name><Name>马库斯</Name><Name>马克西米利安</Name><Name>马丁</Name><Name>莫里斯</Name><Name>默文</Name><Name>迈克尔</Name><Name>迈尔斯</Name><Name>内森</Name>
+      <Name>内维尔</Name><Name>尼古拉斯</Name><Name>奈杰尔</Name><Name>诺埃尔</Name><Name>奥利弗</Name><Name>奥斯卡</Name><Name>欧文</Name><Name>帕特里克</Name><Name>佩里</Name><Name>菲利普</Name>
+      <Name>皮埃尔</Name><Name>昆汀</Name><Name>兰道夫</Name><Name>雷蒙德</Name><Name>雷克斯</Name><Name>里奇</Name><Name>罗宾</Name><Name>罗纳德</Name><Name>罗伊</Name><Name>拉塞尔</Name>
+      <Name>瑞安</Name><Name>塞缪尔</Name><Name>斯科特</Name><Name>西奥多</Name><Name>蒂莫西</Name><Name>托拜厄斯</Name><Name>特雷弗</Name><Name>特里斯坦</Name><Name>维克多</Name><Name>文森特</Name>
+      <Name>温斯顿</Name><Name>伍德罗</Name><Name>扎克</Name><Name>亚瑟</Name><Name>兰斯洛特</Name><Name>加拉哈德</Name><Name>珀西瓦尔</Name><Name>高文</Name><Name>鲍斯</Name><Name>帕洛米德斯</Name>
+      <Name>凯</Name><Name>贝德维尔</Name><Name>加雷思</Name><Name>加赫里斯</Name><Name>阿格拉瓦因</Name><Name>莫德雷德</Name><Name>摩根</Name><Name>乌瑟</Name><Name>梅林</Name><Name>甘道夫</Name>
+      <Name>罗宾汉</Name><Name>小约翰</Name><Name>塔克修士</Name><Name>威尔·斯嘉丽</Name><Name>艾伦·戴尔</Name><Name>诺丁汉郡长</Name><Name>狮心王</Name><Name>失地王</Name><Name>长腿爱德华</Name><Name>黑太子</Name>
+    </male>
+    <female>
+      <!-- 贵族/军官全名：50条 -->
+      <Name>玛格丽特·兰开斯特</Name><Name>玛格丽特·约克</Name><Name>玛格丽特·博福特</Name><Name>玛格丽特·珀西</Name><Name>玛格丽特·内维尔</Name>
+      <Name>玛格丽特·金雀花</Name><Name>玛格丽特·安茹</Name><Name>玛格丽特·诺曼底</Name><Name>玛格丽特·佛兰德斯</Name><Name>玛格丽特·布列塔尼</Name>
+      <Name>伊丽莎白·兰开斯特</Name><Name>伊丽莎白·约克</Name><Name>伊丽莎白·博福特</Name><Name>伊丽莎白·珀西</Name><Name>伊丽莎白·内维尔</Name>
+      <Name>伊丽莎白·金雀花</Name><Name>伊丽莎白·安茹</Name><Name>伊丽莎白·诺曼底</Name><Name>伊丽莎白·佛兰德斯</Name><Name>伊丽莎白·布列塔尼</Name>
+      <Name>安妮·兰开斯特</Name><Name>安妮·约克</Name><Name>安妮·博福特</Name><Name>安妮·珀西</Name><Name>安妮·内维尔</Name>
+      <Name>安妮·金雀花</Name><Name>安妮·安茹</Name><Name>安妮·诺曼底</Name><Name>安妮·佛兰德斯</Name><Name>安妮·布列塔尼</Name>
+      <Name>凯瑟琳·兰开斯特</Name><Name>凯瑟琳·约克</Name><Name>凯瑟琳·博福特</Name><Name>凯瑟琳·珀西</Name><Name>凯瑟琳·内维尔</Name>
+      <Name>凯瑟琳·金雀花</Name><Name>凯瑟琳·安茹</Name><Name>凯瑟琳·诺曼底</Name><Name>凯瑟琳·佛兰德斯</Name><Name>凯瑟琳·布列塔尼</Name>
+      <Name>简·兰开斯特</Name><Name>简·约克</Name><Name>简·博福特</Name><Name>简·珀西</Name><Name>简·内维尔</Name>
+      <Name>简·金雀花</Name><Name>简·安茹</Name><Name>简·诺曼底</Name><Name>简·佛兰德斯</Name><Name>简·布列塔尼</Name>
+
+      <!-- 普通士兵单名：50条 -->
+      <Name>玛格丽特</Name><Name>伊丽莎白</Name><Name>安妮</Name><Name>凯瑟琳</Name><Name>简</Name><Name>玛丽</Name><Name>埃莉诺</Name><Name>伊莎贝拉</Name><Name>琼</Name><Name>玛蒂尔达</Name>
+      <Name>露西</Name><Name>爱丽丝</Name><Name>罗丝</Name><Name>艾玛</Name><Name>汉娜</Name><Name>萨拉</Name><Name>瑞秋</Name><Name>莫妮卡</Name><Name>朱莉</Name><Name>凯特</Name>
+      <Name>阿加莎</Name><Name>阿格尼丝</Name><Name>贝亚特丽斯</Name><Name>布兰奇</Name><Name>塞西莉亚</Name><Name>克里斯蒂娜</Name><Name>康斯坦斯</Name><Name>多萝西</Name><Name>伊迪丝</Name><Name>尤金妮亚</Name>
+      <Name>弗朗西斯</Name><Name>格特鲁德</Name><Name>海伦</Name><Name>亨利埃塔</Name><Name>伊莎贝尔</Name><Name>朱迪斯</Name><Name>劳拉</Name><Name>莉莲</Name><Name>路易莎</Name><Name>玛莎</Name>
+      <Name>莫德</Name><Name>奥利维亚</Name><Name>帕特里夏</Name><Name>菲比</Name><Name>索菲亚</Name><Name>苏珊娜</Name><Name>西奥多拉</Name><Name>维多利亚</Name><Name>吉纳维芙</Name><Name>布里奇特</Name>
+    </female>
+  </NameGroup>
+
+  <!-- ========== 库塞特 Khuzait：金帐汗国+蒙古诸汗国原型 ========== -->
+  <NameGroup Culture="Khuzait">
+    <male>
+      <!-- 贵族/军官全名：200条 -->
+      <Name>拔都·孛儿只斤</Name><Name>拔都·乞颜</Name><Name>拔都·札只剌</Name><Name>拔都·泰赤乌</Name><Name>拔都·忙兀惕</Name>
+      <Name>拔都·兀良哈</Name><Name>拔都·弘吉剌</Name><Name>拔都·亦乞列思</Name><Name>拔都·汪古</Name><Name>拔都·克烈</Name>
+      <Name>别儿哥·孛儿只斤</Name><Name>别儿哥·乞颜</Name><Name>别儿哥·札只剌</Name><Name>别儿哥·泰赤乌</Name><Name>别儿哥·忙兀惕</Name>
+      <Name>别儿哥·兀良哈</Name><Name>别儿哥·弘吉剌</Name><Name>别儿哥·亦乞列思</Name><Name>别儿哥·汪古</Name><Name>别儿哥·克烈</Name>
+      <Name>那海·孛儿只斤</Name><Name>那海·乞颜</Name><Name>那海·札只剌</Name><Name>那海·泰赤乌</Name><Name>那海·忙兀惕</Name>
+      <Name>那海·兀良哈</Name><Name>那海·弘吉剌</Name><Name>那海·亦乞列思</Name><Name>那海·汪古</Name><Name>那海·克烈</Name>
+      <Name>脱脱迷失·孛儿只斤</Name><Name>脱脱迷失·乞颜</Name><Name>脱脱迷失·札只剌</Name><Name>脱脱迷失·泰赤乌</Name><Name>脱脱迷失·忙兀惕</Name>
+      <Name>脱脱迷失·兀良哈</Name><Name>脱脱迷失·弘吉剌</Name><Name>脱脱迷失·亦乞列思</Name><Name>脱脱迷失·汪古</Name><Name>脱脱迷失·克烈</Name>
+      <Name>帖木儿·孛儿只斤</Name><Name>帖木儿·乞颜</Name><Name>帖木儿·札只剌</Name><Name>帖木儿·泰赤乌</Name><Name>帖木儿·忙兀惕</Name>
+      <Name>帖木儿·兀良哈</Name><Name>帖木儿·弘吉剌</Name><Name>帖木儿·亦乞列思</Name><Name>帖木儿·汪古</Name><Name>帖木儿·克烈</Name>
+      <Name>不花·孛儿只斤</Name><Name>不花·乞颜</Name><Name>不花·札只剌</Name><Name>不花·泰赤乌</Name><Name>不花·忙兀惕</Name>
+      <Name>不花·兀良哈</Name><Name>不花·弘吉剌</Name><Name>不花·亦乞列思</Name><Name>不花·汪古</Name><Name>不花·克烈</Name>
+      <Name>忙哥·孛儿只斤</Name><Name>忙哥·乞颜</Name><Name>忙哥·札只剌</Name><Name>忙哥·泰赤乌</Name><Name>忙哥·忙兀惕</Name>
+      <Name>忙哥·兀良哈</Name><Name>忙哥·弘吉剌</Name><Name>忙哥·亦乞列思</Name><Name>忙哥·汪古</Name><Name>忙哥·克烈</Name>
+      <Name>蒙哥·孛儿只斤</Name><Name>蒙哥·乞颜</Name><Name>蒙哥·札只剌</Name><Name>蒙哥·泰赤乌</Name><Name>蒙哥·忙兀惕</Name>
+      <Name>蒙哥·兀良哈</Name><Name>蒙哥·弘吉剌</Name><Name>蒙哥·亦乞列思</Name><Name>蒙哥·汪古</Name><Name>蒙哥·克烈</Name>
+      <Name>忽必烈·孛儿只斤</Name><Name>忽必烈·乞颜</Name><Name>忽必烈·札只剌</Name><Name>忽必烈·泰赤乌</Name><Name>忽必烈·忙兀惕</Name>
+      <Name>忽必烈·兀良哈</Name><Name>忽必烈·弘吉剌</Name><Name>忽必烈·亦乞列思</Name><Name>忽必烈·汪古</Name><Name>忽必烈·克烈</Name>
+      <Name>旭烈兀·孛儿只斤</Name><Name>旭烈兀·乞颜</Name><Name>旭烈兀·札只剌</Name><Name>旭烈兀·泰赤乌</Name><Name>旭烈兀·忙兀惕</Name>
+      <Name>旭烈兀·兀良哈</Name><Name>旭烈兀·弘吉剌</Name><Name>旭烈兀·亦乞列思</Name><Name>旭烈兀·汪古</Name><Name>旭烈兀·克烈</Name>
+      <Name>阿速·孛儿只斤</Name><Name>阿速·乞颜</Name><Name>阿速·札只剌</Name><Name>阿速·泰赤乌</Name><Name>阿速·忙兀惕</Name>
+      <Name>阿速·兀良哈</Name><Name>阿速·弘吉剌</Name><Name>阿速·亦乞列思</Name><Name>阿速·汪古</Name><Name>阿速·克烈</Name>
+      <Name>哲别·孛儿只斤</Name><Name>哲别·乞颜</Name><Name>哲别·札只剌</Name><Name>哲别·泰赤乌</Name><Name>哲别·忙兀惕</Name>
+      <Name>哲别·兀良哈</Name><Name>哲别·弘吉剌</Name><Name>哲别·亦乞列思</Name><Name>哲别·汪古</Name><Name>哲别·克烈</Name>
+      <Name>速不台·孛儿只斤</Name><Name>速不台·乞颜</Name><Name>速不台·札只剌</Name><Name>速不台·泰赤乌</Name><Name>速不台·忙兀惕</Name>
+      <Name>速不台·兀良哈</Name><Name>速不台·弘吉剌</Name><Name>速不台·亦乞列思</Name><Name>速不台·汪古</Name><Name>速不台·克烈</Name>
+      <Name>木华黎·孛儿只斤</Name><Name>木华黎·乞颜</Name><Name>木华黎·札只剌</Name><Name>木华黎·泰赤乌</Name><Name>木华黎·忙兀惕</Name>
+      <Name>木华黎·兀良哈</Name><Name>木华黎·弘吉剌</Name><Name>木华黎·亦乞列思</Name><Name>木华黎·汪古</Name><Name>木华黎·克烈</Name>
+      <Name>博尔术·孛儿只斤</Name><Name>博尔术·乞颜</Name><Name>博尔术·札只剌</Name><Name>博尔术·泰赤乌</Name><Name>博尔术·忙兀惕</Name>
+      <Name>博尔术·兀良哈</Name><Name>博尔术·弘吉剌</Name><Name>博尔术·亦乞列思</Name><Name>博尔术·汪古</Name><Name>博尔术·克烈</Name>
+      <Name>赤老温·孛儿只斤</Name><Name>赤老温·乞颜</Name><Name>赤老温·札只剌</Name><Name>赤老温·泰赤乌</Name><Name>赤老温·忙兀惕</Name>
+      <Name>赤老温·兀良哈</Name><Name>赤老温·弘吉剌</Name><Name>赤老温·亦乞列思</Name><Name>赤老温·汪古</Name><Name>赤老温·克烈</Name>
+      <Name>札木合·孛儿只斤</Name><Name>札木合·乞颜</Name><Name>札木合·札只剌</Name><Name>札木合·泰赤乌</Name><Name>札木合·忙兀惕</Name>
+      <Name>札木合·兀良哈</Name><Name>札木合·弘吉剌</Name><Name>札木合·亦乞列思</Name><Name>札木合·汪古</Name><Name>札木合·克烈</Name>
+      <Name>塔阳汗·孛儿只斤</Name><Name>塔阳汗·乞颜</Name><Name>塔阳汗·札只剌</Name><Name>塔阳汗·泰赤乌</Name><Name>塔阳汗·忙兀惕</Name>
+      <Name>塔阳汗·兀良哈</Name><Name>塔阳汗·弘吉剌</Name><Name>塔阳汗·亦乞列思</Name><Name>塔阳汗·汪古</Name><Name>塔阳汗·克烈</Name>
+      <Name>屈出律·孛儿只斤</Name><Name>屈出律·乞颜</Name><Name>屈出律·札只剌</Name><Name>屈出律·泰赤乌</Name><Name>屈出律·忙兀惕</Name>
+      <Name>屈出律·兀良哈</Name><Name>屈出律·弘吉剌</Name><Name>屈出律·亦乞列思</Name><Name>屈出律·汪古</Name><Name>屈出律·克烈</Name>
+      <Name>忽必来·孛儿只斤</Name><Name>忽必来·乞颜</Name><Name>忽必来·札只剌</Name><Name>忽必来·泰赤乌</Name><Name>忽必来·忙兀惕</Name>
+      <Name>忽必来·兀良哈</Name><Name>忽必来·弘吉剌</Name><Name>忽必来·亦乞列思</Name><Name>忽必来·汪古</Name><Name>忽必来·克烈</Name>
+
+      <!-- 普通士兵单名：200条 -->
+      <Name>巴图</Name><Name>朝鲁</Name><Name>阿木尔</Name><Name>巴雅尔</Name><Name>朝克</Name><Name>丹巴</Name><Name>额尔敦</Name><Name>格日勒</Name><Name>巴特尔</Name><Name>巴根</Name>
+      <Name>博迪</Name><Name>察罕</Name><Name>脱脱</Name><Name>不花</Name><Name>阿速</Name><Name>哲别</Name><Name>速不台</Name><Name>木华黎</Name><Name>博尔术</Name><Name>赤老温</Name>
+      <Name>札木合</Name><Name>塔阳</Name><Name>屈出律</Name><Name>忽必来</Name><Name>拔都</Name><Name>别儿哥</Name><Name>那海</Name><Name>脱脱迷失</Name><Name>帖木儿</Name><Name>忙哥</Name>
+      <Name>蒙哥</Name><Name>忽必烈</Name><Name>旭烈兀</Name><Name>成吉思汗</Name><Name>窝阔台</Name><Name>拖雷</Name><Name>察合台</Name><Name>术赤</Name><Name>贵由</Name><Name>阿里不哥</Name>
+      <Name>海都</Name><Name>昔里吉</Name><Name>乃颜</Name><Name>合丹</Name><Name>阔端</Name><Name>阔出</Name><Name>失烈门</Name><Name>忽察</Name><Name>脑忽</Name><Name>禾忽</Name>
+      <Name>昔班</Name><Name>唐兀</Name><Name>畏兀儿</Name><Name>契丹</Name><Name>女真</Name><Name>汉人</Name><Name>波斯</Name><Name>阿拉伯</Name><Name>钦察</Name><Name>康里</Name>
+      <Name>阿兰</Name><Name>斡罗斯</Name><Name>匈牙利</Name><Name>波兰</Name><Name>保加利亚</Name><Name>塞尔维亚</Name><Name>拜占庭</Name><Name>叙利亚</Name><Name>埃及</Name><Name>马穆鲁克</Name>
+      <Name>阿剌罕</Name><Name>伯颜</Name><Name>阿术</Name><Name>阿里海牙</Name><Name>唆都</Name><Name>亦黑迷失</Name><Name>史天泽</Name><Name>张弘范</Name><Name>刘整</Name><Name>夏贵</Name>
+      <Name>吕文德</Name><Name>吕文焕</Name><Name>范文虎</Name><Name>李庭</Name><Name>张世杰</Name><Name>陆秀夫</Name><Name>文天祥</Name><Name>贾似道</Name><Name>忽必烈</Name><Name>元世祖</Name>
+      <Name>元成宗</Name><Name>元武宗</Name><Name>元仁宗</Name><Name>元英宗</Name><Name>泰定帝</Name><Name>天顺帝</Name><Name>元文宗</Name><Name>元明宗</Name><Name>元宁宗</Name><Name>元顺帝</Name>
+      <Name>巴音</Name><Name>巴特尔</Name><Name>巴雅尔</Name><Name>宝音</Name><Name>布和</Name><Name>朝格</Name><Name>丹增</Name><Name>道尔吉</Name><Name>额尔登</Name><Name>恩和</Name>
+      <Name>钢照日格</Name><Name>格根</Name><Name>哈达</Name><Name>哈斯</Name><Name>和平</Name><Name>吉日嘎拉</Name><Name>金巴</Name><Name>金宝</Name><Name>九龙</Name><Name>君瑞</Name>
+      <Name>扣肯</Name><Name>拉布敦</Name><Name>来福</Name><Name>立春</Name><Name>利民</Name><Name>龙梅</Name><Name>满都拉</Name><Name>孟和</Name><Name>明安</Name><Name>那日苏</Name>
+      <Name>纳森</Name><Name>尼玛</Name><Name>诺敏</Name><Name>其木格</Name><Name>青格勒</Name><Name>确吉</Name><Name>仁钦</Name><Name>荣祥</Name><Name>赛音</Name><Name>萨仁</Name>
+      <Name>斯琴</Name><Name>苏和</Name><Name>苏雅拉</Name><Name>塔娜</Name><Name>特木尔</Name><Name>腾格里</Name><Name>图门</Name><Name>托娅</Name><Name>王丹</Name><Name>乌恩</Name>
+      <Name>希日</Name><Name>旭日</Name><Name>雪松</Name><Name>伊日贵</Name><Name>玉荣</Name><Name>月英</Name><Name>扎那</Name><Name>照日格图</Name><Name>智勇</Name><Name>志伟</Name>
+      <Name>阿拉坦</Name><Name>阿木古郎</Name><Name>安格尔</Name><Name>敖日其楞</Name><Name>白音</Name><Name>宝力道</Name><Name>毕力格</Name><Name>布仁</Name><Name>仓木玛</Name><Name>朝克图</Name>
+      <Name>丹巴达杰</Name><Name>道尔吉仁钦</Name><Name>额尔德尼</Name><Name>甘珠尔</Name><Name>格日乐图</Name><Name>贡布</Name><Name>哈斯巴根</Name><Name>浩毕斯</Name><Name>胡和</Name><Name>吉雅</Name>
+      <Name>金巴扎木苏</Name><Name>久美</Name><Name>喀喇</Name><Name>克什克</Name><Name>库伦</Name><Name>拉喜</Name><Name>喇嘛</Name><Name>勒旺</Name><Name>里格</Name><Name>林丹</Name>
+    </male>
+    <female>
+      <!-- 贵族/军官全名：50条 -->
+      <Name>孛儿帖·孛儿只斤</Name><Name>孛儿帖·乞颜</Name><Name>孛儿帖·札只剌</Name><Name>孛儿帖·泰赤乌</Name><Name>孛儿帖·忙兀惕</Name>
+      <Name>孛儿帖·兀良哈</Name><Name>孛儿帖·弘吉剌</Name><Name>孛儿帖·亦乞列思</Name><Name>孛儿帖·汪古</Name><Name>孛儿帖·克烈</Name>
+      <Name>诃额仑·孛儿只斤</Name><Name>诃额仑·乞颜</Name><Name>诃额仑·札只剌</Name><Name>诃额仑·泰赤乌</Name><Name>诃额仑·忙兀惕</Name>
+      <Name>诃额仑·兀良哈</Name><Name>诃额仑·弘吉剌</Name><Name>诃额仑·亦乞列思</Name><Name>诃额仑·汪古</Name><Name>诃额仑·克烈</Name>
+      <Name>也遂·孛儿只斤</Name><Name>也遂·乞颜</Name><Name>也遂·札只剌</Name><Name>也遂·泰赤乌</Name><Name>也遂·忙兀惕</Name>
+      <Name>也遂·兀良哈</Name><Name>也遂·弘吉剌</Name><Name>也遂·亦乞列思</Name><Name>也遂·汪古</Name><Name>也遂·克烈</Name>
+      <Name>也速干·孛儿只斤</Name><Name>也速干·乞颜</Name><Name>也速干·札只剌</Name><Name>也速干·泰赤乌</Name><Name>也速干·忙兀惕</Name>
+      <Name>也速干·兀良哈</Name><Name>也速干·弘吉剌</Name><Name>也速干·亦乞列思</Name><Name>也速干·汪古</Name><Name>也速干·克烈</Name>
+      <Name>忽兰·孛儿只斤</Name><Name>忽兰·乞颜</Name><Name>忽兰·札只剌</Name><Name>忽兰·泰赤乌</Name><Name>忽兰·忙兀惕</Name>
+      <Name>忽兰·兀良哈</Name><Name>忽兰·弘吉剌</Name><Name>忽兰·亦乞列思</Name><Name>忽兰·汪古</Name><Name>忽兰·克烈</Name>
+
+      <!-- 普通士兵单名：50条 -->
+      <Name>孛儿帖</Name><Name>诃额仑</Name><Name>也遂</Name><Name>也速干</Name><Name>忽兰</Name><Name>古儿八速</Name><Name>阿茹娜</Name><Name>萨仁</Name><Name>其其格</Name><Name>娜仁</Name>
+      <Name>托娅</Name><Name>塔娜</Name><Name>斯琴</Name><Name>苏雅拉</Name><Name>其木格</Name><Name>格根</Name><Name>哈斯</Name><Name>乌云</Name><Name>高娃</Name><Name>琪琪格</Name>
+      <Name>阿木尔</Name><Name>巴雅尔</Name><Name>朝克</Name><Name>丹巴</Name><Name>额尔敦</Name><Name>格日勒</Name><Name>巴特尔</Name><Name>巴根</Name><Name>博迪</Name><Name>察罕</Name>
+      <Name>脱脱</Name><Name>不花</Name><Name>阿速</Name><Name>哲别</Name><Name>速不台</Name><Name>木华黎</Name><Name>博尔术</Name><Name>赤老温</Name><Name>札木合</Name><Name>塔阳</Name>
+      <Name>屈出律</Name><Name>忽必来</Name><Name>拔都</Name><Name>别儿哥</Name><Name>那海</Name><Name>脱脱迷失</Name><Name>帖木儿</Name><Name>忙哥</Name><Name>蒙哥</Name><Name>忽必烈</Name>
+    </female>
+  </NameGroup>
+
+  <!-- ========== 斯特吉亚 Sturgia：古罗斯+波兰原型 ========== -->
+  <NameGroup Culture="Sturgia">
+    <male>
+      <!-- 贵族/军官全名：200条 -->
+      <Name>弗拉基米尔·留里克</Name><Name>弗拉基米尔·奥利戈维奇</Name><Name>弗拉基米尔·弗谢沃洛多维奇</Name><Name>弗拉基米尔·雅盖隆</Name><Name>弗拉基米尔·皮亚斯特</Name>
+      <Name>弗拉基米尔·莫诺马赫</Name><Name>弗拉基米尔·罗斯季斯拉维奇</Name><Name>弗拉基米尔·斯维亚托斯拉维奇</Name><Name>弗拉基米尔·沃伊尼亚克</Name><Name>弗拉基米尔·科希秋什科</Name>
+      <Name>伊戈尔·留里克</Name><Name>伊戈尔·奥利戈维奇</Name><Name>伊戈尔·弗谢沃洛多维奇</Name><Name>伊戈尔·雅盖隆</Name><Name>伊戈尔·皮亚斯特</Name>
+      <Name>伊戈尔·莫诺马赫</Name><Name>伊戈尔·罗斯季斯拉维奇</Name><Name>伊戈尔·斯维亚托斯拉维奇</Name><Name>伊戈尔·沃伊尼亚克</Name><Name>伊戈尔·科希秋什科</Name>
+      <Name>雅罗斯拉夫·留里克</Name><Name>雅罗斯拉夫·奥利戈维奇</Name><Name>雅罗斯拉夫·弗谢沃洛多维奇</Name><Name>雅罗斯拉夫·雅盖隆</Name><Name>雅罗斯拉夫·皮亚斯特</Name>
+      <Name>雅罗斯拉夫·莫诺马赫</Name><Name>雅罗斯拉夫·罗斯季斯拉维奇</Name><Name>雅罗斯拉夫·斯维亚托斯拉维奇</Name><Name>雅罗斯拉夫·沃伊尼亚克</Name><Name>雅罗斯拉夫·科希秋什科</Name>
+      <Name>斯维亚托斯拉夫·留里克</Name><Name>斯维亚托斯拉夫·奥利戈维奇</Name><Name>斯维亚托斯拉夫·弗谢沃洛多维奇</Name><Name>斯维亚托斯拉夫·雅盖隆</Name><Name>斯维亚托斯拉夫·皮亚斯特</Name>
+      <Name>斯维亚托斯拉夫·莫诺马赫</Name><Name>斯维亚托斯拉夫·罗斯季斯拉维奇</Name><Name>斯维亚托斯拉夫·斯维亚托斯拉维奇</Name><Name>斯维亚托斯拉夫·沃伊尼亚克</Name><Name>斯维亚托斯拉夫·科希秋什科</Name>
+      <Name>弗谢沃洛德·留里克</Name><Name>弗谢沃洛德·奥利戈维奇</Name><Name>弗谢沃洛德·弗谢沃洛多维奇</Name><Name>弗谢沃洛德·雅盖隆</Name><Name>弗谢沃洛德·皮亚斯特</Name>
+      <Name>弗谢沃洛德·莫诺马赫</Name><Name>弗谢沃洛德·罗斯季斯拉维奇</Name><Name>弗谢沃洛德·斯维亚托斯拉维奇</Name><Name>弗谢沃洛德·沃伊尼亚克</Name><Name>弗谢沃洛德·科希秋什科</Name>
+      <Name>卡齐米日·留里克</Name><Name>卡齐米日·奥利戈维奇</Name><Name>卡齐米日·弗谢沃洛多维奇</Name><Name>卡齐米日·雅盖隆</Name><Name>卡齐米日·皮亚斯特</Name>
+      <Name>卡齐米日·莫诺马赫</Name><Name>卡齐米日·罗斯季斯拉维奇</Name><Name>卡齐米日·斯维亚托斯拉维奇</Name><Name>卡齐米日·沃伊尼亚克</Name><Name>卡齐米日·科希秋什科</Name>
+      <Name>瓦迪斯瓦夫·留里克</Name><Name>瓦迪斯瓦夫·奥利戈维奇</Name><Name>瓦迪斯瓦夫·弗谢沃洛多维奇</Name><Name>瓦迪斯瓦夫·雅盖隆</Name><Name>瓦迪斯瓦夫·皮亚斯特</Name>
+      <Name>瓦迪斯瓦夫·莫诺马赫</Name><Name>瓦迪斯瓦夫·罗斯季斯拉维奇</Name><Name>瓦迪斯瓦夫·斯维亚托斯拉维奇</Name><Name>瓦迪斯瓦夫·沃伊尼亚克</Name><Name>瓦迪斯瓦夫·科希秋什科</Name>
+      <Name>博莱斯瓦夫·留里克</Name><Name>博莱斯瓦夫·奥利戈维奇</Name><Name>博莱斯瓦夫·弗谢沃洛多维奇</Name><Name>博莱斯瓦夫·雅盖隆</Name><Name>博莱斯瓦夫·皮亚斯特</Name>
+      <Name>博莱斯瓦夫·莫诺马赫</Name><Name>博莱斯瓦夫·罗斯季斯拉维奇</Name><Name>博莱斯瓦夫·斯维亚托斯拉维奇</Name><Name>博莱斯瓦夫·沃伊尼亚克</Name><Name>博莱斯瓦夫·科希秋什科</Name>
+      <Name>米哈伊尔·留里克</Name><Name>米哈伊尔·奥利戈维奇</Name><Name>米哈伊尔·弗谢沃洛多维奇</Name><Name>米哈伊尔·雅盖隆</Name><Name>米哈伊尔·皮亚斯特</Name>
+      <Name>米哈伊尔·莫诺马赫</Name><Name>米哈伊尔·罗斯季斯拉维奇</Name><Name>米哈伊尔·斯维亚托斯拉维奇</Name><Name>米哈伊尔·沃伊尼亚克</Name><Name>米哈伊尔·科希秋什科</Name>
+      <Name>伊万·留里克</Name><Name>伊万·奥利戈维奇</Name><Name>伊万·弗谢沃洛多维奇</Name><Name>伊万·雅盖隆</Name><Name>伊万·皮亚斯特</Name>
+      <Name>伊万·莫诺马赫</Name><Name>伊万·罗斯季斯拉维奇</Name><Name>伊万·斯维亚托斯拉维奇</Name><Name>伊万·沃伊尼亚克</Name><Name>伊万·科希秋什科</Name>
+      <Name>瓦西里·留里克</Name><Name>瓦西里·奥利戈维奇</Name><Name>瓦西里·弗谢沃洛多维奇</Name><Name>瓦西里·雅盖隆</Name><Name>瓦西里·皮亚斯特</Name>
+      <Name>瓦西里·莫诺马赫</Name><Name>瓦西里·罗斯季斯拉维奇</Name><Name>瓦西里·斯维亚托斯拉维奇</Name><Name>瓦西里·沃伊尼亚克</Name><Name>瓦西里·科希秋什科</Name>
+      <Name>彼得·留里克</Name><Name>彼得·奥利戈维奇</Name><Name>彼得·弗谢沃洛多维奇</Name><Name>彼得·雅盖隆</Name><Name>彼得·皮亚斯特</Name>
+      <Name>彼得·莫诺马赫</Name><Name>彼得·罗斯季斯拉维奇</Name><Name>彼得·斯维亚托斯拉维奇</Name><Name>彼得·沃伊尼亚克</Name><Name>彼得·科希秋什科</Name>
+      <Name>阿列克谢·留里克</Name><Name>阿列克谢·奥利戈维奇</Name><Name>阿列克谢·弗谢沃洛多维奇</Name><Name>阿列克谢·雅盖隆</Name><Name>阿列克谢·皮亚斯特</Name>
+      <Name>阿列克谢·莫诺马赫</Name><Name>阿列克谢·罗斯季斯拉维奇</Name><Name>阿列克谢·斯维亚托斯拉维奇</Name><Name>阿列克谢·沃伊尼亚克</Name><Name>阿列克谢·科希秋什科</Name>
+      <Name>尼古拉·留里克</Name><Name>尼古拉·奥利戈维奇</Name><Name>尼古拉·弗谢沃洛多维奇</Name><Name>尼古拉·雅盖隆</Name><Name>尼古拉·皮亚斯特</Name>
+      <Name>尼古拉·莫诺马赫</Name><Name>尼古拉·罗斯季斯拉维奇</Name><Name>尼古拉·斯维亚托斯拉维奇</Name><Name>尼古拉·沃伊尼亚克</Name><Name>尼古拉·科希秋什科</Name>
+      <Name>安德烈·留里克</Name><Name>安德烈·奥利戈维奇</Name><Name>安德烈·弗谢沃洛多维奇</Name><Name>安德烈·雅盖隆</Name><Name>安德烈·皮亚斯特</Name>
+      <Name>安德烈·莫诺马赫</Name><Name>安德烈·罗斯季斯拉维奇</Name><Name>安德烈·斯维亚托斯拉维奇</Name><Name>安德烈·沃伊尼亚克</Name><Name>安德烈·科希秋什科</Name>
+      <Name>谢尔盖·留里克</Name><Name>谢尔盖·奥利戈维奇</Name><Name>谢尔盖·弗谢沃洛多维奇</Name><Name>谢尔盖·雅盖隆</Name><Name>谢尔盖·皮亚斯特</Name>
+      <Name>谢尔盖·莫诺马赫</Name><Name>谢尔盖·罗斯季斯拉维奇</Name><Name>谢尔盖·斯维亚托斯拉维奇</Name><Name>谢尔盖·沃伊尼亚克</Name><Name>谢尔盖·科希秋什科</Name>
+      <Name>亚历山大·留里克</Name><Name>亚历山大·奥利戈维奇</Name><Name>亚历山大·弗谢沃洛多维奇</Name><Name>亚历山大·雅盖隆</Name><Name>亚历山大·皮亚斯特</Name>
+      <Name>亚历山大·莫诺马赫</Name><Name>亚历山大·罗斯季斯拉维奇</Name><Name>亚历山大·斯维亚托斯拉维奇</Name><Name>亚历山大·沃伊尼亚克</Name><Name>亚历山大·科希秋什科</Name>
+      <Name>格里高利·留里克</Name><Name>格里高利·奥利戈维奇</Name><Name>格里高利·弗谢沃洛多维奇</Name><Name>格里高利·雅盖隆</Name><Name>格里高利·皮亚斯特</Name>
+      <Name>格里高利·莫诺马赫</Name><Name>格里高利·罗斯季斯拉维奇</Name><Name>格里高利·斯维亚托斯拉维奇</Name><Name>格里高利·沃伊尼亚克</Name><Name>格里高利·科希秋什科</Name>
+      <Name>列昂尼德·留里克</Name><Name>列昂尼德·奥利戈维奇</Name><Name>列昂尼德·弗谢沃洛多维奇</Name><Name>列昂尼德·雅盖隆</Name><Name>列昂尼德·皮亚斯特</Name>
+      <Name>列昂尼德·莫诺马赫</Name><Name>列昂尼德·罗斯季斯拉维奇</Name><Name>列昂尼德·斯维亚托斯拉维奇</Name><Name>列昂尼德·沃伊尼亚克</Name><Name>列昂尼德·科希秋什科</Name>
+      <Name>维克托·留里克</Name><Name>维克托·奥利戈维奇</Name><Name>维克托·弗谢沃洛多维奇</Name><Name>维克托·雅盖隆</Name><Name>维克托·皮亚斯特</Name>
+      <Name>维克托·莫诺马赫</Name><Name>维克托·罗斯季斯拉维奇</Name><Name>维克托·斯维亚托斯拉维奇</Name><Name>维克托·沃伊尼亚克</Name><Name>维克托·科希秋什科</Name>
+
+      <!-- 普通士兵单名：200条 -->
+      <Name>伊万</Name><Name>瓦西里</Name><Name>彼得</Name><Name>阿列克谢</Name><Name>米哈伊尔</Name><Name>尼古拉</Name><Name>安德烈</Name><Name>谢尔盖</Name><Name>亚历山大</Name><Name>格里高利</Name>
+      <Name>列昂尼德</Name><Name>维克托</Name><Name>弗拉基米尔</Name><Name>伊戈尔</Name><Name>雅罗斯拉夫</Name><Name>斯维亚托斯拉夫</Name><Name>弗谢沃洛德</Name><Name>卡齐米日</Name><Name>瓦迪斯瓦夫</Name><Name>博莱斯瓦夫</Name>
+      <Name>德米特里</Name><Name>费奥多尔</Name><Name>鲍里斯</Name><Name>格列布</Name><Name>维亚切斯拉夫</Name><Name>瓦列里</Name><Name>根纳季</Name><Name>叶夫根尼</Name><Name>马克西姆</Name><Name>罗曼</Name>
+      <Name>奥列格</Name><Name>伊利亚</Name><Name>阿纳托利</Name><Name>尤里</Name><Name>斯捷潘</Name><Name>季莫费伊</Name><Name>菲利普</Name><Name>马特维</Name><Name>萨瓦</Name><Name>谢苗</Name>
+      <Name>阿尔乔姆</Name><Name>瓦吉姆</Name><Name>杰尼斯</Name><Name>叶戈尔</Name><Name>伊格纳季</Name><Name>基里尔</Name><Name>列夫</Name><Name>帕维尔</Name><Name>普罗霍尔</Name><Name>费拉蓬特</Name>
+      <Name>阿夫拉姆</Name><Name>鲍格丹</Name><Name>瓦西里科</Name><Name>加夫里洛</Name><Name>丹尼尔</Name><Name>叶菲姆</Name><Name>扎哈罗</Name><Name>伊拉里昂</Name><Name>约瑟夫</Name><Name>库兹马</Name>
+      <Name>卢卡</Name><Name>马尔克</Name><Name>尼基塔</Name><Name>奥列克西</Name><Name>潘捷列伊</Name><Name>波佩尔</Name><Name>罗季翁</Name><Name>斯皮里东</Name><Name>特里丰</Name><Name>费多尔</Name>
+      <Name>赫拉西姆</Name><Name>切尔诺莫尔</Name><Name>沙霍夫斯科伊</Name><Name>舍列梅捷夫</Name><Name>舒伊斯基</Name><Name>尤苏波夫</Name><Name>扎米亚京</Name><Name>兹维亚金</Name><Name>阿巴库莫夫</Name><Name>阿夫杰耶夫</Name>
+      <Name>阿加福诺夫</Name><Name>阿扎罗夫</Name><Name>阿克肖诺夫</Name><Name>亚历山德罗夫</Name><Name>阿列克谢耶夫</Name><Name>安德烈耶夫</Name><Name>安东诺夫</Name><Name>阿尔希波夫</Name><Name>阿法纳西耶夫</Name><Name>巴拉绍夫</Name>
+      <Name>别利亚耶夫</Name><Name>布拉戈维申斯基</Name><Name>博戈柳博夫</Name><Name>博尔佐夫</Name><Name>布勃诺夫</Name><Name>瓦西里耶夫</Name><Name>韦谢洛夫</Name><Name>维诺格拉多夫</Name><Name>弗拉索夫</Name><Name>加夫里洛夫</Name>
+      <Name>戈尔巴乔夫</Name><Name>戈卢别夫</Name><Name>格里戈里耶夫</Name><Name>古谢夫</Name><Name>杰尼索夫</Name><Name>德米特里耶夫</Name><Name>叶夫多基莫夫</Name><Name>叶夫列莫夫</Name><Name>叶尔绍夫</Name><Name>茹科夫</Name>
+      <Name>扎伊采夫</Name><Name>扎哈罗夫</Name><Name>佐洛托夫</Name><Name>伊万诺夫</Name><Name>伊林</Name><Name>伊萨科夫</Name><Name>卡巴诺夫</Name><Name>卡利宁</Name><Name>卡尔波夫</Name><Name>基里洛夫</Name>
+      <Name>科瓦廖夫</Name><Name>科兹洛夫</Name><Name>科诺瓦洛夫</Name><Name>科尔涅夫</Name><Name>科罗廖夫</Name><Name>科斯佳耶夫</Name><Name>库德里亚夫采夫</Name><Name>库兹涅佐夫</Name><Name>库利科夫</Name><Name>拉夫连季耶夫</Name>
+      <Name>拉扎列夫</Name><Name>列别杰夫</Name><Name>利哈乔夫</Name><Name>洛巴诺夫</Name><Name>卢金</Name><Name>马克西莫夫</Name><Name>马尔科夫</Name><Name>马雷舍夫</Name><Name>马萨尔斯基</Name><Name>梅德韦杰夫</Name>
+      <Name>梅尔尼科夫</Name><Name>米哈伊洛夫</Name><Name>莫罗佐夫</Name><Name>纳乌莫夫</Name><Name>涅克拉索夫</Name><Name>尼基京</Name><Name>诺维科夫</Name><Name>奥西波夫</Name><Name>巴甫洛夫</Name><Name>彼得罗夫</Name>
+      <Name>波利亚科夫</Name><Name>波波夫</Name><Name>波塔波夫</Name><Name>普列汉诺夫</Name><Name>普里马科夫</Name><Name>拉赫玛尼诺夫</Name><Name>拉斯普京</Name><Name>雷巴科夫</Name><Name>里姆斯基</Name><Name>罗季奥诺夫</Name>
+      <Name>罗曼诺夫</Name><Name>里亚博夫</Name><Name>萨布罗夫</Name><Name>萨福诺夫</Name><Name>萨拉诺夫</Name><Name>谢利瓦诺夫</Name><Name>谢苗诺夫</Name><Name>谢尔盖耶夫</Name><Name>斯米尔诺夫</Name><Name>索博列夫</Name>
+      <Name>索科洛夫</Name><Name>苏沃洛夫</Name><Name>塔拉索夫</Name><Name>季莫费耶夫</Name><Name>季托夫</Name><Name>特列季亚科夫</Name><Name>特鲁别茨科伊</Name><Name>乌沙科夫</Name><Name>法捷耶夫</Name><Name>费奥多罗夫</Name>
+      <Name>菲拉托夫</Name><Name>福明</Name><Name>霍米亚科夫</Name><Name>赫鲁晓夫</Name><Name>茨维塔耶夫</Name><Name>恰达耶夫</Name><Name>沙波瓦洛夫</Name><Name>舒瓦洛夫</Name><Name>尤金</Name><Name>亚科夫列夫</Name>
+    </male>
+    <female>
+      <!-- 贵族/军官全名：50条 -->
+      <Name>奥尔加·留里克</Name><Name>奥尔加·奥利戈维奇</Name><Name>奥尔加·弗谢沃洛多维奇</Name><Name>奥尔加·雅盖隆</Name><Name>奥尔加·皮亚斯特</Name>
+      <Name>奥尔加·莫诺马赫</Name><Name>奥尔加·罗斯季斯拉维奇</Name><Name>奥尔加·斯维亚托斯拉维奇</Name><Name>奥尔加·沃伊尼亚克</Name><Name>奥尔加·科希秋什科</Name>
+      <Name>安娜·留里克</Name><Name>安娜·奥利戈维奇</Name><Name>安娜·弗谢沃洛多维奇</Name><Name>安娜·雅盖隆</Name><Name>安娜·皮亚斯特</Name>
+      <Name>安娜·莫诺马赫</Name><Name>安娜·罗斯季斯拉维奇</Name><Name>安娜·斯维亚托斯拉维奇</Name><Name>安娜·沃伊尼亚克</Name><Name>安娜·科希秋什科</Name>
+      <Name>玛丽亚·留里克</Name><Name>玛丽亚·奥利戈维奇</Name><Name>玛丽亚·弗谢沃洛多维奇</Name><Name>玛丽亚·雅盖隆</Name><Name>玛丽亚·皮亚斯特</Name>
+      <Name>玛丽亚·莫诺马赫</Name><Name>玛丽亚·罗斯季斯拉维奇</Name><Name>玛丽亚·斯维亚托斯拉维奇</Name><Name>玛丽亚·沃伊尼亚克</Name><Name>玛丽亚·科希秋什科</Name>
+      <Name>叶卡捷琳娜·留里克</Name><Name>叶卡捷琳娜·奥利戈维奇</Name><Name>叶卡捷琳娜·弗谢沃洛多维奇</Name><Name>叶卡捷琳娜·雅盖隆</Name><Name>叶卡捷琳娜·皮亚斯特</Name>
+      <Name>叶卡捷琳娜·莫诺马赫</Name><Name>叶卡捷琳娜·罗斯季斯拉维奇</Name><Name>叶卡捷琳娜·斯维亚托斯拉维奇</Name><Name>叶卡捷琳娜·沃伊尼亚克</Name><Name>叶卡捷琳娜·科希秋什科</Name>
+      <Name>伊丽莎白·留里克</Name><Name>伊丽莎白·奥利戈维奇</Name><Name>伊丽莎白·弗谢沃洛多维奇</Name><Name>伊丽莎白·雅盖隆</Name><Name>伊丽莎白·皮亚斯特</Name>
+      <Name>伊丽莎白·莫诺马赫</Name><Name>伊丽莎白·罗斯季斯拉维奇</Name><Name>伊丽莎白·斯维亚托斯拉维奇</Name><Name>伊丽莎白·沃伊尼亚克</Name><Name>伊丽莎白·科希秋什科</Name>
+
+      <!-- 普通士兵单名：50条 -->
+      <Name>奥尔加</Name><Name>安娜</Name><Name>玛丽亚</Name><Name>叶卡捷琳娜</Name><Name>伊丽莎白</Name><Name>索菲亚</Name><Name>娜塔莉亚</Name><Name>塔季扬娜</Name><Name>柳德米拉</Name><Name>斯维特拉娜</Name>
+      <Name>瓦莲京娜</Name><Name>叶夫根尼娅</Name><Name>亚历山德拉</Name><Name>玛格丽塔</Name><Name>达吉娅娜</Name><Name>普拉斯科维娅</Name><Name>阿纳斯塔西娅</Name><Name>瓦西里萨</Name><Name>多罗西娅</Name><Name>叶夫多基娅</Name>
+      <Name>扎哈里娜</Name><Name>伊琳娜</Name><Name>卡捷琳娜</Name><Name>拉丽萨</Name><Name>玛尔法</Name><Name>娜杰日达</Name><Name>奥莉加</Name><Name>帕拉什娅</Name><Name>佩拉格娅</Name><Name>普鲁登西娅</Name>
+      <Name>谢拉菲玛</Name><Name>索菲娅</Name><Name>塔伊西娅</Name><Name>乌莉娅娜</Name><Name>菲奥多西娅</Name><Name>赫拉尼娅</Name><Name>齐娜伊达</Name><Name>艾莉莎</Name><Name>贝娅塔</Name><Name>达努塔</Name>
+      <Name>埃尔日别塔</Name><Name>雅德维加</Name><Name>卡塔日娜</Name><Name>玛乌戈扎塔</Name><Name>索菲亚</Name><Name>乌尔苏拉</Name><Name>瓦茨瓦娃</Name><Name>兹比格涅娃</Name><Name>佐菲亚</Name><Name>芭芭拉</Name>
+    </female>
+  </NameGroup>
+
+  <!-- ========== 阿塞莱 Aserai：阿巴斯+马穆鲁克王朝原型 ========== -->
+  <NameGroup Culture="Aserai">
+    <male>
+      <!-- 贵族/军官全名：200条 -->
+      <Name>哈伦·阿巴斯</Name><Name>哈伦·阿尤布</Name><Name>哈伦·马穆鲁克</Name><Name>哈伦·塞尔柱</Name><Name>哈伦·倭马亚</Name>
+      <Name>哈伦·法蒂玛</Name><Name>哈伦·赞吉</Name><Name>哈伦·努尔丁</Name><Name>哈伦·拉希德</Name><Name>哈伦·哈希姆</Name>
+      <Name>曼苏尔·阿巴斯</Name><Name>曼苏尔·阿尤布</Name><Name>曼苏尔·马穆鲁克</Name><Name>曼苏尔·塞尔柱</Name><Name>曼苏尔·倭马亚</Name>
+      <Name>曼苏尔·法蒂玛</Name><Name>曼苏尔·赞吉</Name><Name>曼苏尔·努尔丁</Name><Name>曼苏尔·拉希德</Name><Name>曼苏尔·哈希姆</Name>
+      <Name>萨拉丁·阿巴斯</Name><Name>萨拉丁·阿尤布</Name><Name>萨拉丁·马穆鲁克</Name><Name>萨拉丁·塞尔柱</Name><Name>萨拉丁·倭马亚</Name>
+      <Name>萨拉丁·法蒂玛</Name><Name>萨拉丁·赞吉</Name><Name>萨拉丁·努尔丁</Name><Name>萨拉丁·拉希德</Name><Name>萨拉丁·哈希姆</Name>
+      <Name>拜巴尔斯·阿巴斯</Name><Name>拜巴尔斯·阿尤布</Name><Name>拜巴尔斯·马穆鲁克</Name><Name>拜巴尔斯·塞尔柱</Name><Name>拜巴尔斯·倭马亚</Name>
+      <Name>拜巴尔斯·法蒂玛</Name><Name>拜巴尔斯·赞吉</Name><Name>拜巴尔斯·努尔丁</Name><Name>拜巴尔斯·拉希德</Name><Name>拜巴尔斯·哈希姆</Name>
+      <Name>奥斯曼·阿巴斯</Name><Name>奥斯曼·阿尤布</Name><Name>奥斯曼·马穆鲁克</Name><Name>奥斯曼·塞尔柱</Name><Name>奥斯曼·倭马亚</Name>
+      <Name>奥斯曼·法蒂玛</Name><Name>奥斯曼·赞吉</Name><Name>奥斯曼·努尔丁</Name><Name>奥斯曼·拉希德</Name><Name>奥斯曼·哈希姆</Name>
+      <Name>奥马尔·阿巴斯</Name><Name>奥马尔·阿尤布</Name><Name>奥马尔·马穆鲁克</Name><Name>奥马尔·塞尔柱</Name><Name>奥马尔·倭马亚</Name>
+      <Name>奥马尔·法蒂玛</Name><Name>奥马尔·赞吉</Name><Name>奥马尔·努尔丁</Name><Name>奥马尔·拉希德</Name><Name>奥马尔·哈希姆</Name>
+      <Name>阿里·阿巴斯</Name><Name>阿里·阿尤布</Name><Name>阿里·马穆鲁克</Name><Name>阿里·塞尔柱</Name><Name>阿里·倭马亚</Name>
+      <Name>阿里·法蒂玛</Name><Name>阿里·赞吉</Name><Name>阿里·努尔丁</Name><Name>阿里·拉希德</Name><Name>阿里·哈希姆</Name>
+      <Name>哈桑·阿巴斯</Name><Name>哈桑·阿尤布</Name><Name>哈桑·马穆鲁克</Name><Name>哈桑·塞尔柱</Name><Name>哈桑·倭马亚</Name>
+      <Name>哈桑·法蒂玛</Name><Name>哈桑·赞吉</Name><Name>哈桑·努尔丁</Name><Name>哈桑·拉希德</Name><Name>哈桑·哈希姆</Name>
+      <Name>侯赛因·阿巴斯</Name><Name>侯赛因·阿尤布</Name><Name>侯赛因·马穆鲁克</Name><Name>侯赛因·塞尔柱</Name><Name>侯赛因·倭马亚</Name>
+      <Name>侯赛因·法蒂玛</Name><Name>侯赛因·赞吉</Name><Name>侯赛因·努尔丁</Name><Name>侯赛因·拉希德</Name><Name>侯赛因·哈希姆</Name>
+      <Name>艾哈迈德·阿巴斯</Name><Name>艾哈迈德·阿尤布</Name><Name>艾哈迈德·马穆鲁克</Name><Name>艾哈迈德·塞尔柱</Name><Name>艾哈迈德·倭马亚</Name>
+      <Name>艾哈迈德·法蒂玛</Name><Name>艾哈迈德·赞吉</Name><Name>艾哈迈德·努尔丁</Name><Name>艾哈迈德·拉希德</Name><Name>艾哈迈德·哈希姆</Name>
+      <Name>穆罕默德·阿巴斯</Name><Name>穆罕默德·阿尤布</Name><Name>穆罕默德·马穆鲁克</Name><Name>穆罕默德·塞尔柱</Name><Name>穆罕默德·倭马亚</Name>
+      <Name>穆罕默德·法蒂玛</Name><Name>穆罕默德·赞吉</Name><Name>穆罕默德·努尔丁</Name><Name>穆罕默德·拉希德</Name><Name>穆罕默德·哈希姆</Name>
+      <Name>阿卜杜拉·阿巴斯</Name><Name>阿卜杜拉·阿尤布</Name><Name>阿卜杜拉·马穆鲁克</Name><Name>阿卜杜拉·塞尔柱</Name><Name>阿卜杜拉·倭马亚</Name>
+      <Name>阿卜杜拉·法蒂玛</Name><Name>阿卜杜拉·赞吉</Name><Name>阿卜杜拉·努尔丁</Name><Name>阿卜杜拉·拉希德</Name><Name>阿卜杜拉·哈希姆</Name>
+      <Name>马吉德·阿巴斯</Name><Name>马吉德·阿尤布</Name><Name>马吉德·马穆鲁克</Name><Name>马吉德·塞尔柱</Name><Name>马吉德·倭马亚</Name>
+      <Name>马吉德·法蒂玛</Name><Name>马吉德·赞吉</Name><Name>马吉德·努尔丁</Name><Name>马吉德·拉希德</Name><Name>马吉德·哈希姆</Name>
+      <Name>卡里姆·阿巴斯</Name><Name>卡里姆·阿尤布</Name><Name>卡里姆·马穆鲁克</Name><Name>卡里姆·塞尔柱</Name><Name>卡里姆·倭马亚</Name>
+      <Name>卡里姆·法蒂玛</Name><Name>卡里姆·赞吉</Name><Name>卡里姆·努尔丁</Name><Name>卡里姆·拉希德</Name><Name>卡里姆·哈希姆</Name>
+      <Name>贾法尔·阿巴斯</Name><Name>贾法尔·阿尤布</Name><Name>贾法尔·马穆鲁克</Name><Name>贾法尔·塞尔柱</Name><Name>贾法尔·倭马亚</Name>
+      <Name>贾法尔·法蒂玛</Name><Name>贾法尔·赞吉</Name><Name>贾法尔·努尔丁</Name><Name>贾法尔·拉希德</Name><Name>贾法尔·哈希姆</Name>
+      <Name>扎伊德·阿巴斯</Name><Name>扎伊德·阿尤布</Name><Name>扎伊德·马穆鲁克</Name><Name>扎伊德·塞尔柱</Name><Name>扎伊德·倭马亚</Name>
+      <Name>扎伊德·法蒂玛</Name><Name>扎伊德·赞吉</Name><Name>扎伊德·努尔丁</Name><Name>扎伊德·拉希德</Name><Name>扎伊德·哈希姆</Name>
+      <Name>阿巴斯·阿巴斯</Name><Name>阿巴斯·阿尤布</Name><Name>阿巴斯·马穆鲁克</Name><Name>阿巴斯·塞尔柱</Name><Name>阿巴斯·倭马亚</Name>
+      <Name>阿巴斯·法蒂玛</Name><Name>阿巴斯·赞吉</Name><Name>阿巴斯·努尔丁</Name><Name>阿巴斯·拉希德</Name><Name>阿巴斯·哈希姆</Name>
+      <Name>萨利赫·阿巴斯</Name><Name>萨利赫·阿尤布</Name><Name>萨利赫·马穆鲁克</Name><Name>萨利赫·塞尔柱</Name><Name>萨利赫·倭马亚</Name>
+      <Name>萨利赫·法蒂玛</Name><Name>萨利赫·赞吉</Name><Name>萨利赫·努尔丁</Name><Name>萨利赫·拉希德</Name><Name>萨利赫·哈希姆</Name>
+      <Name>阿米尔·阿巴斯</Name><Name>阿米尔·阿尤布</Name><Name>阿米尔·马穆鲁克</Name><Name>阿米尔·塞尔柱</Name><Name>阿米尔·倭马亚</Name>
+      <Name>阿米尔·法蒂玛</Name><Name>阿米尔·赞吉</Name><Name>阿米尔·努尔丁</Name><Name>阿米尔·拉希德</Name><Name>阿米尔·哈希姆</Name>
+      <Name>乌马尔·阿巴斯</Name><Name>乌马尔·阿尤布</Name><Name>乌马尔·马穆鲁克</Name><Name>乌马尔·塞尔柱</Name><Name>乌马尔·倭马亚</Name>
+      <Name>乌马尔·法蒂玛</Name><Name>乌马尔·赞吉</Name><Name>乌马尔·努尔丁</Name><Name>乌马尔·拉希德</Name><Name>乌马尔·哈希姆</Name>
+
+      <!-- 普通士兵单名：200条 -->
+      <Name>阿里</Name><Name>哈桑</Name><Name>侯赛因</Name><Name>奥马尔</Name><Name>奥斯曼</Name><Name>穆罕默德</Name><Name>艾哈迈德</Name><Name>阿卜杜拉</Name><Name>马吉德</Name><Name>卡里姆</Name>
+      <Name>贾法尔</Name><Name>扎伊德</Name><Name>阿巴斯</Name><Name>萨利赫</Name><Name>阿米尔</Name><Name>乌马尔</Name><Name>哈伦</Name><Name>曼苏尔</Name><Name>萨拉丁</Name><Name>拜巴尔斯</Name>
+      <Name>阿卜杜勒</Name><Name>阿卜杜勒-阿齐兹</Name><Name>阿卜杜勒-卡里姆</Name><Name>阿卜杜勒-马利克</Name><Name>阿卜杜勒-拉赫曼</Name><Name>阿卜杜勒-萨塔尔</Name><Name>阿卜杜勒-瓦哈卜</Name><Name>阿卜杜勒-哈米德</Name><Name>阿卜杜勒-贾利勒</Name><Name>阿卜杜勒-拉扎克</Name>
+      <Name>艾哈迈德</Name><Name>艾曼</Name><Name>阿克拉姆</Name><Name>阿德尔</Name><Name>艾哈迈德</Name><Name>艾哈迈德</Name><Name>阿拉</Name><Name>阿明</Name><Name>阿纳斯</Name><Name>安瓦尔</Name>
+      <Name>巴希尔</Name><Name>比拉勒</Name><Name>巴德尔</Name><Name>巴西姆</Name><Name>布尔汉</Name><Name>达乌德</Name><Name>迪亚</Name><Name>法迪</Name><Name>法鲁克</Name><Name>法塔赫</Name>
+      <Name>费萨尔</Name><Name>福阿德</Name><Name>加齐</Name><Name>贾米勒</Name><Name>贾瓦德</Name><Name>哈比卜</Name><Name>哈菲兹</Name><Name>哈吉</Name><Name>哈米德</Name><Name>哈立德</Name>
+      <Name>哈米斯</Name><Name>哈桑</Name><Name>希沙姆</Name><Name>侯赛因</Name><Name>伊萨姆</Name><Name>伊亚德</Name><Name>伊德里斯</Name><Name>伊赫桑</Name><Name>伊马德</Name><Name>伊萨姆</Name>
+      <Name>伊斯梅尔</Name><Name>贾比尔</Name><Name>贾法尔</Name><Name>贾米勒</Name><Name>卡迈勒</Name><Name>卡里姆</Name><Name>哈立德</Name><Name>赫里勒</Name><Name>哈图姆</Name><Name>麦哈茂德</Name>
+      <Name>马吉德</Name><Name>马利克</Name><Name>曼苏尔</Name><Name>马尔万</Name><Name>马苏德</Name><Name>马兹恩</Name><Name>穆阿维叶</Name><Name>穆尼尔</Name><Name>穆尔塔达</Name><Name>穆萨</Name>
+      <Name>穆斯塔法</Name><Name>穆泰</Name><Name>纳比勒</Name><Name>纳迪姆</Name><Name>纳吉</Name><Name>纳伊姆</Name><Name>纳西姆</Name><Name>纳赛尔</Name><Name>纳齐赫</Name><Name>尼扎尔</Name>
+      <Name>努尔丁</Name><Name>奥马尔</Name><Name>奥斯曼</Name><Name>奥萨马</Name><Name>奥维德</Name><Name>卡伊斯</Name><Name>库赛</Name><Name>拉米</Name><Name>拉希德</Name><Name>拉伊德</Name>
+      <Name>拉扎克</Name><Name>里达</Name><Name>里法特</Name><Name>萨阿德</Name><Name>萨比尔</Name><Name>萨布里</Name><Name>萨迪克</Name><Name>萨尔曼</Name><Name>萨米尔</Name><Name>萨米</Name>
+      <Name>萨利姆</Name><Name>萨姆尔</Name><Name>萨米尔</Name><Name>萨义德</Name><Name>沙迪</Name><Name>沙克尔</Name><Name>沙里夫</Name><Name>谢里夫</Name><Name>苏莱曼</Name><Name>苏丹</Name>
+      <Name>塔里克</Name><Name>塔希尔</Name><Name>塔里克</Name><Name>陶菲克</Name><Name>乌萨马</Name><Name>瓦埃勒</Name><Name>瓦利德</Name><Name>亚西尔</Name><Name>亚辛</Name><Name>伊亚德</Name>
+      <Name>优素福</Name><Name>扎卡里亚</Name><Name>扎希尔</Name><Name>扎伊德</Name><Name>宰德</Name><Name>齐亚德</Name><Name>祖海尔</Name><Name>阿拔斯</Name><Name>阿夫塔布</Name><Name>阿拉乌丁</Name>
+      <Name>阿尔斯兰</Name><Name>阿塔</Name><Name>艾布·伯克尔</Name><Name>艾布·哈尼法</Name><Name>艾布·穆斯林</Name><Name>艾布·苏富扬</Name><Name>艾布·泰马姆</Name><Name>艾布·瓦法</Name><Name>艾布·优素福</Name><Name>艾哈迈德·伊本·罕百里</Name>
+      <Name>艾什尔里</Name><Name>安萨里</Name><Name>安塔拉</Name><Name>奥马尔·伊本·哈塔卜</Name><Name>奥斯曼·伊本·阿凡</Name><Name>白德尔</Name><Name>伯克尔</Name><Name>达伍德</Name><Name>法蒂玛</Name><Name>加萨尼</Name>
+      <Name>盖斯</Name><Name>古太白</Name><Name>哈立德·伊本·瓦利德</Name><Name>哈伦·拉希德</Name><Name>哈桑·巴士里</Name><Name>伊本·阿拉比</Name><Name>伊本·白图泰</Name><Name>伊本·赫勒敦</Name><Name>伊本·西那</Name><Name>伊本·泰米叶</Name>
+      <Name>贾希兹</Name><Name>肯迪</Name><Name>拉齐</Name><Name>麦蒙</Name><Name>曼苏尔</Name><Name>穆阿维叶</Name><Name>穆罕默德·伊本·卡西木</Name><Name>穆格台迪尔</Name><Name>穆台瓦基勒</Name><Name>纳绥尔</Name>
+      <Name>努尔丁·赞吉</Name><Name>欧麦尔</Name><Name>萨拉丁·阿尤布</Name><Name>赛义夫·道莱</Name><Name>沙斐仪</Name><Name>苏莱曼</Name><Name>泰伯里</Name><Name>突格里勒</Name><Name>托格兹</Name><Name>扎兰丁</Name>
+    </male>
+    <female>
+      <!-- 贵族/军官全名：50条 -->
+      <Name>莱拉·阿巴斯</Name><Name>莱拉·阿尤布</Name><Name>莱拉·马穆鲁克</Name><Name>莱拉·塞尔柱</Name><Name>莱拉·倭马亚</Name>
+      <Name>莱拉·法蒂玛</Name><Name>莱拉·赞吉</Name><Name>莱拉·努尔丁</Name><Name>莱拉·拉希德</Name><Name>莱拉·哈希姆</Name>
+      <Name>法蒂玛·阿巴斯</Name><Name>法蒂玛·阿尤布</Name><Name>法蒂玛·马穆鲁克</Name><Name>法蒂玛·塞尔柱</Name><Name>法蒂玛·倭马亚</Name>
+      <Name>法蒂玛·法蒂玛</Name><Name>法蒂玛·赞吉</Name><Name>法蒂玛·努尔丁</Name><Name>法蒂玛·拉希德</Name><Name>法蒂玛·哈希姆</Name>
+      <Name>阿伊莎·阿巴斯</Name><Name>阿伊莎·阿尤布</Name><Name>阿伊莎·马穆鲁克</Name><Name>阿伊莎·塞尔柱</Name><Name>阿伊莎·倭马亚</Name>
+      <Name>阿伊莎·法蒂玛</Name><Name>阿伊莎·赞吉</Name><Name>阿伊莎·努尔丁</Name><Name>阿伊莎·拉希德</Name><Name>阿伊莎·哈希姆</Name>
+      <Name>赫蒂彻·阿巴斯</Name><Name>赫蒂彻·阿尤布</Name><Name>赫蒂彻·马穆鲁克</Name><Name>赫蒂彻·塞尔柱</Name><Name>赫蒂彻·倭马亚</Name>
+      <Name>赫蒂彻·法蒂玛</Name><Name>赫蒂彻·赞吉</Name><Name>赫蒂彻·努尔丁</Name><Name>赫蒂彻·拉希德</Name><Name>赫蒂彻·哈希姆</Name>
+      <Name>宰纳卜·阿巴斯</Name><Name>宰纳卜·阿尤布</Name><Name>宰纳卜·马穆鲁克</Name><Name>宰纳卜·塞尔柱</Name><Name>宰纳卜·倭马亚</Name>
+      <Name>宰纳卜·法蒂玛</Name><Name>宰纳卜·赞吉</Name><Name>宰纳卜·努尔丁</Name><Name>宰纳卜·拉希德</Name><Name>宰纳卜·哈希姆</Name>
+
+      <!-- 普通士兵单名：50条 -->
+      <Name>莱拉</Name><Name>法蒂玛</Name><Name>阿伊莎</Name><Name>赫蒂彻</Name><Name>宰纳卜</Name><Name>玛丽亚</Name><Name>哈芙莎</Name><Name>乌姆·库勒苏姆</Name><Name>赛义达</Name><Name>莎菲娅</Name>
+      <Name>祖莱哈</Name><Name>麦尔彦</Name><Name>努哈</Name><Name>萨拉</Name><Name>利玛</Name><Name>达娜</Name><Name>拉娜</Name><Name>娜迪亚</Name><Name>娜杰娃</Name><Name>娜奥米</Name>
+      <Name>娜斯拉</Name><Name>尼达</Name><Name>努尔</Name><Name>娜迪亚</Name><Name>奈拉</Name><Name>娜达</Name><Name>娜杰娃</Name><Name>娜奥米</Name><Name>娜斯拉</Name><Name>尼达</Name>
+      <Name>努尔</Name><Name>拉尼娅</Name><Name>拉维娅</Name><Name>里姆</Name><Name>鲁芭</Name><Name>鲁卡娅</Name><Name>萨迪亚</Name><Name>萨法</Name><Name>萨吉达</Name><Name>萨利哈</Name>
+      <Name>萨米拉</Name><Name>萨米娅</Name><Name>萨娜</Name><Name>赛义达</Name><Name>苏阿德</Name><Name>苏莱娅</Name><Name>塔希尔</Name><Name>塔玛拉</Name><Name>乌姆·阿巴斯</Name><Name>扎赫拉</Name>
+    </female>
+  </NameGroup>
+
+  <!-- ========== 诺德 Nord：维京原型 ========== -->
+  <NameGroup Culture="Nord">
+    <male>
+      <!-- 贵族/军官全名：200条 -->
+      <Name>朗纳尔·洛德布罗克</Name><Name>朗纳尔·蓝牙</Name><Name>朗纳尔·特里格瓦森</Name><Name>朗纳尔·埃斯特里德森</Name><Name>朗纳尔·伊瓦尔森</Name>
+      <Name>朗纳尔·西格德森</Name><Name>朗纳尔·埃里克森</Name><Name>朗纳尔·哈拉尔森</Name><Name>朗纳尔·奥拉夫森</Name><Name>朗纳尔·克努特森</Name>
+      <Name>哈拉尔·洛德布罗克</Name><Name>哈拉尔·蓝牙</Name><Name>哈拉尔·特里格瓦森</Name><Name>哈拉尔·埃斯特里德森</Name><Name>哈拉尔·伊瓦尔森</Name>
+      <Name>哈拉尔·西格德森</Name><Name>哈拉尔·埃里克森</Name><Name>哈拉尔·哈拉尔森</Name><Name>哈拉尔·奥拉夫森</Name><Name>哈拉尔·克努特森</Name>
+      <Name>奥拉夫·洛德布罗克</Name><Name>奥拉夫·蓝牙</Name><Name>奥拉夫·特里格瓦森</Name><Name>奥拉夫·埃斯特里德森</Name><Name>奥拉夫·伊瓦尔森</Name>
+      <Name>奥拉夫·西格德森</Name><Name>奥拉夫·埃里克森</Name><Name>奥拉夫·哈拉尔森</Name><Name>奥拉夫·奥拉夫森</Name><Name>奥拉夫·克努特森</Name>
+      <Name>克努特·洛德布罗克</Name><Name>克努特·蓝牙</Name><Name>克努特·特里格瓦森</Name><Name>克努特·埃斯特里德森</Name><Name>克努特·伊瓦尔森</Name>
+      <Name>克努特·西格德森</Name><Name>克努特·埃里克森</Name><Name>克努特·哈拉尔森</Name><Name>克努特·奥拉夫森</Name><Name>克努特·克努特森</Name>
+      <Name>埃里克·洛德布罗克</Name><Name>埃里克·蓝牙</Name><Name>埃里克·特里格瓦森</Name><Name>埃里克·埃斯特里德森</Name><Name>埃里克·伊瓦尔森</Name>
+      <Name>埃里克·西格德森</Name><Name>埃里克·埃里克森</Name><Name>埃里克·哈拉尔森</Name><Name>埃里克·奥拉夫森</Name><Name>埃里克·克努特森</Name>
+      <Name>比约恩·洛德布罗克</Name><Name>比约恩·蓝牙</Name><Name>比约恩·特里格瓦森</Name><Name>比约恩·埃斯特里德森</Name><Name>比约恩·伊瓦尔森</Name>
+      <Name>比约恩·西格德森</Name><Name>比约恩·埃里克森</Name><Name>比约恩·哈拉尔森</Name><Name>比约恩·奥拉夫森</Name><Name>比约恩·克努特森</Name>
+      <Name>罗尔夫·洛德布罗克</Name><Name>罗尔夫·蓝牙</Name><Name>罗尔夫·特里格瓦森</Name><Name>罗尔夫·埃斯特里德森</Name><Name>罗尔夫·伊瓦尔森</Name>
+      <Name>罗尔夫·西格德森</Name><Name>罗尔夫·埃里克森</Name><Name>罗尔夫·哈拉尔森</Name><Name>罗尔夫·奥拉夫森</Name><Name>罗尔夫·克努特森</Name>
+      <Name>西格德·洛德布罗克</Name><Name>西格德·蓝牙</Name><Name>西格德·特里格瓦森</Name><Name>西格德·埃斯特里德森</Name><Name>西格德·伊瓦尔森</Name>
+      <Name>西格德·西格德森</Name><Name>西格德·埃里克森</Name><Name>西格德·哈拉尔森</Name><Name>西格德·奥拉夫森</Name><Name>西格德·克努特森</Name>
+      <Name>埃吉尔·洛德布罗克</Name><Name>埃吉尔·蓝牙</Name><Name>埃吉尔·特里格瓦森</Name><Name>埃吉尔·埃斯特里德森</Name><Name>埃吉尔·伊瓦尔森</Name>
+      <Name>埃吉尔·西格德森</Name><Name>埃吉尔·埃里克森</Name><Name>埃吉尔·哈拉尔森</Name><Name>埃吉尔·奥拉夫森</Name><Name>埃吉尔·克努特森</Name>
+      <Name>哈夫丹·洛德布罗克</Name><Name>哈夫丹·蓝牙</Name><Name>哈夫丹·特里格瓦森</Name><Name>哈夫丹·埃斯特里德森</Name><Name>哈夫丹·伊瓦尔森</Name>
+      <Name>哈夫丹·西格德森</Name><Name>哈夫丹·埃里克森</Name><Name>哈夫丹·哈拉尔森</Name><Name>哈夫丹·奥拉夫森</Name><Name>哈夫丹·克努特森</Name>
+      <Name>贡纳尔·洛德布罗克</Name><Name>贡纳尔·蓝牙</Name><Name>贡纳尔·特里格瓦森</Name><Name>贡纳尔·埃斯特里德森</Name><Name>贡纳尔·伊瓦尔森</Name>
+      <Name>贡纳尔·西格德森</Name><Name>贡纳尔·埃里克森</Name><Name>贡纳尔·哈拉尔森</Name><Name>贡纳尔·奥拉夫森</Name><Name>贡纳尔·克努特森</Name>
+      <Name>索尔斯坦·洛德布罗克</Name><Name>索尔斯坦·蓝牙</Name><Name>索尔斯坦·特里格瓦森</Name><Name>索尔斯坦·埃斯特里德森</Name><Name>索尔斯坦·伊瓦尔森</Name>
+      <Name>索尔斯坦·西格德森</Name><Name>索尔斯坦·埃里克森</Name><Name>索尔斯坦·哈拉尔森</Name><Name>索尔斯坦·奥拉夫森</Name><Name>索尔斯坦·克努特森</Name>
+      <Name>比亚尔尼·洛德布罗克</Name><Name>比亚尔尼·蓝牙</Name><Name>比亚尔尼·特里格瓦森</Name><Name>比亚尔尼·埃斯特里德森</Name><Name>比亚尔尼·伊瓦尔森</Name>
+      <Name>比亚尔尼·西格德森</Name><Name>比亚尔尼·埃里克森</Name><Name>比亚尔尼·哈拉尔森</Name><Name>比亚尔尼·奥拉夫森</Name><Name>比亚尔尼·克努特森</Name>
+      <Name>艾纳尔·洛德布罗克</Name><Name>艾纳尔·蓝牙</Name><Name>艾纳尔·特里格瓦森</Name><Name>艾纳尔·埃斯特里德森</Name><Name>艾纳尔·伊瓦尔森</Name>
+      <Name>艾纳尔·西格德森</Name><Name>艾纳尔·埃里克森</Name><Name>艾纳尔·哈拉尔森</Name><Name>艾纳尔·奥拉夫森</Name><Name>艾纳尔·克努特森</Name>
+      <Name>斯韦恩·洛德布罗克</Name><Name>斯韦恩·蓝牙</Name><Name>斯韦恩·特里格瓦森</Name><Name>斯韦恩·埃斯特里德森</Name><Name>斯韦恩·伊瓦尔森</Name>
+      <Name>斯韦恩·西格德森</Name><Name>斯韦恩·埃里克森</Name><Name>斯韦恩·哈拉尔森</Name><Name>斯韦恩·奥拉夫森</Name><Name>斯韦恩·克努特森</Name>
+      <Name>马格努斯·洛德布罗克</Name><Name>马格努斯·蓝牙</Name><Name>马格努斯·特里格瓦森</Name><Name>马格努斯·埃斯特里德森</Name><Name>马格努斯·伊瓦尔森</Name>
+      <Name>马格努斯·西格德森</Name><Name>马格努斯·埃里克森</Name><Name>马格努斯·哈拉尔森</Name><Name>马格努斯·奥拉夫森</Name><Name>马格努斯·克努特森</Name>
+      <Name>西格蒙德·洛德布罗克</Name><Name>西格蒙德·蓝牙</Name><Name>西格蒙德·特里格瓦森</Name><Name>西格蒙德·埃斯特里德森</Name><Name>西格蒙德·伊瓦尔森</Name>
+      <Name>西格蒙德·西格德森</Name><Name>西格蒙德·埃里克森</Name><Name>西格蒙德·哈拉尔森</Name><Name>西格蒙德·奥拉夫森</Name><Name>西格蒙德·克努特森</Name>
+      <Name>博德瓦尔·洛德布罗克</Name><Name>博德瓦尔·蓝牙</Name><Name>博德瓦尔·特里格瓦森</Name><Name>博德瓦尔·埃斯特里德森</Name><Name>博德瓦尔·伊瓦尔森</Name>
+      <Name>博德瓦尔·西格德森</Name><Name>博德瓦尔·埃里克森</Name><Name>博德瓦尔·哈拉尔森</Name><Name>博德瓦尔·奥拉夫森</Name><Name>博德瓦尔·克努特森</Name>
+      <Name>乌列夫·洛德布罗克</Name><Name>乌列夫·蓝牙</Name><Name>乌列夫·特里格瓦森</Name><Name>乌列夫·埃斯特里德森</Name><Name>乌列夫·伊瓦尔森</Name>
+      <Name>乌列夫·西格德森</Name><Name>乌列夫·埃里克森</Name><Name>乌列夫·哈拉尔森</Name><Name>乌列夫·奥拉夫森</Name><Name>乌列夫·克努特森</Name>
+      <Name>托克尔·洛德布罗克</Name><Name>托克尔·蓝牙</Name><Name>托克尔·特里格瓦森</Name><Name>托克尔·埃斯特里德森</Name><Name>托克尔·伊瓦尔森</Name>
+      <Name>托克尔·西格德森</Name><Name>托克尔·埃里克森</Name><Name>托克尔·哈拉尔森</Name><Name>托克尔·奥拉夫森</Name><Name>托克尔·克努特森</Name>
+
+      <!-- 普通士兵单名：200条 -->
+      <Name>埃里克</Name><Name>托尔</Name><Name>奥丁</Name><Name>比约恩</Name><Name>罗尔夫</Name><Name>西格德</Name><Name>哈拉尔德</Name><Name>奥拉夫</Name><Name>埃吉尔</Name><Name>哈夫丹</Name>
+      <Name>贡纳尔</Name><Name>索尔斯坦</Name><Name>比亚尔尼</Name><Name>艾纳尔</Name><Name>斯韦恩</Name><Name>马格努斯</Name><Name>西格蒙德</Name><Name>博德瓦尔</Name><Name>乌列夫</Name><Name>托克尔</Name>
+      <Name>朗纳尔</Name><Name>哈拉尔</Name><Name>克努特</Name><Name>伊瓦尔</Name><Name>乌贝</Name><Name>西格弗里德</Name><Name>古德伦</Name><Name>布伦希尔德</Name><Name>齐格弗里德</Name><Name>哈根</Name>
+      <Name>齐格蒙德</Name><Name>古斯塔夫</Name><Name>英格玛</Name><Name>本特</Name><Name>尼尔斯</Name><Name>卡尔</Name><Name>奥拉</Name><Name>英格丽</Name><Name>布里塔</Name><Name>玛格丽塔</Name>
+      <Name>克里斯蒂娜</Name><Name>伊丽莎白</Name><Name>安娜</Name><Name>玛丽亚</Name><Name>索菲亚</Name><Name>维多利亚</Name><Name>艾玛</Name><Name>汉娜</Name><Name>萨拉</Name><Name>瑞秋</Name>
+      <Name>莫妮卡</Name><Name>朱莉</Name><Name>凯特</Name><Name>阿斯特丽德</Name><Name>英格丽德</Name><Name>西格丽德</Name><Name>布丽吉达</Name><Name>拉葛莎</Name><Name>盾女</Name><Name>瓦尔基里</Name>
+      <Name>布伦希尔德</Name><Name>古德伦</Name><Name>克里姆希尔德</Name><Name>荷尔达</Name><Name>弗蕾亚</Name><Name>弗丽嘉</Name><Name>西芙</Name><Name>伊敦</Name><Name>诺伦三女神</Name><Name>女武神</Name>
+      <Name>奥丁</Name><Name>托尔</Name><Name>洛基</Name><Name>海姆达尔</Name><Name>巴德尔</Name><Name>霍德尔</Name><Name>提尔</Name><Name>弗雷</Name><Name>弗蕾亚</Name><Name>海拉</Name>
+      <Name>耶梦加得</Name><Name>芬里尔</Name><Name>斯雷普尼尔</Name><Name>奥丁之鸦</Name><Name>福金</Name><Name>雾尼</Name><Name>雷神之锤</Name><Name>妙尔尼尔</Name><Name>永恒之枪</Name><Name>冈格尼尔</Name>
+      <Name>德罗普尼尔</Name><Name>布里希嘉曼</Name><Name>安德华拉诺特</Name><Name>加拉尔</Name><Name>吉乌</Name><Name>希利德斯溪谷</Name><Name>瓦尔哈拉</Name><Name>英灵殿</Name><Name>阿斯加德</Name><Name>米德加德</Name>
+      <Name>约顿海姆</Name><Name>尼福尔海姆</Name><Name>穆斯贝尔海姆</Name><Name>亚尔夫海姆</Name><Name>瓦特阿尔海姆</Name><Name>赫尔海姆</Name><Name>世界之树</Name><Name>尤克特拉希尔</Name><Name>命运三女神</Name><Name>诺伦</Name>
+      <Name>乌尔德</Name><Name>薇儿丹蒂</Name><Name>斯库尔德</Name><Name>女武神</Name><Name>布伦希尔德</Name><Name>齐格弗里德</Name><Name>尼伯龙根</Name><Name>莱茵的黄金</Name><Name>指环</Name><Name>沃坦</Name>
+      <Name>洛奇</Name><Name>索尔</Name><Name>提尔</Name><Name>弗雷</Name><Name>弗蕾亚</Name><Name>海姆达尔</Name><Name>巴德尔</Name><Name>霍德尔</Name><Name>海拉</Name><Name>芬里尔</Name>
+      <Name>耶梦加得</Name><Name>斯雷普尼尔</Name><Name>福金</Name><Name>雾尼</Name><Name>妙尔尼尔</Name><Name>冈格尼尔</Name><Name>德罗普尼尔</Name><Name>布里希嘉曼</Name><Name>加拉尔</Name><Name>瓦尔哈拉</Name>
+      <Name>阿斯加德</Name><Name>米德加德</Name><Name>约顿海姆</Name><Name>尼福尔海姆</Name><Name>穆斯贝尔海姆</Name><Name>亚尔夫海姆</Name><Name>瓦特阿尔海姆</Name><Name>赫尔海姆</Name><Name>尤克特拉希尔</Name><Name>诺伦</Name>
+      <Name>乌尔德</Name><Name>薇儿丹蒂</Name><Name>斯库尔德</Name><Name>拉格纳</Name><Name>罗洛</Name><Name>蓝牙王</Name><Name>北海大帝</Name><Name>无骨者伊瓦尔</Name><Name>白衣哈夫丹</Name><Name>勇士比约恩</Name>
+      <Name>蛇眼西格德</Name><Name>安格博达</Name><Name>赫尔布林迪</Name><Name>巴德尔</Name><Name>霍德尔</Name><Name>瓦利</Name><Name>维达</Name><Name>提尔</Name><Name>弗雷</Name><Name>弗蕾亚</Name>
+      <Name>尼奥尔德</Name><Name>海姆达尔</Name><Name>布拉基</Name><Name>伊敦</Name><Name>西芙</Name><Name>托尔</Name><Name>洛基</Name><Name>海拉</Name><Name>芬里尔</Name><Name>耶梦加得</Name>
+      <Name>斯雷普尼尔</Name><Name>奥丁</Name><Name>威利</Name><Name>维</Name><Name>布尔</Name><Name>布利</Name><Name>尤弥尔</Name><Name>奥杜姆布拉</Name><Name>密米尔</Name><Name>智慧之泉</Name>
+      <Name>乌尔德之泉</Name><Name>赫瓦格密尔</Name><Name>维穆德</Name><Name>斯拉德</Name><Name>里德</Name><Name>希尔</Name><Name>斯库尔</Name><Name>哈提</Name><Name>斯雷普尼尔</Name><Name>八足马</Name>
+    </male>
+    <female>
+      <!-- 贵族/军官全名：50条 -->
+      <Name>拉葛莎·洛德布罗克</Name><Name>拉葛莎·蓝牙</Name><Name>拉葛莎·特里格瓦森</Name><Name>拉葛莎·埃斯特里德森</Name><Name>拉葛莎·伊瓦尔森</Name>
+      <Name>拉葛莎·西格德森</Name><Name>拉葛莎·埃里克森</Name><Name>拉葛莎·哈拉尔森</Name><Name>拉葛莎·奥拉夫森</Name><Name>拉葛莎·克努特森</Name>
+      <Name>西格丽德·洛德布罗克</Name><Name>西格丽德·蓝牙</Name><Name>西格丽德·特里格瓦森</Name><Name>西格丽德·埃斯特里德森</Name><Name>西格丽德·伊瓦尔森</Name>
+      <Name>西格丽德·西格德森</Name><Name>西格丽德·埃里克森</Name><Name>西格丽德·哈拉尔森</Name><Name>西格丽德·奥拉夫森</Name><Name>西格丽德·克努特森</Name>
+      <Name>布丽吉达·洛德布罗克</Name><Name>布丽吉达·蓝牙</Name><Name>布丽吉达·特里格瓦森</Name><Name>布丽吉达·埃斯特里德森</Name><Name>布丽吉达·伊瓦尔森</Name>
+      <Name>布丽吉达·西格德森</Name><Name>布丽吉达·埃里克森</Name><Name>布丽吉达·哈拉尔森</Name><Name>布丽吉达·奥拉夫森</Name><Name>布丽吉达·克努特森</Name>
+      <Name>英格丽德·洛德布罗克</Name><Name>英格丽德·蓝牙</Name><Name>英格丽德·特里格瓦森</Name><Name>英格丽德·埃斯特里德森</Name><Name>英格丽德·伊瓦尔森</Name>
+      <Name>英格丽德·西格德森</Name><Name>英格丽德·埃里克森</Name><Name>英格丽德·哈拉尔森</Name><Name>英格丽德·奥拉夫森</Name><Name>英格丽德·克努特森</Name>
+      <Name>阿斯特丽德·洛德布罗克</Name><Name>阿斯特丽德·蓝牙</Name><Name>阿斯特丽德·特里格瓦森</Name><Name>阿斯特丽德·埃斯特里德森</Name><Name>阿斯特丽德·伊瓦尔森</Name>
+      <Name>阿斯特丽德·西格德森</Name><Name>阿斯特丽德·埃里克森</Name><Name>阿斯特丽德·哈拉尔森</Name><Name>阿斯特丽德·奥拉夫森</Name><Name>阿斯特丽德·克努特森</Name>
+
+      <!-- 普通士兵单名：50条 -->
+      <Name>拉葛莎</Name><Name>西格丽德</Name><Name>布丽吉达</Name><Name>英格丽德</Name><Name>阿斯特丽德</Name><Name>布伦希尔德</Name><Name>古德伦</Name><Name>克里姆希尔德</Name><Name>荷尔达</Name><Name>弗蕾亚</Name>
+      <Name>弗丽嘉</Name><Name>西芙</Name><Name>伊敦</Name><Name>瓦尔基里</Name><Name>盾女</Name><Name>艾玛</Name><Name>汉娜</Name><Name>萨拉</Name><Name>瑞秋</Name><Name>莫妮卡</Name>
+      <Name>朱莉</Name><Name>凯特</Name><Name>玛格丽塔</Name><Name>克里斯蒂娜</Name><Name>伊丽莎白</Name><Name>安娜</Name><Name>玛丽亚</Name><Name>索菲亚</Name><Name>维多利亚</Name><Name>布里塔</Name>
+      <Name>英格玛</Name><Name>本特</Name><Name>尼尔斯</Name><Name>卡尔</Name><Name>奥拉</Name><Name>古德伦</Name><Name>齐格弗里德</Name><Name>哈根</Name><Name>齐格蒙德</Name><Name>古斯塔夫</Name>
+      <Name>诺伦</Name><Name>乌尔德</Name><Name>薇儿丹蒂</Name><Name>斯库尔德</Name><Name>海拉</Name><Name>安格博达</Name><Name>赫尔布林迪</Name><Name>布拉基</Name><Name>尼奥尔德</Name><Name>西芙</Name>
+    </female>
+  </NameGroup>
+
+  <!-- ========== 巴旦尼亚 Battania：古高卢+不列颠凯尔特原型 ========== -->
+  <NameGroup Culture="Battania">
+    <male>
+      <!-- 贵族/军官全名：200条 -->
+      <Name>维钦托利·阿维尔尼</Name><Name>维钦托利·爱西尼</Name><Name>维钦托利·特里诺文特</Name><Name>维钦托利·杜罗特里吉</Name><Name>维钦托利·格温内思</Name>
+      <Name>维钦托利·德赫巴斯</Name><Name>维钦托利·波伊斯</Name><Name>维钦托利·伦斯特</Name><Name>维钦托利·芒斯特</Name><Name>维钦托利·爱丁堡</Name>
+      <Name>卡西维拉努斯·阿维尔尼</Name><Name>卡西维拉努斯·爱西尼</Name><Name>卡西维拉努斯·特里诺文特</Name><Name>卡西维拉努斯·杜罗特里吉</Name><Name>卡西维拉努斯·格温内思</Name>
+      <Name>卡西维拉努斯·德赫巴斯</Name><Name>卡西维拉努斯·波伊斯</Name><Name>卡西维拉努斯·伦斯特</Name><Name>卡西维拉努斯·芒斯特</Name><Name>卡西维拉努斯·爱丁堡</Name>
+      <Name>科纳尔·阿维尔尼</Name><Name>科纳尔·爱西尼</Name><Name>科纳尔·特里诺文特</Name><Name>科纳尔·杜罗特里吉</Name><Name>科纳尔·格温内思</Name>
+      <Name>科纳尔·德赫巴斯</Name><Name>科纳尔·波伊斯</Name><Name>科纳尔·伦斯特</Name><Name>科纳尔·芒斯特</Name><Name>科纳尔·爱丁堡</Name>
+      <Name>布莱恩·阿维尔尼</Name><Name>布莱恩·爱西尼</Name><Name>布莱恩·特里诺文特</Name><Name>布莱恩·杜罗特里吉</Name><Name>布莱恩·格温内思</Name>
+      <Name>布莱恩·德赫巴斯</Name><Name>布莱恩·波伊斯</Name><Name>布莱恩·伦斯特</Name><Name>布莱恩·芒斯特</Name><Name>布莱恩·爱丁堡</Name>
+      <Name>亚瑟·阿维尔尼</Name><Name>亚瑟·爱西尼</Name><Name>亚瑟·特里诺文特</Name><Name>亚瑟·杜罗特里吉</Name><Name>亚瑟·格温内思</Name>
+      <Name>亚瑟·德赫巴斯</Name><Name>亚瑟·波伊斯</Name><Name>亚瑟·伦斯特</Name><Name>亚瑟·芒斯特</Name><Name>亚瑟·爱丁堡</Name>
+      <Name>加拉哈德·阿维尔尼</Name><Name>加拉哈德·爱西尼</Name><Name>加拉哈德·特里诺文特</Name><Name>加拉哈德·杜罗特里吉</Name><Name>加拉哈德·格温内思</Name>
+      <Name>加拉哈德·德赫巴斯</Name><Name>加拉哈德·波伊斯</Name><Name>加拉哈德·伦斯特</Name><Name>加拉哈德·芒斯特</Name><Name>加拉哈德·爱丁堡</Name>
+      <Name>兰斯洛特·阿维尔尼</Name><Name>兰斯洛特·爱西尼</Name><Name>兰斯洛特·特里诺文特</Name><Name>兰斯洛特·杜罗特里吉</Name><Name>兰斯洛特·格温内思</Name>
+      <Name>兰斯洛特·德赫巴斯</Name><Name>兰斯洛特·波伊斯</Name><Name>兰斯洛特·伦斯特</Name><Name>兰斯洛特·芒斯特</Name><Name>兰斯洛特·爱丁堡</Name>
+      <Name>珀西瓦尔·阿维尔尼</Name><Name>珀西瓦尔·爱西尼</Name><Name>珀西瓦尔·特里诺文特</Name><Name>珀西瓦尔·杜罗特里吉</Name><Name>珀西瓦尔·格温内思</Name>
+      <Name>珀西瓦尔·德赫巴斯</Name><Name>珀西瓦尔·波伊斯</Name><Name>珀西瓦尔·伦斯特</Name><Name>珀西瓦尔·芒斯特</Name><Name>珀西瓦尔·爱丁堡</Name>
+      <Name>特里斯坦·阿维尔尼</Name><Name>特里斯坦·爱西尼</Name><Name>特里斯坦·特里诺文特</Name><Name>特里斯坦·杜罗特里吉</Name><Name>特里斯坦·格温内思</Name>
+      <Name>特里斯坦·德赫巴斯</Name><Name>特里斯坦·波伊斯</Name><Name>特里斯坦·伦斯特</Name><Name>特里斯坦·芒斯特</Name><Name>特里斯坦·爱丁堡</Name>
+      <Name>高文·阿维尔尼</Name><Name>高文·爱西尼</Name><Name>高文·特里诺文特</Name><Name>高文·杜罗特里吉</Name><Name>高文·格温内思</Name>
+      <Name>高文·德赫巴斯</Name><Name>高文·波伊斯</Name><Name>高文·伦斯特</Name><Name>高文·芒斯特</Name><Name>高文·爱丁堡</Name>
+      <Name>欧文·阿维尔尼</Name><Name>欧文·爱西尼</Name><Name>欧文·特里诺文特</Name><Name>欧文·杜罗特里吉</Name><Name>欧文·格温内思</Name>
+      <Name>欧文·德赫巴斯</Name><Name>欧文·波伊斯</Name><Name>欧文·伦斯特</Name><Name>欧文·芒斯特</Name><Name>欧文·爱丁堡</Name>
+      <Name>格温·阿维尔尼</Name><Name>格温·爱西尼</Name><Name>格温·特里诺文特</Name><Name>格温·杜罗特里吉</Name><Name>格温·格温内思</Name>
+      <Name>格温·德赫巴斯</Name><Name>格温·波伊斯</Name><Name>格温·伦斯特</Name><Name>格温·芒斯特</Name><Name>格温·爱丁堡</Name>
+      <Name>卡德万·阿维尔尼</Name><Name>卡德万·爱西尼</Name><Name>卡德万·特里诺文特</Name><Name>卡德万·杜罗特里吉</Name><Name>卡德万·格温内思</Name>
+      <Name>卡德万·德赫巴斯</Name><Name>卡德万·波伊斯</Name><Name>卡德万·伦斯特</Name><Name>卡德万·芒斯特</Name><Name>卡德万·爱丁堡</Name>
+      <Name>里斯·阿维尔尼</Name><Name>里斯·爱西尼</Name><Name>里斯·特里诺文特</Name><Name>里斯·杜罗特里吉</Name><Name>里斯·格温内思</Name>
+      <Name>里斯·德赫巴斯</Name><Name>里斯·波伊斯</Name><Name>里斯·伦斯特</Name><Name>里斯·芒斯特</Name><Name>里斯·爱丁堡</Name>
+      <Name>迪伦·阿维尔尼</Name><Name>迪伦·爱西尼</Name><Name>迪伦·特里诺文特</Name><Name>迪伦·杜罗特里吉</Name><Name>迪伦·格温内思</Name>
+      <Name>迪伦·德赫巴斯</Name><Name>迪伦·波伊斯</Name><Name>迪伦·伦斯特</Name><Name>迪伦·芒斯特</Name><Name>迪伦·爱丁堡</Name>
+      <Name>埃文·阿维尔尼</Name><Name>埃文·爱西尼</Name><Name>埃文·特里诺文特</Name><Name>埃文·杜罗特里吉</Name><Name>埃文·格温内思</Name>
+      <Name>埃文·德赫巴斯</Name><Name>埃文·波伊斯</Name><Name>埃文·伦斯特</Name><Name>埃文·芒斯特</Name><Name>埃文·爱丁堡</Name>
+      <Name>基兰·阿维尔尼</Name><Name>基兰·爱西尼</Name><Name>基兰·特里诺文特</Name><Name>基兰·杜罗特里吉</Name><Name>基兰·格温内思</Name>
+      <Name>基兰·德赫巴斯</Name><Name>基兰·波伊斯</Name><Name>基兰·伦斯特</Name><Name>基兰·芒斯特</Name><Name>基兰·爱丁堡</Name>
+      <Name>帕特里克·阿维尔尼</Name><Name>帕特里克·爱西尼</Name><Name>帕特里克·特里诺文特</Name><Name>帕特里克·杜罗特里吉</Name><Name>帕特里克·格温内思</Name>
+      <Name>帕特里克·德赫巴斯</Name><Name>帕特里克·波伊斯</Name><Name>帕特里克·伦斯特</Name><Name>帕特里克·芒斯特</Name><Name>帕特里克·爱丁堡</Name>
+      <Name>肖恩·阿维尔尼</Name><Name>肖恩·爱西尼</Name><Name>肖恩·特里诺文特</Name><Name>肖恩·杜罗特里吉</Name><Name>肖恩·格温内思</Name>
+      <Name>肖恩·德赫巴斯</Name><Name>肖恩·波伊斯</Name><Name>肖恩·伦斯特</Name><Name>肖恩·芒斯特</Name><Name>肖恩·爱丁堡</Name>
+      <Name>凯文·阿维尔尼</Name><Name>凯文·爱西尼</Name><Name>凯文·特里诺文特</Name><Name>凯文·杜罗特里吉</Name><Name>凯文·格温内思</Name>
+      <Name>凯文·德赫巴斯</Name><Name>凯文·波伊斯</Name><Name>凯文·伦斯特</Name><Name>凯文·芒斯特</Name><Name>凯文·爱丁堡</Name>
+
+      <!-- 普通士兵单名：200条 -->
+      <Name>凯文</Name><Name>肖恩</Name><Name>帕特里克</Name><Name>利亚姆</Name><Name>布伦丹</Name><Name>科纳尔</Name><Name>布莱恩</Name><Name>亚瑟</Name><Name>欧文</Name><Name>格温</Name>
+      <Name>卡德万</Name><Name>里斯</Name><Name>迪伦</Name><Name>埃文</Name><Name>基兰</Name><Name>加拉哈德</Name><Name>兰斯洛特</Name><Name>珀西瓦尔</Name><Name>特里斯坦</Name><Name>高文</Name>
+      <Name>维钦托利</Name><Name>卡西维拉努斯</Name><Name>布狄卡</Name><Name>波阿迪西亚</Name><Name>卡拉塔库斯</Name><Name>卡拉克塔库斯</Name><Name>辛贝利努斯</Name><Name>塔西佗</Name><Name>凯撒</Name><Name>奥古斯都</Name>
+      <Name>提比略</Name><Name>卡利古拉</Name><Name>克劳狄乌斯</Name><Name>尼禄</Name><Name>加尔巴</Name><Name>奥托</Name><Name>维特里乌斯</Name><Name>韦帕芗</Name><Name>提图斯</Name><Name>图密善</Name>
+      <Name>涅尔瓦</Name><Name>图拉真</Name><Name>哈德良</Name><Name>安敦尼</Name><Name>马可·奥勒留</Name><Name>康茂德</Name><Name>佩蒂纳克斯</Name><Name>尤利安努斯</Name><Name>塞维鲁</Name><Name>卡拉卡拉</Name>
+      <Name>盖塔</Name><Name>马克里努斯</Name><Name>埃拉伽巴路斯</Name><Name>亚历山大·塞维鲁</Name><Name>马克西米努斯</Name><Name>戈尔迪安一世</Name><Name>戈尔迪安二世</Name><Name>戈尔迪安三世</Name><Name>菲利普</Name><Name>德基乌斯</Name>
+      <Name>加卢斯</Name><Name>埃米利安努斯</Name><Name>瓦勒良</Name><Name>加里恩努斯</Name><Name>克劳狄二世</Name><Name>昆提卢斯</Name><Name>奥勒良</Name><Name>塔西佗</Name><Name>弗洛里安</Name><Name>普罗布斯</Name>
+      <Name>卡鲁斯</Name><Name>卡里努斯</Name><Name>努梅里安</Name><Name>戴克里先</Name><Name>马克西米安</Name><Name>君士坦提乌斯一世</Name><Name>塞维鲁二世</Name><Name>马克森提乌斯</Name><Name>李锡尼</Name><Name>君士坦丁大帝</Name>
+      <Name>艾丹</Name><Name>安格斯</Name><Name>巴里</Name><Name>布兰登</Name><Name>布赖恩</Name><Name>凯伦</Name><Name>科林</Name><Name>康纳</Name><Name>达拉</Name><Name>戴克兰</Name>
+      <Name>德克兰</Name><Name>多纳尔</Name><Name>伊根</Name><Name>伊蒙</Name><Name>费格斯</Name><Name>芬恩</Name><Name>弗格斯</Name><Name>盖文</Name><Name>杰拉德</Name><Name>格里</Name>
+      <Name>休</Name><Name>伊恩</Name><Name>詹姆斯</Name><Name>贾斯廷</Name><Name>基思</Name><Name>肯尼思</Name><Name>凯文</Name><Name>基兰</Name><Name>拉里</Name><Name>利亚姆</Name>
+      <Name>洛坎</Name><Name>马尔科姆</Name><Name>马库斯</Name><Name>马丁</Name><Name>马修</Name><Name>莫蒂默</Name><Name>尼尔</Name><Name>尼古拉斯</Name><Name>奈杰尔</Name><Name>诺埃尔</Name>
+      <Name>奥利弗</Name><Name>奥斯卡</Name><Name>欧文</Name><Name>帕特里克</Name><Name>保罗</Name><Name>佩里</Name><Name>彼得</Name><Name>菲利普</Name><Name>昆汀</Name><Name>兰道夫</Name>
+      <Name>雷蒙德</Name><Name>雷克斯</Name><Name>理查德</Name><Name>里奇</Name><Name>罗伯特</Name><Name>罗宾</Name><Name>罗杰</Name><Name>罗纳德</Name><Name>罗伊</Name><Name>拉塞尔</Name>
+      <Name>瑞安</Name><Name>塞缪尔</Name><Name>斯科特</Name><Name>西奥多</Name><Name>托马斯</Name><Name>蒂莫西</Name><Name>托拜厄斯</Name><Name>托尼</Name><Name>特雷弗</Name><Name>特里斯坦</Name>
+      <Name>维克多</Name><Name>文森特</Name><Name>沃尔特</Name><Name>威廉</Name><Name>温斯顿</Name><Name>伍德罗</Name><Name>扎克</Name><Name>阿尔文</Name><Name>巴塞洛缪</Name><Name>本杰明</Name>
+      <Name>卡文</Name><Name>克里斯托弗</Name><Name>克莱夫</Name><Name>科林</Name><Name>康拉德</Name><Name>戴夫</Name><Name>丹尼斯</Name><Name>德里克</Name><Name>唐纳德</Name><Name>道格拉斯</Name>
+      <Name>达德利</Name><Name>邓肯</Name><Name>埃德加</Name><Name>埃德温</Name><Name>伊桑</Name><Name>尤金</Name><Name>以斯拉</Name><Name>费利克斯</Name><Name>弗朗西斯</Name><Name>弗兰克</Name>
+      <Name>弗雷德里克</Name><Name>加布里埃尔</Name><Name>加雷斯</Name><Name>加里</Name><Name>加文</Name><Name>杰拉德</Name><Name>吉尔伯特</Name><Name>格伦</Name><Name>戈登</Name><Name>格雷厄姆</Name>
+      <Name>格兰特</Name><Name>格雷戈里</Name><Name>哈米什</Name><Name>哈维</Name><Name>海登</Name><Name>亨利</Name><Name>赫伯特</Name><Name>霍雷肖</Name><Name>霍华德</Name><Name>休伯特</Name>
+    </male>
+    <female>
+      <!-- 贵族/军官全名：50条 -->
+      <Name>布狄卡·爱西尼</Name><Name>布狄卡·阿维尔尼</Name><Name>布狄卡·特里诺文特</Name><Name>布狄卡·杜罗特里吉</Name><Name>布狄卡·格温内思</Name>
+      <Name>布狄卡·德赫巴斯</Name><Name>布狄卡·波伊斯</Name><Name>布狄卡·伦斯特</Name><Name>布狄卡·芒斯特</Name><Name>布狄卡·爱丁堡</Name>
+      <Name>布里吉特·爱西尼</Name><Name>布里吉特·阿维尔尼</Name><Name>布里吉特·特里诺文特</Name><Name>布里吉特·杜罗特里吉</Name><Name>布里吉特·格温内思</Name>
+      <Name>布里吉特·德赫巴斯</Name><Name>布里吉特·波伊斯</Name><Name>布里吉特·伦斯特</Name><Name>布里吉特·芒斯特</Name><Name>布里吉特·爱丁堡</Name>
+      <Name>莫拉·爱西尼</Name><Name>莫拉·阿维尔尼</Name><Name>莫拉·特里诺文特</Name><Name>莫拉·杜罗特里吉</Name><Name>莫拉·格温内思</Name>
+      <Name>莫拉·德赫巴斯</Name><Name>莫拉·波伊斯</Name><Name>莫拉·伦斯特</Name><Name>莫拉·芒斯特</Name><Name>莫拉·爱丁堡</Name>
+      <Name>格温妮丝·爱西尼</Name><Name>格温妮丝·阿维尔尼</Name><Name>格温妮丝·特里诺文特</Name><Name>格温妮丝·杜罗特里吉</Name><Name>格温妮丝·格温内思</Name>
+      <Name>格温妮丝·德赫巴斯</Name><Name>格温妮丝·波伊斯</Name><Name>格温妮丝·伦斯特</Name><Name>格温妮丝·芒斯特</Name><Name>格温妮丝·爱丁堡</Name>
+      <Name>西沃恩·爱西尼</Name><Name>西沃恩·阿维尔尼</Name><Name>西沃恩·特里诺文特</Name><Name>西沃恩·杜罗特里吉</Name><Name>西沃恩·格温内思</Name>
+      <Name>西沃恩·德赫巴斯</Name><Name>西沃恩·波伊斯</Name><Name>西沃恩·伦斯特</Name><Name>西沃恩·芒斯特</Name><Name>西沃恩·爱丁堡</Name>
+
+      <!-- 普通士兵单名：50条 -->
+      <Name>布狄卡</Name><Name>布里吉特</Name><Name>莫拉</Name><Name>格温妮丝</Name><Name>西沃恩</Name><Name>艾琳</Name><Name>凯特</Name><Name>梅芙</Name><Name>迪尔德丽</Name><Name>伊索尔德</Name>
+      <Name>桂妮薇儿</Name><Name>摩根勒菲</Name><Name>湖中仙女</Name><Name>尼缪</Name><Name>薇薇安</Name><Name>艾玛</Name><Name>汉娜</Name><Name>萨拉</Name><Name>瑞秋</Name><Name>莫妮卡</Name>
+      <Name>朱莉</Name><Name>凯特</Name><Name>玛格丽特</Name><Name>伊丽莎白</Name><Name>安娜</Name><Name>玛丽亚</Name><Name>索菲亚</Name><Name>维多利亚</Name><Name>布里塔</Name><Name>英格玛</Name>
+      <Name>本特</Name><Name>尼尔斯</Name><Name>卡尔</Name><Name>奥拉</Name><Name>古德伦</Name><Name>齐格弗里德</Name><Name>哈根</Name><Name>齐格蒙德</Name><Name>古斯塔夫</Name><Name>诺伦</Name>
+      <Name>乌尔德</Name><Name>薇儿丹蒂</Name><Name>斯库尔德</Name><Name>海拉</Name><Name>安格博达</Name><Name>赫尔布林迪</Name><Name>布拉基</Name><Name>尼奥尔德</Name><Name>西芙</Name><Name>弗蕾亚</Name>
+    </female>
+  </NameGroup>
+
+  <!-- ========== 亡命之徒 Outlaw：匪徒逃兵风格 ========== -->
+  <NameGroup Culture="Outlaw">
+    <male>
+      <!-- 全部500条均为「名 "绰号"」格式，男性400条 -->
+      <Name>杰克 "黑胡子"</Name><Name>杰克 "疤脸"</Name><Name>杰克 "快刀"</Name><Name>杰克 "血手"</Name><Name>杰克 "独眼"</Name>
+      <Name>杰克 "跛脚"</Name><Name>杰克 "酒鬼"</Name><Name>杰克 "窃贼"</Name><Name>杰克 "屠夫"</Name><Name>杰克 "疯子"</Name>
+      <Name>杰克 "老鬼"</Name><Name>杰克 "菜鸟"</Name><Name>杰克 "铁臂"</Name><Name>杰克 "铜头"</Name><Name>杰克 "飞毛腿"</Name>
+      <Name>杰克 "神射手"</Name><Name>杰克 "黑心"</Name><Name>杰克 "烂牙"</Name><Name>杰克 "臭嘴"</Name><Name>杰克 "懒鬼"</Name>
+      <Name>杰克 "赌徒"</Name><Name>杰克 "色鬼"</Name><Name>杰克 "强盗"</Name><Name>杰克 "劫匪"</Name><Name>杰克 "刺客"</Name>
+      <Name>汤姆 "黑胡子"</Name><Name>汤姆 "疤脸"</Name><Name>汤姆 "快刀"</Name><Name>汤姆 "血手"</Name><Name>汤姆 "独眼"</Name>
+      <Name>汤姆 "跛脚"</Name><Name>汤姆 "酒鬼"</Name><Name>汤姆 "窃贼"</Name><Name>汤姆 "屠夫"</Name><Name>汤姆 "疯子"</Name>
+      <Name>汤姆 "老鬼"</Name><Name>汤姆 "菜鸟"</Name><Name>汤姆 "铁臂"</Name><Name>汤姆 "铜头"</Name><Name>汤姆 "飞毛腿"</Name>
+      <Name>汤姆 "神射手"</Name><Name>汤姆 "黑心"</Name><Name>汤姆 "烂牙"</Name><Name>汤姆 "臭嘴"</Name><Name>汤姆 "懒鬼"</Name>
+      <Name>汤姆 "赌徒"</Name><Name>汤姆 "色鬼"</Name><Name>汤姆 "强盗"</Name><Name>汤姆 "劫匪"</Name><Name>汤姆 "刺客"</Name>
+      <Name>威尔 "黑胡子"</Name><Name>威尔 "疤脸"</Name><Name>威尔 "快刀"</Name><Name>威尔 "血手"</Name><Name>威尔 "独眼"</Name>
+      <Name>威尔 "跛脚"</Name><Name>威尔 "酒鬼"</Name><Name>威尔 "窃贼"</Name><Name>威尔 "屠夫"</Name><Name>威尔 "疯子"</Name>
+      <Name>威尔 "老鬼"</Name><Name>威尔 "菜鸟"</Name><Name>威尔 "铁臂"</Name><Name>威尔 "铜头"</Name><Name>威尔 "飞毛腿"</Name>
+      <Name>威尔 "神射手"</Name><Name>威尔 "黑心"</Name><Name>威尔 "烂牙"</Name><Name>威尔 "臭嘴"</Name><Name>威尔 "懒鬼"</Name>
+      <Name>威尔 "赌徒"</Name><Name>威尔 "色鬼"</Name><Name>威尔 "强盗"</Name><Name>威尔 "劫匪"</Name><Name>威尔 "刺客"</Name>
+      <Name>本 "黑胡子"</Name><Name>本 "疤脸"</Name><Name>本 "快刀"</Name><Name>本 "血手"</Name><Name>本 "独眼"</Name>
+      <Name>本 "跛脚"</Name><Name>本 "酒鬼"</Name><Name>本 "窃贼"</Name><Name>本 "屠夫"</Name><Name>本 "疯子"</Name>
+      <Name>本 "老鬼"</Name><Name>本 "菜鸟"</Name><Name>本 "铁臂"</Name><Name>本 "铜头"</Name><Name>本 "飞毛腿"</Name>
+      <Name>本 "神射手"</Name><Name>本 "黑心"</Name><Name>本 "烂牙"</Name><Name>本 "臭嘴"</Name><Name>本 "懒鬼"</Name>
+      <Name>本 "赌徒"</Name><Name>本 "色鬼"</Name><Name>本 "强盗"</Name><Name>本 "劫匪"</Name><Name>本 "刺客"</Name>
+      <Name>萨姆 "黑胡子"</Name><Name>萨姆 "疤脸"</Name><Name>萨姆 "快刀"</Name><Name>萨姆 "血手"</Name><Name>萨姆 "独眼"</Name>
+      <Name>萨姆 "跛脚"</Name><Name>萨姆 "酒鬼"</Name><Name>萨姆 "窃贼"</Name><Name>萨姆 "屠夫"</Name><Name>萨姆 "疯子"</Name>
+      <Name>萨姆 "老鬼"</Name><Name>萨姆 "菜鸟"</Name><Name>萨姆 "铁臂"</Name><Name>萨姆 "铜头"</Name><Name>萨姆 "飞毛腿"</Name>
+      <Name>萨姆 "神射手"</Name><Name>萨姆 "黑心"</Name><Name>萨姆 "烂牙"</Name><Name>萨姆 "臭嘴"</Name><Name>萨姆 "懒鬼"</Name>
+      <Name>萨姆 "赌徒"</Name><Name>萨姆 "色鬼"</Name><Name>萨姆 "强盗"</Name><Name>萨姆 "劫匪"</Name><Name>萨姆 "刺客"</Name>
+      <Name>哈里 "黑胡子"</Name><Name>哈里 "疤脸"</Name><Name>哈里 "快刀"</Name><Name>哈里 "血手"</Name><Name>哈里 "独眼"</Name>
+      <Name>哈里 "跛脚"</Name><Name>哈里 "酒鬼"</Name><Name>哈里 "窃贼"</Name><Name>哈里 "屠夫"</Name><Name>哈里 "疯子"</Name>
+      <Name>哈里 "老鬼"</Name><Name>哈里 "菜鸟"</Name><Name>哈里 "铁臂"</Name><Name>哈里 "铜头"</Name><Name>哈里 "飞毛腿"</Name>
+      <Name>哈里 "神射手"</Name><Name>哈里 "黑心"</Name><Name>哈里 "烂牙"</Name><Name>哈里 "臭嘴"</Name><Name>哈里 "懒鬼"</Name>
+      <Name>哈里 "赌徒"</Name><Name>哈里 "色鬼"</Name><Name>哈里 "强盗"</Name><Name>哈里 "劫匪"</Name><Name>哈里 "刺客"</Name>
+      <Name>迪克 "黑胡子"</Name><Name>迪克 "疤脸"</Name><Name>迪克 "快刀"</Name><Name>迪克 "血手"</Name><Name>迪克 "独眼"</Name>
+      <Name>迪克 "跛脚"</Name><Name>迪克 "酒鬼"</Name><Name>迪克 "窃贼"</Name><Name>迪克 "屠夫"</Name><Name>迪克 "疯子"</Name>
+      <Name>迪克 "老鬼"</Name><Name>迪克 "菜鸟"</Name><Name>迪克 "铁臂"</Name><Name>迪克 "铜头"</Name><Name>迪克 "飞毛腿"</Name>
+      <Name>迪克 "神射手"</Name><Name>迪克 "黑心"</Name><Name>迪克 "烂牙"</Name><Name>迪克 "臭嘴"</Name><Name>迪克 "懒鬼"</Name>
+      <Name>迪克 "赌徒"</Name><Name>迪克 "色鬼"</Name><Name>迪克 "强盗"</Name><Name>迪克 "劫匪"</Name><Name>迪克 "刺客"</Name>
+      <Name>比尔 "黑胡子"</Name><Name>比尔 "疤脸"</Name><Name>比尔 "快刀"</Name><Name>比尔 "血手"</Name><Name>比尔 "独眼"</Name>
+      <Name>比尔 "跛脚"</Name><Name>比尔 "酒鬼"</Name><Name>比尔 "窃贼"</Name><Name>比尔 "屠夫"</Name><Name>比尔 "疯子"</Name>
+      <Name>比尔 "老鬼"</Name><Name>比尔 "菜鸟"</Name><Name>比尔 "铁臂"</Name><Name>比尔 "铜头"</Name><Name>比尔 "飞毛腿"</Name>
+      <Name>比尔 "神射手"</Name><Name>比尔 "黑心"</Name><Name>比尔 "烂牙"</Name><Name>比尔 "臭嘴"</Name><Name>比尔 "懒鬼"</Name>
+      <Name>比尔 "赌徒"</Name><Name>比尔 "色鬼"</Name><Name>比尔 "强盗"</Name><Name>比尔 "劫匪"</Name><Name>比尔 "刺客"</Name>
+      <Name>乔治 "黑胡子"</Name><Name>乔治 "疤脸"</Name><Name>乔治 "快刀"</Name><Name>乔治 "血手"</Name><Name>乔治 "独眼"</Name>
+      <Name>乔治 "跛脚"</Name><Name>乔治 "酒鬼"</Name><Name>乔治 "窃贼"</Name><Name>乔治 "屠夫"</Name><Name>乔治 "疯子"</Name>
+      <Name>乔治 "老鬼"</Name><Name>乔治 "菜鸟"</Name><Name>乔治 "铁臂"</Name><Name>乔治 "铜头"</Name><Name>乔治 "飞毛腿"</Name>
+      <Name>乔治 "神射手"</Name><Name>乔治 "黑心"</Name><Name>乔治 "烂牙"</Name><Name>乔治 "臭嘴"</Name><Name>乔治 "懒鬼"</Name>
+      <Name>乔治 "赌徒"</Name><Name>乔治 "色鬼"</Name><Name>乔治 "强盗"</Name><Name>乔治 "劫匪"</Name><Name>乔治 "刺客"</Name>
+      <Name>约翰 "黑胡子"</Name><Name>约翰 "疤脸"</Name><Name>约翰 "快刀"</Name><Name>约翰 "血手"</Name><Name>约翰 "独眼"</Name>
+      <Name>约翰 "跛脚"</Name><Name>约翰 "酒鬼"</Name><Name>约翰 "窃贼"</Name><Name>约翰 "屠夫"</Name><Name>约翰 "疯子"</Name>
+      <Name>约翰 "老鬼"</Name><Name>约翰 "菜鸟"</Name><Name>约翰 "铁臂"</Name><Name>约翰 "铜头"</Name><Name>约翰 "飞毛腿"</Name>
+      <Name>约翰 "神射手"</Name><Name>约翰 "黑心"</Name><Name>约翰 "烂牙"</Name><Name>约翰 "臭嘴"</Name><Name>约翰 "懒鬼"</Name>
+      <Name>约翰 "赌徒"</Name><Name>约翰 "色鬼"</Name><Name>约翰 "强盗"</Name><Name>约翰 "劫匪"</Name><Name>约翰 "刺客"</Name>
+      <Name>彼得 "黑胡子"</Name><Name>彼得 "疤脸"</Name><Name>彼得 "快刀"</Name><Name>彼得 "血手"</Name><Name>彼得 "独眼"</Name>
+      <Name>彼得 "跛脚"</Name><Name>彼得 "酒鬼"</Name><Name>彼得 "窃贼"</Name><Name>彼得 "屠夫"</Name><Name>彼得 "疯子"</Name>
+      <Name>彼得 "老鬼"</Name><Name>彼得 "菜鸟"</Name><Name>彼得 "铁臂"</Name><Name>彼得 "铜头"</Name><Name>彼得 "飞毛腿"</Name>
+      <Name>彼得 "神射手"</Name><Name>彼得 "黑心"</Name><Name>彼得 "烂牙"</Name><Name>彼得 "臭嘴"</Name><Name>彼得 "懒鬼"</Name>
+      <Name>彼得 "赌徒"</Name><Name>彼得 "色鬼"</Name><Name>彼得 "强盗"</Name><Name>彼得 "劫匪"</Name><Name>彼得 "刺客"</Name>
+      <Name>保罗 "黑胡子"</Name><Name>保罗 "疤脸"</Name><Name>保罗 "快刀"</Name><Name>保罗 "血手"</Name><Name>保罗 "独眼"</Name>
+      <Name>保罗 "跛脚"</Name><Name>保罗 "酒鬼"</Name><Name>保罗 "窃贼"</Name><Name>保罗 "屠夫"</Name><Name>保罗 "疯子"</Name>
+      <Name>保罗 "老鬼"</Name><Name>保罗 "菜鸟"</Name><Name>保罗 "铁臂"</Name><Name>保罗 "铜头"</Name><Name>保罗 "飞毛腿"</Name>
+      <Name>保罗 "神射手"</Name><Name>保罗 "黑心"</Name><Name>保罗 "烂牙"</Name><Name>保罗 "臭嘴"</Name><Name>保罗 "懒鬼"</Name>
+      <Name>保罗 "赌徒"</Name><Name>保罗 "色鬼"</Name><Name>保罗 "强盗"</Name><Name>保罗 "劫匪"</Name><Name>保罗 "刺客"</Name>
+      <Name>理查德 "黑胡子"</Name><Name>理查德 "疤脸"</Name><Name>理查德 "快刀"</Name><Name>理查德 "血手"</Name><Name>理查德 "独眼"</Name>
+      <Name>理查德 "跛脚"</Name><Name>理查德 "酒鬼"</Name><Name>理查德 "窃贼"</Name><Name>理查德 "屠夫"</Name><Name>理查德 "疯子"</Name>
+      <Name>理查德 "老鬼"</Name><Name>理查德 "菜鸟"</Name><Name>理查德 "铁臂"</Name><Name>理查德 "铜头"</Name><Name>理查德 "飞毛腿"</Name>
+      <Name>理查德 "神射手"</Name><Name>理查德 "黑心"</Name><Name>理查德 "烂牙"</Name><Name>理查德 "臭嘴"</Name><Name>理查德 "懒鬼"</Name>
+      <Name>理查德 "赌徒"</Name><Name>理查德 "色鬼"</Name><Name>理查德 "强盗"</Name><Name>理查德 "劫匪"</Name><Name>理查德 "刺客"</Name>
+      <Name>尼克 "黑胡子"</Name><Name>尼克 "疤脸"</Name><Name>尼克 "快刀"</Name><Name>尼克 "血手"</Name><Name>尼克 "独眼"</Name>
+      <Name>尼克 "跛脚"</Name><Name>尼克 "酒鬼"</Name><Name>尼克 "窃贼"</Name><Name>尼克 "屠夫"</Name><Name>尼克 "疯子"</Name>
+      <Name>尼克 "老鬼"</Name><Name>尼克 "菜鸟"</Name><Name>尼克 "铁臂"</Name><Name>尼克 "铜头"</Name><Name>尼克 "飞毛腿"</Name>
+      <Name>尼克 "神射手"</Name><Name>尼克 "黑心"</Name><Name>尼克 "烂牙"</Name><Name>尼克 "臭嘴"</Name><Name>尼克 "懒鬼"</Name>
+      <Name>尼克 "赌徒"</Name><Name>尼克 "色鬼"</Name><Name>尼克 "强盗"</Name><Name>尼克 "劫匪"</Name><Name>尼克 "刺客"</Name>
+      <Name>托尼 "黑胡子"</Name><Name>托尼 "疤脸"</Name><Name>托尼 "快刀"</Name><Name>托尼 "血手"</Name><Name>托尼 "独眼"</Name>
+      <Name>托尼 "跛脚"</Name><Name>托尼 "酒鬼"</Name><Name>托尼 "窃贼"</Name><Name>托尼 "屠夫"</Name><Name>托尼 "疯子"</Name>
+      <Name>托尼 "老鬼"</Name><Name>托尼 "菜鸟"</Name><Name>托尼 "铁臂"</Name><Name>托尼 "铜头"</Name><Name>托尼 "飞毛腿"</Name>
+      <Name>托尼 "神射手"</Name><Name>托尼 "黑心"</Name><Name>托尼 "烂牙"</Name><Name>托尼 "臭嘴"</Name><Name>托尼 "懒鬼"</Name>
+      <Name>托尼 "赌徒"</Name><Name>托尼 "色鬼"</Name><Name>托尼 "强盗"</Name><Name>托尼 "劫匪"</Name><Name>托尼 "刺客"</Name>
+    </male>
+    <female>
+      <!-- 女性亡命徒：100条 -->
+      <Name>玛丽 "红玫瑰"</Name><Name>玛丽 "毒蜘蛛"</Name><Name>玛丽 "黑寡妇"</Name><Name>玛丽 "母老虎"</Name><Name>玛丽 "蛇蝎女"</Name>
+      <Name>玛丽 "疯婆子"</Name><Name>玛丽 "妖姬"</Name><Name>玛丽 "魔女"</Name><Name>玛丽 "女罗刹"</Name><Name>玛丽 "夺命姐"</Name>
+      <Name>安妮 "红玫瑰"</Name><Name>安妮 "毒蜘蛛"</Name><Name>安妮 "黑寡妇"</Name><Name>安妮 "母老虎"</Name><Name>安妮 "蛇蝎女"</Name>
+      <Name>安妮 "疯婆子"</Name><Name>安妮 "妖姬"</Name><Name>安妮 "魔女"</Name><Name>安妮 "女罗刹"</Name><Name>安妮 "夺命姐"</Name>
+      <Name>伊丽莎白 "红玫瑰"</Name><Name>伊丽莎白 "毒蜘蛛"</Name><Name>伊丽莎白 "黑寡妇"</Name><Name>伊丽莎白 "母老虎"</Name><Name>伊丽莎白 "蛇蝎女"</Name>
+      <Name>伊丽莎白 "疯婆子"</Name><Name>伊丽莎白 "妖姬"</Name><Name>伊丽莎白 "魔女"</Name><Name>伊丽莎白 "女罗刹"</Name><Name>伊丽莎白 "夺命姐"</Name>
+      <Name>玛格丽特 "红玫瑰"</Name><Name>玛格丽特 "毒蜘蛛"</Name><Name>玛格丽特 "黑寡妇"</Name><Name>玛格丽特 "母老虎"</Name><Name>玛格丽特 "蛇蝎女"</Name>
+      <Name>玛格丽特 "疯婆子"</Name><Name>玛格丽特 "妖姬"</Name><Name>玛格丽特 "魔女"</Name><Name>玛格丽特 "女罗刹"</Name><Name>玛格丽特 "夺命姐"</Name>
+      <Name>凯瑟琳 "红玫瑰"</Name><Name>凯瑟琳 "毒蜘蛛"</Name><Name>凯瑟琳 "黑寡妇"</Name><Name>凯瑟琳 "母老虎"</Name><Name>凯瑟琳 "蛇蝎女"</Name>
+      <Name>凯瑟琳 "疯婆子"</Name><Name>凯瑟琳 "妖姬"</Name><Name>凯瑟琳 "魔女"</Name><Name>凯瑟琳 "女罗刹"</Name><Name>凯瑟琳 "夺命姐"</Name>
+      <Name>简 "红玫瑰"</Name><Name>简 "毒蜘蛛"</Name><Name>简 "黑寡妇"</Name><Name>简 "母老虎"</Name><Name>简 "蛇蝎女"</Name>
+      <Name>简 "疯婆子"</Name><Name>简 "妖姬"</Name><Name>简 "魔女"</Name><Name>简 "女罗刹"</Name><Name>简 "夺命姐"</Name>
+      <Name>埃莉诺 "红玫瑰"</Name><Name>埃莉诺 "毒蜘蛛"</Name><Name>埃莉诺 "黑寡妇"</Name><Name>埃莉诺 "母老虎"</Name><Name>埃莉诺 "蛇蝎女"</Name>
+      <Name>埃莉诺 "疯婆子"</Name><Name>埃莉诺 "妖姬"</Name><Name>埃莉诺 "魔女"</Name><Name>埃莉诺 "女罗刹"</Name><Name>埃莉诺 "夺命姐"</Name>
+      <Name>伊莎贝拉 "红玫瑰"</Name><Name>伊莎贝拉 "毒蜘蛛"</Name><Name>伊莎贝拉 "黑寡妇"</Name><Name>伊莎贝拉 "母老虎"</Name><Name>伊莎贝拉 "蛇蝎女"</Name>
+      <Name>伊莎贝拉 "疯婆子"</Name><Name>伊莎贝拉 "妖姬"</Name><Name>伊莎贝拉 "魔女"</Name><Name>伊莎贝拉 "女罗刹"</Name><Name>伊莎贝拉 "夺命姐"</Name>
+      <Name>琼 "红玫瑰"</Name><Name>琼 "毒蜘蛛"</Name><Name>琼 "黑寡妇"</Name><Name>琼 "母老虎"</Name><Name>琼 "蛇蝎女"</Name>
+      <Name>琼 "疯婆子"</Name><Name>琼 "妖姬"</Name><Name>琼 "魔女"</Name><Name>琼 "女罗刹"</Name><Name>琼 "夺命姐"</Name>
+      <Name>玛蒂尔达 "红玫瑰"</Name><Name>玛蒂尔达 "毒蜘蛛"</Name><Name>玛蒂尔达 "黑寡妇"</Name><Name>玛蒂尔达 "母老虎"</Name><Name>玛蒂尔达 "蛇蝎女"</Name>
+      <Name>玛蒂尔达 "疯婆子"</Name><Name>玛蒂尔达 "妖姬"</Name><Name>玛蒂尔达 "魔女"</Name><Name>玛蒂尔达 "女罗刹"</Name><Name>玛蒂尔达 "夺命姐"</Name>
+    </female>
+  </NameGroup>
+</NameGroups>

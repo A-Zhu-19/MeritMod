@@ -1,0 +1,267 @@
+using System;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.GameComponents;
+using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.CampaignSystem.Settlements;
+using TaleWorlds.Library;
+
+namespace MeritMod.Core
+{
+    /// <summary>
+    /// 侍从 AI 模型 —— 把侍从的决策接回原生决策链。
+    ///
+    /// 【为什么要有这个类】
+    /// 项目原先用 Harmony Prefix 接管 MobilePartyAi.GetBehaviors（internal 方法）整个夺权，
+    /// 于是绕开了原生 MobilePartyAIModel 这一「官方 AI 扩展点」，同时也丢掉了原生决策链里
+    /// 一整套保命机制：
+    ///   · 导航能力过滤（IsCurrentlyAtSea / HasNavalNavigationCapability）—— 不会去追够不着的海上目标
+    ///   · 真实战力评估（Party.EstimatedStrength / GetCustomStrength(SeaBattle)）—— 而非数人头
+    ///   · 侵略性性格（MobileParty.Aggressiveness）
+    ///   · 绕路真实距离（DistanceHelper.FindClosestDistanceFromMobilePartyToMobileParty）
+    ///   · 逃跑仲裁 / 跨介质处理 / 军团与围城上下文
+    /// 实测证据（2026-09-12 日志）：原生扫描半径是 joinR×3（海上×5），我们自建探针只有 joinR×1.5，
+    /// 曾出现「我们判定弱敌=海寇、只看到 4 人，原生却在同一时刻看到战力 20 的海寇」的盲区。
+    ///
+    /// 【阶段一（已完成）】注册模型 + 探针日志，零行为变更。
+    /// 【阶段二（本次）】
+    ///   1. 覆写 GetPatrolRadius —— 把侍从领地半径喂给原生巡逻算法（只对侍从部队生效，其余 base 透传）。
+    ///   2. 探针改为采样输出，避免每帧调用造成的日志洪水（实测曾达 2772 条/分钟）。
+    ///   3. Patrol 模式在 SquireFollowPatches.GetBehaviors 中放行原生（见那边注释）。
+    /// 领地圆集（多圆并集）仍由 SquirePartyBrain.IsInsideTerritory 负责「索敌与追击」，
+    /// 本类只负责「巡逻游走范围」这一个半径口径。
+    /// </summary>
+    public class MeritMobilePartyAIModel : DefaultMobilePartyAIModel
+    {
+        /// <summary>探测计数：前若干次调用无条件打日志，用于确认模型注册通路（不依赖场上是否存在侍从部队）</summary>
+        private static int _probeCount;
+
+        /// <summary>单次探测上限：超过后仅对侍从部队打日志</summary>
+        private const int ProbeAlwaysCount = 3;
+
+        /// <summary>侍从探针采样间隔：原生 GetBestInitiativeBehavior 可能被每帧调用（实测约 10ms/次），
+        /// 全量输出曾达 2772 条/分钟。此处每 N 次调用只输出 1 条，保留可读基线又不淹没日志。</summary>
+        private const int ProbeSampleInterval = 120;
+
+        private static int _probeTick;
+
+        public MeritMobilePartyAIModel()
+        {
+            // 构造函数打一条，是最直接的「注册通路已生效」证据：
+            // 只要这条日志出现，就说明 AddModel 成功替换了 Campaign.Current.Models.MobilePartyAIModel。
+            MeritDebug.Log("原生AI模型", "MeritMobilePartyAIModel 已实例化，侍从AI已接入原生决策链");
+        }
+
+        /// <summary>
+        /// 【阶段三】侍从是否明显弱于目标：按我方健康兵力 × RaidFleeStrengthRatio(1.5) 判定。
+        /// 沿用项目原有的「数人头」口径，与自建避战阈值保持一致，不引入新口径。
+        /// </summary>
+        private static bool IsClearlyWeaker(MobileParty me, MobileParty target)
+        {
+            if (me == null || target == null) return false;
+            if (me.Party == null || target.Party == null) return false;
+            int my = me.Party.NumberOfHealthyMembers;
+            int tp = target.Party.NumberOfHealthyMembers;
+            if (my <= 0) return true;
+            return tp > my * SquirePartyBrain.RaidFleeStrengthRatio;
+        }
+
+        /// <summary>该部队是否为侍从独立部队（异常时按非侍从处理，绝不影响原生默认行为）</summary>
+        private static bool IsSquireSafe(MobileParty mp)
+        {
+            if (mp == null) return false;
+            try { return SquirePartyBrain.IsSquireParty(mp); }
+            catch { return false; }
+        }
+
+        /// <summary>
+        /// 【阶段三】攻击意愿：明显弱于对手时不主动攻击（叠加在原生判定之上）。
+        /// 原生实现还含士气 CanPartyAttackWithCurrentMorale、海陆介质、对玩家主力的特殊约束，
+        /// 这里只做「我方明显更弱 → 否决进攻」的收窄，其余仍旧交给 base。
+        /// </summary>
+        public override bool ShouldConsiderAttacking(MobileParty party, MobileParty targetParty)
+        {
+            try
+            {
+                if (IsSquireSafe(party) && IsClearlyWeaker(party, targetParty)) return false;
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("ShouldConsiderAttacking异常", ex); }
+            return base.ShouldConsiderAttacking(party, targetParty);
+        }
+
+        /// <summary>
+        /// 【阶段三】避战意愿：明显弱于对手时主动躲避（叠加在原生判定之上）。
+        /// 原生实现含围城封锁、海盗安全、驻军、侵略性 Aggressiveness 等判断，这里只补「明显更弱 → 躲」，
+        /// 使侍从不会像实测中那样「5 人战力去打 20 战力目标」。
+        /// </summary>
+        public override bool ShouldConsiderAvoiding(MobileParty party, MobileParty targetParty)
+        {
+            try
+            {
+                if (IsSquireSafe(party) && IsClearlyWeaker(party, targetParty)) return true;
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("ShouldConsiderAvoiding异常", ex); }
+            return base.ShouldConsiderAvoiding(party, targetParty);
+        }
+
+        /// <summary>
+        /// 自主决策锁：仅锁「跟随中」的侍从（返回 false → 原生不重评 initiative，
+        /// 保证编队目标点不被原生的回领地/巡逻等主动性行为覆盖）。
+        /// 巡逻(Patrol)/空闲(Idle)/袭扰等侍从不受影响，原生避战与机动正常生效，增强存活率。
+        ///
+        /// 原生 GetBehaviors 正是用本方法决定要不要调用 GetBestInitiativeBehavior（MobilePartyAi.cs:483）。
+        /// 原为 Harmony 补丁 SquireFollowInitiativeLockPatch，改用官方 Model 扩展点。
+        /// </summary>
+        public override bool ShouldPartyCheckInitiativeBehavior(MobileParty mobileParty)
+        {
+            bool result = base.ShouldPartyCheckInitiativeBehavior(mobileParty);
+            try
+            {
+                if (result && mobileParty != null && SquireFollowBehavior.IsFollowingParty(mobileParty)) return false;
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("ShouldPartyCheckInitiativeBehavior异常", ex); }
+            return result;
+        }
+
+        /// <summary>
+        /// 【阶段二核心】侍从巡逻半径 —— 原生 GetLandPatrolBehavior(L1395) 与
+        /// GetNavalPatrolBehavior(L1345) 都读本方法决定「巡逻游走范围」。
+        ///
+        /// 原生默认实现 = 巡逻距离天数 × 当前速度（DefaultMobilePartyAIModel.cs:68）。
+        /// 我们改为返回侍从领地半径（以主城锚点为中心、覆盖全部附属村的等效单圆半径），
+        /// 这样原生会在整个领地范围内锁点游走，而锁点/朝向/威胁加权/海军安全区避让全部由原生完成。
+        ///
+        /// 只对「侍从部队 + 已设 TargetSettlement」生效，其余一律 base 透传，保证对全图其它部队零影响。
+        /// </summary>
+        public override float GetPatrolRadius(MobileParty mobileParty, CampaignVec2 patrolPoint)
+        {
+            try
+            {
+                if (mobileParty == null) return base.GetPatrolRadius(mobileParty, patrolPoint);
+                if (mobileParty.TargetSettlement == null) return base.GetPatrolRadius(mobileParty, patrolPoint);
+                if (!SquirePartyBrain.IsSquireParty(mobileParty)) return base.GetPatrolRadius(mobileParty, patrolPoint);
+
+                float r = SquirePartyBrain.GetPatrolTerritoryRadius(mobileParty.TargetSettlement);
+                return r > 0f ? r : base.GetPatrolRadius(mobileParty, patrolPoint);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritMobilePartyAIModel.GetPatrolRadius异常", ex);
+                return base.GetPatrolRadius(mobileParty, patrolPoint);
+            }
+        }
+
+        /// <summary>
+        /// 原生主动性行为评分入口（DefaultMobilePartyAIModel.cs:105）。
+        /// 本阶段仅透传 + 采样探针；不改写任何 out 参数。
+        /// </summary>
+        public override void GetBestInitiativeBehavior(
+            MobileParty mobileParty,
+            out AiBehavior bestInitiativeBehavior,
+            out MobileParty bestInitiativeTargetParty,
+            out float bestInitiativeBehaviorScore,
+            out Vec2 averageEnemyVec)
+        {
+            base.GetBestInitiativeBehavior(mobileParty, out bestInitiativeBehavior,
+                out bestInitiativeTargetParty, out bestInitiativeBehaviorScore, out averageEnemyVec);
+
+            // 【领地清剿】「有敌军→战斗，没敌军→原生巡逻」，并带「强锁定」兜底。
+            // 规则（2026-09-12 维护者定稿）：
+            //   · 只打领地内的敌人；追出领地就暂时返回；
+            //   · 同一支部队被「清剿未接管」打断累计 ≥3 次 → 强锁定：突破领地限制、由我们完全接管
+            //     （不依赖原生评分），直到打败目标才停止；追不上（锁定满 0.5 游戏天）自动解除。
+            try
+            {
+                if (IsSquireSafe(mobileParty) && mobileParty.MapEvent == null && mobileParty.SiegeEvent == null)
+                {
+                    SquireInfo chaseInfo = SquireManager.GetSquireByHero(mobileParty.LeaderHero);
+
+                    // ① 强锁定优先：完全由我们接管，不看原生评分、不受领地限制
+                    MobileParty locked = SquirePartyBrain.GetChaseLockTarget(chaseInfo);
+                    if (locked != null)
+                    {
+                        bestInitiativeBehavior = AiBehavior.EngageParty;
+                        bestInitiativeTargetParty = locked;
+                        bestInitiativeBehaviorScore = 2f;
+                    }
+                    else if ((bestInitiativeBehavior == AiBehavior.None || bestInitiativeBehaviorScore <= 1f)
+                             && !MobileParty.IsFleeBehavior(bestInitiativeBehavior))
+                    {
+                        // ② 常规领地清剿（只打领地圆集内的弱敌，且同介质）
+                        MobileParty weak = SquirePartyBrain.FindTerritoryWeakTarget(mobileParty);
+                        if (weak != null && weak.Party != null && weak.IsCurrentlyAtSea == mobileParty.IsCurrentlyAtSea)
+                        {
+                            bestInitiativeBehavior = AiBehavior.EngageParty;
+                            bestInitiativeTargetParty = weak;
+                            bestInitiativeBehaviorScore = 2f;
+                            SquirePartyBrain.NoteChaseProgress(chaseInfo, weak);   // 接管成功：同一目标保持计数
+                        }
+                        else
+                        {
+                            // ③ 清剿没接管（目标跑出领地 / 领地内已无弱敌）→ 记一次中断
+                            SquirePartyBrain.NoteChaseBreak(chaseInfo);
+                        }
+                    }
+                    else
+                    {
+                        // ④ 原生给出了高分决策、我们让位 → 同样算一次「清剿没接管」
+                        SquirePartyBrain.NoteChaseBreak(chaseInfo);
+                    }
+                }
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("领地清剿异常", ex); }
+
+            // 热路径纪律：编译期开关判定与部队过滤，一律放在任何字符串拼接之前。
+            // DebugLogEnabled 是 const，为 false 时编译器会整段裁剪，零开销。
+            if (!MeritDebug.DebugLogEnabled || mobileParty == null) return;
+
+            bool isSquire;
+            try { isSquire = SquirePartyBrain.IsSquireParty(mobileParty); }
+            catch { return; } // 战役早期 SquireManager 可能尚未初始化，静默跳过探测
+
+            if (!isSquire)
+            {
+                if (_probeCount >= ProbeAlwaysCount) return;
+                _probeCount++;
+            }
+            else
+            {
+                // 侍从：采样输出，避免每帧调用造成日志洪水
+                if ((++_probeTick % ProbeSampleInterval) != 0) return;
+            }
+
+            try
+            {
+                string self = mobileParty.LeaderHero != null
+                    ? mobileParty.LeaderHero.Name.ToString()
+                    : mobileParty.StringId;
+
+                string target = bestInitiativeTargetParty == null
+                    ? "无"
+                    : (bestInitiativeTargetParty.LeaderHero != null
+                        ? bestInitiativeTargetParty.LeaderHero.Name.ToString()
+                        : bestInitiativeTargetParty.StringId);
+
+                float myStrength = mobileParty.Party != null ? mobileParty.Party.EstimatedStrength : 0f;
+                float enemyStrength = (bestInitiativeTargetParty != null && bestInitiativeTargetParty.Party != null)
+                    ? bestInitiativeTargetParty.Party.EstimatedStrength
+                    : 0f;
+
+                MeritDebug.Log("原生AI模型", string.Format(
+                    "{0}{1} 原生决策={2} 目标={3} 评分={4:F2} 我方战力={5:F0} 敌方战力={6:F0} 侵略性={7:F2} 在海上={8}",
+                    self,
+                    isSquire ? "(侍从)" : "",
+                    bestInitiativeBehavior,
+                    target,
+                    bestInitiativeBehaviorScore,
+                    myStrength,
+                    enemyStrength,
+                    mobileParty.Aggressiveness,
+                    mobileParty.IsCurrentlyAtSea));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritMobilePartyAIModel探针异常", ex);
+            }
+        }
+    }
+}

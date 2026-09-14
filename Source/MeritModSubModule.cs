@@ -1,0 +1,304 @@
+using System;
+using System.Linq;
+using System.Reflection;
+using Bannerlord.UIExtenderEx;
+using HarmonyLib;
+using MeritMod.Core;
+using MeritMod.UI;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.ComponentInterfaces;
+using TaleWorlds.Core;
+using TaleWorlds.Library;
+using TaleWorlds.MountAndBlade;
+
+namespace MeritMod
+{
+    /// <summary>
+    /// MeritMod 模组主入口类
+    /// 士兵晋级系统 —— 管理模组全生命周期，负责 Harmony 补丁、UI 扩展与初始化、资源清理
+    /// 适配《骑马与砍杀2：霸主》v1.4.6 正式版 API
+    /// </summary>
+    public class MeritModSubModule : MBSubModuleBase
+    {
+        #region 常量与静态属性
+        /// <summary>
+        /// Harmony 补丁唯一所有者ID，反向域名格式避免冲突
+        /// </summary>
+        public const string ModUniqueId = "com.meritmod.core";
+
+        /// <summary>
+        /// 模组模块名称，必须与 SubModule.xml 中 <Id value="MeritMod" /> 完全一致
+        /// </summary>
+        public const string ModName = "MeritMod";
+
+        /// <summary>
+        /// 模组版本号，用于日志追踪与问题排查
+        /// </summary>
+        public const string ModVersion = "0.3.5";
+
+        /// <summary>
+        /// Harmony 全局实例，供所有补丁类统一使用
+        /// </summary>
+        public static Harmony HarmonyInstance { get; private set; }
+
+        /// <summary>
+        /// 模组主入口单例，全局唯一访问点
+        /// </summary>
+        public static MeritModSubModule Instance { get; private set; }
+
+        /// <summary>
+        /// 模组是否已成功完成加载
+        /// </summary>
+        public static bool IsLoaded { get; private set; }
+        #endregion
+
+        #region 实例字段
+        /// <summary>
+        /// UI 扩展器实例，管理 Mixin、Prefab 扩展等 UI 注入逻辑
+        /// </summary>
+        private UIExtender _uiExtender;
+        #endregion
+
+        #region 核心生命周期
+        /// <summary>
+        /// 模组加载阶段触发，执行核心系统初始化
+        /// </summary>
+        protected override void OnSubModuleLoad()
+        {
+            base.OnSubModuleLoad();
+
+            Instance = this;
+            IsLoaded = false;
+
+            LogInfo("===== 模组开始加载 =====");
+
+            // 0. 一次性全量迁移旧版本玩家数据（游戏安装目录 -> 我的文档），复制并删旧，幂等
+            try { MeritPaths.MigrateAllLegacyData(); }
+            catch (Exception ex) { LogError("旧数据全量迁移失败", ex); }
+
+            // 1. 初始化 Harmony 补丁系统
+            try
+            {
+                HarmonyInstance = new Harmony(ModUniqueId);
+                HarmonyInstance.PatchAll(Assembly.GetExecutingAssembly());
+                // 调试：列出所有被补丁的方法，确认速度补丁是否挂载
+                try
+                {
+                    var patchedMethods = HarmonyInstance.GetPatchedMethods().ToList();
+                    var speedPatches = patchedMethods.Where(m => m.Name.Contains("Speed") || m.Name.Contains("CalculateFinal")).ToList();
+                    MeritDebug.Log("补丁调试", string.Format("共补丁{0}个方法，速度相关: {1}", patchedMethods.Count,
+                        speedPatches.Count > 0 ? string.Join(", ", speedPatches.Select(m => m.DeclaringType?.Name + "." + m.Name)) : "无"));
+                    // 检查游戏实际使用的PartySpeedCalculatingModel类型
+                    if (Campaign.Current != null && Campaign.Current.Models != null)
+                    {
+                        var speedModel = Campaign.Current.Models.PartySpeedCalculatingModel;
+                        MeritDebug.Log("补丁调试", string.Format("实际速度模型类型: {0}", speedModel?.GetType()?.FullName ?? "null"));
+                    }
+                }
+                catch (Exception ex) { LogError("补丁调试日志失败", ex); }
+                // 手动注册家族界面侍从分类Patch（patch ViewModel基类方法）
+                try { ClanMembersVMPatch.Apply(HarmonyInstance); }
+                catch (Exception ex) { LogError("ClanMembersVMPatch注册失败", ex); }
+                // 家族-部队页签“侍从部队”分类补丁
+                try { ClanPartiesVMPatch.Apply(HarmonyInstance); }
+                catch (Exception ex) { LogError("ClanPartiesVMPatch注册失败", ex); }
+                // 手动注册海战DLC主线换兵冻结补丁（反射弱引用，未装NavalDLC时内部安全跳过）
+                try { NavalStorylineFreezePatch.Apply(HarmonyInstance); }
+                catch (Exception ex) { LogError("海战冻结补丁注册失败", ex); }
+                // 方案A：主数据已写入游戏存档本身（随存档槽天然隔离），不再需要槽名捕获补丁
+                // try { SaveSlotPatch.Apply(HarmonyInstance); }
+                // catch (Exception ex) { LogError("存档槽补丁注册失败", ex); }
+                LogInfo("Harmony 补丁全部注册完成");
+            }
+            catch (Exception ex)
+            {
+                LogError("Harmony 初始化失败", ex);
+            }
+
+            // 2. 初始化 UI 扩展系统
+            try
+            {
+                // DumpXML 调试已关闭（发布版不需要导出prefab XML）
+                try
+                {
+                    var settings = UIExtenderExSettings.Instance;
+                    settings.DumpXML = false;
+                }
+                catch { }
+
+                _uiExtender = UIExtender.Create(ModName);
+                _uiExtender.Register(Assembly.GetExecutingAssembly());
+                _uiExtender.Enable();
+                LogInfo("UI 扩展系统初始化完成，Mixin与Prefab扩展已全部注册");
+            }
+            catch (Exception ex)
+            {
+                LogError("UI 扩展初始化失败", ex);
+            }
+
+            IsLoaded = true;
+            LogInfo("===== 模组加载流程结束 =====");
+        }
+
+        /// <summary>
+        /// 进入存档/新游戏时触发
+        /// </summary>
+        protected override void OnGameStart(Game game, IGameStarter gameStarterObject)
+        {
+            base.OnGameStart(game, gameStarterObject);
+
+            if (!IsLoaded)
+                return;
+
+            try
+            {
+                // 注册核心CampaignBehavior（事件监听+存档同步）
+                if (gameStarterObject is CampaignGameStarter campaignStarter)
+                {
+                    campaignStarter.AddBehavior(new MeritCampaignBehavior());
+                    campaignStarter.AddBehavior(new SquireDialogCampaignBehavior()); // 侍从专属对话
+                    campaignStarter.AddBehavior(new SquireFollowBehavior()); // 侍从跟随玩家
+                    campaignStarter.AddBehavior(new MeritHallMenuBehavior()); // 荣军院：村庄菜单加「改造为荣军院」
+                    campaignStarter.AddBehavior(new MeritHallIssueBlocker()); // 荣军院私人头人：禁止被发原生任务
+                    // 侍从AI模型：用自定义模型替换原生 Campaign.Current.Models.MobilePartyAIModel，
+                    // 使侍从接入原生决策链（导航能力过滤 / 真实战力评估 / 侵略性 / 逃跑仲裁 / 领地清剿）。
+                    campaignStarter.AddModel<MobilePartyAIModel>(new MeritMobilePartyAIModel());
+                    // 以下三个模型替换原先的 Harmony 补丁：部队上限 / 位阶规模 / 侍从军饷
+                    campaignStarter.AddModel<ClanTierModel>(new MeritClanTierModel());
+                    campaignStarter.AddModel<PartySizeLimitModel>(new MeritPartySizeLimitModel());
+                    campaignStarter.AddModel<PartyWageModel>(new MeritPartyWageModel());
+                    // 注：荣军院**不再**替换遭遇菜单（原 MeritEncounterGameMenuModel 已归档到 内部归档）。
+                    //     现行走 B 方案——荣军院直接进原生 village 菜单，只在其上追加专属选项并改写文案，
+                    //     这样原生村庄的招募 / 补给等功能全部天然保留（详见 MeritHallMenuBehavior.cs）。
+                }
+
+                InformationManager.DisplayMessage(
+                    new InformationMessage(string.Format("[{0} v{1} ]荣誉系统已加载", ModName, ModVersion), Colors.Green)
+                );
+                LogInfo("游戏会话启动，模组已在游戏内生效");
+            }
+            catch (Exception ex)
+            {
+                LogError("游戏启动阶段模组初始化失败", ex);
+            }
+        }
+
+        /// <summary>
+        /// 注册自定义 MissionBehavior 的正确窗口。
+        /// 引擎 Mission.AfterStart 时序：先对所有SubModule调 OnBeforeMissionBehaviorInitialize（此处注册）→
+        /// 对【当时已注册】的behavior统一调 OnBehaviorInitialize → 之后才调 OnMissionBehaviorInitialize（太晚，其后加入的behavior收不到OnBehaviorInitialize）。
+        /// 因此必须在 Before 阶段 AddMissionBehavior。
+        /// </summary>
+        public override void OnBeforeMissionBehaviorInitialize(Mission mission)
+        {
+            base.OnBeforeMissionBehaviorInitialize(mission);
+
+            try
+            {
+                if (mission == null) return;
+                MeritDebug.Log("Mission挂载探针", string.Format("OnBeforeMissionBehaviorInitialize Add: Field={0}, Siege={1}, Sally={2}, Naval={3}",
+                    mission.IsFieldBattle, mission.IsSiegeBattle, mission.IsSallyOutBattle, mission.IsNavalBattle));
+
+                // 注册荣誉系统MissionBehavior（运行时事件自行判断战斗场景，初始化不再硬挡战斗类型）
+                mission.AddMissionBehavior(new MeritMissionBehavior());
+            }
+            catch (Exception ex)
+            {
+                LogError("注册MissionBehavior失败", ex);
+            }
+        }
+
+        /// <summary>
+        /// 保留空实现：注册已前移到 OnBeforeMissionBehaviorInitialize；此处不能再 Add，否则会重复注册且错过初始化。
+        /// </summary>
+        public override void OnMissionBehaviorInitialize(Mission mission)
+        {
+            base.OnMissionBehaviorInitialize(mission);
+        }
+
+        /// <summary>
+        /// 每帧游戏主线程调用
+        /// </summary>
+        protected override void OnApplicationTick(float dt)
+        {
+            base.OnApplicationTick(dt);
+
+            // 士兵功勋面板ESC关闭
+            MeritPanelManager.Tick(dt);
+            // 侍从档案面板ESC关闭
+            SquireArchivePanelManager.Tick(dt);
+        }
+
+        /// <summary>
+        /// 模组卸载时执行，按初始化反向顺序清理所有资源
+        /// </summary>
+        protected override void OnSubModuleUnloaded()
+        {
+            base.OnSubModuleUnloaded();
+
+            LogInfo("开始卸载模组，清理所有资源");
+
+            // 1. 先禁用并释放 UI 扩展资源
+            if (_uiExtender != null)
+            {
+                try
+                {
+                    _uiExtender.Disable();
+                    _uiExtender = null;
+                    LogInfo("UI 扩展资源已释放");
+                }
+                catch (Exception ex)
+                {
+                    LogError("UI 扩展资源释放失败", ex);
+                }
+            }
+
+            // 2. 清理 Harmony 所有补丁
+            if (HarmonyInstance != null)
+            {
+                try
+                {
+                    HarmonyInstance.UnpatchAll(ModUniqueId);
+                    HarmonyInstance = null;
+                    LogInfo("Harmony 补丁已全部卸载");
+                }
+                catch (Exception ex)
+                {
+                    LogError("Harmony 补丁卸载失败", ex);
+                }
+            }
+
+            // 3. 清理单例与全局状态
+            IsLoaded = false;
+            Instance = null;
+
+            LogInfo("模组已完全卸载，所有资源已清理");
+        }
+        #endregion
+
+        #region 公共日志工具
+        /// <summary>
+        /// 输出信息级日志，统一前缀与格式
+        /// </summary>
+        public static void LogInfo(string message)
+        {
+            Debug.Print($"[{ModName} v{ModVersion}] {message}", 0, Debug.DebugColor.Green);
+        }
+
+        /// <summary>
+        /// 输出错误级日志，自动打印完整异常链与堆栈
+        /// </summary>
+        public static void LogError(string message, Exception ex)
+        {
+            Debug.Print($"[{ModName} v{ModVersion}] [错误] {message}: {ex.Message}", 0, Debug.DebugColor.Red);
+            Debug.Print($"异常堆栈: {ex.StackTrace}", 0, Debug.DebugColor.Red);
+
+            if (ex.InnerException != null)
+            {
+                Debug.Print($"内部异常: {ex.InnerException.Message}", 0, Debug.DebugColor.Red);
+                Debug.Print($"内部异常堆栈: {ex.InnerException.StackTrace}", 0, Debug.DebugColor.Red);
+            }
+        }
+        #endregion
+    }
+}

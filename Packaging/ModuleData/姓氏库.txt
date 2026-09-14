@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ============================================================
+     MeritMod 文化姓氏库
+     用途：与名字库（custom.txt / 名字库.txt）的「名」组合成「名·姓」，
+           放大名字组合空间，降低重名率。
+     规则：名 + "·" + 姓；若名字里已含 "·"（本身即全名）则不再追加姓。
+     加载：NameLibrary 在初始化时读取；目标文化缺失时用 Outlaw 分组的姓兜底，
+           整个文件不可用时退回纯名（不报错、不崩）。
+     可自由增删改；每文化建议保持 50 个以上。
+     ============================================================ -->
+<SurnameGroups>
+
+  <!-- 帝国 Empire：拜占庭/希腊式家族名 -->
+  <SurnameGroup Culture="Empire">
+    <Surname>科穆宁</Surname><Surname>杜卡斯</Surname><Surname>拉斯卡里斯</Surname><Surname>帕里奥洛格斯</Surname><Surname>安杰洛斯</Surname>
+    <Surname>坎塔库泽努斯</Surname><Surname>福卡斯</Surname><Surname>莫诺马赫</Surname><Surname>布林尼奥斯</Surname><Surname>瓦塔泽斯</Surname>
+    <Surname>阿吉罗斯</Surname><Surname>斯克莱罗斯</Surname><Surname>库尔库阿斯</Surname><Surname>马拉泰诺斯</Surname><Surname>达尔马诺斯</Surname>
+    <Surname>阿尔巴诺斯</Surname><Surname>凯法拉斯</Surname><Surname>拉加里斯</Surname><Surname>辛纳迪诺斯</Surname><Surname>塔罗尼特斯</Surname>
+    <Surname>瓦尔达斯</Surname><Surname>佩特罗斯</Surname><Surname>塞拉波斯</Surname><Surname>加巴拉斯</Surname><Surname>拉卡佩诺斯</Surname>
+    <Surname>佐纳斯</Surname><Surname>梅利塞诺斯</Surname><Surname>卡塔卡隆</Surname><Surname>阿克罗波利特斯</Surname><Surname>佐纳拉斯</Surname>
+    <Surname>卡利斯托斯</Surname><Surname>阿纳斯塔西奥斯</Surname><Surname>尼基塔斯</Surname><Surname>巴西拉克斯</Surname><Surname>拉夫达斯</Surname>
+    <Surname>维塔斯</Surname><Surname>帕迪亚特斯</Surname><Surname>阿克西奥斯</Surname><Surname>塔提基奥斯</Surname><Surname>克里斯托斯</Surname>
+    <Surname>帕特里克斯</Surname><Surname>库尔提克斯</Surname><Surname>帕赫斯</Surname><Surname>米海尔</Surname><Surname>帖萨洛斯</Surname>
+    <Surname>大马士革诺斯</Surname><Surname>库索斯</Surname><Surname>阿尔吉罗斯</Surname><Surname>博塔尼阿特斯</Surname><Surname>迪奥根尼斯</Surname>
+    <Surname>拉斯基斯</Surname><Surname>阿波卡夫科斯</Surname><Surname>穆扎隆</Surname><Surname>普兰努德斯</Surname><Surname>霍尼阿特斯</Surname>
+    <Surname>阿科米纳托斯</Surname><Surname>纳夫帕克蒂斯</Surname><Surname>尤斯塔提奥斯</Surname><Surname>格里戈拉斯</Surname><Surname>普拉托斯</Surname>
+  </SurnameGroup>
+
+  <!-- 瓦兰迪亚 Vlandia：诺曼/法兰西式家族名 -->
+  <SurnameGroup Culture="Vlandia">
+    <Surname>德·蒙福尔</Surname><Surname>德·瓦朗斯</Surname><Surname>德·拉西</Surname><Surname>德·沙蒂永</Surname><Surname>德·库西</Surname>
+    <Surname>德·克莱尔</Surname><Surname>德·布列塔尼</Surname><Surname>德·安茹</Surname><Surname>德·诺曼底</Surname><Surname>德·普瓦图</Surname>
+    <Surname>德·图卢兹</Surname><Surname>德·香槟</Surname><Surname>德·勃艮第</Surname><Surname>德·佛兰德</Surname><Surname>德·皮卡第</Surname>
+    <Surname>德·贝里</Surname><Surname>德·曼恩</Surname><Surname>博蒙特</Surname><Surname>蒙哥马利</Surname><Surname>菲茨杰拉德</Surname>
+    <Surname>菲茨威廉</Surname><Surname>勒·布朗</Surname><Surname>勒·梅尔</Surname><Surname>杜波依斯</Surname><Surname>莫雷尔</Surname>
+    <Surname>拉福雷</Surname><Surname>热尔曼</Surname><Surname>布瓦洛</Surname><Surname>卡隆</Surname><Surname>迪瓦尔</Surname>
+    <Surname>富尔尼耶</Surname><Surname>加尼耶</Surname><Surname>拉鲁</Surname><Surname>勒费弗尔</Surname><Surname>马尔尚</Surname>
+    <Surname>莫罗</Surname><Surname>诺埃尔</Surname><Surname>佩兰</Surname><Surname>雷诺</Surname><Surname>罗宾</Surname>
+    <Surname>索瓦热</Surname><Surname>蒂博</Surname><Surname>瓦兰</Surname><Surname>维尔纳夫</Surname><Surname>拉瓦莱</Surname>
+    <Surname>德·瓦卢瓦</Surname><Surname>德·阿图瓦</Surname><Surname>德·布洛瓦</Surname><Surname>德·曼图瓦</Surname><Surname>德·洛林</Surname>
+    <Surname>德·加斯科涅</Surname><Surname>德·普罗旺斯</Surname><Surname>德·利摩日</Surname><Surname>德·佩里格</Surname><Surname>德·奥弗涅</Surname>
+    <Surname>博福特</Surname><Surname>库尔西</Surname><Surname>罗什福尔</Surname><Surname>维莱尔</Surname><Surname>拉菲特</Surname>
+  </SurnameGroup>
+
+  <!-- 斯特吉亚 Sturgia：罗斯/斯拉夫式家族名 -->
+  <SurnameGroup Culture="Sturgia">
+    <Surname>伊万诺夫</Surname><Surname>彼得罗夫</Surname><Surname>斯米尔诺夫</Surname><Surname>库兹涅佐夫</Surname><Surname>索科洛夫</Surname>
+    <Surname>波波夫</Surname><Surname>列别杰夫</Surname><Surname>科兹洛夫</Surname><Surname>诺维科夫</Surname><Surname>莫罗佐夫</Surname>
+    <Surname>沃尔科夫</Surname><Surname>索洛维约夫</Surname><Surname>瓦西里耶夫</Surname><Surname>扎伊采夫</Surname><Surname>帕夫洛夫</Surname>
+    <Surname>谢苗诺夫</Surname><Surname>戈卢别夫</Surname><Surname>维诺格拉多夫</Surname><Surname>博格达诺夫</Surname><Surname>沃罗比约夫</Surname>
+    <Surname>费奥多罗夫</Surname><Surname>米哈伊洛夫</Surname><Surname>别利亚耶夫</Surname><Surname>塔拉索夫</Surname><Surname>别洛夫</Surname>
+    <Surname>科马罗夫</Surname><Surname>奥尔洛夫</Surname><Surname>基谢廖夫</Surname><Surname>马卡罗夫</Surname><Surname>安德烈耶夫</Surname>
+    <Surname>科瓦廖夫</Surname><Surname>伊利因</Surname><Surname>古谢夫</Surname><Surname>季托夫</Surname><Surname>库德良采夫</Surname>
+    <Surname>巴拉诺夫</Surname><Surname>库利科夫</Surname><Surname>阿列克谢耶夫</Surname><Surname>斯捷潘诺夫</Surname><Surname>雅科夫列夫</Surname>
+    <Surname>索罗金</Surname><Surname>谢尔盖耶夫</Surname><Surname>罗曼诺夫</Surname><Surname>尼基京</Surname><Surname>卡尔波夫</Surname>
+    <Surname>阿法纳西耶夫</Surname><Surname>梅德韦杰夫</Surname><Surname>叶尔绍夫</Surname><Surname>格罗莫夫</Surname><Surname>日丹诺夫</Surname>
+    <Surname>叶菲莫夫</Surname><Surname>拉祖莫夫</Surname><Surname>苏沃洛夫</Surname><Surname>库图佐夫</Surname><Surname>纳希莫夫</Surname>
+    <Surname>乌沙科夫</Surname><Surname>沃伊诺夫</Surname><Surname>德米特里耶夫</Surname><Surname>鲍里索夫</Surname><Surname>格里戈里耶夫</Surname>
+  </SurnameGroup>
+
+  <!-- 阿塞莱 Aserai：阿拉伯/沙漠式家族名 -->
+  <SurnameGroup Culture="Aserai">
+    <Surname>伊本·哈立德</Surname><Surname>伊本·萨利姆</Surname><Surname>伊本·优素福</Surname><Surname>伊本·易卜拉欣</Surname><Surname>伊本·穆萨</Surname>
+    <Surname>伊本·阿里</Surname><Surname>伊本·哈桑</Surname><Surname>伊本·奥马尔</Surname><Surname>伊本·塔里克</Surname><Surname>伊本·扎伊德</Surname>
+    <Surname>伊本·卡西姆</Surname><Surname>伊本·阿卜杜拉</Surname><Surname>伊本·马哈茂德</Surname><Surname>伊本·拉希德</Surname><Surname>伊本·纳赛尔</Surname>
+    <Surname>伊本·法里斯</Surname><Surname>伊本·萨义德</Surname><Surname>伊本·瓦利德</Surname><Surname>伊本·阿米尔</Surname><Surname>伊本·卡里姆</Surname>
+    <Surname>巴努·哈希姆</Surname><Surname>巴努·塔米姆</Surname><Surname>巴努·阿萨德</Surname><Surname>巴努·哈立德</Surname><Surname>巴努·萨勒姆</Surname>
+    <Surname>巴努·穆罕默德</Surname><Surname>巴努·侯赛因</Surname><Surname>巴努·扎伊德</Surname><Surname>巴努·马利克</Surname><Surname>巴努·瓦伊尔</Surname>
+    <Surname>阿尔·萨利姆</Surname><Surname>阿尔·法鲁克</Surname><Surname>阿尔·曼苏尔</Surname><Surname>阿尔·哈基姆</Surname><Surname>阿尔·纳赛尔</Surname>
+    <Surname>阿尔·卡里姆</Surname><Surname>阿尔·拉赫曼</Surname><Surname>阿尔·阿齐兹</Surname><Surname>阿尔·瓦利德</Surname><Surname>阿尔·马利克</Surname>
+    <Surname>阿尔·赛义夫</Surname><Surname>阿尔·法赫德</Surname><Surname>阿尔·加法尔</Surname><Surname>阿尔·哈米德</Surname><Surname>阿尔·萨迪克</Surname>
+    <Surname>沙姆斯</Surname><Surname>纳斯尔</Surname><Surname>哈亚特</Surname><Surname>萨拉赫</Surname><Surname>阿米尔</Surname>
+    <Surname>卡米尔</Surname><Surname>扎希尔</Surname><Surname>瓦西姆</Surname><Surname>加尼姆</Surname><Surname>苏莱曼</Surname>
+    <Surname>伊斯梅尔</Surname><Surname>阿德南</Surname><Surname>达乌德</Surname><Surname>亚辛</Surname><Surname>努尔丁</Surname>
+  </SurnameGroup>
+
+  <!-- 库塞特 Khuzait：草原/蒙古式部落名 -->
+  <SurnameGroup Culture="Khuzait">
+    <Surname>孛儿只斤</Surname><Surname>察哈尔</Surname><Surname>科尔沁</Surname><Surname>土默特</Surname><Surname>鄂尔多斯</Surname>
+    <Surname>喀喇沁</Surname><Surname>翁牛特</Surname><Surname>扎鲁特</Surname><Surname>奈曼</Surname><Surname>巴林</Surname>
+    <Surname>克什克腾</Surname><Surname>乌珠穆沁</Surname><Surname>阿巴嘎</Surname><Surname>苏尼特</Surname><Surname>达尔汗</Surname>
+    <Surname>土尔扈特</Surname><Surname>杜尔伯特</Surname><Surname>和硕特</Surname><Surname>辉特</Surname><Surname>绰罗斯</Surname>
+    <Surname>巴尔虎</Surname><Surname>布里亚特</Surname><Surname>乃蛮</Surname><Surname>克烈</Surname><Surname>蔑儿乞</Surname>
+    <Surname>塔塔尔</Surname><Surname>汪古</Surname><Surname>弘吉剌</Surname><Surname>兀良哈</Surname><Surname>札剌亦儿</Surname>
+    <Surname>别速惕</Surname><Surname>速勒都思</Surname><Surname>巴阿邻</Surname><Surname>朵儿边</Surname><Surname>乞颜</Surname>
+    <Surname>泰赤乌</Surname><Surname>忙兀</Surname><Surname>兀鲁兀</Surname><Surname>晃豁坛</Surname><Surname>巴雅特</Surname>
+    <Surname>额勒只斤</Surname><Surname>乌梁海</Surname><Surname>图瓦</Surname><Surname>哈卡斯</Surname><Surname>卫拉特</Surname>
+    <Surname>卡尔梅克</Surname><Surname>阿勒泰</Surname><Surname>杭爱</Surname><Surname>肯特</Surname><Surname>塔尔巴哈台</Surname>
+    <Surname>伊犁</Surname><Surname>额尔齐斯</Surname><Surname>鄂尔浑</Surname><Surname>色楞格</Surname><Surname>科布多</Surname>
+    <Surname>乌布苏</Surname><Surname>扎布汗</Surname><Surname>巴彦洪戈尔</Surname><Surname>前杭爱</Surname><Surname>后杭爱</Surname>
+  </SurnameGroup>
+
+  <!-- 巴旦尼亚 Battania：凯尔特/盖尔式家族名 -->
+  <SurnameGroup Culture="Battania">
+    <Surname>奥布莱恩</Surname><Surname>奥康纳</Surname><Surname>奥尼尔</Surname><Surname>奥多诺万</Surname><Surname>奥法拉尔</Surname>
+    <Surname>奥加拉赫</Surname><Surname>奥凯利</Surname><Surname>奥林奇</Surname><Surname>奥墨菲</Surname><Surname>奥沙利文</Surname>
+    <Surname>麦克布莱德</Surname><Surname>麦克德莫特</Surname><Surname>麦克唐纳</Surname><Surname>麦克格里</Surname><Surname>麦克劳德</Surname>
+    <Surname>麦克马洪</Surname><Surname>麦克纳马拉</Surname><Surname>麦克尼尔</Surname><Surname>麦克卡锡</Surname><Surname>麦克阿瑟</Surname>
+    <Surname>阿姆斯特朗</Surname><Surname>巴雷特</Surname><Surname>伯恩</Surname><Surname>布伦南</Surname><Surname>卡拉汉</Surname>
+    <Surname>坎贝尔</Surname><Surname>卡罗尔</Surname><Surname>克拉克</Surname><Surname>柯林斯</Surname><Surname>康诺利</Surname>
+    <Surname>库萨克</Surname><Surname>戴利</Surname><Surname>多尔蒂</Surname><Surname>邓恩</Surname><Surname>法雷尔</Surname>
+    <Surname>菲茨帕特里克</Surname><Surname>弗拉纳根</Surname><Surname>弗林</Surname><Surname>加拉格尔</Surname><Surname>海耶斯</Surname>
+    <Surname>亨尼西</Surname><Surname>肯尼迪</Surname><Surname>莫兰</Surname><Surname>诺兰</Surname><Surname>奎恩</Surname>
+    <Surname>赖利</Surname><Surname>瑞安</Surname><Surname>希尔</Surname><Surname>汤普森</Surname><Surname>沃德</Surname>
+    <Surname>沃尔什</Surname><Surname>惠兰</Surname><Surname>扬</Surname><Surname>布莱克</Surname><Surname>坎宁安</Surname>
+    <Surname>德夫林</Surname><Surname>加拉赫</Surname><Surname>基廷</Surname><Surname>麦凯布</Surname><Surname>奥基夫</Surname>
+  </SurnameGroup>
+
+  <!-- 诺德 Nord：北欧/斯堪的纳维亚式父名 -->
+  <SurnameGroup Culture="Nord">
+    <Surname>埃里克松</Surname><Surname>斯文松</Surname><Surname>哈拉尔德松</Surname><Surname>奥拉夫松</Surname><Surname>比约恩松</Surname>
+    <Surname>拉格纳松</Surname><Surname>伊瓦尔松</Surname><Surname>西格德松</Surname><Surname>托尔斯坦松</Surname><Surname>古德罗德松</Surname>
+    <Surname>尼阿尔松</Surname><Surname>卡尔松</Surname><Surname>赫尔加松</Surname><Surname>阿斯比约恩松</Surname><Surname>托尔克尔松</Surname>
+    <Surname>斯诺里松</Surname><Surname>埃吉尔松</Surname><Surname>贡纳尔松</Surname><Surname>哈尔夫丹松</Surname><Surname>斯韦恩松</Surname>
+    <Surname>克努特松</Surname><Surname>马格努松</Surname><Surname>瓦尔德马松</Surname><Surname>埃斯泰因松</Surname><Surname>西格瓦尔德松</Surname>
+    <Surname>弗罗德松</Surname><Surname>因瓦尔松</Surname><Surname>阿尔夫松</Surname><Surname>布兰松</Surname><Surname>达格松</Surname>
+    <Surname>埃纳尔松</Surname><Surname>格里姆松</Surname><Surname>哈康松</Surname><Surname>英瓦尔松</Surname><Surname>约恩松</Surname>
+    <Surname>克提尔松</Surname><Surname>莱夫松</Surname><Surname>莫尔松</Surname><Surname>尼尔斯松</Surname><Surname>奥托松</Surname>
+    <Surname>帕尔松</Surname><Surname>拉格瓦尔德松</Surname><Surname>斯提尔比约恩松</Surname><Surname>托尔芬松</Surname><Surname>乌尔夫松</Surname>
+    <Surname>瓦格松</Surname><Surname>伊尔瓦松</Surname><Surname>阿斯拉克松</Surname><Surname>巴尔松</Surname><Surname>多马尔德松</Surname>
+    <Surname>埃约尔夫松</Surname><Surname>芬恩松</Surname><Surname>加姆利松</Surname><Surname>哈夫托尔松</Surname><Surname>隆德松</Surname>
+    <Surname>斯库勒松</Surname><Surname>托尔比约恩松</Surname><Surname>瓦尔特松</Surname><Surname>亚尔松</Surname><Surname>厄斯滕松</Surname>
+  </SurnameGroup>
+
+  <!-- 兜底 Outlaw：名字库之外的文化用的通用姓氏（荒野/无籍者） -->
+  <SurnameGroup Culture="Outlaw">
+    <Surname>无姓</Surname><Surname>灰狼</Surname><Surname>黑石</Surname><Surname>断刃</Surname><Surname>铁手</Surname>
+    <Surname>孤影</Surname><Surname>血鸦</Surname><Surname>沙鸦</Surname><Surname>寒鸦</Surname><Surname>秃鹫</Surname>
+    <Surname>野狗</Surname><Surname>荒狼</Surname><Surname>亡命</Surname><Surname>流徒</Surname><Surname>无根</Surname>
+    <Surname>游魂</Surname><Surname>拾荒</Surname><Surname>疤面</Surname><Surname>独眼</Surname><Surname>跛脚</Surname>
+    <Surname>铁牙</Surname><Surname>石拳</Surname><Surname>弯刀</Surname><Surname>长鞭</Surname><Surname>毒刺</Surname>
+    <Surname>夜枭</Surname><Surname>暗影</Surname><Surname>游隼</Surname><Surname>狡狐</Surname><Surname>毒蛇</Surname>
+    <Surname>荒村</Surname><Surname>断桥</Surname><Surname>枯井</Surname><Surname>荒野</Surname><Surname>边地</Surname>
+    <Surname>外乡</Surname><Surname>来路不明</Surname><Surname>无籍</Surname><Surname>无名</Surname><Surname>无主</Surname>
+    <Surname>过路人</Surname><Surname>赶路人</Surname><Surname>逃兵</Surname><Surname>弃卒</Surname><Surname>散勇</Surname>
+    <Surname>拾穗</Surname><Surname>烧炭</Surname><Surname>砍柴</Surname><Surname>淘金</Surname><Surname>赶车</Surname>
+    <Surname>牵马</Surname><Surname>挑担</Surname><Surname>撑船</Surname><Surname>摆渡</Surname><Surname>守夜</Surname>
+    <Surname>猎户</Surname><Surname>渔户</Surname><Surname>牧户</Surname><Surname>佃户</Surname><Surname>篷户</Surname>
+  </SurnameGroup>
+
+</SurnameGroups>

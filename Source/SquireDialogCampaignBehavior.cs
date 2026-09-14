@@ -1,0 +1,693 @@
+using HarmonyLib;
+using Helpers;
+using MeritMod.UI;
+using System;
+using System.Linq;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Encounters;
+using TaleWorlds.CampaignSystem.Settlements;
+using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.Core;
+using TaleWorlds.Library;
+
+namespace MeritMod.Core
+{
+    /// <summary>
+    /// 侍从专属对话：会话启动时在 start 用高优先级(200)把侍从从原生领主对话树截到本mod私有 squire 树；
+    /// 任务完成主动汇报行优先级更高(210)。非侍从condition为false，完全走原生。
+    /// 功能：管理士兵/装备（复用原生界面）、跟随切换、下达任务（烧村/巡逻/驻守）、自动募兵开关、改称呼、汇报、退下。
+    /// 部队类选项仅在该侍从"独立带队"(非玩家主力、本人为队长)时出现；在玩家队伍里时自动隐藏。
+    /// 动态称呼：每侍从独立绑定 SquireInfo.PlayerTitle(默认"老大")，台词一律走{PLAYER_TITLE}。
+    /// </summary>
+    public class SquireDialogCampaignBehavior : CampaignBehaviorBase
+    {
+        public override void RegisterEvents()
+        {
+            CampaignEvents.OnSessionLaunchedEvent.AddNonSerializedListener(this, OnSessionLaunched);
+        }
+
+        public override void SyncData(IDataStore dataStore) { }
+
+        private void OnSessionLaunched(CampaignGameStarter starter)
+        {
+            // 0 晋升感谢（最高优先级，刚晋升的侍从先谢恩）
+            var thanks = starter.AddDialogLine(
+                "squire_thanks_promotion", "start", "squire_root",
+                "{=!}{PLAYER_TITLE}！蒙您提拔，我这条命往后便是您的了。赴汤蹈火，在所不辞！",
+                IsJustPromoted, ClearJustPromoted);
+            Traverse.Create(thanks).Property("Priority").SetValue(220);
+
+            // ① 入口：任务完成主动汇报（最高优先级，先播汇报再进主菜单）
+            var report = starter.AddDialogLine(
+                "squire_raid_report_line", "start", "squire_root",
+                "{=!}回{PLAYER_TITLE}，{RAID_REPORT_TEXT}周边的村庄已尽数焚毁，我率部回来复命。",
+                IsRaidReporting, ClearRaidReport);
+            Traverse.Create(report).Property("Priority").SetValue(210);
+
+            // 击溃重建后的损失汇报（优先级最高，先复命再进主菜单）
+            var loss = starter.AddDialogLine(
+                "squire_loss_report_line", "start", "squire_root",
+                "{=!}回{PLAYER_TITLE}，我部力战溃散，仅我一人杀出重围，现已在您军阵边缘重整，恳请再拨些兵员。",
+                IsLossReporting, ClearLossReport);
+            Traverse.Create(loss).Property("Priority").SetValue(215);
+
+            // 斩首成功、押解目标回到玩家身边的交付汇报（优先级高于普通入口）
+            var assa = starter.AddDialogLine(
+                "squire_assa_report_line", "start", "squire_root",
+                "{=!}回{PLAYER_TITLE}，{ASSA_TARGET_NAME}已被我生擒，现交由您处置。",
+                IsAssassinateReporting, ClearAssassinateReport);
+            Traverse.Create(assa).Property("Priority").SetValue(212);
+
+            // ② 普通入口：从 start 截获侍从对话
+            var entry = starter.AddDialogLine(
+                "squire_entry", "start", "squire_root",
+                "{=!}{PLAYER_TITLE}，听候您的差遣。",
+                IsSquireConversation, null);
+            Traverse.Create(entry).Property("Priority").SetValue(200);
+
+            // ③ squire_root 固定开场白（从子菜单返回时也会播放，避免空token导致异常）
+            starter.AddDialogLine("squire_root_line", "squire_root", "squire_root",
+                "{=!}{PLAYER_TITLE}，听候您的差遣。",
+                IsSquireConversation, null);
+
+            // ④ 主菜单玩家选项
+            // 让在玩家主力中的侍从独立带队（含家族等级×2支数检测，打开原生分兵界面）
+            starter.AddPlayerLine("squire_menu_create_party", "squire_root", "close_window",
+                "我想让你带领一支部队。", ConditionCanLeadParty, DoCreateOwnParty);
+            // 0级(战功<1000)侍从：选项可见但走劝阻台词，不打开分兵界面
+            starter.AddPlayerLine("squire_menu_create_ranklow", "squire_root", "squire_rank_low",
+                "我想让你带领一支部队。", ConditionRankTooLow, null);
+            // 已够格带队但玩家在定居点内：不开分兵界面，走"城内不便"台词（避免城镇内开PartyState锁键盘）
+            starter.AddPlayerLine("squire_menu_create_intown", "squire_root", "squire_in_town",
+                "我想让你带领一支部队。", ConditionCanLeadPartyInTown, null);
+            starter.AddDialogLine("squire_rank_low_line", "squire_rank_low", "squire_root",
+                "{=!}{PLAYER_TITLE}，我这点战功还压不住弟兄们，等攒够资历、挣到见习侍从的名分，再为您独领一军吧。",
+                IsSquireConversation, null);
+            // 定居点内不便调度：侍从口吻说明，说完回主菜单（不打开任何界面）
+            starter.AddDialogLine("squire_in_town_line", "squire_in_town", "squire_root",
+                "{=!}{PLAYER_TITLE}，眼下在城里人多眼杂，点兵编伍、分发装备都施展不开，等出了城、回到大地图上您再吩咐我，成么？",
+                IsSquireConversation, null);
+            // ⑤ 荣军院驻留（模块2）：只在玩家身处荣军院村庄时出现。
+            //    ⚠️ 照项目既有风格：**不置灰、不隐藏**——不能驻留（如正带队）时走侍从口吻的劝阻台词。
+            starter.AddPlayerLine("squire_menu_station", "squire_root", "close_window",
+                "去荣军院当个头人吧。", ConditionCanStationInHall, DoStationInHall);
+            starter.AddPlayerLine("squire_menu_station_deny", "squire_root", "squire_station_deny",
+                "去荣军院当个头人吧。", ConditionStationDenied, null);
+            starter.AddDialogLine("squire_station_deny_line", "squire_station_deny", "squire_root",
+                "{=!}{PLAYER_TITLE}，我手底下还带着一队兄弟在外头跑着呢，这会儿撂挑子走了不像话。您先把我调回身边，我再安心去给您守院子。",
+                IsSquireConversation, null);
+            // 已驻留：召回（不挑场合，在自家村里或外头都能召）
+            starter.AddPlayerLine("squire_menu_recall", "squire_root", "close_window",
+                "跟我回去，别守着院子了。", ConditionCanRecallFromHall, DoRecallFromHall);
+
+            starter.AddPlayerLine("squire_menu_troops", "squire_root", "close_window",
+                "管理你的士兵。", IsIndependentLeaderOutside, OpenManageTroops);
+            starter.AddPlayerLine("squire_menu_troops_intown", "squire_root", "squire_in_town",
+                "管理你的士兵。", IsIndependentLeaderInTown, null);
+            starter.AddPlayerLine("squire_menu_equip", "squire_root", "close_window",
+                "管理你的装备。", IsIndependentLeaderOutside, OpenManageEquipment);
+            starter.AddPlayerLine("squire_menu_equip_intown", "squire_root", "squire_in_town",
+                "管理你的装备。", IsIndependentLeaderInTown, null);
+            starter.AddPlayerLine("squire_menu_orders", "squire_root", "squire_orders",
+                "我有件事交给你。", IsIndependentLeader, null);
+            // 跟随切换（互斥显示）
+            starter.AddPlayerLine("squire_menu_follow_on", "squire_root", "squire_follow_result",
+                "跟随我。", IsLeaderAndNotFollowing, DoToggleFollow);
+            starter.AddPlayerLine("squire_menu_follow_off", "squire_root", "squire_follow_result",
+                "你自由行动吧。", IsLeaderAndFollowing, DoToggleFollow);
+            // 自动募兵开关（互斥显示）
+            starter.AddPlayerLine("squire_menu_recruit_on", "squire_root", "squire_recruit_result",
+                "开启自动募兵。", IsIndependentLeaderAndRecruitOff, DoToggleAutoRecruit);
+            starter.AddPlayerLine("squire_menu_recruit_off", "squire_root", "squire_recruit_result",
+                "关闭自动募兵。", IsIndependentLeaderAndRecruitOn, DoToggleAutoRecruit);
+            starter.AddPlayerLine("squire_menu_report", "squire_root", "squire_report",
+                "汇报一下你的情况。", null, null);
+            starter.AddPlayerLine("squire_menu_title", "squire_root", "squire_title_hint",
+                "更改你对我的称呼。", null, OpenTitleInput);
+            starter.AddPlayerLine("squire_menu_leave", "squire_root", "squire_leave",
+                "没事了，退下吧。", null, null);
+
+            // ④ 任务菜单
+            starter.AddDialogLine("squire_orders_line", "squire_orders", "squire_orders",
+                "{=!}请{PLAYER_TITLE}示下，是进攻、防守，还是募兵？",
+                IsSquireConversation, null);
+            starter.AddPlayerLine("squire_orders_atk_in", "squire_orders", "squire_orders_atk",
+                "进攻指令。", null, null);
+            starter.AddPlayerLine("squire_orders_def_in", "squire_orders", "squire_orders_def",
+                "防守指令。", null, null);
+            starter.AddPlayerLine("squire_orders_recruit_in", "squire_orders", "squire_recruit_soon",
+                "募兵指令。", null, null);
+            starter.AddPlayerLine("squire_orders_back", "squire_orders", "squire_root",
+                "没事了。", null, null);
+
+            // 进攻子菜单
+            starter.AddDialogLine("squire_orders_atk_line", "squire_orders_atk", "squire_orders_atk",
+                "{=!}要我打哪里？", IsSquireConversation, null);
+            starter.AddPlayerLine("squire_orders_raid", "squire_orders_atk", "close_window",
+                "劫掠一座敌方城镇/城堡的附属村庄。", null, DoOrderRaid);
+            starter.AddPlayerLine("squire_orders_harass", "squire_orders_atk", "close_window",
+                "袭扰一座敌方城镇/城堡，在周边攻击敌方部队。", null, DoOrderHarass);
+            starter.AddPlayerLine("squire_orders_assassinate", "squire_orders_atk", "close_window",
+                "斩首行动：追杀一名指定敌方领主，将其生擒带回。", null, DoOrderAssassinate);
+            starter.AddPlayerLine("squire_orders_atk_back", "squire_orders_atk", "squire_orders",
+                "返回。", null, null);
+
+            // 防守子菜单
+            starter.AddDialogLine("squire_orders_def_line", "squire_orders_def", "squire_orders_def",
+                "{=!}要我怎么守？", IsSquireConversation, null);
+            starter.AddPlayerLine("squire_orders_patrol", "squire_orders_def", "close_window",
+                "在一座据点周边巡逻。", null, DoOrderPatrol);
+            starter.AddPlayerLine("squire_orders_garrison", "squire_orders_def", "close_window",
+                "驻守一座据点。", null, DoOrderGarrison);
+            starter.AddPlayerLine("squire_orders_def_back", "squire_orders_def", "squire_orders",
+                "返回。", null, null);
+
+            // 募兵占位
+            starter.AddDialogLine("squire_recruit_soon_line", "squire_recruit_soon", "squire_root",
+                "{=!}回{PLAYER_TITLE}，自主募兵的细则还在筹备，您可先用主菜单的开关启用自动募兵。",
+                IsSquireConversation, null);
+
+            // ⑤ 跟随切换结果
+            starter.AddDialogLine("squire_follow_on_line", "squire_follow_result", "squire_root",
+                "{=!}是，{PLAYER_TITLE}，我这就率部跟上您的队伍。",
+                IsFollowingNow, null);
+            starter.AddDialogLine("squire_follow_off_line", "squire_follow_result", "squire_root",
+                "{=!}遵命，{PLAYER_TITLE}，我这就带部队到最近的据点周边待命。",
+                IsNotFollowingNow, null);
+
+            // 自动募兵切换结果
+            starter.AddDialogLine("squire_recruit_on_line", "squire_recruit_result", "squire_root",
+                "{=!}是，{PLAYER_TITLE}，沿途我会自行招募兵员补充部队。",
+                IsAutoRecruitNowOn, null);
+            starter.AddDialogLine("squire_recruit_off_line", "squire_recruit_result", "squire_root",
+                "{=!}是，{PLAYER_TITLE}，我不再自行募兵，兵员听您调配。",
+                IsAutoRecruitNowOff, null);
+
+            // ⑥ 汇报（含服役天数/击杀/斩将/参战次数，侍从口吻）
+            starter.AddDialogLine("squire_report_line", "squire_report", "squire_root",
+                "{=!}回{PLAYER_TITLE}，小的追随您已有{SERVICE_DAYS}天，历经{BATTLE_COUNT}战，阵斩{TOTAL_KILLS}人，其中斩将{LORD_KILLS}员，不敢有负所托！",
+                IsSquireReporting, null);
+
+            // ⑦ 更改称呼
+            starter.AddDialogLine("squire_title_hint_line", "squire_title_hint", "squire_title_wait",
+                "{=!}请在弹出的框中填写您希望的称呼，填好后点下方选项继续。",
+                IsSquireConversation, null);
+            starter.AddPlayerLine("squire_title_done", "squire_title_wait", "squire_title_applied",
+                "填好了，就用这个称呼。", null, null);
+            starter.AddPlayerLine("squire_title_cancel_opt", "squire_title_wait", "squire_title_cancel",
+                "算了，不改了。", null, null);
+            starter.AddDialogLine("squire_title_applied_line", "squire_title_applied", "squire_root",
+                "{=!}遵命，今后便称您为{PLAYER_TITLE}。",
+                IsSquireConversation, null);
+            starter.AddDialogLine("squire_title_cancel_line", "squire_title_cancel", "squire_root",
+                "{=!}好的，称呼不变。",
+                IsSquireConversation, null);
+
+            // ⑧ 告别
+            starter.AddDialogLine("squire_leave_line", "squire_leave", "close_window",
+                "{=!}是，{PLAYER_TITLE}，我这就去办。",
+                IsSquireConversation, OnSquireConversationLeave);
+        }
+
+        // ============ conditions ============
+        private bool IsSquireConversation()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            if (h == null || !SquireManager.IsSquire(h)) return false;
+            GameTexts.SetVariable("PLAYER_TITLE", GetSquireTitle(h));
+            return true;
+        }
+
+        /// <summary>汇报condition：设置服役天数/击杀/斩将/参战次数变量</summary>
+        private bool IsSquireReporting()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            if (h == null || !SquireManager.IsSquire(h)) return false;
+            SquireInfo info = SquireManager.GetSquireByHero(h);
+            if (info == null) return false;
+            GameTexts.SetVariable("PLAYER_TITLE", GetSquireTitle(h));
+            // 总服役天数 = 晋升时服役天数 + (当前天 - 晋升天)
+            int totalDays = info.ServiceDaysAtPromotion;
+            try
+            {
+                int currentDay = (int)CampaignTime.Now.ToDays;
+                if (currentDay > info.PromotionDay)
+                    totalDays += (currentDay - info.PromotionDay);
+            }
+            catch { }
+            GameTexts.SetVariable("SERVICE_DAYS", totalDays);
+            // 从关联老兵档案读取击杀/斩将/参战次数
+            int totalKills = info.KillsAtPromotion;
+            int lordKills = 0;
+            int battleCount = 0;
+            try
+            {
+                var vet = MeritDataManager.Veterans.FirstOrDefault(v =>
+                    !string.IsNullOrEmpty(v.BoundHeroStringId) &&
+                    v.BoundHeroStringId == h.StringId);
+                if (vet != null)
+                {
+                    totalKills = vet.TotalKills;
+                    lordKills = vet.TotalLordKills;
+                    battleCount = vet.BattleCount;
+                }
+            }
+            catch { }
+            GameTexts.SetVariable("TOTAL_KILLS", totalKills);
+            GameTexts.SetVariable("LORD_KILLS", lordKills);
+            GameTexts.SetVariable("BATTLE_COUNT", battleCount);
+            return true;
+        }
+
+        /// <summary>Raid完成主动汇报：设置目标名变量，仅在NeedRaidReport时成立</summary>
+        private bool IsRaidReporting()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            if (h == null || !SquireManager.IsSquire(h)) return false;
+            SquireInfo info = SquireManager.GetSquireByHero(h);
+            if (info == null || !info.NeedRaidReport) return false;
+            GameTexts.SetVariable("PLAYER_TITLE", GetSquireTitle(h));
+            GameTexts.SetVariable("RAID_REPORT_TEXT", info.RaidReportFortName ?? "目标");
+            return true;
+        }
+
+        private void ClearRaidReport()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            SquireInfo info = (h != null) ? SquireManager.GetSquireByHero(h) : null;
+            if (info != null) { info.NeedRaidReport = false; }
+        }
+
+        private bool IsLossReporting()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            if (h == null || !SquireManager.IsSquire(h)) return false;
+            SquireInfo info = SquireManager.GetSquireByHero(h);
+            if (info == null || !info.NeedLossReport) return false;
+            GameTexts.SetVariable("PLAYER_TITLE", GetSquireTitle(h));
+            return true;
+        }
+
+        private void ClearLossReport()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            SquireInfo info = (h != null) ? SquireManager.GetSquireByHero(h) : null;
+            if (info != null) { info.NeedLossReport = false; }
+        }
+
+
+        /// <summary>斩首成功押解回来：仅NeedAssassinateReport时成立，注入目标名</summary>
+        private bool IsAssassinateReporting()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            if (h == null || !SquireManager.IsSquire(h)) return false;
+            SquireInfo info = SquireManager.GetSquireByHero(h);
+            if (info == null || !info.NeedAssassinateReport) return false;
+            GameTexts.SetVariable("PLAYER_TITLE", GetSquireTitle(h));
+            GameTexts.SetVariable("ASSA_TARGET_NAME", info.AssassinateTargetName ?? "目标");
+            return true;
+        }
+
+        private void ClearAssassinateReport()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            SquireInfo info = (h != null) ? SquireManager.GetSquireByHero(h) : null;
+            if (info != null)
+            {
+                info.NeedAssassinateReport = false;
+                info.TargetHeroId = null;
+            }
+        }
+
+        private bool IsJustPromoted()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            SquireInfo info = (h != null) ? SquireManager.GetSquireByHero(h) : null;
+            return info != null && info.JustPromoted;
+        }
+
+        private void ClearJustPromoted()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            SquireInfo info = (h != null) ? SquireManager.GetSquireByHero(h) : null;
+            if (info != null) { info.JustPromoted = false; }
+        }
+        private bool IsIndependentLeader()
+        {
+            if (!IsSquireConversation()) return false;
+            return GetConversationParty() != null;
+        }
+
+        private bool IsLeaderAndNotFollowing()
+        {
+            return IsIndependentLeader() && !SquireFollowBehavior.IsFollowing(Hero.OneToOneConversationHero);
+        }
+
+        private bool IsLeaderAndFollowing()
+        {
+            return IsIndependentLeader() && SquireFollowBehavior.IsFollowing(Hero.OneToOneConversationHero);
+        }
+
+        private bool IsFollowingNow()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            if (!IsSquireConversation()) return false;
+            return SquireFollowBehavior.IsFollowing(h);
+        }
+
+        private bool IsNotFollowingNow()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            if (!IsSquireConversation()) return false;
+            return !SquireFollowBehavior.IsFollowing(h);
+        }
+
+        private bool IsIndependentLeaderAndRecruitOff()
+        {
+            if (!IsIndependentLeader()) return false;
+            return !GetConversationInfo().AutoRecruit;
+        }
+
+        private bool IsIndependentLeaderAndRecruitOn()
+        {
+            if (!IsIndependentLeader()) return false;
+            return GetConversationInfo().AutoRecruit;
+        }
+
+        private bool IsAutoRecruitNowOn()
+        {
+            if (!IsSquireConversation()) return false;
+            return GetConversationInfo()?.AutoRecruit == true;
+        }
+
+        private bool IsAutoRecruitNowOff()
+        {
+            if (!IsSquireConversation()) return false;
+            return GetConversationInfo()?.AutoRecruit != true;
+        }
+
+        // ============ helpers ============
+        private static string GetSquireTitle(Hero h)
+        {
+            SquireInfo info = SquireManager.GetSquireByHero(h);
+            return (info != null && !string.IsNullOrEmpty(info.PlayerTitle))
+                ? info.PlayerTitle : SquireInfo.DefaultPlayerTitle;
+        }
+
+        private static MobileParty GetConversationParty()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            SquireInfo info = (h != null) ? SquireManager.GetSquireByHero(h) : null;
+            return info == null ? null : SquireFollowBehavior.GetIndependentParty(info);
+        }
+
+        private static SquireInfo GetConversationInfo()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            return h == null ? null : SquireManager.GetSquireByHero(h);
+        }
+
+        // ============ consequences ============
+
+        // ── 荣军院驻留（模块2）──
+
+        /// <summary>玩家当前是否正待在荣军院里（当前定居点是一座荣军院）</summary>
+        private static bool InMeritHall()
+        {
+            try
+            {
+                Settlement s = Settlement.CurrentSettlement;
+                return s != null && MeritHallManager.IsMeritHall(s);
+            }
+            catch { return false; }
+        }
+
+        /// <summary>能驻留：人在荣军院里 + 侍从**本人就在玩家队伍里**（没有自己的部队）。
+        /// ⚠️ 唯一允许驻留的前提 —— 带自己队伍的侍从一律走劝阻台词（见 ConditionStationDenied）。</summary>
+        private bool ConditionCanStationInHall()
+        {
+            if (!InMeritHall() || !IsSquireConversation()) return false;
+            string reason;
+            return MeritHallStationService.CanStation(
+                Hero.OneToOneConversationHero, Settlement.CurrentSettlement, out reason);
+        }
+
+        /// <summary>人在荣军院里但暂时不能驻留（如正带着自己的部队）→ 走侍从口吻的劝阻台词（不置灰）</summary>
+        private bool ConditionStationDenied()
+        {
+            if (!InMeritHall() || !IsSquireConversation()) return false;
+            Hero h = Hero.OneToOneConversationHero;
+            // 已经驻留了就不该再出现「去当个头人」——否则与他"人已经在里面"的状态自相矛盾
+            // （已驻留时走的是 ConditionCanRecallFromHall 那条召回选项）
+            if (MeritHallStationService.IsStationed(h)) return false;
+            string reason;
+            return !MeritHallStationService.CanStation(h, Settlement.CurrentSettlement, out reason);
+        }
+
+        /// <summary>该侍从正处于驻留状态 → 显示召回选项</summary>
+        private bool ConditionCanRecallFromHall()
+        {
+            if (!IsSquireConversation()) return false;
+            return MeritHallStationService.IsStationed(Hero.OneToOneConversationHero);
+        }
+
+        private void DoStationInHall()
+        {
+            try
+            {
+                string reason;
+                if (!MeritHallStationService.Station(
+                        Hero.OneToOneConversationHero, Settlement.CurrentSettlement, out reason))
+                {
+                    if (!string.IsNullOrEmpty(reason))
+                        InformationManager.DisplayMessage(new InformationMessage(reason));
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("DoStationInHall异常", ex);
+            }
+        }
+
+        private void DoRecallFromHall()
+        {
+            try
+            {
+                string reason;
+                if (!MeritHallStationService.Recall(Hero.OneToOneConversationHero, out reason))
+                {
+                    if (!string.IsNullOrEmpty(reason))
+                        InformationManager.DisplayMessage(new InformationMessage(reason));
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("DoRecallFromHall异常", ex);
+            }
+        }
+
+        /// <summary>侍从当前在玩家主力中（尚未独立带队）时才显示"带领一支部队"</summary>
+        private bool IsInMainParty()
+        {
+            if (!IsSquireConversation()) return false;
+            Hero h = Hero.OneToOneConversationHero;
+            return h != null && h.PartyBelongedTo == MobileParty.MainParty;
+        }
+
+        /// <summary>玩家主力当前是否处于某定居点内（城镇/城堡/村庄菜单栈）。
+        /// 此状态下打开原生分兵/装备界面会造成大地图键盘输入被锁，故城内只走侍从台词、不开界面。</summary>
+        private static bool MainInSettlement()
+        {
+            return MobileParty.MainParty != null && MobileParty.MainParty.CurrentSettlement != null;
+        }
+
+        /// <summary>可带队：在主力中、位阶>=1(战功>=1000)、且玩家在大地图(非定居点内)才打开分兵界面</summary>
+        private bool ConditionCanLeadParty()
+        {
+            return IsInMainParty() && SquireRank.GetRank(Hero.OneToOneConversationHero) >= 1 && !MainInSettlement();
+        }
+
+        /// <summary>可带队但玩家当前在定居点内：不走分兵界面，改走"城内不便调度"台词</summary>
+        private bool ConditionCanLeadPartyInTown()
+        {
+            return IsInMainParty() && SquireRank.GetRank(Hero.OneToOneConversationHero) >= 1 && MainInSettlement();
+        }
+
+        /// <summary>已独立带队且玩家在大地图：才打开管理士兵/装备界面</summary>
+        private bool IsIndependentLeaderOutside()
+        {
+            return IsIndependentLeader() && !MainInSettlement();
+        }
+
+        /// <summary>已独立带队但玩家在定居点内：走"城内不便调度"台词，不开界面</summary>
+        private bool IsIndependentLeaderInTown()
+        {
+            return IsIndependentLeader() && MainInSettlement();
+        }
+
+        /// <summary>0级侍从：在主力中但位阶不足，看到带队选项会被劝阻</summary>
+        private bool ConditionRankTooLow()
+        {
+            return IsInMainParty() && SquireRank.GetRank(Hero.OneToOneConversationHero) < 1;
+        }
+
+        /// <summary>让侍从独立带队：先做支数上限检测，通过则打开原生"为该英雄建队"分兵界面（左新队/右主力，取消无副作用）</summary>
+        private void DoCreateOwnParty()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            if (h == null) return;
+            if (SquireRank.GetRank(h) < 1)
+            {
+                InformationManager.DisplayMessage(new InformationMessage("战功不足1000，尚未成为见习侍从，暂不能带队"));
+                return;
+            }
+            int cap = SquireRank.GetSquirePartyCapacity();
+            int cur = SquireRank.GetCurrentSquirePartyCount();
+            if (cur >= cap)
+            {
+                InformationManager.DisplayMessage(new InformationMessage(
+                    string.Format("侍从部队已达上限（{0}/{1}），提升家族等级后可派出更多", cur, cap)));
+                return;
+            }
+            OnSquireConversationLeave();
+            // 标记建队分兵：精确转移时把玩家拨给新队的兵定向到该侍从的clanparty位置
+            PartyScreenSession.SetPendingCreateParty(h.StringId);
+            PartyScreenHelper.OpenScreenAsCreateClanPartyForHero(h);
+        }
+
+        private void OpenManageTroops()
+        {
+            MobileParty mp = GetConversationParty();
+            OnSquireConversationLeave();
+            if (mp != null) PartyScreenHelper.OpenScreenAsManageTroops(mp);
+        }
+
+        private void OpenManageEquipment()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            MobileParty mp = GetConversationParty();
+            OnSquireConversationLeave();
+            // 左=侍从角色装备，右=玩家背包：rightParty传玩家主力，leftParty传侍从部队，character为侍从本人
+            if (mp != null && h != null && h.CharacterObject != null && PartyBase.MainParty != null)
+                InventoryScreenHelper.OpenScreenAsInventoryOf(PartyBase.MainParty, mp.Party, h.CharacterObject);
+        }
+
+        private void DoToggleFollow()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            if (h != null)
+            {
+                SquireFollowBehavior.ToggleFollow(h);
+                GameTexts.SetVariable("PLAYER_TITLE", GetSquireTitle(h));
+            }
+        }
+
+        private void DoToggleAutoRecruit()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            SquireInfo info = GetConversationInfo();
+            if (info != null)
+            {
+                info.AutoRecruit = !info.AutoRecruit;
+                GameTexts.SetVariable("PLAYER_TITLE", GetSquireTitle(h));
+            }
+        }
+
+        /// <summary>烧村：关闭对话后在大地图弹敌方城镇/城堡选择列表</summary>
+        private void DoOrderRaid()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            OnSquireConversationLeave();
+            if (h != null) SquireOrderPicker.OpenRaidPicker(h);
+        }
+
+        /// <summary>袭扰：关闭对话后在大地图弹敌方城镇/城堡选择列表</summary>
+        private void DoOrderHarass()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            OnSquireConversationLeave();
+            if (h != null) SquireOrderPicker.OpenHarassPicker(h);
+        }
+
+        /// <summary>斩首：关闭对话后在大地图弹交战国领主选择列表</summary>
+        private void DoOrderAssassinate()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            OnSquireConversationLeave();
+            if (h != null) SquireOrderPicker.OpenAssassinatePicker(h);
+        }
+
+        private void DoOrderPatrol()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            OnSquireConversationLeave();
+            if (h != null) SquireOrderPicker.OpenPatrolPicker(h);
+        }
+
+        private void DoOrderGarrison()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            OnSquireConversationLeave();
+            if (h != null) SquireOrderPicker.OpenGarrisonPicker(h);
+        }
+
+        private void OpenTitleInput()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            string current = GetSquireTitle(h);
+            SquireTitleInputManager.Open(current, (text) =>
+            {
+                SquireInfo info = SquireManager.GetSquireByHero(Hero.OneToOneConversationHero ?? h);
+                if (info != null)
+                {
+                    info.PlayerTitle = text;
+                }
+                GameTexts.SetVariable("PLAYER_TITLE", text);
+            }, null);
+        }
+
+        private void OnSquireConversationLeave()
+        {
+            Hero talkHero = Hero.OneToOneConversationHero;
+            // 侍从对话用RestartPlayerEncounter建立了遭遇，退出时标记已会面并Finish清理。
+            if (PlayerEncounter.Current != null)
+            {
+                // ⚠️⚠️ 判据是"是否在定居点内"，不是"遭遇是不是我们建的"（走过一次弯路，见经验库 6.1.1）：
+                //  · 大地图（含我们自建的主动汇报遭遇、以及原生的 encounter_meeting 会面遭遇）：
+                //    必须 Finish() 收尾。否则 PlayerEncounter 残留 → 原生
+                //    game_menu_encounter_meeting_on_init 会因为 MeetingDone 而
+                //    GameMenu.SwitchToMenu("encounter")，把会面菜单切成【敌对遭遇菜单】，
+                //    玩家就能对自家侍从选"攻击"（实测会发生真实战斗）。
+                //  · 定居点内：走的是 PlayerEncounter.LocationEncounter 场景对话路径，Finish() 末尾会把
+                //    Campaign.Current.LocationEncounter 清成 null，而原生十几处直接访问它且不判空
+                //    → 退出场景时 0xC0000005（已实测）。这里一律不碰，收尾交原生。
+                // 顺带消费掉自建遭遇标记，避免残留到下一次对话。
+                SquireReportOpener.ConsumeSelfOpenedEncounter();
+                var curSettlement = MobileParty.MainParty != null ? MobileParty.MainParty.CurrentSettlement : null;
+                if (curSettlement == null)
+                {
+                    try { PlayerEncounter.Finish(); }
+                    catch (Exception ex) { MeritModSubModule.LogError("OnSquireConversationLeave Finish异常", ex); }
+                }
+                else
+                {
+                    MeritDebug.Log("对话退出", "定居点内对话：不碰 PlayerEncounter（保护 LocationEncounter，收尾交原生）");
+                }
+            }
+            // 关键：玩家点击侍从对话时，原生已把玩家主力设为 EngageParty 锁定该侍从(DefaultBehavior/TargetParty)。
+            // 若不解除，时间流逝玩家部队会继续追这个锁定目标，立刻又触发遭遇重开对话。
+            // 仅当玩家锁定目标确实是本次对话的侍从时才解除，避免误清玩家其他合法移动指令。
+            try
+            {
+                MobileParty main = MobileParty.MainParty;
+                if (main != null && talkHero != null && SquireManager.IsSquire(talkHero))
+                {
+                    MobileParty locked = main.TargetParty;
+                    if (locked != null && locked.LeaderHero == talkHero)
+                        main.SetMoveModeHold();
+                }
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("OnSquireConversationLeave 解除锁定异常", ex); }
+        }
+    }
+}

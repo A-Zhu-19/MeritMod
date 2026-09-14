@@ -1,0 +1,1412 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Actions;
+using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.CampaignSystem.Settlements;
+using TaleWorlds.Core;
+using TaleWorlds.Library;
+using TaleWorlds.Localization;
+using MeritMod;
+using MeritMod.Core;
+
+namespace MeritMod.Core
+{
+    /// <summary>
+    /// 侍从晋升服务——老兵→Hero的完整创建流程
+    /// 严格按创建顺序避免HeroLevelledUp事件崩溃：
+    /// CreateBasicHero → 设属性/技能/名字 → 设Clan → Initialize → 设Party
+    /// </summary>
+    public static class SquirePromotionService
+    {
+        private static readonly Random _rng = new Random();
+
+        /// <summary>
+        /// 执行晋升：将老兵晋升为侍从
+        /// </summary>
+        /// <param name="veteran">老兵档案</param>
+        /// <param name="prefix">玩家命名前缀</param>
+        /// <param name="skillAllocations">技能熟练度分配 Dictionary(SkillId, 点数)</param>
+        /// <returns>创建的Hero，失败返回null</returns>
+        public static Hero PromoteVeteran(VeteranRecord veteran, string prefix, string suffix,
+            Dictionary<string, int> skillAllocations = null, string equipmentCode = null,
+            SquireManager.PromoteIdentity identity = SquireManager.PromoteIdentity.Squire,
+            Dictionary<string, int> randomBase = null)
+        {
+            if (veteran == null || veteran.IsPromoted || !veteran.IsAlive)
+            {
+                MeritDebug.Log("晋升", "晋升失败：老兵无效或已晋升/阵亡");
+                return null;
+            }
+
+            try
+            {
+                int currentDay = (int)CampaignTime.Now.ToDays;
+                MeritDebug.Log("晋升", string.Format(
+                    "开始晋升: {0} (击杀:{1}, 服役:{2}天, 来源:{3})",
+                    veteran.TroopId, veteran.TotalKills, veteran.ServiceDays, veteran.OriginText));
+
+                // Step 1: 获取兵种CharacterObject模板
+                CharacterObject troopTemplate = FindCharacterObject(veteran.TroopId);
+                if (troopTemplate == null)
+                {
+                    MeritDebug.Log("晋升", string.Format("失败：找不到兵种模板 {0}", veteran.TroopId));
+                    return null;
+                }
+                MeritDebug.Log("晋升", string.Format("找到兵种模板: {0}", troopTemplate.StringId));
+
+                // Step 1b: 创建独立CharacterObject副本（关键！否则共享模板导致可堆叠）
+                string heroStringId = SquireManager.GetIdentityPrefix(identity) + Guid.NewGuid().ToString("N").Substring(0, 12);
+                CharacterObject independentChar = CharacterObject.CreateFrom(troopTemplate, null);
+                if (independentChar == null)
+                {
+                    MeritDebug.Log("晋升", "失败：CreateFrom返回null");
+                    return null;
+                }
+                // 设置副本的唯一StringId（Hero.StringId == CharacterObject.StringId）
+                try { independentChar.StringId = heroStringId; } catch { }
+                MeritDebug.Log("晋升", string.Format(
+                    "创建独立CharacterObject: StringId={0}, IsOriginal={1}, HeroObject={2}, HashCode={3}",
+                    independentChar.StringId, independentChar.IsOriginalCharacter,
+                    independentChar.HeroObject != null ? "非空" : "null",
+                    independentChar.GetHashCode()));
+
+                // Step 2: 用独立副本创建Hero
+                Hero hero = null;
+                bool created = HeroCreator.CreateBasicHero(heroStringId, independentChar, out hero, true);
+                if (!created || hero == null)
+                {
+                    MeritDebug.Log("晋升", "失败：CreateBasicHero返回false");
+                    return null;
+                }
+                MeritDebug.Log("晋升", string.Format(
+                    "Hero创建成功: Hero.StringId={0}, Char.StringId={1}, Name={2}, Hero.Hash={3}, CharObject.Hash={4}, CharObject==independentChar={5}",
+                    hero.StringId, hero.CharacterObject?.StringId, hero.Name,
+                    hero.GetHashCode(),
+                    hero.CharacterObject?.GetHashCode(),
+                    hero.CharacterObject == independentChar));
+
+                // Step 4: 设置名字（前缀 + 后缀）
+                // 性别用兵种模板判断，双性别兵种随机（适配其他mod修改的性别比例）
+                bool isFemale = NameLibrary.DetermineGender(troopTemplate);
+                // 后缀取值优先级：传入的 suffix → 士兵档案里的角色名 → 按兵种随机（统一走 NameLibrary）
+                string finalSuffix = !string.IsNullOrWhiteSpace(suffix)
+                    ? suffix.Trim()
+                    : (!string.IsNullOrEmpty(veteran.GivenName)
+                        ? veteran.GivenName
+                        : (NameLibrary.PickNameForTroop(independentChar) ?? ""));
+                string fullPrefix = string.IsNullOrEmpty(prefix) ? (veteran.CustomName ?? "老兵") : prefix;
+                SetHeroName(hero, fullPrefix, finalSuffix);
+                MeritDebug.Log("晋升", string.Format("设置名字: {0} {1} (性别:{2})", fullPrefix, finalSuffix, isFemale ? "女" : "男"));
+
+                // Step 4b: 设置年龄（20岁 + 服役天数，用游戏实际DaysInYear）
+                SetHeroAge(hero, veteran.ServiceDays);
+
+                // Step 4c: 设置与玩家关系100
+                SetRelationWithPlayer(hero);
+
+                // Step 5: 设置技能（兵种基础 + 玩家分配）
+                // 注意：必须用原兵种模板troopTemplate读取熟练度，independentChar副本可能未正确复制技能值
+                SetHeroSkills(hero, troopTemplate, veteran, skillAllocations, randomBase);
+
+                // Step 6: 设置百科介绍
+                SetEncyclopediaText(hero, veteran, fullPrefix, suffix, independentChar, currentDay);
+
+                if (identity == SquireManager.PromoteIdentity.Companion)
+                {
+                    // 同伴：职业Wanderer，且【不能】设 hero.Clan=PlayerClan。
+                    // Hero.Clan的setter会无条件OnLordAdded把人塞进家族/领主缓存，再叠加后面
+                    // AddCompanionAction(设CompanionOf→OnCompanionAdded进同伴缓存)，就会在家族、同伴两组各出现一次。
+                    // 原生同伴_clan始终为null，归属只靠CompanionOf（Hero.Clan的getter=CompanionOf??_clan仍返回玩家家族）。
+                    hero.SetNewOccupation(Occupation.Wanderer);
+                    MeritDebug.Log("晋升", "同伴身份: Occupation=Wanderer, 不设Clan(归属由CompanionOf提供)");
+                }
+                else
+                {
+                    // Step 7: 领主/侍从设置Clan（必须在Initialize之前，避免HeroLevelledUp崩溃）
+                    hero.Clan = Clan.PlayerClan;
+                    MeritDebug.Log("晋升", "设置Clan=PlayerClan");
+                    hero.SetNewOccupation(Occupation.Lord);
+                    MeritDebug.Log("晋升", "设置Occupation=Lord");
+                }
+
+                // Step 8b: 显式设置文化（CreateBasicHero内部按模板推断可能不准）
+                try
+                {
+                    if (troopTemplate.Culture != null)
+                    {
+                        hero.Culture = troopTemplate.Culture;
+                        MeritDebug.Log("晋升", string.Format("设置Culture={0}", troopTemplate.Culture.StringId));
+                    }
+                }
+                catch (Exception ex) { MeritDebug.Log("晋升", string.Format("设置Culture异常: {0}", ex.Message)); }
+
+                // Step 8c: 设置出生地（优先招募定居点，无则本文化定居点随机）
+                try
+                {
+                    Settlement born = ResolveBornSettlement(veteran, troopTemplate.Culture);
+                    hero.BornSettlement = born;
+                    MeritDebug.Log("晋升", string.Format("设置BornSettlement={0}", born != null ? born.StringId : "null(本文化无定居点)"));
+                }
+                catch (Exception ex) { MeritDebug.Log("晋升", string.Format("设置BornSettlement异常: {0}", ex.Message)); }
+
+                // Step 9: 初始化Hero（触发升级事件，此时Clan已设置）
+                try
+                {
+                    hero.Initialize();
+                    MeritDebug.Log("晋升", "Hero.Initialize()完成");
+                }
+                catch (Exception ex)
+                {
+                    MeritDebug.Log("晋升", string.Format("Initialize异常（可忽略）: {0}", ex.Message));
+                }
+
+                // Step 9c: 应用玩家选择的装备（移到加入部队之后，确保PartyBelongedTo和MemberRoster稳定后再设置）
+                // 之前在Initialize之后、加入部队之前设置，加入MemberRoster时可能触发事件刷新装备状态，导致刚建立时异常
+
+                // Step 10: 激活 + 通过官方Action加入玩家部队
+                // 原生所有"英雄纳入玩家队伍"路径（招募流浪者/劫狱救同伴）都是先 ChangeState(Active) 再 AddHeroToPartyAction。
+                // Hero构造时 HeroState=NotSpawned，必须翻为 Active 才会被各系统承认（OnHeroActivated广播）；
+                // AddHeroToPartyAction 内部 AddElementToMemberRoster（其roster回调会自动设PartyBelongedTo、清Staying）
+                // 并广播 OnHeroJoinedParty，替代过去的反射设PartyBelongedTo+手写AddToCounts（那套不激活、不广播）。
+                // 回滚标志：是否已提前消耗1个老兵（在try外声明，便于catch中回滚）
+                bool veteranConsumed = false;
+                CharacterObject consumedTroopChar = null;
+                try
+                {
+                    var heroChar = hero.CharacterObject;
+                    bool charIsIndependent = (heroChar != null && heroChar.HeroObject == hero);
+                    MeritDebug.Log("晋升", string.Format(
+                        "Hero CharacterObject: StringId={0}, HeroObject匹配={1}, IsOriginal={2}",
+                        heroChar?.StringId ?? "null", charIsIndependent, heroChar?.IsOriginalCharacter));
+
+                    // 10a. 激活（关键修复：让英雄从NotSpawned变为Active，被游戏各系统承认）
+                    if (!hero.IsActive)
+                    {
+                        hero.ChangeState(Hero.CharacterStates.Active);
+                        MeritDebug.Log("晋升", string.Format("HeroState -> Active（激活）, IsActive={0}", hero.IsActive));
+                    }
+                    else
+                    {
+                        MeritDebug.Log("晋升", "Hero已是Active，无需激活");
+                    }
+
+                    // 10b. 防御：若已在主力roster则先清零，避免官方Action重复+1
+                    var mainRoster = MobileParty.MainParty.MemberRoster;
+                    if (heroChar != null)
+                    {
+                        int existing = mainRoster.GetTroopCount(heroChar);
+                        if (existing > 0)
+                        {
+                            mainRoster.RemoveTroop(heroChar, existing);
+                            MeritDebug.Log("晋升", string.Format("入队前清除已存在记录 x{0}", existing));
+                        }
+                    }
+
+                    // 10b-2. 【满员修复】先消耗1个老兵腾出位置，再让侍从入队。
+                    // 原顺序先加英雄后减老兵，满员时 AddHero 会让 TotalManCount 瞬时超过部队上限，
+                    // 超员瞬间监听 roster 变更的系统可能把刚加入的侍从移除，导致英雄建成却不在部队。
+                    consumedTroopChar = FindCharacterObject(veteran.TroopId);
+                    if (consumedTroopChar != null && mainRoster.GetTroopCount(consumedTroopChar) > 0)
+                    {
+                        mainRoster.AddToCounts(consumedTroopChar, -1, false);
+                        veteranConsumed = true;
+                        // 登记这笔面板内晋升腾位减员，供面板关闭精确转移时冲抵基线，避免再标一次遣散
+                        MeritDataManager.RecordPromotionConsume(veteran.TroopId, 1);
+                        MeritDebug.Log("晋升", string.Format(
+                            "入队前先消耗1个老兵腾出位置: {0}, 消耗后总人数={1}",
+                            veteran.TroopId, mainRoster.TotalManCount));
+                    }
+                    else
+                    {
+                        MeritDebug.Log("晋升", string.Format(
+                            "警告: 入队前主力未找到老兵兵种 {0}（数量0或解析失败），仍继续入队", veteran.TroopId));
+                    }
+
+                    // 10c. 官方入队（showNotification=false，不弹原生"同伴加入"提示，因为侍从走Lord路线）
+                    AddHeroToPartyAction.Apply(hero, MobileParty.MainParty, false);
+
+                    // 10c-2. 入队结果校验兜底：满员或外部拦截时英雄可能未真正进入主力，此处补加，杜绝侍从凭空丢失
+                    if (heroChar != null)
+                    {
+                        int inRosterCount = mainRoster.GetTroopCount(heroChar);
+                        bool belongsToMain = hero.PartyBelongedTo == MobileParty.MainParty;
+                        if (inRosterCount < 1 || !belongsToMain)
+                        {
+                            MeritDebug.Log("晋升", string.Format(
+                                "入队校验失败(疑似满员/外部拦截): roster数={0}, 归属主力={1}, TotalManCount={2}, IsActive={3} → 兜底补加",
+                                inRosterCount, belongsToMain, mainRoster.TotalManCount, hero.IsActive));
+                            if (inRosterCount < 1)
+                            {
+                                mainRoster.AddToCounts(heroChar, 1, false);
+                            }
+                            if (hero.PartyBelongedTo != MobileParty.MainParty)
+                            {
+                                // 官方Action未成功绑定归属时重走一次（其内部会先从原部队减1，幂等）
+                                AddHeroToPartyAction.Apply(hero, MobileParty.MainParty, false);
+                            }
+                            MeritDebug.Log("晋升", string.Format(
+                                "兜底补加后: roster数={0}, PartyBelongedTo={1}",
+                                mainRoster.GetTroopCount(heroChar), hero.PartyBelongedTo?.Name?.ToString() ?? "null"));
+                        }
+                    }
+
+                    MeritDebug.Log("晋升", string.Format(
+                        "官方入队完成: IsActive={0}, PartyBelongedTo={1}, StayingInSettlement={2}",
+                        hero.IsActive,
+                        hero.PartyBelongedTo?.Name?.ToString() ?? "null",
+                        hero.StayingInSettlement?.Name?.ToString() ?? "null"));
+
+                    if (identity == SquireManager.PromoteIdentity.Companion)
+                    {
+                        AddCompanionAction.Apply(Clan.PlayerClan, hero);
+                        MeritDebug.Log("晋升", "同伴身份: AddCompanionAction.Apply 完成");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    MeritDebug.Log("晋升", string.Format("激活/入队异常: {0}", ex.Message));
+                    // 回滚：若已提前消耗老兵但入队失败，把老兵加回，避免"兵没了、侍从也没建成"的净损失
+                    if (veteranConsumed && consumedTroopChar != null)
+                    {
+                        try
+                        {
+                            MobileParty.MainParty.MemberRoster.AddToCounts(consumedTroopChar, 1, false);
+                            MeritDataManager.RecordPromotionConsume(veteran.TroopId, -1);
+                            MeritDebug.Log("晋升", "入队失败回滚: 已把提前消耗的1个老兵加回部队");
+                        }
+                        catch (Exception exRollback)
+                        {
+                            MeritDebug.Log("晋升", string.Format("回滚老兵失败: {0}", exRollback.Message));
+                        }
+                    }
+                }
+
+                // Step 10c: 应用玩家选择的装备（在加入部队之后设置，确保所有状态稳定）
+                if (!string.IsNullOrEmpty(equipmentCode))
+                {
+                    ApplyEquipmentCode(hero, equipmentCode);
+                }
+
+                // Step 10c: 设置自由属性点和专精点（加入部队后最后设置，防止被重置）
+                // 用+=累加而非=覆盖，参考ProwessMod击杀榜奖励逻辑
+                SetUnspentPoints(hero, veteran);
+
+                // 注：原 Step11「从原兵种移除1人」已前移到入队之前（10b-2 满员修复），此处不再重复移除
+
+                // Step 12: 冻结老兵档案（履历中用中文兵种名）
+                veteran.PromotedDay = currentDay;
+                veteran.BoundHeroStringId = heroStringId;
+                string troopNameCn = veteran.TroopId;
+                try
+                {
+                    var troopChar = Game.Current?.ObjectManager?.GetObject<CharacterObject>(veteran.TroopId);
+                    if (troopChar != null) troopNameCn = troopChar.Name?.ToString() ?? veteran.TroopId;
+                }
+                catch { }
+                veteran.AddHistory(VeteranHistoryEntry.CreatePromotion(
+                    currentDay, troopNameCn, SquireManager.GetIdentityName(identity)));
+                MeritDebug.Log("晋升", string.Format("老兵档案冻结: PromotedDay={0}, BoundHero={1}, 兵种={2}", currentDay, heroStringId, troopNameCn));
+
+                // Step 13: 仅侍从注册我方体系；领主/同伴交还原生、不注册不接管
+                if (identity == SquireManager.PromoteIdentity.Squire)
+                {
+                    var squireInfo = new SquireInfo
+                    {
+                        HeroStringId = heroStringId,
+                        SourceVeteranId = veteran.InstanceId,
+                        SourceTroopId = veteran.TroopId,
+                        KillsAtPromotion = veteran.TotalKills,
+                        ServiceDaysAtPromotion = veteran.ServiceDays,
+                        PromotionDay = currentDay,
+                        CustomPrefix = fullPrefix,
+                        CultureSuffix = suffix,
+                        EquipmentSetIndex = 0
+                    };
+                    squireInfo.JustPromoted = true;
+                    SquireManager.RegisterSquire(squireInfo);
+                }
+                else
+                {
+                    MeritDebug.Log("晋升", string.Format("{0}身份不注册侍从体系，交还原生", SquireManager.GetIdentityName(identity)));
+                }
+
+                // 最终确认自由点数状态
+                MeritDebug.Log("晋升", string.Format(
+                    "最终自由点数: 属性点={0}, 专精点={1} (HeroDeveloper={2})",
+                    hero.HeroDeveloper != null ? hero.HeroDeveloper.UnspentAttributePoints : -1,
+                    hero.HeroDeveloper != null ? hero.HeroDeveloper.UnspentFocusPoints : -1,
+                    hero.HeroDeveloper != null ? "ok" : "null"));
+
+                MeritDebug.Log("晋升", string.Format("晋升完成: {0} {1} -> {2}", fullPrefix, suffix, SquireManager.GetIdentityName(identity)));
+
+                // 触发游戏tick，完善角色信息
+                // 刚建立的侍从可能存在MemberRoster缓存未刷新、HeroObject引用未同步等问题
+                // 导致装备界面的_partyInitialEquipment没有记录侍从，Reset时装备消失
+                try
+                {
+                    // 调试：检查MemberRoster中的character的IsHero状态
+                    try
+                    {
+                        var roster = MobileParty.MainParty.MemberRoster;
+                        for (int i = 0; i < roster.Count; i++)
+                        {
+                            var element = roster.GetElementCopyAtIndex(i);
+                            var charInRoster = element.Character;
+                            if (SquireManager.IsSquire(charInRoster))
+                            {
+                                MeritDebug.Log("晋升", string.Format(
+                                    "MemberRoster检查: {0}, IsHero={1}, HeroObject={2}",
+                                    charInRoster.StringId, charInRoster.IsHero,
+                                    charInRoster.HeroObject != null ? "非空" : "null"));
+                            }
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        MeritDebug.Log("晋升", string.Format("MemberRoster检查异常: {0}", ex.Message));
+                    }
+
+                    // 调用多个tick方法
+                    var campaignType = typeof(Campaign);
+                    var instanceFlags = BindingFlags.NonPublic | BindingFlags.Instance;
+
+                    // 1. Tick()
+                    var tickMethod = campaignType.GetMethod("Tick", instanceFlags);
+                    if (tickMethod != null)
+                    {
+                        tickMethod.Invoke(Campaign.Current, null);
+                        MeritDebug.Log("晋升", "已调用Campaign.Tick()");
+                    }
+
+                    // 2. RealTick(0.01f)
+                    var realTickMethod = campaignType.GetMethod("RealTick", instanceFlags);
+                    if (realTickMethod != null)
+                    {
+                        realTickMethod.Invoke(Campaign.Current, new object[] { 0.01f });
+                        MeritDebug.Log("晋升", "已调用Campaign.RealTick(0.01f)");
+                    }
+
+                    // 3. TickMapTime(0.01f)
+                    var tickMapTimeMethod = campaignType.GetMethod("TickMapTime", instanceFlags);
+                    if (tickMapTimeMethod != null)
+                    {
+                        tickMapTimeMethod.Invoke(Campaign.Current, new object[] { 0.01f });
+                        MeritDebug.Log("晋升", "已调用Campaign.TickMapTime(0.01f)");
+                    }
+
+                    // 4. LateAITick()
+                    var lateAITickMethod = campaignType.GetMethod("LateAITick", instanceFlags);
+                    if (lateAITickMethod != null)
+                    {
+                        lateAITickMethod.Invoke(Campaign.Current, null);
+                        MeritDebug.Log("晋升", "已调用Campaign.LateAITick()");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    MeritDebug.Log("晋升", string.Format("Tick异常: {0}", ex.Message));
+                }
+
+                return hero;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquirePromotionService.PromoteVeteran异常", ex);
+                return null;
+            }
+        }
+
+        /// <summary>通过StringId查找CharacterObject（公开，供装备面板调用）</summary>
+        public static CharacterObject FindTroopTemplate(string stringId)
+        {
+            return FindCharacterObject(stringId);
+        }
+
+        /// <summary>通过StringId查找CharacterObject</summary>
+        private static CharacterObject FindCharacterObject(string stringId)
+        {
+            try
+            {
+                var obj = Game.Current?.ObjectManager?.GetObject<CharacterObject>(stringId);
+                if (obj != null) return obj;
+            }
+            catch { }
+            try
+            {
+                return CharacterObject.All?.FirstOrDefault(c => c.StringId == stringId);
+            }
+            catch { }
+            return null;
+        }
+
+        /// <summary>通过StringId查找SkillObject</summary>
+        private static SkillObject FindSkillObject(string stringId)
+        {
+            try
+            {
+                return Game.Current?.ObjectManager?.GetObject<SkillObject>(stringId);
+            }
+            catch { }
+            return null;
+        }
+
+        /// <summary>设置Hero名字（SetName(fullName, firstName)）</summary>
+        private static void SetHeroName(Hero hero, string prefix, string suffix)
+        {
+            try
+            {
+                string fullName = prefix + " " + suffix;
+                var fullNameObj = new TextObject(fullName, null);
+                var firstNameObj = new TextObject(prefix, null);
+                hero.SetName(fullNameObj, firstNameObj);
+                MeritDebug.Log("晋升", string.Format("设置名字: full={0}, first={1}", fullName, prefix));
+            }
+            catch (Exception ex)
+            {
+                MeritDebug.Log("晋升", string.Format("SetName异常: {0}", ex.Message));
+            }
+        }
+
+        /// <summary>设置Hero年龄：20岁 + 服役天数（用游戏实际DaysInYear计算）</summary>
+        private static void SetHeroAge(Hero hero, int serviceDays)
+        {
+            try
+            {
+                int daysInYear = CampaignTime.DaysInYear;
+                const int basePromotionAge = 20;  // 晋升基准年龄，再叠加服役天数；改设定只改此常量
+                int ageInDays = basePromotionAge * daysInYear + serviceDays;
+                CampaignTime birthDay = CampaignTime.Now - CampaignTime.Days(ageInDays);
+                var field = typeof(Hero).GetField("_birthDay",
+                    BindingFlags.NonPublic | BindingFlags.Instance);
+                if (field != null)
+                {
+                    field.SetValue(hero, birthDay);
+                    MeritDebug.Log("晋升", string.Format(
+                        "设置年龄: {0}岁+{1}天 (DaysInYear={2}, 出生日={3})",
+                        basePromotionAge, serviceDays, daysInYear, birthDay));
+                }
+                else
+                {
+                    MeritDebug.Log("晋升", "未找到_birthDay字段，跳过年龄设置");
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritDebug.Log("晋升", string.Format("设置年龄异常: {0}", ex.Message));
+            }
+        }
+
+        /// <summary>设置与玩家的关系为100</summary>
+        private static void SetRelationWithPlayer(Hero hero)
+        {
+            try
+            {
+                hero.SetPersonalRelation(Hero.MainHero, 100);
+                Hero.MainHero.SetPersonalRelation(hero, 100);
+                // 直接标记已认识，跳过原生流浪者初见/花钱雇佣对话分支（同伴直接加入家族）
+                hero.SetHasMet();
+                MeritDebug.Log("晋升", "设置与玩家关系=100, SetHasMet跳过初见");
+            }
+            catch (Exception ex)
+            {
+                MeritDebug.Log("晋升", string.Format("设置关系异常: {0}", ex.Message));
+            }
+        }
+
+        /// <summary>18个技能的StringId列表</summary>
+        private static readonly string[] AllSkillIds = new string[]
+        {
+            "OneHanded", "TwoHanded", "Polearm", "Bow", "Crossbow", "Throwing",
+            "Riding", "Athletics", "Crafting", "Scouting", "Tactics", "Roguery",
+            "Charm", "Leadership", "Trade", "Steward", "Medicine", "Engineering"
+        };
+
+        /// <summary>
+        /// 随机士兵底子目标技能：原生9个非活力/控制/耐力技能（社交3+智力6），不含海战。
+        /// </summary>
+        private static readonly string[] RandomBaseSkillIds = new string[]
+        {
+            "Charm", "Leadership", "Trade",
+            "Scouting", "Tactics", "Roguery", "Steward", "Medicine", "Engineering"
+        };
+
+        /// <summary>
+        /// 生成非三维技能的随机士兵熟练度底子（在玩家自由分配之前作为基础）。
+        /// 总池 = 四舍五入(战功 MeritScore * 升级树层级Tier * 0.1)；Tier 沿 UpgradeTargets 反向递归(最底层新兵=1,不设上限)。
+        /// 9个技能随机打乱后每3个一档分三档，档间按 50%/30%/20% 分总池形成主次偏科，档内随机；单点不超过300。
+        /// 面板调用一次并随晋升下传，保证显示与实际一致。
+        /// </summary>
+        public static Dictionary<string, int> BuildRandomBaseProficiency(CharacterObject troopChar, VeteranRecord veteran)
+        {
+            var result = new Dictionary<string, int>();
+            if (troopChar == null || veteran == null) return result;
+            try
+            {
+                int tier = GetTroopTier(troopChar);
+                int pool = (int)(veteran.MeritScore * tier * 0.1 + 0.5);
+                if (pool <= 0) return result;
+
+                var available = new List<string>();
+                var cur = new Dictionary<string, int>();
+                foreach (string id in RandomBaseSkillIds)
+                {
+                    var sk = FindSkillObject(id);
+                    if (sk == null) continue;
+                    int bv = 0;
+                    try { bv = troopChar.GetSkillValue(sk); } catch { bv = 0; }
+                    if (bv > 0) continue; // 兵种模板已有值则保留、不随机覆盖
+                    available.Add(id);
+                    cur[id] = 0;
+                }
+                if (available.Count == 0) return result;
+
+                // Fisher-Yates 随机打乱，决定哪些技能进高/中/低档（每个士兵强项随机）
+                for (int i = available.Count - 1; i > 0; i--)
+                {
+                    int j = MBRandom.RandomInt(i + 1);
+                    string tmp = available[i]; available[i] = available[j]; available[j] = tmp;
+                }
+
+                // 每3个技能一档：档1=50% 档2=30% 档3=20%；技能不足9个时按实际档位归一，保证总点不丢
+                var groups = new List<List<string>>();
+                for (int s = 0; s < available.Count; s += 3)
+                    groups.Add(available.GetRange(s, Math.Min(3, available.Count - s)));
+                double[] baseRatio = { 0.5, 0.3, 0.2 };
+                double ratioSum = 0;
+                for (int g = 0; g < groups.Count; g++) ratioSum += baseRatio[g];
+                int[] groupPoints = new int[groups.Count];
+                int used = 0;
+                for (int g = 0; g < groups.Count; g++)
+                {
+                    if (g < groups.Count - 1)
+                    {
+                        groupPoints[g] = (int)(pool * baseRatio[g] / ratioSum + 0.5);
+                        used += groupPoints[g];
+                    }
+                    else groupPoints[g] = Math.Max(0, pool - used); // 最后一档兜底余数，保证总和精确=pool
+                }
+
+                const int cap = 300;
+                for (int g = 0; g < groups.Count; g++)
+                {
+                    var cand = new List<string>(groups[g]);
+                    for (int p = 0; p < groupPoints[g]; p++)
+                    {
+                        string pick;
+                        if (cand.Count == 0)
+                        {
+                            // 本档技能全部到上限，溢出投给任意未满技能
+                            pick = null;
+                            for (int k = 0; k < available.Count; k++)
+                            {
+                                string id = available[k];
+                                if (cur[id] < cap) { pick = id; break; }
+                            }
+                            if (pick == null) break;
+                            cur[pick]++;
+                            continue;
+                        }
+                        int idx = MBRandom.RandomInt(cand.Count);
+                        pick = cand[idx];
+                        cur[pick]++;
+                        if (cur[pick] >= cap) cand.RemoveAt(idx);
+                    }
+                }
+
+                foreach (var kv in cur)
+                    if (kv.Value > 0) result[kv.Key] = kv.Value;
+
+                int total = 0; foreach (var kv in result) total += kv.Value;
+                MeritDebug.Log("晋升", string.Format(
+                    "随机底子: 战功{0}*层级Tier{1}*0.1=池{2}, 档位点数[{3}], 实分{4}, 分配到{5}个技能",
+                    veteran.MeritScore, tier, pool,
+                    string.Join("/", groupPoints), total, result.Count));
+            }
+            catch (Exception ex)
+            {
+                MeritDebug.Log("晋升", "BuildRandomBaseProficiency异常: " + ex.Message);
+            }
+            return result;
+        }
+
+        // ===== 升级树层级 Tier：沿 UpgradeTargets 反向递归，最底层新兵=1，不设上限（兼容mod加长兵种树）=====
+        private static Dictionary<string, string[]> _upgradeParentMap;
+        private static readonly Dictionary<string, int> _tierCache = new Dictionary<string, int>();
+
+        private static int GetTroopTier(CharacterObject troop)
+        {
+            if (troop == null) return 1;
+            EnsureUpgradeParentMap();
+            return ComputeTroopTier(troop.StringId, new HashSet<string>());
+        }
+
+        private static void EnsureUpgradeParentMap()
+        {
+            if (_upgradeParentMap != null) return;
+            var map = new Dictionary<string, List<string>>();
+            try
+            {
+                var all = Campaign.Current?.ObjectManager?.GetObjectTypeList<CharacterObject>();
+                if (all != null)
+                {
+                    foreach (var parent in all)
+                    {
+                        if (parent == null || parent.UpgradeTargets == null) continue;
+                        foreach (var child in parent.UpgradeTargets)
+                        {
+                            if (child == null) continue;
+                            if (!map.TryGetValue(child.StringId, out var list)) { list = new List<string>(); map[child.StringId] = list; }
+                            list.Add(parent.StringId);
+                        }
+                    }
+                }
+            }
+            catch (Exception ex) { MeritDebug.Log("晋升", "构建升级树反向表异常: " + ex.Message); }
+            _upgradeParentMap = new Dictionary<string, string[]>();
+            foreach (var kv in map) _upgradeParentMap[kv.Key] = kv.Value.ToArray();
+        }
+
+        private static int ComputeTroopTier(string id, HashSet<string> visiting)
+        {
+            if (_tierCache.TryGetValue(id, out var cached)) return cached;
+            int tier = 1;
+            if (_upgradeParentMap != null && _upgradeParentMap.TryGetValue(id, out var parents)
+                && parents.Length > 0 && visiting.Add(id))
+            {
+                int best = 0;
+                foreach (var par in parents)
+                {
+                    int pt = ComputeTroopTier(par, visiting);
+                    if (pt > best) best = pt;
+                }
+                visiting.Remove(id);
+                tier = 1 + best;
+            }
+            _tierCache[id] = tier;
+            return tier;
+        }
+
+        /// <summary>
+        /// 设置Hero技能：
+        /// 只按兵种模板填充基础熟练度（CharacterObject.GetSkillValue）
+        /// 自由熟练度（服役+击杀）不自动分配，留给玩家手动加点
+        /// </summary>
+        private static void SetHeroSkills(Hero hero, CharacterObject troopChar,
+            VeteranRecord veteran, Dictionary<string, int> allocations,
+            Dictionary<string, int> randomBase = null)
+        {
+            var settings = MeritModSettings.Instance;
+            int freeProficiency = veteran.ServiceDays * settings.ProficiencyPerServiceDay
+                                + veteran.TotalKills * settings.ProficiencyPerKill;
+            MeritDebug.Log("晋升", string.Format("自由熟练度: {0} (服役{1}×{2}+击杀{3}×{4}) - 不自动分配，留作自由点数",
+                freeProficiency, veteran.ServiceDays, settings.ProficiencyPerServiceDay,
+                veteran.TotalKills, settings.ProficiencyPerKill));
+
+            try
+            {
+                // 收集每个技能的总等级（兵种基础 + 自由分配）
+                var skillTotals = new Dictionary<string, int>();
+
+                // 1. 兵种基础熟练度
+                int totalBase = 0;
+                foreach (string skillId in AllSkillIds)
+                {
+                    var skill = FindSkillObject(skillId);
+                    if (skill == null)
+                    {
+                        MeritDebug.Log("晋升", string.Format("  技能{0}: 未找到SkillObject", skillId));
+                        continue;
+                    }
+                    int baseValue = 0;
+                    try { baseValue = troopChar.GetSkillValue(skill); }
+                    catch (Exception ex) { MeritDebug.Log("晋升", string.Format("  技能{0}: GetSkillValue异常 {1}", skillId, ex.Message)); }
+                    if (baseValue > 0)
+                    {
+                        skillTotals[skillId] = baseValue;
+                        totalBase += baseValue;
+                        MeritDebug.Log("晋升", string.Format("  基础 {0}: {1}", skillId, baseValue));
+                    }
+                }
+                MeritDebug.Log("晋升", string.Format("兵种基础熟练度(模板={0}), 总基础值={1}", troopChar.StringId, totalBase));
+
+                // 1.5 叠加非三维技能的随机士兵底子（面板已生成、只此一份，保证所见即所得）
+                int randomBaseTotal = 0;
+                if (randomBase != null)
+                {
+                    foreach (var kv in randomBase)
+                    {
+                        if (kv.Value <= 0) continue;
+                        if (!skillTotals.ContainsKey(kv.Key)) skillTotals[kv.Key] = 0;
+                        skillTotals[kv.Key] += kv.Value;
+                        randomBaseTotal += kv.Value;
+                        MeritDebug.Log("晋升", string.Format("  随机底子 {0}: +{1} (总{2})", kv.Key, kv.Value, skillTotals[kv.Key]));
+                    }
+                }
+                MeritDebug.Log("晋升", string.Format("随机底子合计: {0}", randomBaseTotal));
+
+                // 2. 叠加玩家自由熟练度分配
+                int allocated = 0;
+                if (allocations != null && allocations.Count > 0)
+                {
+                    foreach (var kv in allocations)
+                    {
+                        if (kv.Value <= 0) continue;
+                        if (!skillTotals.ContainsKey(kv.Key))
+                            skillTotals[kv.Key] = 0;
+                        skillTotals[kv.Key] += kv.Value;
+                        allocated += kv.Value;
+                        MeritDebug.Log("晋升", string.Format("  自由分配 {0}: +{1} (总{2})", kv.Key, kv.Value, skillTotals[kv.Key]));
+                    }
+                }
+
+                // 3. 用SetInitialSkillLevel设置（同时设置等级和XP，避免XP为负）
+                var dev = hero.HeroDeveloper;
+                if (dev != null)
+                {
+                    MeritDebug.Log("晋升", "使用HeroDeveloper.SetInitialSkillLevel设置技能（含XP同步）");
+                    foreach (var kv in skillTotals)
+                    {
+                        var skill = FindSkillObject(kv.Key);
+                        if (skill != null && kv.Value > 0)
+                        {
+                            try
+                            {
+                                dev.SetInitialSkillLevel(skill, kv.Value);
+                                MeritDebug.Log("晋升", string.Format("  SetInitialSkillLevel {0}: {1}", kv.Key, kv.Value));
+                            }
+                            catch (Exception ex)
+                            {
+                                MeritDebug.Log("晋升", string.Format("  SetInitialSkillLevel {0}异常: {1}, 回退SetSkillValue", kv.Key, ex.Message));
+                                hero.SetSkillValue(skill, kv.Value);
+                            }
+                        }
+                    }
+                }
+                else
+                {
+                    MeritDebug.Log("晋升", "HeroDeveloper为null，回退SetSkillValue");
+                    foreach (var kv in skillTotals)
+                    {
+                        var skill = FindSkillObject(kv.Key);
+                        if (skill != null && kv.Value > 0)
+                            hero.SetSkillValue(skill, kv.Value);
+                    }
+                }
+
+                MeritDebug.Log("晋升", string.Format("技能设置完成: 自由熟练度{0}, 已分配{1}", freeProficiency, allocated));
+            }
+            catch (Exception ex)
+            {
+                MeritDebug.Log("晋升", string.Format("SetHeroSkills异常: {0}", ex.Message));
+            }
+        }
+
+        /// <summary>
+        /// 设置自由属性点和专精点（未分配，不自动加点），统一以战功 MeritScore 衡量
+        /// 属性点 = 战功 / 每X战功给1属性点；专精点 = 战功 / 每X战功给1专精点
+        /// 战功已含斩将、参战、领军等，不再单独折算击杀/服役
+        /// </summary>
+        private static void SetUnspentPoints(Hero hero, VeteranRecord veteran)
+        {
+            try
+            {
+                var settings = MeritModSettings.Instance;
+
+                int merit = veteran.MeritScore;
+                int attrPoints = merit / settings.MeritPerAttributePoint;
+                int focusPoints = merit / settings.MeritPerFocusPoint;
+
+                if (hero.HeroDeveloper != null && (attrPoints > 0 || focusPoints > 0))
+                {
+                    int beforeAttr = hero.HeroDeveloper.UnspentAttributePoints;
+                    int beforeFocus = hero.HeroDeveloper.UnspentFocusPoints;
+                    hero.HeroDeveloper.UnspentAttributePoints += attrPoints;
+                    hero.HeroDeveloper.UnspentFocusPoints += focusPoints;
+                    int afterAttr = hero.HeroDeveloper.UnspentAttributePoints;
+                    int afterFocus = hero.HeroDeveloper.UnspentFocusPoints;
+                    MeritDebug.Log("晋升", string.Format(
+                        "自由点数: 战功{0}, 属性{1}(/{2}), 专精{3}(/{4}), 属性{5}->{6}, 专精{7}->{8}",
+                        merit, attrPoints, settings.MeritPerAttributePoint,
+                        focusPoints, settings.MeritPerFocusPoint,
+                        beforeAttr, afterAttr, beforeFocus, afterFocus));
+                }
+                else
+                {
+                    MeritDebug.Log("晋升", string.Format(
+                        "自由点数: 战功{0}, 属性{1}, 专精{2}", merit, attrPoints, focusPoints));
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritDebug.Log("晋升", string.Format("SetUnspentPoints异常: {0}", ex.Message));
+            }
+        }
+
+        /// <summary>
+        /// 应用装备码到Hero的三套装备（Battle/Civilian/Stealth）
+        /// 使用反射直接替换Equipment对象，绕过IsItemFitsToSlot验证
+        /// 装备码来自百科界面的EquipmentCode（CharacterTableauWidget绑定）
+        /// </summary>
+        private static void ApplyEquipmentCode(Hero hero, string equipmentCode)
+        {
+            try
+            {
+                if (hero == null)
+                {
+                    MeritDebug.Log("晋升", "ApplyEquipmentCode: Hero为null");
+                    return;
+                }
+
+                // 从equipmentCode创建Equipment（使用原生静态方法CreateFromEquipmentCode）
+                Equipment newEquipment = null;
+                try
+                {
+                    newEquipment = Equipment.CreateFromEquipmentCode(equipmentCode);
+                    MeritDebug.Log("晋升", "装备解析: CreateFromEquipmentCode成功");
+                }
+                catch (Exception ex)
+                {
+                    MeritDebug.Log("晋升", string.Format("装备解析: CreateFromEquipmentCode异常: {0}", ex.Message));
+                }
+
+                // 后备：反射调用（防止方法签名变化）
+                if (newEquipment == null)
+                {
+                    try
+                    {
+                        var fromCodeMethod = typeof(Equipment).GetMethod("CreateFromEquipmentCode",
+                            BindingFlags.Public | BindingFlags.Static);
+                        if (fromCodeMethod != null)
+                        {
+                            newEquipment = fromCodeMethod.Invoke(null, new object[] { equipmentCode }) as Equipment;
+                            MeritDebug.Log("晋升", "装备解析: 反射调用CreateFromEquipmentCode成功");
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        MeritDebug.Log("晋升", string.Format("装备解析: 反射调用异常: {0}", ex.Message));
+                    }
+                }
+
+                if (newEquipment == null)
+                {
+                    MeritDebug.Log("晋升", "ApplyEquipmentCode: 无法从code创建Equipment");
+                    return;
+                }
+
+                // 输出源装备的槽位内容（验证用）
+                MeritDebug.Log("晋升", string.Format("源装备code: {0}",
+                    equipmentCode.Substring(0, System.Math.Min(60, equipmentCode.Length))));
+                LogEquipmentSlots("源装备", newEquipment);
+
+                // 方案A：反射直接替换Hero的三套Equipment对象（推荐，绕过槽位验证）
+                bool directReplaceOk = ReplaceHeroEquipmentDirectly(hero, newEquipment);
+
+                if (directReplaceOk)
+                {
+                    MeritDebug.Log("晋升", "装备已通过反射替换BattleEquipment");
+                    // 验证替换结果
+                    LogEquipmentSlots("替换后-Battle", hero.BattleEquipment);
+                }
+                else
+                {
+                    // 方案B：后备——槽位复制到BattleEquipment
+                    MeritDebug.Log("晋升", "反射替换失败，回退到槽位复制");
+                    try
+                    {
+                        var currentEq = hero.BattleEquipment;
+                        if (currentEq != null)
+                        {
+                            int successCount = 0;
+                            for (int i = 0; i < 12; i++)
+                            {
+                                try
+                                {
+                                    var item = newEquipment[i];
+                                    if (item.Item != null)
+                                    {
+                                        currentEq[i] = item;
+                                        successCount++;
+                                    }
+                                }
+                                catch { }
+                            }
+                            MeritDebug.Log("晋升", string.Format("槽位复制完成: 成功{0}/12槽", successCount));
+                            LogEquipmentSlots("槽位复制后-Battle", hero.BattleEquipment);
+                        }
+                        else
+                        {
+                            MeritDebug.Log("晋升", "槽位复制失败: BattleEquipment为null");
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        MeritDebug.Log("晋升", string.Format("槽位复制异常: {0}", ex.Message));
+                    }
+                }
+
+                // ★ 关键修复：同步CharacterObject的FirstBattleEquipment/FirstCivilianEquipment/FirstStealthEquipment
+                // 装备界面的_partyInitialEquipment记录的是FirstXxxEquipment，Reset时也恢复FirstXxxEquipment
+                // 我们只替换了Hero.BattleEquipment，但FirstBattleEquipment还是兵种模板的旧装备
+                // 导致刚建立的侍从Reset时恢复旧装备（或空装备），装备消失
+                // 经历游戏时间后原生逻辑自动同步两者，所以正常
+                try
+                {
+                    var charObj = hero.CharacterObject;
+                    if (charObj != null)
+                    {
+                        int synced = 0;
+                        // 同步战斗装备
+                        if (hero.BattleEquipment != null && charObj.FirstBattleEquipment != null)
+                        {
+                            charObj.FirstBattleEquipment.FillFrom(hero.BattleEquipment);
+                            synced++;
+                        }
+                        // 同步民用装备
+                        if (hero.CivilianEquipment != null && charObj.FirstCivilianEquipment != null)
+                        {
+                            charObj.FirstCivilianEquipment.FillFrom(hero.CivilianEquipment);
+                            synced++;
+                        }
+                        // 同步潜行装备
+                        if (hero.StealthEquipment != null && charObj.FirstStealthEquipment != null)
+                        {
+                            charObj.FirstStealthEquipment.FillFrom(hero.StealthEquipment);
+                            synced++;
+                        }
+                        MeritDebug.Log("晋升", string.Format("已同步CharacterObject的FirstEquipment: {0}/3套", synced));
+                    }
+                }
+                catch (Exception ex)
+                {
+                    MeritDebug.Log("晋升", string.Format("同步FirstEquipment异常: {0}", ex.Message));
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritDebug.Log("晋升", string.Format("ApplyEquipmentCode异常: {0}", ex.Message));
+            }
+        }
+
+        /// <summary>
+        /// 通过反射直接替换Hero的三套Equipment对象
+        /// 使用set__battleEquipment / set__civilianEquipment / set__stealthEquipment（internal setter）
+        /// </summary>
+        private static bool ReplaceHeroEquipmentDirectly(Hero hero, Equipment sourceEq)
+        {
+            try
+            {
+                var heroType = typeof(Hero);
+                var flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+
+                // 查找装备的setter（自动属性的internal setter）
+                var battleSetter = heroType.GetMethod("set__battleEquipment", flags);
+                var civilianSetter = heroType.GetMethod("set__civilianEquipment", flags);
+
+                if (battleSetter == null)
+                {
+                    MeritDebug.Log("晋升", "反射替换: 未找到BattleEquipment setter");
+                    return false;
+                }
+
+                // 1. 设置战斗装备（玩家选择的）
+                Equipment battleClone = CloneEquipment(sourceEq);
+                CopyEquipmentSlots(sourceEq, battleClone);
+                SetEquipmentType(battleClone, Equipment.EquipmentType.Battle);
+                battleSetter.Invoke(hero, new object[] { battleClone });
+                MeritDebug.Log("晋升", "反射替换: BattleEquipment已设置");
+
+                // 2. 使用装备面板已识别的民用装备（面板加载时已保存，避免重复反射读取）
+                //    如果兵种没有真民用装备（假民用被过滤），从玩家主英雄获取一套
+                if (civilianSetter != null)
+                {
+                    try
+                    {
+                        Equipment civilianEq = EquipmentSelectPanelVM.LastCivilianEquipment;
+                        string source = "装备面板缓存";
+
+                        if (civilianEq == null && Hero.MainHero != null)
+                        {
+                            civilianEq = Hero.MainHero.CivilianEquipment;
+                            source = "玩家主英雄";
+                        }
+
+                        if (civilianEq != null)
+                        {
+                            var civilianClone = CloneEquipment(civilianEq);
+                            SetEquipmentType(civilianClone, Equipment.EquipmentType.Civilian);
+                            civilianSetter.Invoke(hero, new object[] { civilianClone });
+                            MeritDebug.Log("晋升", string.Format("反射替换: CivilianEquipment已设置（{0}）", source));
+                            LogEquipmentSlots("民用装备", civilianClone);
+                        }
+                        else
+                        {
+                            MeritDebug.Log("晋升", "反射替换: 无可用民用装备，CivilianEquipment保持默认");
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        MeritDebug.Log("晋升", string.Format("反射替换: 设置CivilianEquipment异常: {0}", ex.Message));
+                    }
+                }
+
+                return true;
+            }
+            catch (Exception ex)
+            {
+                MeritDebug.Log("晋升", string.Format("反射替换异常: {0}", ex.Message));
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 克隆Equipment对象（优先用Clone方法，后备用FillFrom）
+        /// </summary>
+        private static Equipment CloneEquipment(Equipment source)
+        {
+            try
+            {
+                var cloneMethod = typeof(Equipment).GetMethod("Clone",
+                    BindingFlags.Public | BindingFlags.Instance);
+                if (cloneMethod != null)
+                    return cloneMethod.Invoke(source, null) as Equipment;
+            }
+            catch { }
+
+            // 后备：创建新Equipment并FillFrom
+            try
+            {
+                var clone = new Equipment();
+                var fillMethod = typeof(Equipment).GetMethod("FillFrom",
+                    BindingFlags.Public | BindingFlags.Instance);
+                if (fillMethod != null)
+                    fillMethod.Invoke(clone, new object[] { source });
+                return clone;
+            }
+            catch { }
+
+            return source; // 最后手段：直接返回源（共享引用，不推荐）
+        }
+
+        /// <summary>
+        /// 用反射设置Equipment的_equipmentType字段
+        /// 根治原版ResetEquipment因类型不匹配（Invalid）而跳过恢复的bug
+        /// </summary>
+        private static void SetEquipmentType(Equipment eq, Equipment.EquipmentType type)
+        {
+            try
+            {
+                var eqTypeField = typeof(Equipment).GetField("_equipmentType",
+                    BindingFlags.NonPublic | BindingFlags.Instance);
+                if (eqTypeField != null)
+                {
+                    eqTypeField.SetValue(eq, type);
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritDebug.Log("晋升", string.Format("SetEquipmentType异常: {0}", ex.Message));
+            }
+        }
+
+        /// <summary>
+        /// 从源装备逐个槽位复制item和itemModifier到目标装备（保险，防止Clone丢失品质前缀）
+        /// 直接操作EquipmentElement，绕过IsItemFitsToSlot验证
+        /// </summary>
+        private static void CopyEquipmentSlots(Equipment source, Equipment target)
+        {
+            if (source == null || target == null) return;
+
+            try
+            {
+                int copied = 0;
+                for (int i = 0; i < 12; i++)
+                {
+                    try
+                    {
+                        var sourceElem = source[i];
+                        if (sourceElem.Item == null)
+                            continue;
+
+                        // 直接设置槽位的EquipmentElement（包含item和itemModifier）
+                        target[i] = sourceElem;
+                        copied++;
+                    }
+                    catch
+                    {
+                        // 单个槽位失败不影响其他槽位
+                    }
+                }
+                MeritDebug.Log("晋升", string.Format("槽位保险复制: 成功{0}/12", copied));
+            }
+            catch (Exception ex)
+            {
+                MeritDebug.Log("晋升", string.Format("槽位保险复制异常: {0}", ex.Message));
+            }
+        }
+
+        /// <summary>
+        /// 输出装备每个槽位的物品名（调试验证用）
+        /// </summary>
+        private static void LogEquipmentSlots(string label, Equipment eq)
+        {
+            try
+            {
+                if (eq == null)
+                {
+                    MeritDebug.Log("晋升", string.Format("[装备验证] {0}: null", label));
+                    return;
+                }
+
+                string[] slotNames = { "头", "身", "腿", "臂", "肩", "武器0", "武器1", "武器2", "武器3", "坐骑", "马铠", "旗帜" };
+                var parts = new System.Collections.Generic.List<string>();
+                for (int i = 0; i < 12; i++)
+                {
+                    try
+                    {
+                        var elem = eq[i];
+                        string itemName = elem.Item?.Name?.ToString() ?? "空";
+                        string slotName = i < slotNames.Length ? slotNames[i] : ("槽" + i);
+                        parts.Add(string.Format("{0}={1}", slotName, itemName));
+                    }
+                    catch
+                    {
+                        parts.Add("槽" + i + "=异常");
+                    }
+                }
+                MeritDebug.Log("晋升", string.Format("[装备验证] {0}: {1}", label, string.Join(", ", parts)));
+            }
+            catch (Exception ex)
+            {
+                MeritDebug.Log("晋升", string.Format("[装备验证] {0} 输出异常: {1}", label, ex.Message));
+            }
+        }
+
+        /// <summary>获取兵种主技能ID（简单映射）</summary>
+        private static string GetPrimarySkillForTroop(CharacterObject troop)
+        {
+            string id = troop.StringId ?? "";
+            if (id.Contains("archer") || id.Contains("marksman") || id.Contains("ranged"))
+                return "Bow";
+            if (id.Contains("cavalry") || id.Contains("horse") || id.Contains("lancer") || id.Contains("noble"))
+                return "Riding";
+            if (id.Contains("infantry") || id.Contains("footman") || id.Contains("recruit"))
+                return "Athletics";
+            return "OneHanded";
+        }
+
+        /// <summary>设置百科介绍</summary>
+        private static void SetEncyclopediaText(Hero hero, VeteranRecord veteran,
+            string prefix, string suffix, CharacterObject troopChar, int promotionDay)
+        {
+            try
+            {
+                string cultureName = troopChar.Culture?.Name?.ToString() ?? "未知";
+                string origin = veteran.OriginText ?? "未知来源";
+                int battleCount = veteran.History?.Count(h => h.EntryType == 0) ?? 0;
+                int namingCount = veteran.History?.Count(h => h.EntryType == 2) ?? 0;
+                string playerName = Hero.MainHero?.Name?.ToString() ?? "主公";
+                string promotionDate = FormatGameDate(promotionDay);
+                string enlistDate = FormatGameDate(veteran.EnlistDay);
+                // 家乡优先用数据字段（OriginSettlementId），来源文本只作兜底——不再直接把来源文本当地名
+                string settlementName = ResolveSettlementNameById(veteran.OriginSettlementId);
+                if (string.IsNullOrEmpty(settlementName))
+                {
+                    settlementName = ExtractSettlementFromOrigin(origin);
+                }
+                string enlistPlace = string.IsNullOrEmpty(settlementName) ? "途中" : settlementName;
+                string hometownText = !string.IsNullOrEmpty(settlementName)
+                    ? string.Format("家乡{0}", settlementName)
+                    : "无父无母，流浪成长";
+
+                SquireBackgroundGenerator.BackgroundResult bg =
+                    SquireBackgroundGenerator.Generate(SquireBackgroundGenerator.CultureIdOf(troopChar));
+                string bgText = SquireBackgroundGenerator.BuildBackgroundParagraph(bg);
+
+                string recordText = string.Format(
+                    "{0}（{1}），{2}人氏，{3}。\n" +
+                    "早年于{4}在{5}被{6}招募入队，\n" +
+                    "服役{7}天，历经大小{8}场战役，\n" +
+                    "阵前杀敌{9}人，{10}{11}" +
+                    "于{12}被{13}拔擢为侍从，自此忠心耿耿，随主征战。",
+                    prefix, suffix, cultureName, hometownText,
+                    enlistDate, enlistPlace, playerName,
+                    veteran.ServiceDays, battleCount,
+                    veteran.TotalKills,
+                    veteran.TotalLordKills > 0 ? string.Format("阵斩敌将{0}员，", veteran.TotalLordKills) : "",
+                    namingCount > 0 ? string.Format("曾{0}次受主公赐名，最终获名\"{1}\"。\n", namingCount, prefix) : "",
+                    promotionDate, playerName);
+
+                // 背景段生成失败时（保底 L3）只写军事记录，且不留多余空行
+                string bio = string.IsNullOrEmpty(bgText) ? recordText : bgText + "\n" + recordText;
+
+                hero.EncyclopediaText = new TextObject(bio, null);
+                SquireBackgroundGenerator.ApplyTraits(hero, bg);
+                MeritDebug.Log("晋升", "百科介绍已设置（含背景故事）");
+            }
+            catch (Exception ex)
+            {
+                MeritDebug.Log("晋升", string.Format("设置百科异常: {0}", ex.Message));
+            }
+        }
+
+        /// <summary>游戏天数转日期文本</summary>
+        private static string FormatGameDate(int day)
+        {
+            try
+            {
+                var campaignTime = CampaignTime.Days(day);
+                return campaignTime.ToString();
+            }
+            catch
+            {
+                return string.Format("第{0}天", day);
+            }
+        }
+
+        /// <summary>
+        /// 按定居点 StringId 取显示名（优先走数据字段，避免解析来源文本）。
+        /// 取不到返回 null。
+        /// </summary>
+        private static string ResolveSettlementNameById(string settlementId)
+        {
+            if (string.IsNullOrEmpty(settlementId)) return null;
+            try
+            {
+                Settlement s = Game.Current?.ObjectManager?.GetObject<Settlement>(settlementId);
+                if (s == null)
+                {
+                    s = Settlement.FindAll(x => x != null && x.StringId == settlementId).FirstOrDefault();
+                }
+                if (s == null) return null;
+                return s.Name?.ToString();
+            }
+            catch (Exception ex)
+            {
+                MeritDebug.Log("晋升", string.Format("解析定居点名异常: {0}", ex.Message));
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// 从来源文本兜底提取定居点名；解析不出返回 null（**不再编造"未知之地"**）。
+        /// 兼容四种现行格式：
+        ///   「在{定居点}招募」/「在{定居点}酒馆招募」/「于{日期}在{定居点}招募」/「由{人}在{定居点}招募」
+        /// 「由{人}沿途招募」「俘虏」等无定居点来源返回 null / 特殊值。
+        /// </summary>
+        private static string ExtractSettlementFromOrigin(string origin)
+        {
+            if (string.IsNullOrEmpty(origin)) return null;
+            try
+            {
+                if (origin.Contains("俘虏")) return "俘虏营";
+
+                // 取最后一个"在"之后的内容，再截到"招募"之前
+                int start = origin.LastIndexOf("在", StringComparison.Ordinal);
+                if (start < 0) return null;
+
+                string tail = origin.Substring(start + 1);
+                int end = tail.IndexOf("招募", StringComparison.Ordinal);
+                if (end < 0) return null;      // 形如「由某人沿途招募」，本就没有定居点
+                tail = tail.Substring(0, end).Trim();
+
+                // 「波罗斯酒馆」→「波罗斯」
+                if (tail.EndsWith("酒馆", StringComparison.Ordinal))
+                {
+                    tail = tail.Substring(0, tail.Length - 2).Trim();
+                }
+
+                return string.IsNullOrEmpty(tail) ? null : tail;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// 确定侍从出生地（BornSettlement）：
+        /// 1) 优先用士兵被招募时所在的定居点（OriginSettlementId，建档时记录）；
+        /// 2) 缺失/解析失败时，在兵种文化的所有定居点中随机取一个；
+        /// 3) 都没有（如自定义文化无定居点）返回null，交原生模型处理。
+        /// </summary>
+        private static Settlement ResolveBornSettlement(VeteranRecord veteran, CultureObject culture)
+        {
+            // 1. 招募定居点
+            try
+            {
+                if (!string.IsNullOrEmpty(veteran.OriginSettlementId))
+                {
+                    Settlement recruited = null;
+                    try { recruited = Game.Current?.ObjectManager?.GetObject<Settlement>(veteran.OriginSettlementId); }
+                    catch { }
+                    if (recruited == null)
+                    {
+                        recruited = Settlement.FindAll(s => s != null && s.StringId == veteran.OriginSettlementId).FirstOrDefault();
+                    }
+                    if (recruited != null)
+                    {
+                        MeritDebug.Log("晋升", string.Format("出生地取招募定居点: {0}", recruited.StringId));
+                        return recruited;
+                    }
+                }
+            }
+            catch (Exception ex) { MeritDebug.Log("晋升", string.Format("解析招募定居点异常: {0}", ex.Message)); }
+
+            // 2. 本文化所有定居点随机（不硬编码文化/数量，动态适配DLC与其他mod文化）
+            try
+            {
+                if (culture != null)
+                {
+                    var candidates = Settlement.FindAll(s => s != null && s.Culture == culture).ToList();
+                    if (candidates.Count > 0)
+                    {
+                        Settlement pick = candidates[_rng.Next(candidates.Count)];
+                        MeritDebug.Log("晋升", string.Format("无招募地，本文化({0})随机出生地: {1}（候选{2}个）",
+                            culture.StringId, pick.StringId, candidates.Count));
+                        return pick;
+                    }
+                    MeritDebug.Log("晋升", string.Format("文化{0}无任何定居点，BornSettlement=null", culture.StringId));
+                }
+            }
+            catch (Exception ex) { MeritDebug.Log("晋升", string.Format("本文化随机出生地异常: {0}", ex.Message)); }
+
+            return null;
+        }
+
+        /// <summary>从玩家部队移除1个该兵种</summary>
+        private static void RemoveOneTroopFromParty(string troopId)
+        {
+            try
+            {
+                var roster = MobileParty.MainParty?.MemberRoster;
+                if (roster == null) return;
+
+                var troopChar = FindCharacterObject(troopId);
+                if (troopChar == null) return;
+
+                roster.AddToCounts(troopChar, -1, false);
+                MeritDebug.Log("晋升", string.Format("从部队移除1人: {0}", troopId));
+            }
+            catch (Exception ex)
+            {
+                MeritDebug.Log("晋升", string.Format("移除士兵异常: {0}", ex.Message));
+            }
+        }
+        /// <summary>晋升后待开启感谢对话的侍从（部队界面关闭后由Tick检测开启）</summary>
+        private static Hero _pendingThanksHero;
+
+        public static void SetPendingThanksHero(Hero hero) { _pendingThanksHero = hero; }
+
+        public static Hero ConsumePendingThanksHero()
+        {
+            Hero h = _pendingThanksHero;
+            _pendingThanksHero = null;
+            return h;
+        }
+    }
+
+}
