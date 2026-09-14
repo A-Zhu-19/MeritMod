@@ -415,6 +415,8 @@ namespace MeritMod.Core
                 MeritDataManager.ReconcileOnLoad();
                 // 兜底：补激活旧版本遗留的NotSpawned侍从
                 SquireManager.EnsureSquiresActive();
+                // 兜底：驻留头人的支持者必须是玩家家族（原生每日 tick 会因关系/误点解除而清空）
+                MeritHallStationService.EnsureStationedSupporters();
             }
             catch (Exception ex)
             {

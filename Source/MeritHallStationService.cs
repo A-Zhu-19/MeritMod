@@ -117,6 +117,43 @@ namespace MeritMod.Core
         // ───────────────────────── 驻留 / 召回 ─────────────────────────
 
         /// <summary>
+        /// 自愈：确保驻留头人的支持者始终是玩家家族。
+        /// 原生每日 tick（`NotablesCampaignBehavior.UpdateNotableSupport`）按「与原支持家族领袖的关系」
+        /// 随机清空支持者（概率 `(50-r)/500`），清空后同一天还会遍历其他家族尝试投靠。
+        /// 我们晋升时已把侍从与玩家关系设为 100 ⇒ 原生公式恒为假，正常永不触发；
+        /// 本方法只兜「玩家误点解除约定对话」等意外路径。返回被修正的人数。
+        /// </summary>
+        public static int EnsureStationedSupporters()
+        {
+            int fixedCount = 0;
+            try
+            {
+                foreach (SquireInfo info in SquireManager.Squires)
+                {
+                    if (info == null || !IsStationed(info)) continue;
+                    Hero hero = MeritDataManager.FindBoundHero(info.HeroStringId);
+                    if (hero == null || !hero.IsAlive) continue;
+                    try
+                    {
+                        if (hero.SupporterOf != Clan.PlayerClan)
+                        {
+                            hero.SupporterOf = Clan.PlayerClan;
+                            fixedCount++;
+                            MeritDebug.Log("荣军院", string.Format(
+                                "支持者自愈：{0} 的支持者被重置为玩家家族", hero.StringId));
+                        }
+                    }
+                    catch { /* 单个失败不影响其余 */ }
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("EnsureStationedSupporters异常", ex);
+            }
+            return fixedCount;
+        }
+
+        /// <summary>
         /// 驻留：把侍从变成荣军院的私人头人。
         /// ⚠️ 步骤顺序不能改（先把人从玩家队伍移出，再进定居点，最后改身份）。
         /// </summary>
@@ -154,6 +191,20 @@ namespace MeritMod.Core
                     MeritModSubModule.LogError("MeritHallStationService 加固Power异常", ex);
                 }
 
+                // ④-2 支持者固定为玩家家族：头人属权贵（`IsNotable` 含 Headman），若留 null，
+                //      反会被原生每日 tick 遍历 NonBanditFactions 分配给别的家族。
+                //      设成玩家家族后，原生流失公式 `(50-r)/500` 在关系 100 时恒为假 ⇒ 永远不变。
+                try
+                {
+                    hero.SupporterOf = Clan.PlayerClan;
+                    MeritDebug.Log("荣军院", string.Format("设置支持者=玩家家族（与玩家关系={0}）",
+                        (int)hero.GetRelation(Clan.PlayerClan.Leader)));
+                }
+                catch (Exception ex)
+                {
+                    MeritModSubModule.LogError("MeritHallStationService 设置支持者异常", ex);
+                }
+
                 // ⑤ 落库状态
                 info.StationedHallId = hall.StringId;
                 info.PartyModeRaw = (int)SquirePartyMode.Stationed;
@@ -187,6 +238,10 @@ namespace MeritMod.Core
             {
                 // ① 先恢复职业（否则读档时的 clan 缓存重建路径会按 Headman 走）
                 hero.SetNewOccupation(Occupation.Lord);
+
+                // ①-2 解除支持者关系：不再是权贵，就不该留在玩家家族的支持者缓存里
+                //      （否则 Clan.PlayerClan.SupporterNotables 会残留幽灵条目）
+                try { hero.SupporterOf = null; } catch { }
 
                 // ② 离开荣军院
                 if (hero.StayingInSettlement != null)
