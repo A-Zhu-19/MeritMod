@@ -135,6 +135,12 @@ namespace MeritMod.Core
         /// <summary>刚晋升待感谢（对话后清除）</summary>
         public bool JustPromoted { get; set; }
 
+        /// <summary>
+        /// 刚刚从英灵殿被召唤回来：下一次与该英灵对话时优先播"归来"台词，播完即清。
+        /// 与 `JustPromoted` 完全同一套机制（见 `SquireDialogCampaignBehavior`）。
+        /// </summary>
+        public bool JustSummoned { get; set; }
+
         /// <summary>Raid完成后需要向玩家主动汇报（回到玩家身边时触发对话）</summary>
         public bool NeedRaidReport { get; set; }
 

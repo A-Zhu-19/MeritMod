@@ -37,6 +37,13 @@ namespace MeritMod.Core
                 IsJustPromoted, ClearJustPromoted);
             Traverse.Create(thanks).Property("Priority").SetValue(220);
 
+            // 0-b 英灵归来：刚从英灵殿被召唤回来的英灵，开口先报一声（优先级略低于晋升感谢）
+            var summonedGreet = starter.AddDialogLine(
+                "squire_summoned_greeting", "start", "squire_root",
+                "{=!}回{PLAYER_TITLE}，我从英灵殿回来了。甲胄未冷，听候差遣。",
+                IsJustSummoned, ClearJustSummoned);
+            Traverse.Create(summonedGreet).Property("Priority").SetValue(218);
+
             // ① 入口：任务完成主动汇报（最高优先级，先播汇报再进主菜单）
             var report = starter.AddDialogLine(
                 "squire_raid_report_line", "start", "squire_root",
@@ -328,6 +335,21 @@ namespace MeritMod.Core
                 info.NeedAssassinateReport = false;
                 info.TargetHeroId = null;
             }
+        }
+
+        /// <summary>刚从英灵殿召唤回来 → 优先播"归来"台词（与晋升的 JustPromoted 同一套机制）</summary>
+        private bool IsJustSummoned()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            SquireInfo info = (h != null) ? SquireManager.GetSquireByHero(h) : null;
+            return info != null && info.JustSummoned;
+        }
+
+        private void ClearJustSummoned()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            SquireInfo info = (h != null) ? SquireManager.GetSquireByHero(h) : null;
+            if (info != null) { info.JustSummoned = false; }
         }
 
         private bool IsJustPromoted()

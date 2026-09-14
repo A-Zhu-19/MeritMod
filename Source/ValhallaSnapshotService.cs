@@ -231,7 +231,12 @@ namespace MeritMod.Core
                 {
                     SquireInfo summoned = SquireManager.Squires.Find(
                         s => s != null && s.HeroStringId == hero.StringId);
-                    if (summoned != null) summoned.ValhallaSnapshotId = snap.SnapshotId;
+                    if (summoned != null)
+                    {
+                        summoned.ValhallaSnapshotId = snap.SnapshotId;
+                        // 下一次对话优先播"归来"台词（与晋升的 JustPromoted 同一套机制）
+                        summoned.JustSummoned = true;
+                    }
                 }
                 catch (Exception ex) { MeritDebug.Log("英灵", "登记召唤记录异常: " + ex.Message); }
 
