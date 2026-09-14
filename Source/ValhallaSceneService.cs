@@ -55,6 +55,12 @@ namespace MeritMod.Core
         /// <summary>兜底场景（帝国主楼，场景目录确认存在）</summary>
         private const string FallbackScene = "empire_castle_keep_a_l1_interior";
 
+        /// <summary>英灵陈列上限：每次进殿随机挑这么多位站进场景</summary>
+        private const int GhostDisplayLimit = 10;
+
+        /// <summary>英灵站位：通用等待位（扫描确认 7/7 文化都有，且数量充足：帝国 22 / 瓦兰 26 / 斯特 11）</summary>
+        private const string GhostSpawnTag = "npc_wait";
+
         /// <summary>殿守首选站位：守卫位</summary>
         private const string KeeperSpawnTag = "sp_guard_unarmed";
         /// <summary>殿守兜底站位：通用等待位（7/7 文化都有，诺德靠它）</summary>
@@ -153,6 +159,7 @@ namespace MeritMod.Core
                     hall.LocationComplex);
 
                 AddKeeper(loc, hall);
+                AddValhallaGhosts(loc, hall);
                 return loc;
             }
             catch (Exception ex)
@@ -160,6 +167,95 @@ namespace MeritMod.Core
                 MeritModSubModule.LogError("ValhallaSceneService.BuildValhallaLocation异常", ex);
                 return null;
             }
+        }
+
+        // ───────────────────────── 英灵陈列 ─────────────────────────
+
+        /// <summary>
+        /// 英灵陈列：从名录里**随机**挑至多 `GhostDisplayLimit` 位站进场景（每次进殿都不一样）。
+        /// 骨架只负责种族/动作集，**脸和装备全部来自快照**，所以站着的就是英灵本人的样子。
+        /// ⚠️ 快照的 `TroopId` 常常是**英雄 StringId**（侍从档案本来就这么记），而英雄本体绝不能摆进场景
+        ///   ——`Location.AddCharacter` 对英雄会调 `_ownerComplex.RemoveCharacterIfExists`
+        ///   （Location.cs:249-252），会动手那个英雄。此时退回**它自己文化**的非英雄兵种当骨架，
+        ///   种族仍与英灵一致，观感无损。
+        /// </summary>
+        private static int AddValhallaGhosts(Location loc, Settlement hall)
+        {
+            int placed = 0;
+            try
+            {
+                List<ValhallaHero> all = ValhallaManager.Heroes;
+                if (all == null || all.Count == 0)
+                {
+                    MeritDebug.Log("英灵殿", "陈列为空：名录里还没有英灵");
+                    return 0;
+                }
+
+                // Fisher-Yates 洗牌：每次进殿随机挑，不会总是同几位
+                var pool = new List<ValhallaHero>(all);
+                for (int i = pool.Count - 1; i > 0; i--)
+                {
+                    int j = TaleWorlds.Core.MBRandom.RandomInt(0, i + 1);
+                    ValhallaHero tmp = pool[i]; pool[i] = pool[j]; pool[j] = tmp;
+                }
+                int take = pool.Count < GhostDisplayLimit ? pool.Count : GhostDisplayLimit;
+
+                var om = Game.Current != null ? Game.Current.ObjectManager : null;
+                if (om == null) return 0;
+                CultureObject hallCulture = hall != null ? hall.Culture : null;
+
+                for (int k = 0; k < take; k++)
+                {
+                    ValhallaHero snap = pool[k];
+                    if (snap == null || string.IsNullOrEmpty(snap.TroopId)) continue;
+                    try
+                    {
+                        // 骨架解析：兵种 id → 直接用；英雄 id → 退回其本文化非英雄兵种；再不行 → 据点文化
+                        CharacterObject co = om.GetObject<CharacterObject>(snap.TroopId);
+                        if (co != null && co.IsHero)
+                        {
+                            CultureObject own = co.Culture;
+                            co = own != null ? (own.BasicTroop ?? own.Guard) : null;
+                        }
+                        if (co == null && hallCulture != null) co = hallCulture.BasicTroop ?? hallCulture.Guard;
+                        if (co == null) continue;
+
+                        Monster monster = FaceGen.GetMonsterWithSuffix(co.Race, "_settlement");
+                        AgentData agentData = new AgentData(new SimpleAgentOrigin(co))
+                            .Monster(monster)
+                            .Age((int)snap.Age)
+                            .BodyProperties(ValhallaSnapshotService.BuildBodyProperties(snap))
+                            .Equipment(ValhallaSnapshotService.BuildEquipment(snap.BattleEquipment));
+
+                        string actionSet = ActionSetCode.GenerateActionSetNameWithSuffix(
+                            agentData.AgentMonster, agentData.AgentIsFemale, "_guard");
+
+                        var lc = new LocationCharacter(
+                            agentData,
+                            SandBoxManager.Instance.AgentBehaviorManager.AddWandererBehaviors,
+                            GhostSpawnTag,
+                            true,
+                            LocationCharacter.CharacterRelations.Neutral,
+                            actionSet,
+                            false);   // 穿战装 —— 英灵当然披甲
+
+                        loc.AddCharacter(lc);
+                        placed++;
+                    }
+                    catch (Exception ex)
+                    {
+                        MeritDebug.Log("英灵殿", string.Format("陈列 {0} 失败: {1}", snap.DisplayName, ex.Message));
+                    }
+                }
+
+                MeritDebug.Log("英灵殿", string.Format("英灵陈列：名录共 {0} 位，本次随机陈列 {1} 位（站位={2}）",
+                    all.Count, placed, GhostSpawnTag));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("ValhallaSceneService.AddValhallaGhosts异常", ex);
+            }
+            return placed;
         }
 
         // ───────────────────────── 殿守 NPC ─────────────────────────

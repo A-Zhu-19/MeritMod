@@ -372,6 +372,38 @@ namespace MeritMod.Core
         // ───────────────────────── 逐字段比对（阶段 1 的验收手段） ─────────────────────────
 
         /// <summary>比对原英雄与还原英雄，返回人可读的差异报告（无差异时返回"全部一致"）</summary>
+        /// <summary>
+        /// 【英灵殿陈列用】由快照重建体型：8 个 ulong 静态键 + 年龄/体重/壮实度。
+        /// 复用与 `ApplySnapshot` 完全相同的取值方式，保证"场景里站的那个"和"召唤出来的那个"长得一样。
+        /// </summary>
+        public static BodyProperties BuildBodyProperties(ValhallaHero snap)
+        {
+            try
+            {
+                if (snap == null) return BodyProperties.Default;
+                ulong[] keys = ParseStaticKeys(snap.StaticBodyKeys);
+                if (keys == null || keys.Length != 8) return BodyProperties.Default;
+                var sp = new StaticBodyProperties(
+                    keys[0], keys[1], keys[2], keys[3], keys[4], keys[5], keys[6], keys[7]);
+                return new BodyProperties(
+                    new DynamicBodyProperties(snap.Age, snap.Weight, snap.Build), sp);
+            }
+            catch (Exception ex)
+            {
+                MeritDebug.Log("英灵", "重建体型异常: " + ex.Message);
+                return BodyProperties.Default;
+            }
+        }
+
+        /// <summary>【英灵殿陈列用】由快照重建一套装备（复用已验证的逐槽还原，含外观覆盖项）</summary>
+        public static Equipment BuildEquipment(List<EquipSlotSnapshot> snap)
+        {
+            var eq = new Equipment();
+            try { RestoreEquipment(eq, snap); }
+            catch (Exception ex) { MeritDebug.Log("英灵", "重建装备异常: " + ex.Message); }
+            return eq;
+        }
+
         public static string Compare(Hero a, Hero b)
         {
             if (a == null || b == null) return "比对失败：英雄为空";
