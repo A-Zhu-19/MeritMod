@@ -1737,6 +1737,8 @@ namespace MeritMod.Core
                     {
                         vet.MarkDead(currentDay);
                         vet.AddHistory(VeteranHistoryEntry.CreateSquireDeath(currentDay));
+                        // 【一次一召唤】英灵在外战死 = 魂归英灵殿 → 解锁该英灵，可再次召唤
+                        try { ValhallaReturnService.UnlockBySummonedHero(vet.BoundHeroStringId); } catch { }
                         MeritDebug.Log("侍从档案", string.Format(
                             "{0} 绑定Hero已死亡，档案标记阵亡于第{1}天", vet.BoundHeroStringId, currentDay));
                         continue;

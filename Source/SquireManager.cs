@@ -69,6 +69,12 @@ namespace MeritMod.Core
         /// <summary>晋升时的总击杀数</summary>
         public int KillsAtPromotion { get; set; }
 
+        /// <summary>
+        /// 【英灵】来源英灵快照的 SnapshotId（空 = 普通晋升的侍从，非空 = 英灵侍从）。
+        /// 「回到英灵殿吧」这条对话据此判断是否对英灵显示。
+        /// </summary>
+        public string ValhallaSnapshotId { get; set; }
+
         /// <summary>晋升时的服役天数</summary>
         public int ServiceDaysAtPromotion { get; set; }
 
@@ -350,6 +356,10 @@ namespace MeritMod.Core
             //    ⇒ 归队的 PartyBelongedTo 绑定没建立（历史版本的 Recall 用过手写 AddToCounts）。
             //    这种英雄在家族界面状态异常、点不动、不可用，这里一次性补上归属。
             HealOrphanSquires();
+
+            // ⚠️ 召唤记录自愈：本机制上线前召唤在外的英灵没有登记，会被误判成"可再次召唤"
+            //    ⇒ 按同源兵种 id（SquireInfo.SourceTroopId == 快照.TroopId）回填，跑一次即永久正确。
+            ValhallaReturnService.EnsureSummonRecords();
         }
 
         /// <summary>

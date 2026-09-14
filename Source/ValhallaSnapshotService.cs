@@ -177,6 +177,14 @@ namespace MeritMod.Core
             record = null;
             if (snap == null || string.IsNullOrEmpty(snap.TroopId)) return null;
 
+            // 【一次一召唤】该英灵已在外面时禁止再召唤：必须先「收回」
+            if (!string.IsNullOrEmpty(snap.SummonedHeroStringId))
+            {
+                MeritDebug.Log("英灵", string.Format("拒绝召唤：{0} 已在外面（英雄 {1}）",
+                    snap.DisplayName, snap.SummonedHeroStringId));
+                return null;
+            }
+
             try
             {
                 // ① 新建档案（= 取出这一刻的侍从档案）
@@ -214,6 +222,18 @@ namespace MeritMod.Core
 
                 // ③ 用快照逐项覆盖
                 ApplySnapshot(hero, snap);
+
+                // 【一次一召唤】登记"这位英灵正在外面"，并给侍从档案打上来历快照。
+                // 直到玩家通过「回到英灵殿吧」收回、或这位英灵阵亡/被遣散，才会解锁。
+                snap.SummonedHeroStringId = hero.StringId;
+                snap.SummonedDay = MeritDataManager.GetCurrentDay();
+                try
+                {
+                    SquireInfo summoned = SquireManager.Squires.Find(
+                        s => s != null && s.HeroStringId == hero.StringId);
+                    if (summoned != null) summoned.ValhallaSnapshotId = snap.SnapshotId;
+                }
+                catch (Exception ex) { MeritDebug.Log("英灵", "登记召唤记录异常: " + ex.Message); }
 
                 MeritDebug.Log("英灵", string.Format("还原完成 名字={0} 等级={1} 装备{2}+{3}件",
                     snap.DisplayName, hero.Level,

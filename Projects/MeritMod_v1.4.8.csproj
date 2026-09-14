@@ -319,6 +319,7 @@
     <Compile Include="..\Source\ValhallaHero.cs" />
     <Compile Include="..\Source\ValhallaSnapshotService.cs" />
     <Compile Include="..\Source\ValhallaSceneService.cs" />
+    <Compile Include="..\Source\ValhallaReturnService.cs" />
     <Compile Include="..\Source\ValhallaManager.cs" />
     <Compile Include="..\Source\TroopFreezeGuard.cs" />
     <Compile Include="..\Source\NavalStorylineFreezePatch.cs" />

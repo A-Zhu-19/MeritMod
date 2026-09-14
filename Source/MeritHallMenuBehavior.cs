@@ -846,6 +846,8 @@ namespace MeritMod.Core
                     if (h == null) continue;
                     string label = string.Format("{0}（等级 {1}｜战功留档 {2}）",
                         h.DisplayName, h.Level, h.TotalKills);
+                    // 【一次一召唤】已在外面：仍然列出并标注，让玩家知道它没丢，只是还没归殿
+                    if (!string.IsNullOrEmpty(h.SummonedHeroStringId)) label += "（已在外面）";
                     elements.Add(new InquiryElement(h.SnapshotId, label, null));
                 }
 
@@ -886,6 +888,14 @@ namespace MeritMod.Core
                     return;
                 }
 
+                // 【一次一召唤】已在外面时给出准确提示（不能只说"建立英雄出错"）
+                if (!string.IsNullOrEmpty(snap.SummonedHeroStringId))
+                {
+                    InformationManager.DisplayMessage(new InformationMessage(string.Format(
+                        "{0} 已经在外面了，先让他回到英灵殿吧", snap.DisplayName)));
+                    return;
+                }
+
                 VeteranRecord newRecord;
                 Hero hero = ValhallaSnapshotService.Restore(snap, out newRecord);
                 if (hero == null)
@@ -920,6 +930,8 @@ namespace MeritMod.Core
                     if (h == null) continue;
                     string label = string.Format("{0}（等级 {1}｜战功留档 {2}）",
                         h.DisplayName, h.Level, h.TotalKills);
+                    // 【一次一召唤】已在外面：仍然列出并标注，让玩家知道它没丢，只是还没归殿
+                    if (!string.IsNullOrEmpty(h.SummonedHeroStringId)) label += "（已在外面）";
                     elements.Add(new InquiryElement(h.SnapshotId, label, null));
                 }
 

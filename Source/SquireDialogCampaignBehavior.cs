@@ -100,6 +100,17 @@ namespace MeritMod.Core
             starter.AddPlayerLine("squire_menu_recall", "squire_root", "close_window",
                 "跟我回去，别守着院子了。", ConditionCanRecallFromHall, DoRecallFromHall);
 
+            // ⑥ 英灵归殿：只对"从英灵殿召唤而来"的英灵显示。
+            //    一次只允许一位英灵在外，归殿后该英灵才能再次被召唤。
+            starter.AddPlayerLine("squire_menu_valhalla_return", "squire_root", "squire_valhalla_confirm",
+                "回到英灵殿吧。", ConditionIsValhallaSquire, null);
+            starter.AddDialogLine("squire_valhalla_confirm_line", "squire_valhalla_confirm", "squire_valhalla_confirm",
+                "{=!}……好。这具身躯本就是向那里借来的。", IsSquireConversation, null);
+            starter.AddPlayerLine("squire_valhalla_return_yes", "squire_valhalla_confirm", "close_window",
+                "回去吧。", null, DoValhallaReturn);
+            starter.AddPlayerLine("squire_valhalla_return_no", "squire_valhalla_confirm", "squire_root",
+                "再留一阵。", null, null);
+
             starter.AddPlayerLine("squire_menu_troops", "squire_root", "close_window",
                 "管理你的士兵。", IsIndependentLeaderOutside, OpenManageTroops);
             starter.AddPlayerLine("squire_menu_troops_intown", "squire_root", "squire_in_town",
@@ -445,6 +456,38 @@ namespace MeritMod.Core
         }
 
         /// <summary>该侍从正处于驻留状态 → 显示召回选项</summary>
+        // ───────── 英灵归殿（版本 A 文案） ─────────
+
+        /// <summary>只有"从英灵殿召唤而来"的英灵才显示「回到英灵殿吧」</summary>
+        private bool ConditionIsValhallaSquire()
+        {
+            try
+            {
+                Hero h = Hero.OneToOneConversationHero;
+                return h != null && ValhallaReturnService.IsValhallaSquire(h);
+            }
+            catch { return false; }
+        }
+
+        /// <summary>归殿：英灵消失、该英灵解锁（可再次召唤）</summary>
+        private void DoValhallaReturn()
+        {
+            try
+            {
+                Hero h = Hero.OneToOneConversationHero;
+                string reason;
+                if (!ValhallaReturnService.ReturnToValhalla(h, out reason))
+                {
+                    InformationManager.DisplayMessage(new InformationMessage(
+                        string.IsNullOrEmpty(reason) ? "归殿失败" : "归殿失败：" + reason));
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("DoValhallaReturn异常", ex);
+            }
+        }
+
         private bool ConditionCanRecallFromHall()
         {
             if (!IsSquireConversation()) return false;

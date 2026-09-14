@@ -29,6 +29,15 @@ namespace MeritMod.Core
         public int SavedDay { get; set; }
         /// <summary>原英雄的 StringId（历史溯源用，不参与还原）</summary>
         public string SourceHeroStringId { get; set; }
+
+        /// <summary>
+        /// 【一次一召唤】当前召唤在外的那位英雄的 StringId（空 = 可召唤）。
+        /// 英灵同时只能有一位在外；玩家「收回」或那位英灵阵亡/被遣散后清空，才能再次召唤。
+        /// </summary>
+        public string SummonedHeroStringId { get; set; }
+
+        /// <summary>【一次一召唤】本次召唤发生的游戏天数（展示/排查用）</summary>
+        public int SummonedDay { get; set; }
         /// <summary>原兵种 id（建 Hero 骨架时要用）</summary>
         public string TroopId { get; set; }
         /// <summary>身份：Squire / Knight / Companion（SquireManager.PromoteIdentity 的整数值）</summary>
