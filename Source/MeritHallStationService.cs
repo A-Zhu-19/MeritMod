@@ -192,8 +192,21 @@ namespace MeritMod.Core
                 if (hero.StayingInSettlement != null)
                     LeaveSettlementAction.ApplyForCharacterOnly(hero);
 
-                // ③ 加回玩家队伍，并落回 Follow 模式（写回后由 SquireFollowBehavior 接管）
-                MobileParty.MainParty.MemberRoster.AddToCounts(hero.CharacterObject, 1, false);
+                // ③ 加回玩家队伍。
+                // ⚠️ 必须用**官方 Action**：`MemberRoster.AddToCounts(heroCharacter, 1)` 对英雄
+                //    只加名册计数、**不会建立 PartyBelongedTo 绑定**，会留下"游离英雄"——
+                //    表现为 SquireInfo 说 Follow、但 PartyBelongedTo/StayingInSettlement 都是 null，
+                //    家族界面状态异常、英雄点不动、不可用（2026-09-14 实测踩过）。
+                TaleWorlds.CampaignSystem.Actions.AddHeroToPartyAction.Apply(
+                    hero, MobileParty.MainParty, false);
+
+                // 兜底：官方 Action 未生效时（满员等外部拦截）显式补一次
+                if (hero.PartyBelongedTo != MobileParty.MainParty)
+                {
+                    MobileParty.MainParty.MemberRoster.AddToCounts(hero.CharacterObject, 1, false);
+                    TaleWorlds.CampaignSystem.Actions.AddHeroToPartyAction.Apply(
+                        hero, MobileParty.MainParty, false);
+                }
 
                 info.StationedHallId = null;
                 info.PartyModeRaw = (int)SquirePartyMode.Follow;

@@ -93,6 +93,16 @@ namespace MeritMod.Core
                     snap.RoleName = !string.IsNullOrEmpty(squireInfo.CultureSuffix)
                         ? squireInfo.CultureSuffix
                         : ExtractRoleName(hero, snap.Title, snap.SourceGivenName);
+
+                    // ⚠️ 老档污染防御：历史版本曾把"英雄全名"当称号写进 CustomPrefix，
+                    //    这里若发现称号尾巴上挂着角色名就剥掉（否则拼出来是三段）。
+                    if (!string.IsNullOrEmpty(snap.Title) && !string.IsNullOrEmpty(snap.RoleName)
+                        && snap.Title.Length > snap.RoleName.Length
+                        && snap.Title.EndsWith(snap.RoleName, StringComparison.Ordinal))
+                    {
+                        string trimmed = snap.Title.Substring(0, snap.Title.Length - snap.RoleName.Length).Trim();
+                        if (!string.IsNullOrEmpty(trimmed)) snap.Title = trimmed;
+                    }
                 }
                 else
                 {
@@ -208,6 +218,26 @@ namespace MeritMod.Core
                 MeritDebug.Log("英灵", string.Format("还原完成 名字={0} 等级={1} 装备{2}+{3}件",
                     snap.DisplayName, hero.Level,
                     snap.BattleEquipment.Count, snap.CivilianEquipment.Count));
+
+                // 【诊断】列出所有侍从的实时状态 —— 用于排查"召唤后原件变成停留/不可用"这类问题。
+                // 每条会打出：队伍归属 + StayingInSettlement（"停留"状态的直接来源）+ 带队模式。
+                try
+                {
+                    foreach (SquireInfo s in SquireManager.Squires)
+                    {
+                        if (s == null) continue;
+                        Hero h = MeritDataManager.FindBoundHero(s.HeroStringId);
+                        MeritDebug.Log("英灵-诊断", string.Format(
+                            "侍从 {0} | 名字={1} | 队伍={2} | 停留={3} | 模式={4}",
+                            s.HeroStringId,
+                            h != null && h.Name != null ? h.Name.ToString() : "(英雄未加载)",
+                            h != null && h.PartyBelongedTo != null ? h.PartyBelongedTo.Name.ToString() : "null",
+                            h != null && h.StayingInSettlement != null ? h.StayingInSettlement.Name.ToString() : "null",
+                            s.PartyModeRaw));
+                    }
+                }
+                catch { /* 诊断失败不影响主流程 */ }
+
                 return hero;
             }
             catch (Exception ex)

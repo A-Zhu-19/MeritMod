@@ -345,6 +345,63 @@ namespace MeritMod.Core
             // ⚠️ 名字自愈：名字的**权威源是侍从记录**（SquireInfo），回填到对应档案。
             //    历史上两处各存一份，老档必然存在不一致（曾导致英灵名字拼成双份）。
             foreach (var s in Squires) SyncNamesToRecord(s);
+
+            // ⚠️ 游离英雄自愈：侍从记录说"跟着玩家"，但英雄既不在任何部队、也不在任何定居点
+            //    ⇒ 归队的 PartyBelongedTo 绑定没建立（历史版本的 Recall 用过手写 AddToCounts）。
+            //    这种英雄在家族界面状态异常、点不动、不可用，这里一次性补上归属。
+            HealOrphanSquires();
+        }
+
+        /// <summary>
+        /// 游离英雄自愈：把"名册里有、归属却没有"的侍从用官方 Action 补回玩家队伍。
+        /// 判定三条件同时成立：非驻留模式 + PartyBelongedTo == null + StayingInSettlement == null。
+        /// </summary>
+        private static void HealOrphanSquires()
+        {
+            try
+            {
+                if (MobileParty.MainParty == null) return;
+
+                int healed = 0;
+                foreach (SquireInfo info in Squires)
+                {
+                    if (info == null || string.IsNullOrEmpty(info.HeroStringId)) continue;
+                    if (info.PartyModeRaw == (int)SquirePartyMode.Stationed) continue;   // 驻留中不算游离
+
+                    Hero hero = MeritDataManager.FindBoundHero(info.HeroStringId);
+                    if (hero == null || !hero.IsAlive) continue;
+                    if (hero.PartyBelongedTo != null || hero.StayingInSettlement != null) continue;
+
+                    try
+                    {
+                        TaleWorlds.CampaignSystem.Actions.AddHeroToPartyAction.Apply(
+                            hero, MobileParty.MainParty, false);
+
+                        if (hero.PartyBelongedTo != MobileParty.MainParty)
+                        {
+                            MobileParty.MainParty.MemberRoster.AddToCounts(hero.CharacterObject, 1, false);
+                            TaleWorlds.CampaignSystem.Actions.AddHeroToPartyAction.Apply(
+                                hero, MobileParty.MainParty, false);
+                        }
+
+                        healed++;
+                        MeritDebug.Log("侍从自愈", string.Format("{0} 游离状态已归队（归属={1}）",
+                            hero.Name != null ? hero.Name.ToString() : hero.StringId,
+                            hero.PartyBelongedTo != null ? hero.PartyBelongedTo.Name.ToString() : "null"));
+                    }
+                    catch (Exception ex)
+                    {
+                        MeritModSubModule.LogError("游离侍从归队异常", ex);
+                    }
+                }
+
+                if (healed > 0)
+                    MeritModSubModule.LogInfo(string.Format("游离侍从自愈：{0} 人已归队", healed));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("HealOrphanSquires异常", ex);
+            }
         }
 
         /// <summary>把侍从记录的称号/角色名回填到对应档案（名称以侍从记录为权威源）</summary>
@@ -358,6 +415,26 @@ namespace MeritMod.Core
                 var rec = MeritDataManager.Veterans.Find(v =>
                     !string.IsNullOrEmpty(v.BoundHeroStringId) && v.BoundHeroStringId == info.HeroStringId);
                 if (rec == null) return;
+
+                // ⚠️ 老档名字自愈：历史版本曾把「英雄全名」当称号写进 CustomPrefix
+                //    （那时 CultureSuffix 同时是空的）—— 从**最后一个空格**拆开，
+                //    恢复成「称号 + 角色名」。只在 CultureSuffix 为空时拆，避免误伤本身带空格的称号。
+                if (string.IsNullOrEmpty(info.CultureSuffix) && !string.IsNullOrEmpty(info.CustomPrefix))
+                {
+                    int sp = info.CustomPrefix.LastIndexOf(' ');
+                    if (sp > 0)
+                    {
+                        string title = info.CustomPrefix.Substring(0, sp).Trim();
+                        string role = info.CustomPrefix.Substring(sp + 1).Trim();
+                        if (!string.IsNullOrEmpty(title) && !string.IsNullOrEmpty(role))
+                        {
+                            info.CustomPrefix = title;
+                            info.CultureSuffix = role;
+                            MeritDebug.Log("名字自愈", string.Format(
+                                "拆开被污染的称号：「{0}」+「{1}」", title, role));
+                        }
+                    }
+                }
 
                 if (!string.IsNullOrEmpty(info.CustomPrefix)) rec.CustomName = info.CustomPrefix;
                 if (!string.IsNullOrEmpty(info.CultureSuffix)) rec.GivenName = info.CultureSuffix;
