@@ -36,6 +36,90 @@ namespace MeritMod.Core
 
         // ───────────────────────── 存档（内嵌）─────────────────────────
 
+        /// <summary>单条快照的字节预算。原生存档器单字符串上限 32767（`WriteShort`），留约 2700 余量。</summary>
+        private const int SnapshotByteBudget = 30000;
+
+        private static int ByteLen(string s)
+        {
+            return string.IsNullOrEmpty(s) ? 0 : System.Text.Encoding.UTF8.GetByteCount(s);
+        }
+
+        /// <summary>
+        /// 带预算的序列化：超限时**按影响从轻到重**逐级降级，保证第三方 mod 的超长装备 ID
+        /// 也不可能把存档写坏。降级**只作用于写出去的 JSON**，内存里的快照 finally 全部还原。
+        /// 顺序：丢便装 → 丢装备外观覆盖项 → 丢装备前缀 → 截断百科 → 保底丢战装。
+        /// </summary>
+        private static string SerializeWithBudget(ValhallaHero h, out string degradeNote)
+        {
+            degradeNote = null;
+            string json = JsonConvert.SerializeObject(h, Formatting.None);
+            if (ByteLen(json) <= SnapshotByteBudget) return json;
+
+            var civilBackup = h.CivilianEquipment;
+            var battleBackup = h.BattleEquipment;
+            string encBackup = h.EncyclopediaText;
+            var cosmeticBackup = new List<string>();
+            var modBackup = new List<string>();
+            try
+            {
+                // ① 丢便装（英灵该看的是战装）
+                h.CivilianEquipment = new List<EquipSlotSnapshot>();
+                json = JsonConvert.SerializeObject(h, Formatting.None);
+                if (ByteLen(json) <= SnapshotByteBudget) { degradeNote = "丢弃便装"; return json; }
+
+                // ② 丢装备外观覆盖项（CosmeticItemId）
+                cosmeticBackup.Clear();
+                if (battleBackup != null)
+                    foreach (EquipSlotSnapshot s in battleBackup)
+                    {
+                        if (s == null) { cosmeticBackup.Add(null); continue; }
+                        cosmeticBackup.Add(s.CosmeticItemId);
+                        s.CosmeticItemId = null;
+                    }
+                json = JsonConvert.SerializeObject(h, Formatting.None);
+                if (ByteLen(json) <= SnapshotByteBudget) { degradeNote = "丢弃便装与装备外观覆盖"; return json; }
+
+                // ③ 丢装备前缀（ModifierId）—— 属性会退化，但名字与外观还在
+                modBackup.Clear();
+                if (battleBackup != null)
+                    foreach (EquipSlotSnapshot s in battleBackup)
+                    {
+                        if (s == null) { modBackup.Add(null); continue; }
+                        modBackup.Add(s.ModifierId);
+                        s.ModifierId = null;
+                    }
+                json = JsonConvert.SerializeObject(h, Formatting.None);
+                if (ByteLen(json) <= SnapshotByteBudget) { degradeNote = "丢弃便装、外观覆盖与装备前缀"; return json; }
+
+                // ④ 截断百科（唯一不可控字段）
+                if (!string.IsNullOrEmpty(encBackup) && encBackup.Length > 300)
+                    h.EncyclopediaText = encBackup.Substring(0, 300);
+                json = JsonConvert.SerializeObject(h, Formatting.None);
+                if (ByteLen(json) <= SnapshotByteBudget) { degradeNote = "另截断百科至 300 字"; return json; }
+
+                // ⑤ 保底：连战装也丢，只留身份与功勋 —— 宁可少记录，绝不坏档
+                h.BattleEquipment = new List<EquipSlotSnapshot>();
+                json = JsonConvert.SerializeObject(h, Formatting.None);
+                degradeNote = "已降到最低限度（只留身份与功勋）";
+                return json;
+            }
+            finally
+            {
+                h.CivilianEquipment = civilBackup;
+                h.BattleEquipment = battleBackup;
+                h.EncyclopediaText = encBackup;
+                if (battleBackup != null)
+                {
+                    for (int i = 0; i < battleBackup.Count; i++)
+                    {
+                        if (battleBackup[i] == null) continue;
+                        if (i < cosmeticBackup.Count) battleBackup[i].CosmeticItemId = cosmeticBackup[i];
+                        if (i < modBackup.Count) battleBackup[i].ModifierId = modBackup[i];
+                    }
+                }
+            }
+        }
+
         /// <summary>导出为字符串列表（内嵌存档用）。顺带体检单条长度 —— 原生存档器对单个字符串用
         /// `WriteShort((short)len)` 写入，**硬上限 32767**，超了就是保存即坏档（内部资料 铁律 9）。</summary>
         public static List<string> SaveToStrings()
@@ -47,7 +131,8 @@ namespace MeritMod.Core
                 string maxName = "";
                 foreach (ValhallaHero h in Heroes)
                 {
-                    string json = JsonConvert.SerializeObject(h, Formatting.None);
+                    string note;
+                    string json = SerializeWithBudget(h, out note);
                     list.Add(json);
                     int chars = json.Length;
                     int bytes = System.Text.Encoding.UTF8.GetByteCount(json);
@@ -56,16 +141,22 @@ namespace MeritMod.Core
                         maxBytes = bytes; maxChars = chars;
                         maxName = h != null ? h.DisplayName : "?";
                     }
+                    if (!string.IsNullOrEmpty(note))
+                    {
+                        MeritModSubModule.LogError("英灵快照超限降级", new Exception(string.Format(
+                            "{0} 的快照超出 {1} 字节预算，已降级：{2}（该英灵本次写入会丢失部分数据）",
+                            h != null ? h.DisplayName : "?", SnapshotByteBudget, note)));
+                    }
                 }
 
                 MeritDebug.Log("英灵", string.Format(
                     "英灵快照长度：共 {0} 位，最长 {1} 字节/{2} 字符（{3}）／单元素上限 32767",
                     list.Count, maxBytes, maxChars, maxName));
 
-                if (maxBytes > 30000)
+                if (maxBytes > SnapshotByteBudget)
                 {
                     MeritModSubModule.LogError("英灵快照长度告警", new Exception(string.Format(
-                        "当前最长一条 {0} 字节/{1} 字符（{2}），已逼近 32767 单元素硬限，保存有坏档风险",
+                        "降级后最长一条仍有 {0} 字节/{1} 字符（{2}），已达 32767 硬限边缘",
                         maxBytes, maxChars, maxName)));
                 }
                 return list;
