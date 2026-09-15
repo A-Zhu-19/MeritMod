@@ -126,6 +126,67 @@ namespace MeritMod.Core
             return targetLevel <= 2 ? 20 : 30;
         }
 
+        // ───────────────────────── 模块 B：生产系统 ─────────────────────────
+
+        /// <summary>每块田地的每日基础产出（模块 B 起点值，后续按实测调）</summary>
+        public const int BaseYieldPerField = 4;
+
+        /// <summary>田块数 = 等级：一级 1 块、二级 2 块、三级 3 块</summary>
+        public static int GetFieldCount(int level)
+        {
+            if (level <= 1) return 1;
+            if (level == 2) return 2;
+            return 3;
+        }
+
+        /// <summary>
+        /// 每日产出：遍历所有荣军院，把田地出产放进**荣军院自己的库房**（`Settlement.Stash`）。
+        ///
+        /// ⚠️ 刻意不碰 `Settlement.ItemRoster`（村民库房）—— 那是「查看村庄物资」的地盘，两者分开。
+        /// ⚠️ 刻意不覆写 `VillageProductionCalculatorModel` —— 它只返回"村庄总产量"一个数，
+        ///   没法分流成村民/荣军院两份；自己的每日 tick 直接往 Stash 加货更可控。
+        ///
+        /// 产出物品取村庄的原生**主特产**（`VillageType.PrimaryProduction`），
+        /// 所以不同村庄的荣军院种出来的东西天然不同。
+        /// TODO（模块C）：平民头人每人 +10% 产量 —— 接口位在 amount 的计算处。
+        /// </summary>
+        public static void ProduceDaily()
+        {
+            try
+            {
+                if (Halls == null || Halls.Count == 0) return;
+
+                foreach (MeritHallRecord rec in Halls)
+                {
+                    if (rec == null || string.IsNullOrEmpty(rec.SettlementId)) continue;
+
+                    Settlement s = null;
+                    try { s = Settlement.Find(rec.SettlementId); } catch { }
+                    if (s == null || s.Village == null || s.Stash == null) continue;
+
+                    TaleWorlds.Core.ItemObject product = null;
+                    try
+                    {
+                        if (s.Village.VillageType != null) product = s.Village.VillageType.PrimaryProduction;
+                    }
+                    catch { }
+                    if (product == null) continue;
+
+                    int fields = GetFieldCount(rec.Level);
+                    int amount = BaseYieldPerField * fields;
+                    if (amount <= 0) continue;
+
+                    s.Stash.AddToCounts(product, amount);
+                    MeritDebug.Log("荣军院", string.Format("{0} 产出 {1} x{2}（{3} 块田地）",
+                        rec.SettlementId, product.StringId, amount, fields));
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHallManager.ProduceDaily异常", ex);
+            }
+        }
+
         /// <summary>能否升级：是荣军院 + 未满级 + 已过等待期 + 钱够</summary>
         public static bool CanUpgrade(Settlement s, out string reason)
         {

@@ -423,6 +423,8 @@ namespace MeritMod.Core
                 SquireManager.EnsureSquiresActive();
                 // 兜底：驻留头人的支持者必须是玩家家族（原生每日 tick 会因关系/误点解除而清空）
                 MeritHallStationService.EnsureStationedSupporters();
+                // 模块B：荣军院田地的每日产出（进 Settlement.Stash，即荣军院自己的库房）
+                MeritHallManager.ProduceDaily();
             }
             catch (Exception ex)
             {
