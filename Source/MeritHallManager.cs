@@ -451,7 +451,23 @@ namespace MeritMod.Core
                 var mc = Campaign.Current != null ? Campaign.Current.CurrentMenuContext : null;
                 if (mc != null) mc.Refresh();
 
-                MeritDebug.Log("荣军院", "已请求地图名牌刷新（切换可见性 + SetDirty + 菜单 Refresh）");
+                // ④ 退出重进当前村庄菜单 —— 让菜单 init **完整重跑**。
+                //    ⚠️ `MenuContext.Refresh()` 只重算**选项状态**，不重跑 init 里的**文案替换**
+                //    （菜单标题与措辞都是 init 阶段改的）⇒ 改造/撤销后标题、措辞会停在旧状态。
+                //    所以这里真的退一次菜单再激活同名菜单，等价于玩家手动「退出重进本村庄」。
+                //    荣军院走的就是原生村庄菜单，id 固定为 "village"（见 MeritHallMenuBehavior.MenuId）。
+                try
+                {
+                    TaleWorlds.CampaignSystem.GameMenus.GameMenu.ExitToLast();
+                    TaleWorlds.CampaignSystem.GameMenus.GameMenu.ActivateGameMenu("village");
+                }
+                catch (Exception ex2)
+                {
+                    // 重进失败不影响数据，只是菜单文案要等玩家自己重进
+                    MeritDebug.Log("荣军院", "菜单退出重进失败（已忽略，退化为仅 Refresh）: " + ex2.Message);
+                }
+
+                MeritDebug.Log("荣军院", "已请求地图名牌刷新（切换可见性 + SetDirty + 菜单 Refresh + 退出重进）");
             }
             catch (Exception ex)
             {
