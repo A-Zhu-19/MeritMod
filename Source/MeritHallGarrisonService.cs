@@ -68,12 +68,22 @@ namespace MeritMod.Core
         /// <summary>本存档里已经因为「军饷不足」告警过的据点（每天重置，与粮草告警各算各的）</summary>
         private static readonly HashSet<string> _wageWarnedToday = new HashSet<string>();
 
-        /// <summary>每级荣军院能给驻军的人数上限（拍板值，维护者可随时改这两行）</summary>
-        public static int GetPartySizeLimit(int hallLevel)
+        /// <summary>驻军**基础**人数上限：荣军院 1/2/3 级 → 100 / 200 / 300</summary>
+        public static int GetBasePartySizeLimit(int hallLevel)
         {
-            if (hallLevel <= 1) return 50;
-            if (hallLevel == 2) return 100;
-            return 200;
+            if (hallLevel <= 1) return 100;
+            if (hallLevel == 2) return 200;
+            return 300;
+        }
+
+        /// <summary>每多一位**贵族头人**，驻军上限 +100（平民头人不加，他们管生产）</summary>
+        public const int NobleHeadmanPartySizeBonus = 100;
+
+        /// <summary>驻军人数上限 = 等级基础（100/200/300） + 贵族头人数 × 100</summary>
+        public static int GetPartySizeLimit(int hallLevel, int nobleHeadmen)
+        {
+            int bonus = nobleHeadmen > 0 ? nobleHeadmen * NobleHeadmanPartySizeBonus : 0;
+            return GetBasePartySizeLimit(hallLevel) + bonus;
         }
 
         // ───────────────────────────── 查询 ─────────────────────────────
@@ -139,7 +149,8 @@ namespace MeritMod.Core
 
                 MeritHallRecord rec = MeritHallManager.FindHall(home);
                 if (rec == null) return 0;
-                return GetPartySizeLimit(rec.Level);
+                int nobles = MeritHallManager.CountNobleHeadmen(home);
+                return GetPartySizeLimit(rec.Level, nobles);
             }
             catch { return 0; }
         }
@@ -197,7 +208,9 @@ namespace MeritMod.Core
                 try { EnterSettlementAction.ApplyForParty(party, s); } catch (Exception e) { MeritDebug.Log("荣军院", "驻军进村失败：" + e.Message); }
 
                 MeritDebug.Log("荣军院", string.Format("{0} 已建立荣军院驻军（{1}，custom party，人数上限 {2}）",
-                    s.StringId, party.StringId, GetPartySizeLimit(MeritHallManager.FindHall(s) != null ? MeritHallManager.FindHall(s).Level : 1)));
+                    s.StringId, party.StringId,
+                    GetPartySizeLimit(MeritHallManager.FindHall(s) != null ? MeritHallManager.FindHall(s).Level : 1,
+                                      MeritHallManager.CountNobleHeadmen(s))));
                 return party;
             }
             catch (Exception ex)
