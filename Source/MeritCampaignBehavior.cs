@@ -427,6 +427,8 @@ namespace MeritMod.Core
                 MeritHallManager.ProduceDaily();
                 // 模块H：荣军院驻军的每日口粮（从同一个贮藏处扣；不够只告警，不减员）
                 MeritHallGarrisonService.UpkeepDaily();
+                // 模块H：荣军院驻军的每日军饷（原生不给村庄驻军结算工资，本 mod 从家族金库扣；不够只告警）
+                MeritHallGarrisonService.PayWagesDaily();
                 // 运行日志：荣军院状态快照（数量/等级/田地/驻留/库房/升级等待）
                 MeritHallManager.DumpHallStatus();
             }

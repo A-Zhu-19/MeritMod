@@ -43,6 +43,9 @@ namespace MeritMod.Core
         /// <summary>本存档里已经因为「粮草不足」告警过的据点（每天重置，避免刷屏）</summary>
         private static readonly HashSet<string> _warnedToday = new HashSet<string>();
 
+        /// <summary>本存档里已经因为「军饷不足」告警过的据点（每天重置，与粮草告警各算各的）</summary>
+        private static readonly HashSet<string> _wageWarnedToday = new HashSet<string>();
+
         // ───────────────────────────── 查询 ─────────────────────────────
 
         /// <summary>驻军部队的 StringId（前缀 merit_garrison_，与其他部队区分，便于排查）</summary>
@@ -237,6 +240,97 @@ namespace MeritMod.Core
             catch (Exception ex)
             {
                 MeritModSubModule.LogError("MeritHallGarrisonService.UpkeepDaily异常", ex);
+            }
+        }
+
+        // ───────────────────────────── 每日军饷 ─────────────────────────────
+
+        /// <summary>
+        /// 每日军饷：荣军院驻军在**原生体系里不进工资结算**
+        /// （`DefaultClanFinanceModel.AddExpensesFromPartiesAndGarrisons` 只遍历 `clan.Fiefs`，里面全是 Town）
+        /// ⇒ 由本 mod 按原生同一口径算出应付军饷，从**家族金库**扣。
+        ///
+        /// ⚠️ 口径（维护者拍板 2026-09-15）：**钱够就发、不够就不发** —— 只告警，不部分支付、不欠饷、不减员，
+        ///   与粮草同一套「算错也不至于让玩家白养一场 / 突然破产」的原则。
+        /// ⚠️ 家族金库 = `Clan.PlayerClan.Gold`，而 `Clan.Gold => Leader?.Gold ?? 0`（`Clan.cs:280`）
+        ///   ⇒ 实际就是 `Hero.MainHero.Gold`。`Hero.Gold` 的 setter 是 public 且内部 `MathF.Max(0, value)`
+        ///   自动夹零（`Hero.cs:763-773`）；原生 `DefaultClanFinanceModel.AddPartyExpense` 里也是直接
+        ///   `clan.Leader.Gold -= n` 的同款写法 ⇒ 沿用它，不引入新的给钱 Action。
+        /// </summary>
+        public static void PayWagesDaily()
+        {
+            try
+            {
+                _wageWarnedToday.Clear();
+
+                List<MeritHallRecord> halls = MeritHallManager.Halls;
+                if (halls == null || halls.Count == 0) return;
+
+                Hero payer = Clan.PlayerClan != null ? Clan.PlayerClan.Leader : null;
+                if (payer == null) return;
+
+                for (int i = 0; i < halls.Count; i++)
+                {
+                    MeritHallRecord rec = halls[i];
+                    if (rec == null || string.IsNullOrEmpty(rec.SettlementId)) continue;
+
+                    Settlement s = null;
+                    try { s = Settlement.Find(rec.SettlementId); } catch { }
+                    if (s == null) continue;
+
+                    MobileParty party = GetGarrison(s);
+                    if (party == null) continue;
+
+                    int wage = CalcDailyWage(party);
+                    if (wage <= 0) continue;
+
+                    if (payer.Gold >= wage)
+                    {
+                        payer.Gold -= wage;
+                        MeritDebug.Log("荣军院", string.Format("{0} 驻军军饷 {1} 已从家族金库发放（金库余额 {2}）",
+                            rec.SettlementId, wage, payer.Gold));
+                    }
+                    else
+                    {
+                        string name = string.IsNullOrEmpty(rec.DisplayName) ? s.Name.ToString() : rec.DisplayName;
+                        if (_wageWarnedToday.Add(rec.SettlementId))
+                        {
+                            InformationManager.DisplayMessage(new InformationMessage(string.Format(
+                                "荣军院军饷不足：{0} 今日需 {1} 第纳尔，家族金库只有 {2}，今日未发。",
+                                name, wage, payer.Gold)));
+                        }
+                        MeritDebug.Log("荣军院", string.Format("{0} 驻军军饷不足：需 {1}，金库只有 {2}，今日未发",
+                            rec.SettlementId, wage, payer.Gold));
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHallGarrisonService.PayWagesDaily异常", ex);
+            }
+        }
+
+        /// <summary>
+        /// 按**原生口径**算这支部队一天的军饷（`PartyWageModel.GetTotalWage`）。
+        /// ⚠️ 走 `Campaign.Current.Models` 而不是 `DefaultPartyWageModel` —— 本项目自己 override 了
+        ///   `PartyWageModel`（`MeritPartyWageModel`），从这里取才能与我方军饷规则一致。
+        /// </summary>
+        private static int CalcDailyWage(MobileParty party)
+        {
+            try
+            {
+                if (party == null || party.MemberRoster == null) return 0;
+                var model = Campaign.Current?.Models?.PartyWageModel;
+                if (model == null) return 0;
+
+                var wage = model.GetTotalWage(party, party.MemberRoster);
+                int n = wage.RoundedResultNumber;
+                return n > 0 ? n : 0;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHallGarrisonService.CalcDailyWage异常", ex);
+                return 0;
             }
         }
 
