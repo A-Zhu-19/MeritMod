@@ -646,12 +646,76 @@ namespace MeritMod.UI
             MBInformationManager.ShowMultiSelectionInquiry(data, false);
         }
 
+        /// <summary>本次晋升是否已问过头人身份（防止弹窗回调重入时重复弹）</summary>
+        private bool _headmanIdentityAsked;
+
+        /// <summary>玩家本次指定的头人身份：true = 贵族</summary>
+        private bool _pendingNoble;
+
+        /// <summary>
+        /// 模块C：晋升侍从前，先让玩家指定「平民 / 贵族」。
+        /// 平民 → 每人 +10% 荣军院生产；贵族 → 军事增益（只有三级荣军院才有贵族栏位）。
+        /// 选完再回到 `DoPromoteWithIdentity` 走原流程；取消则复位、下次晋升重新问。
+        /// </summary>
+        private void AskHeadmanIdentity(SquireManager.PromoteIdentity identity)
+        {
+            try
+            {
+                var elements = new List<InquiryElement>
+                {
+                    new InquiryElement("commoner", "平民（每人 +10% 荣军院生产）", null),
+                    new InquiryElement("noble", "贵族（军事增益；三级荣军院才有贵族栏位）", null),
+                };
+                var data = new MultiSelectionInquiryData(
+                    titleText: "指定头人身份",
+                    descriptionText: "他将来驻留荣军院时以什么身份当值？\n平民负责生产，贵族负责军事。\n（之后可在荣军院菜单「调整头人身份」里随时改）",
+                    inquiryElements: elements,
+                    isExitShown: true,
+                    minSelectableOptionCount: 1,
+                    maxSelectableOptionCount: 1,
+                    affirmativeText: "确定",
+                    negativeText: "取消",
+                    affirmativeAction: new Action<List<InquiryElement>>(chosen =>
+                    {
+                        _pendingNoble = chosen != null && chosen.Count > 0
+                            && (chosen[0].Identifier as string) == "noble";
+                        _headmanIdentityAsked = false;
+                        DoPromoteWithIdentity(identity);   // 回到原流程
+                    }),
+                    negativeAction: new Action<List<InquiryElement>>(chosen =>
+                    {
+                        _headmanIdentityAsked = false;     // 取消：复位，下次晋升重新问
+                    }),
+                    soundEventPath: "",
+                    isSeachAvailable: false);
+                MBInformationManager.ShowMultiSelectionInquiry(data, false);
+            }
+            catch (Exception ex)
+            {
+                // 弹窗失败不能让晋升卡死：按默认（平民）继续
+                MeritModSubModule.LogError("AskHeadmanIdentity异常", ex);
+                _headmanIdentityAsked = false;
+                _pendingNoble = false;
+                DoPromoteWithIdentity(identity);
+            }
+        }
+
         /// <summary>身份选定后真正执行建立</summary>
         private void DoPromoteWithIdentity(SquireManager.PromoteIdentity identity)
         {
             if (_selectedVeteran == null) return;
             var record = _selectedVeteran.Record;
             if (record == null) return;
+
+            // 模块C：侍从的**头人身份**（平民 / 贵族）在晋升这一步由玩家指定。
+            // 只对侍从身份问；领主/同伴不进荣军院体系，无需指定。
+            if (identity == SquireManager.PromoteIdentity.Squire && !_headmanIdentityAsked)
+            {
+                _headmanIdentityAsked = true;   // 防重入：弹窗回调会再次调回本方法
+                AskHeadmanIdentity(identity);
+                return;
+            }
+            _headmanIdentityAsked = false;
 
             try
             {
@@ -661,6 +725,22 @@ namespace MeritMod.UI
 
                 if (hero != null)
                 {
+                    // 模块C：落定玩家刚指定的头人身份（暂存在 _pendingNoble）
+                    if (identity == SquireManager.PromoteIdentity.Squire && _pendingNoble)
+                    {
+                        try
+                        {
+                            SquireInfo newInfo = SquireManager.GetSquireByHero(hero);
+                            if (newInfo != null)
+                            {
+                                newInfo.IsNobleHeadman = true;
+                                MeritDebug.Log("晋升", "已标记为贵族头人: " + hero.StringId);
+                            }
+                        }
+                        catch { }
+                    }
+                    _pendingNoble = false;
+
                     InformationManager.DisplayMessage(new InformationMessage(
                         string.Format("{0} 已晋升为{1}！", hero.Name, identityName)));
                     _selectedVeteran = null;
