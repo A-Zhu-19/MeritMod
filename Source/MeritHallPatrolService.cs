@@ -294,10 +294,17 @@ namespace MeritMod.Core
                     Vec3 pos = new Vec3(target.x, target.y, capPos.z);
 
                     var wp = new WorldPosition(mission.Scene, pos);
-                    // ⚠️ `Agent.AIScriptedFrameFlags.DoNotRun`（0x10）= 只走不跑。
-                    //   不传这个 flag 时 scripted 移动默认**全速跑**（实测：队员一路小跑、队长却在走）。
+                    // ⚠️ `Agent.AIScriptedFrameFlags.DoNotRun`（0x10）= 只走不跑；不传则 scripted 移动默认全速跑。
                     // ⚠️ 别用 `NeverSlowDown`(0x8) —— 那会让它不减速、直接撞上队长。
-                    m.Follower.SetScriptedPosition(ref wp, false, Agent.AIScriptedFrameFlags.DoNotRun);
+                    // 【本次唯一改动】落后太多时**放开 DoNotRun**，让它跑着归位：
+                    //   开局 15 人的落点由原生分散在各个 `npc_common` 点（无法指定具体位置），
+                    //   只走的话要磨蹭很久才聚到队长身边；超出 CatchUpDistance 就允许跑，归位快得多。
+                    const float CatchUpDistance = 3.0f;
+                    float gap = m.Follower.Position.AsVec2.Distance(target);
+                    Agent.AIScriptedFrameFlags flags = gap > CatchUpDistance
+                        ? Agent.AIScriptedFrameFlags.None        // 落后：跑着追
+                        : Agent.AIScriptedFrameFlags.DoNotRun;   // 在位：走路
+                    m.Follower.SetScriptedPosition(ref wp, false, flags);
                 }
                 catch { }
             }
