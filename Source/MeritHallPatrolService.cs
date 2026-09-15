@@ -70,6 +70,13 @@ namespace MeritMod.Core
             public Agent Captain;
             public int Slot;
             public float Seed;
+            // ── [卡顿治理] 推送节流用：目标点没怎么动就不推（见 TickFormation）──
+            public Vec2 LastPushed;
+            public bool HasPushed;
+            public float LastPushTime;
+            // ── [归位] 首次 tick 补做一次瞬移（生成时的 teleport 可能因 navmesh 未就绪而无效）──
+            public bool Placed;
+            public bool LoggedFirstPush;
         }
 
         private static readonly List<SquadMember> _squad = new List<SquadMember>();
@@ -323,6 +330,60 @@ namespace MeritMod.Core
                     //   只走的话要磨蹭很久才聚到队长身边；超出 CatchUpDistance 就允许跑，归位快得多。
                     const float CatchUpDistance = 3.0f;
                     float gap = m.Follower.Position.AsVec2.Distance(target);
+
+                    // ══════════ [改动1 · 卡顿治理] 目标点没动就不推 ══════════
+                    // `SetScriptedPosition` 是 native 调用、每次可能触发寻路重算；
+                    // 12 人 × 20Hz = **每秒 240 次**会把帧率拖下去（维护者反馈"卡卡的"）。
+                    // 规则：目标点相对上次推送移动超过 PushThreshold 才推；
+                    //       另每 PushKeepAlive 秒**强制推一次保活** —— 长时间不推会让控制权
+                    //       落回原生行为组（队员变闲逛，之前踩过这个坑，所以保活不能省）。
+                    const float PushThreshold = 0.15f;
+                    const float PushKeepAlive = 0.5f;
+                    float now = (float)mission.CurrentTime;
+
+                    bool moved = !m.HasPushed || m.LastPushed.Distance(target) > PushThreshold;
+                    bool keepAlive = !m.HasPushed || (now - m.LastPushTime) > PushKeepAlive;
+                    if (!moved && !keepAlive) continue;
+
+                    if (!m.LoggedFirstPush)
+                    {
+                        m.LoggedFirstPush = true;
+                        MeritDebug.Log("荣军院", string.Format(
+                            "[队形] 队员 Agent {0} 开始推目标点（位置=({1:F2},{2:F2}) 距队形位 {3:F2}m）",
+                            m.Follower.Index, target.x, target.y, gap));
+                    }
+
+                    m.LastPushed = target;
+                    m.HasPushed = true;
+                    m.LastPushTime = now;
+
+                    // ══════════ [改动2 · 归位] 首次 tick 补做瞬移 ══════════
+                    // 生成时那次 `TeleportToPosition` 常常无效（Agent 刚 spawn、navmesh 还没就绪，
+                    // 表现为"没有移到侍从旁边"）。这里在**第一次 tick** 补一次：仍离得远就直接挪过去。
+                    if (!m.Placed)
+                    {
+                        m.Placed = true;
+                        if (gap > 6.0f)
+                        {
+                            try
+                            {
+                                m.Follower.TeleportToPosition(pos);
+                                MeritDebug.Log("荣军院", string.Format(
+                                    "[归位] 队员 Agent {0} 距队长 {1:F1}m ⇒ 直接瞬移到队形位", m.Follower.Index, gap));
+                                continue;   // 本 tick 已经归位，不必再推目标点
+                            }
+                            catch (Exception tex)
+                            {
+                                MeritDebug.Log("荣军院", "[归位] 瞬移失败（改为走过去）：" + tex.Message);
+                            }
+                        }
+                        else
+                        {
+                            MeritDebug.Log("荣军院", string.Format(
+                                "[归位] 队员 Agent {0} 本就离队形位 {1:F1}m，无需瞬移", m.Follower.Index, gap));
+                        }
+                    }
+
                     Agent.AIScriptedFrameFlags flags = gap > CatchUpDistance
                         ? Agent.AIScriptedFrameFlags.None        // 落后：跑着追
                         : Agent.AIScriptedFrameFlags.DoNotRun;   // 在位：走路
