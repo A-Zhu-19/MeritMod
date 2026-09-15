@@ -236,10 +236,10 @@ namespace MeritMod.Core
                             }
                             else
                             {
-                                // 队员：跟着队长走（原生 public static 便利入口）
+                                // 队员：跟着队长走
                                 Agent cap;
                                 if (_captainAgents.TryGetValue(followCaptain, out cap) && cap != null)
-                                    EscortAgentBehavior.AddEscortAgentBehavior(a, cap, null);
+                                    MakeFollow(a, cap);
                             }
                         }
                         catch { }
@@ -255,6 +255,43 @@ namespace MeritMod.Core
             {
                 MeritModSubModule.LogError("MeritHallPatrolService.AddOne异常（" + co.StringId + "）", ex);
                 return null;
+            }
+        }
+
+        /// <summary>
+        /// 让 follower 跟着 target 走。
+        ///
+        /// ⚠️⚠️ **绝对不要**用 `EscortAgentBehavior.AddEscortAgentBehavior(owner, target, ...)` ——
+        ///   那个静态方法内部把"被护送者"**硬编码成 `Agent.Main`（玩家）**：
+        ///   `escortAgentBehavior.Initialize(Agent.Main, targetAgent, ...)`（`EscortAgentBehavior.cs:274-288`）。
+        ///   传 `(队员, 队长)` 的实际效果是「**队员跟着玩家**、目的地是队长」
+        ///   ⇒ 实测症状：队员追着玩家跑、队长被当成目标点占在原地（2026-09-15 维护者实测）。
+        ///
+        /// ✅ 正解是 `FollowAgentBehavior`：`SetTargetAgent(target)` + `SetScriptedBehavior`，
+        ///   完全照抄原生 `SandBoxHelpers.MissionHelper.FollowAgent`（用 `GetActiveBehaviorGroup()` 而不是写死某个组名，
+        ///   兼容性更好；原生 `ClanMemberRolesCampaignBehavior.FollowMainAgent` 也是同一套，只是写死了 `DailyBehaviorGroup`）。
+        /// </summary>
+        private static void MakeFollow(Agent follower, Agent target)
+        {
+            if (follower == null || target == null) return;
+            try
+            {
+                var nav = follower.GetComponent<CampaignAgentComponent>().AgentNavigator;
+                if (nav == null) return;
+                var group = nav.GetActiveBehaviorGroup();
+                if (group == null) return;
+
+                var follow = group.GetBehavior<FollowAgentBehavior>();
+                if (follow == null) follow = group.AddBehavior<FollowAgentBehavior>();
+                group.SetScriptedBehavior<FollowAgentBehavior>();
+                follow.SetTargetAgent(target);
+
+                MeritDebug.Log("荣军院", string.Format("巡逻队：Agent {0} 开始跟随 Agent {1}",
+                    follower.Index, target.Index));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHallPatrolService.MakeFollow异常", ex);
             }
         }
 
