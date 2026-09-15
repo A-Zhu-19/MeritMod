@@ -295,7 +295,75 @@ namespace MeritMod.Core
             }
         }
 
-        /// <summary>能否升级：是荣军院 + 未满级 + 已过等待期 + 钱够</summary>
+        /// <summary>升级所需物资：目标等级 → (物品 ID, 数量)。ID 待实测校准；找不到的物品会被跳过。</summary>
+        public static void GetUpgradeMaterials(int targetLevel, out string[] ids, out int[] amounts)
+        {
+            if (targetLevel <= 2)
+            {
+                ids = new[] { "hardwood", "iron", "tools" };
+                amounts = new[] { 60, 30, 10 };
+            }
+            else
+            {
+                ids = new[] { "hardwood", "iron", "leather" };
+                amounts = new[] { 60, 100, 40 };
+            }
+        }
+
+        private static TaleWorlds.Core.ItemObject FindItem(string id)
+        {
+            try { return TaleWorlds.Core.Game.Current?.ObjectManager?.GetObject<TaleWorlds.Core.ItemObject>(id); }
+            catch { return null; }
+        }
+
+        private static int CountInPlayerBag(TaleWorlds.Core.ItemObject item)
+        {
+            try { return MobileParty.MainParty != null ? MobileParty.MainParty.ItemRoster.GetItemNumber(item) : 0; }
+            catch { return 0; }
+        }
+
+        /// <summary>查玩家物品栏是否够升级物资；物品在当前环境不存在则跳过（不阻塞升级）</summary>
+        private static bool CheckMaterials(int targetLevel, out string reason)
+        {
+            reason = null;
+            string[] ids; int[] amounts;
+            GetUpgradeMaterials(targetLevel, out ids, out amounts);
+            for (int i = 0; i < ids.Length; i++)
+            {
+                TaleWorlds.Core.ItemObject item = FindItem(ids[i]);
+                if (item == null) continue;   // 环境里没有这个物品（缺 mod / 猜错 ID）→ 不拦
+                int have = CountInPlayerBag(item);
+                if (have < amounts[i])
+                {
+                    reason = string.Format("需要 {0} ×{1}（当前 {2}）", item.Name, amounts[i], have);
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        /// <summary>扣除升级物资（存在的才扣）</summary>
+        private static void ConsumeMaterials(int targetLevel)
+        {
+            try
+            {
+                string[] ids; int[] amounts;
+                GetUpgradeMaterials(targetLevel, out ids, out amounts);
+                for (int i = 0; i < ids.Length; i++)
+                {
+                    TaleWorlds.Core.ItemObject item = FindItem(ids[i]);
+                    if (item == null) continue;
+                    MobileParty.MainParty.ItemRoster.AddToCounts(item, -amounts[i]);
+                    MeritDebug.Log("荣军院", string.Format("升级消耗 {0} ×{1}", ids[i], amounts[i]));
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("ConsumeMaterials异常", ex);
+            }
+        }
+
+        /// <summary>能否升级：是荣军院 + 未满级 + 已过等待期 + 钱够 + 物资够</summary>
         public static bool CanUpgrade(Settlement s, out string reason)
         {
             reason = null;
@@ -320,6 +388,13 @@ namespace MeritMod.Core
                 reason = string.Format("需要 {0} 第纳尔（当前 {1}）", needGold, gold);
                 return false;
             }
+
+            string matReason;
+            if (!CheckMaterials(target, out matReason))
+            {
+                reason = matReason;
+                return false;
+            }
             return true;
         }
 
@@ -337,6 +412,9 @@ namespace MeritMod.Core
                 int gold = GetUpgradeGold(target);
                 TaleWorlds.CampaignSystem.Actions.GiveGoldAction.ApplyBetweenCharacters(
                     Hero.MainHero, null, gold, true);
+
+                // 扣升级物资（环境中不存在的物品会被跳过）
+                ConsumeMaterials(target);
 
                 rec.Level = target;
                 rec.LastUpgradeDay = MeritDataManager.GetCurrentDay();

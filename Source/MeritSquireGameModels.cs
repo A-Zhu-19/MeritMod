@@ -4,6 +4,7 @@ using TaleWorlds.CampaignSystem.GameComponents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Party.PartyComponents;
 using TaleWorlds.CampaignSystem.Roster;
+using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Library;
 
 namespace MeritMod.Core
@@ -23,6 +24,31 @@ namespace MeritMod.Core
     /// 对玩家家族把上限 += 当前侍从带队部队数，做到「侍从部队不占正常同伴部队名额」。
     /// 原生签名见 DefaultClanTierModel.cs:117。
     /// </summary>
+    /// <summary>
+    /// 荣军院**贵族头人的军事增益**（模块 C）：本村志愿兵的产出概率每人 +10%。
+    ///
+    /// 走官方扩展点 `VolunteerModel`（同文件其它 Model 的做法），不拦 `Default*` 的方法体 ——
+    /// 绑定 ComponentInterfaces 的抽象接口，跨版本更稳。
+    /// ⚠️ Model 是**独占式替换**：若其它 mod 也替换 `VolunteerModel`，后注册者生效。
+    /// 原生签名见 DefaultVolunteerModel.cs:87。
+    /// </summary>
+    public class MeritVolunteerModel : DefaultVolunteerModel
+    {
+        public override float GetDailyVolunteerProductionProbability(Hero hero, int index, Settlement settlement)
+        {
+            float result = base.GetDailyVolunteerProductionProbability(hero, index, settlement);
+            try
+            {
+                if (settlement == null || settlement.Village == null) return result;
+
+                int nobles = MeritHallManager.CountNobleHeadmen(settlement);
+                if (nobles > 0) result *= 1f + 0.10f * nobles;   // 贵族每人 +10%
+            }
+            catch { }
+            return result;
+        }
+    }
+
     public class MeritClanTierModel : DefaultClanTierModel
     {
         public override int GetPartyLimitForTier(Clan clan, int clanTierToCheck)

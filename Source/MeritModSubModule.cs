@@ -167,6 +167,9 @@ namespace MeritMod
                     campaignStarter.AddModel<ClanTierModel>(new MeritClanTierModel());
                     campaignStarter.AddModel<PartySizeLimitModel>(new MeritPartySizeLimitModel());
                     campaignStarter.AddModel<PartyWageModel>(new MeritPartyWageModel());
+                    // 荣军院贵族头人的军事增益（本村志愿兵产出概率）
+                    campaignStarter.AddModel<TaleWorlds.CampaignSystem.ComponentInterfaces.VolunteerModel>(
+                        new MeritVolunteerModel());
                     // 注：荣军院**不再**替换遭遇菜单（原 MeritEncounterGameMenuModel 已归档到 内部归档）。
                     //     现行走 B 方案——荣军院直接进原生 village 菜单，只在其上追加专属选项并改写文案，
                     //     这样原生村庄的招募 / 补给等功能全部天然保留（详见 MeritHallMenuBehavior.cs）。
