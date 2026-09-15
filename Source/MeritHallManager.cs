@@ -187,6 +187,65 @@ namespace MeritMod.Core
             }
         }
 
+        /// <summary>
+        /// 荣军院状态快照（**运行日志**，非局内消息）—— 便于排查问题与新增功能自检。
+        /// 每日随产出一起打印：总数 / 每座的等级、田地数、驻留人数、栏位上限、特产、库房存量、升级等待。
+        /// </summary>
+        public static void DumpHallStatus()
+        {
+            try
+            {
+                var sb = new System.Text.StringBuilder();
+                sb.AppendFormat("荣军院日报：共 {0} 座（家族等级 {1} → 上限 {2}）",
+                    Halls.Count, Clan.PlayerClan != null ? Clan.PlayerClan.Tier : 0, GetMaxHalls());
+
+                foreach (MeritHallRecord rec in Halls)
+                {
+                    if (rec == null) continue;
+
+                    Settlement s = null;
+                    try { s = Settlement.Find(rec.SettlementId); } catch { }
+
+                    string product = "-";
+                    int stashItems = 0, stationed = 0;
+                    if (s != null)
+                    {
+                        try
+                        {
+                            if (s.Village != null && s.Village.VillageType != null
+                                && s.Village.VillageType.PrimaryProduction != null)
+                                product = s.Village.VillageType.PrimaryProduction.StringId;
+                        }
+                        catch { }
+                        try { if (s.Stash != null) stashItems = s.Stash.Count; } catch { }
+                        try { stationed = MeritHallStationService.CountStationed(s); } catch { }
+                    }
+
+                    int waitDays = 0;
+                    if (rec.Level < MaxHallLevel)
+                    {
+                        int need = GetUpgradeDays(rec.Level + 1);
+                        int elapsed = MeritDataManager.GetCurrentDay() - rec.LastUpgradeDay;
+                        waitDays = elapsed >= need ? 0 : (need - elapsed);
+                    }
+
+                    sb.AppendFormat(
+                        "\n  [{0}] 等级={1} 田地={2} 驻留={3}/{4} 特产={5} 库房={6}件 升级等待={7}天",
+                        rec.DisplayName ?? rec.SettlementId,
+                        rec.Level, GetFieldCount(rec.Level),
+                        stationed, GetSquireSlots(rec.Level),
+                        product, stashItems,
+                        rec.Level >= MaxHallLevel ? -(int)1 : waitDays);
+                }
+
+                MeritDebug.Log("荣军院", sb.ToString());
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHallManager.DumpHallStatus异常", ex);
+            }
+        }
+
         /// <summary>能否升级：是荣军院 + 未满级 + 已过等待期 + 钱够</summary>
         public static bool CanUpgrade(Settlement s, out string reason)
         {
