@@ -82,6 +82,13 @@ namespace MeritMod.Core
             try
             {
                 if (party == null || !party.IsMobile) return result;
+
+                // 模块H：荣军院驻军用的是 CustomPartyComponent（普通部队，不是 garrison），
+                // 原生普通部队上限只有基础 20 上下，根本装不下驻军
+                // ⇒ 命中荣军院驻军时直接返回荣军院等级对应的规格。
+                int hallCap = MeritHallGarrisonService.GetGarrisonPartySizeLimit(party.MobileParty);
+                if (hallCap > 0) return new ExplainedNumber(hallCap);
+
                 Hero leader = party.MobileParty?.LeaderHero;
                 if (leader == null || !SquireManager.IsSquire(leader)) return result;
                 int cap = SquireRank.GetLeaderCap(leader);

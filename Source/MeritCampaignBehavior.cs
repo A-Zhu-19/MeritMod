@@ -861,6 +861,10 @@ namespace MeritMod.Core
 
                 // 读档后全量对账，修正任何数据不一致
                 MeritDataManager.ReconcileOnLoad();
+                // 旧档自愈：清掉第一版模块H 在村庄上建的 GarrisonPartyComponent 部队。
+                // ⚠️ 那种部队 IsGarrison=true 但村庄没有 Town ⇒ 原生会裸访问 CurrentSettlement.Town
+                //    （DefaultMobilePartyFoodConsumptionModel / DefaultCombatXpModel 等），迟早 0xC0000005。
+                MeritHallGarrisonService.PurgeLegacyVillageGarrisons();
                 // 旧档自愈：把旧版本遗留、停在NotSpawned的侍从补激活为Active
                 SquireManager.EnsureSquiresActive();
                 // 旧档自愈：修复0.3.4前同伴被同时挂进家族组+同伴组的双挂
