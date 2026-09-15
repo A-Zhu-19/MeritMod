@@ -88,9 +88,15 @@ namespace MeritMod.Core
                 //    ⚠️ 原生村庄从不用 Stash（只有城镇/城堡的「仓库」在用），所以这个库房天然属于荣军院；
                 //       荣军院生产出的物资会进这里（模块 B）。
                 //    ⚠️ 2026-09-15 修正：旧版这里拿的是 `Settlement.ItemRoster`（村民自己的库房）
-                //       并免费直接拿 —— 等于掏村民钱包，已作废；村民产出仍旧归村民，走原生「买产品」。
+                //       并免费直接拿 —— 等于掏村民钱包，已作废；村民产出归村民，走下面的「查看村庄物资」。
                 starter.AddGameMenuOption(MenuId, "merit_hall_take", "打开荣军院贮藏处",
                     MeritHallTakeCondition, MeritHallTakeConsequence);
+
+                // ②-2 查看村庄物资（村民的库房，**存取型**而非交易型）
+                //      对应原生 village 菜单的 `trade`（中文显示「购买给养」，花钱买）；
+                //      原生那一项被隐掉，改由本项以存取界面呈现 —— 不花钱，能看到并取用村民产出。
+                starter.AddGameMenuOption(MenuId, "merit_hall_village_goods", "查看村庄物资",
+                    MeritHallVillageGoodsCondition, MeritHallVillageGoodsConsequence);
 
                 // ③ 撤销荣军院（只在「是荣军院」时出现；不限归属，用于救回早期误改的村庄）
                 starter.AddGameMenuOption(MenuId, "merit_hall_restore", "撤销荣军院（还原为村庄）",
@@ -326,6 +332,57 @@ namespace MeritMod.Core
             }
         }
 
+        /// <summary>荣军院菜单里把原生「买产品」（中文「购买给养」，交易型）整项隐掉
+        /// —— 它被我们的「查看村庄物资」（存取型）取代，见 MeritHallVillageGoodsConsequence。</summary>
+        private static bool HallTradeHiddenCondition(MenuCallbackArgs args)
+        {
+            return false;   // condition 返回 false ⇒ 该选项不显示（GameMenuOption.GetConditionsHold 的语义）
+        }
+
+        /// <summary>条件：当前是荣军院且有村民库房 → 显示「查看村庄物资」</summary>
+        private bool MeritHallVillageGoodsCondition(MenuCallbackArgs args)
+        {
+            try
+            {
+                Settlement s = Settlement.CurrentSettlement;
+                if (!IsCurrentHall(s)) return false;
+                if (s.ItemRoster == null) return false;
+
+                args.optionLeaveType = GameMenuOption.LeaveType.Trade;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHallVillageGoodsCondition异常", ex);
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 查看村庄物资：村民自己的库房（`Settlement.ItemRoster`），走**存取**界面
+        /// （`OpenScreenAsStash` → `isTrading:false`）而不是交易界面 —— 这是它与原生
+        /// 「购买给养」（`OpenScreenAsTrade`，要花钱）的唯一区别。
+        ///
+        /// ⚠️ 为什么不直接改原生 `trade` 的 consequence：
+        ///   `MenuContext.OnConsequence(opt)` 只查 `GameMenuCallbackManager` 里 (menuId, optionId)
+        ///   的 handler 表（原生注册时 consequence 传的就是 null），**根本不读** `opt.OnConsequence`
+        ///   ⇒ 换委托无效。所以走「隐掉原生 + 加我们自己的」这条路。
+        ///   荣军院自己的产出另走 `Settlement.Stash`（「打开荣军院贮藏处」），两者分开。
+        /// </summary>
+        private void MeritHallVillageGoodsConsequence(MenuCallbackArgs args)
+        {
+            try
+            {
+                Settlement s = Settlement.CurrentSettlement;
+                if (!IsCurrentHall(s) || s.ItemRoster == null) return;
+                InventoryScreenHelper.OpenScreenAsStash(s.ItemRoster);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHallVillageGoodsConsequence异常", ex);
+            }
+        }
+
         /// <summary>条件：当前是荣军院 → 显示「打开荣军院贮藏处」</summary>
         private bool MeritHallTakeCondition(MenuCallbackArgs args)
         {
@@ -385,11 +442,14 @@ namespace MeritMod.Core
                 if (!NativeOptionConditions.ContainsKey(TradeOptionId))
                     NativeOptionConditions[TradeOptionId] = opt.OnCondition;
 
-                if (NativeOptionConditions[TradeOptionId] != null)
+                if (isHall)
                 {
-                    // ⚠️ 2026-09-15：**不再隐藏**原生「买产品」—— 村民的产出归村民，
-                    //    荣军院的产出进 Stash（走「打开荣军院贮藏处」），两者彻底分开。
-                    //    这里只负责把早期版本可能设过的隐藏条件**还原**回去。
+                    // ⚠️ 2026-09-15：荣军院菜单里的原生「买产品」（中文显示为「购买给养」，交易型）
+                    //    由我们的「查看村庄物资」（**存取型**）取代 ⇒ 整项隐掉。
+                    opt.OnCondition = HallTradeHiddenCondition;
+                }
+                else if (NativeOptionConditions[TradeOptionId] != null)
+                {
                     opt.OnCondition = NativeOptionConditions[TradeOptionId];
                 }
                 return;
