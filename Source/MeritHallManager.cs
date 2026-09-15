@@ -128,6 +128,49 @@ namespace MeritMod.Core
 
         // ───────────────────────── 模块 B：生产系统 ─────────────────────────
 
+        /// <summary>各等级的贵族栏位数：一级/二级 0 个，三级 3 个（维护者 2026-09-15 定）</summary>
+        public static int GetNobleSlots(int level)
+        {
+            return level >= 3 ? 3 : 0;
+        }
+
+        /// <summary>该荣军院的驻留头人（走 SquireManager，不依赖 SquireIds 是否被维护）</summary>
+        public static List<SquireInfo> GetStationedHeadmen(Settlement s)
+        {
+            var list = new List<SquireInfo>();
+            if (s == null) return list;
+            try
+            {
+                foreach (SquireInfo info in SquireManager.Squires)
+                {
+                    if (info == null) continue;
+                    if (!MeritHallStationService.IsStationed(info)) continue;
+                    if (info.StationedHallId != s.StringId) continue;
+                    list.Add(info);
+                }
+            }
+            catch { }
+            return list;
+        }
+
+        /// <summary>平民头人数（= 该荣军院的生产增益来源，每人 +10%）</summary>
+        public static int CountCommonerHeadmen(Settlement s)
+        {
+            int n = 0;
+            foreach (SquireInfo info in GetStationedHeadmen(s))
+                if (!info.IsNobleHeadman) n++;
+            return n;
+        }
+
+        /// <summary>贵族头人数（= 军事增益来源，每人 +10%；一级/二级应为 0）</summary>
+        public static int CountNobleHeadmen(Settlement s)
+        {
+            int n = 0;
+            foreach (SquireInfo info in GetStationedHeadmen(s))
+                if (info.IsNobleHeadman) n++;
+            return n;
+        }
+
         /// <summary>每块田地的每日基础产出（模块 B 起点值，后续按实测调）</summary>
         public const int BaseYieldPerField = 4;
 
@@ -174,11 +217,17 @@ namespace MeritMod.Core
 
                     int fields = GetFieldCount(rec.Level);
                     int amount = BaseYieldPerField * fields;
+
+                    // 模块C：平民头人每人 +10% 生产速度（贵族不加生产，他们管军事）
+                    int commoners = CountCommonerHeadmen(s);
+                    if (commoners > 0)
+                        amount = (int)Math.Round(amount * (1f + 0.10f * commoners));
+
                     if (amount <= 0) continue;
 
                     s.Stash.AddToCounts(product, amount);
-                    MeritDebug.Log("荣军院", string.Format("{0} 产出 {1} x{2}（{3} 块田地）",
-                        rec.SettlementId, product.StringId, amount, fields));
+                    MeritDebug.Log("荣军院", string.Format("{0} 产出 {1} x{2}（{3} 块田地，平民 {4} 人）",
+                        rec.SettlementId, product.StringId, amount, fields, commoners));
                 }
             }
             catch (Exception ex)

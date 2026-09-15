@@ -75,6 +75,12 @@ namespace MeritMod.Core
         /// </summary>
         public string ValhallaSnapshotId { get; set; }
 
+        /// <summary>
+        /// 【荣军院头人】身份：true = 贵族头人（军事增益），false = 平民头人（+10% 生产）。
+        /// ⚠️ 贵族栏位**只有三级荣军院才有**（一级/二级 0 个），规则见 MeritHallManager.GetNobleSlots。
+        /// </summary>
+        public bool IsNobleHeadman { get; set; }
+
         /// <summary>晋升时的服役天数</summary>
         public int ServiceDaysAtPromotion { get; set; }
 

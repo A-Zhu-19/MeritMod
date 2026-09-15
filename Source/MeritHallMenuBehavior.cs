@@ -104,6 +104,11 @@ namespace MeritMod.Core
                 starter.AddGameMenuOption(MenuId, "merit_hall_upgrade", "扩建荣军院",
                     MeritHallUpgradeCondition, MeritHallUpgradeConsequence);
 
+                // ③-2 调整头人身份（模块 C）：把驻留头人在「平民 / 贵族」之间切换。
+                //     平民 → 每人 +10% 生产；贵族 → 军事增益（三级才有贵族栏位）。
+                starter.AddGameMenuOption(MenuId, "merit_hall_headman", "调整头人身份",
+                    MeritHallHeadmanCondition, MeritHallHeadmanConsequence);
+
                 // ④ 撤销荣军院（只在「是荣军院」时出现；不限归属，用于救回早期误改的村庄）
                 starter.AddGameMenuOption(MenuId, "merit_hall_restore", "撤销荣军院（还原为村庄）",
                     MeritHallRestoreCondition, MeritHallRestoreConsequence);
@@ -285,6 +290,128 @@ namespace MeritMod.Core
         }
 
         /// <summary>执行改造：先弹窗让玩家自由命名，确认后再改造</summary>
+        /// <summary>条件：是荣军院且有驻留头人 → 显示「调整头人身份」</summary>
+        private bool MeritHallHeadmanCondition(MenuCallbackArgs args)
+        {
+            try
+            {
+                Settlement s = Settlement.CurrentSettlement;
+                if (!IsCurrentHall(s)) return false;
+                return MeritHallManager.GetStationedHeadmen(s).Count > 0;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHallHeadmanCondition异常", ex);
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 调整头人身份：列出该荣军院的驻留头人 → 选一位 → 在「平民 / 贵族」间切换。
+        /// 平民每人 +10% 生产；贵族每人 +10% 招募增益（三级才有贵族栏位，超额会被拒）。
+        /// </summary>
+        private void MeritHallHeadmanConsequence(MenuCallbackArgs args)
+        {
+            try
+            {
+                Settlement s = Settlement.CurrentSettlement;
+                if (!IsCurrentHall(s)) return;
+
+                MeritHallRecord rec = MeritHallManager.FindHall(s);
+                if (rec == null) return;
+
+                List<SquireInfo> headmen = MeritHallManager.GetStationedHeadmen(s);
+                if (headmen.Count == 0)
+                {
+                    InformationManager.DisplayMessage(new InformationMessage("这里还没有驻留的头人"));
+                    return;
+                }
+
+                int nobleSlots = MeritHallManager.GetNobleSlots(rec.Level);
+                int nobles = MeritHallManager.CountNobleHeadmen(s);
+                var elements = new List<InquiryElement>();
+                foreach (SquireInfo info in headmen)
+                {
+                    Hero h = MeritDataManager.FindBoundHero(info.HeroStringId);
+                    string name = h != null && h.Name != null ? h.Name.ToString() : info.HeroStringId;
+                    elements.Add(new InquiryElement(info.HeroStringId,
+                        string.Format("{0}（当前：{1}）", name, info.IsNobleHeadman ? "贵族" : "平民"),
+                        null));
+                }
+
+                var data = new MultiSelectionInquiryData(
+                    titleText: "调整头人身份",
+                    descriptionText: string.Format(
+                        "选择一位头人切换身份。\n本座贵族栏位 {0} 个，当前贵族 {1} 人。\n平民：每人 +10% 生产；贵族：军事增益。",
+                        nobleSlots, nobles),
+                    inquiryElements: elements,
+                    isExitShown: true,
+                    minSelectableOptionCount: 1,
+                    maxSelectableOptionCount: 1,
+                    affirmativeText: "切换",
+                    negativeText: "取消",
+                    affirmativeAction: new Action<List<InquiryElement>>(chosen =>
+                    {
+                        if (chosen == null || chosen.Count == 0) return;
+                        if (chosen[0].Identifier is string heroId) ToggleHeadmanIdentity(s, heroId);
+                    }),
+                    negativeAction: null,
+                    soundEventPath: "",
+                    isSeachAvailable: false);
+                MBInformationManager.ShowMultiSelectionInquiry(data, false);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHallHeadmanConsequence异常", ex);
+            }
+        }
+
+        /// <summary>就地切换某位头人的身份（平民 ⇄ 贵族），并做贵族栏位校验</summary>
+        private void ToggleHeadmanIdentity(Settlement s, string heroStringId)
+        {
+            try
+            {
+                SquireInfo info = SquireManager.Squires.Find(x => x != null && x.HeroStringId == heroStringId);
+                if (info == null) return;
+
+                MeritHallRecord rec = MeritHallManager.FindHall(s);
+                if (rec == null) return;
+
+                if (!info.IsNobleHeadman)
+                {
+                    // 平民 → 贵族：检查贵族栏位
+                    int nobleSlots = MeritHallManager.GetNobleSlots(rec.Level);
+                    int nobles = MeritHallManager.CountNobleHeadmen(s);
+                    if (nobleSlots <= 0)
+                    {
+                        InformationManager.DisplayMessage(new InformationMessage(
+                            "贵族栏位要三级荣军院才有，先扩建吧"));
+                        return;
+                    }
+                    if (nobles >= nobleSlots)
+                    {
+                        InformationManager.DisplayMessage(new InformationMessage(string.Format(
+                            "贵族栏位已满（{0}/{1}）", nobles, nobleSlots)));
+                        return;
+                    }
+                    info.IsNobleHeadman = true;
+                    InformationManager.DisplayMessage(new InformationMessage("这位头人现在是贵族身份了"));
+                }
+                else
+                {
+                    info.IsNobleHeadman = false;
+                    InformationManager.DisplayMessage(new InformationMessage("这位头人改回平民身份了"));
+                }
+
+                MeritDebug.Log("荣军院", string.Format("头人身份切换：{0} → {1}（{2}）",
+                    heroStringId, info.IsNobleHeadman ? "贵族" : "平民", s.StringId));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("ToggleHeadmanIdentity异常", ex);
+            }
+        }
+
         /// <summary>条件：是荣军院且未满级 → 显示「扩建荣军院」。
         /// 按项目风格：缺钱/天数未到时**不隐藏**，只在悬停提示里说明差多少。</summary>
         private bool MeritHallUpgradeCondition(MenuCallbackArgs args)
