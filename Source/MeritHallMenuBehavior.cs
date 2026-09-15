@@ -98,7 +98,13 @@ namespace MeritMod.Core
                 starter.AddGameMenuOption(MenuId, "merit_hall_village_goods", "查看村庄物资",
                     MeritHallVillageGoodsCondition, MeritHallVillageGoodsConsequence);
 
-                // ③ 撤销荣军院（只在「是荣军院」时出现；不限归属，用于救回早期误改的村庄）
+                // ③ 扩建荣军院（模块 D：升级体系）
+                //    口径：1→2 级 20 天·5w，2→3 级 30 天·20w；栏位 5 → 10 → 15。
+                //    未满级时**始终显示**（不置灰），悬停给出"还差多少天/多少钱"；点不动时屏幕提示原因。
+                starter.AddGameMenuOption(MenuId, "merit_hall_upgrade", "扩建荣军院",
+                    MeritHallUpgradeCondition, MeritHallUpgradeConsequence);
+
+                // ④ 撤销荣军院（只在「是荣军院」时出现；不限归属，用于救回早期误改的村庄）
                 starter.AddGameMenuOption(MenuId, "merit_hall_restore", "撤销荣军院（还原为村庄）",
                     MeritHallRestoreCondition, MeritHallRestoreConsequence);
 
@@ -279,6 +285,62 @@ namespace MeritMod.Core
         }
 
         /// <summary>执行改造：先弹窗让玩家自由命名，确认后再改造</summary>
+        /// <summary>条件：是荣军院且未满级 → 显示「扩建荣军院」。
+        /// 按项目风格：缺钱/天数未到时**不隐藏**，只在悬停提示里说明差多少。</summary>
+        private bool MeritHallUpgradeCondition(MenuCallbackArgs args)
+        {
+            try
+            {
+                Settlement s = Settlement.CurrentSettlement;
+                if (!IsCurrentHall(s)) return false;
+
+                MeritHallRecord rec = MeritHallManager.FindHall(s);
+                if (rec == null || rec.Level >= MeritHallManager.MaxHallLevel) return false;   // 满级后不再显示
+
+                int target = rec.Level + 1;
+                string reason;
+                bool ok = MeritHallManager.CanUpgrade(s, out reason);
+
+                try
+                {
+                    args.Tooltip = new TextObject(ok
+                        ? string.Format("扩建到 {0} 级：{1} 第纳尔、等待 {2} 天；侍从栏位 {3} → {4}",
+                            target,
+                            MeritHallManager.GetUpgradeGold(target),
+                            MeritHallManager.GetUpgradeDays(target),
+                            MeritHallManager.GetSquireSlots(rec.Level),
+                            MeritHallManager.GetSquireSlots(target))
+                        : (reason ?? "暂不能扩建"));
+                }
+                catch { }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHallUpgradeCondition异常", ex);
+                return false;
+            }
+        }
+
+        /// <summary>扩建荣军院（模块 D）：扣钱 → 记等待起点 → 等级 +1</summary>
+        private void MeritHallUpgradeConsequence(MenuCallbackArgs args)
+        {
+            try
+            {
+                Settlement s = Settlement.CurrentSettlement;
+                string reason;
+                if (!MeritHallManager.Upgrade(s, out reason))
+                {
+                    if (!string.IsNullOrEmpty(reason))
+                        InformationManager.DisplayMessage(new InformationMessage(reason));
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHallUpgradeConsequence异常", ex);
+            }
+        }
+
         private void MeritHallConvertConsequence(MenuCallbackArgs args)
         {
             try

@@ -34,6 +34,11 @@ namespace MeritMod.Core
 
         /// <summary>建造时的游戏天数</summary>
         public int BuiltDay { get; set; }
+        /// <summary>
+        /// 【模块D 升级】最近一次升级完成（或改造完成）的游戏天数 —— 等待期从这天起算。
+        /// 老档没有这个字段 ⇒ 读出 0 ⇒ 视为"早就过了等待期"，不影响升级。
+        /// </summary>
+        public int LastUpgradeDay { get; set; }
     }
 
     /// <summary>
@@ -91,6 +96,98 @@ namespace MeritMod.Core
                 return tier;
             }
             catch { return 1; }
+        }
+
+        // ───────────────────────── 模块 D：升级体系 ─────────────────────────
+        // 口径（维护者 2026-09-15 拍板）：改造 10天·1w ＋ 升2级 20天·5w ＋ 升3级 30天·20w。
+        // ⚠️ 本批只做「升级」（1→2、2→3）；**改造当前仍免费**（1w/10天 那条暂未启用）。
+        // ⚠️ 物资消耗（原木/铁矿石等，按文化特产浮动）待物品 ID 实查后再接，接口位留在 CanUpgrade 里。
+
+        /// <summary>荣军院最高等级</summary>
+        public const int MaxHallLevel = 3;
+
+        /// <summary>各等级的侍从栏位：1/2/3 级 → 5/10/15</summary>
+        public static int GetSquireSlots(int level)
+        {
+            if (level <= 1) return 5;
+            if (level == 2) return 10;
+            return 15;
+        }
+
+        /// <summary>升到目标等级所需金钱：1→2 = 5w，2→3 = 20w</summary>
+        public static int GetUpgradeGold(int targetLevel)
+        {
+            return targetLevel <= 2 ? 50000 : 200000;
+        }
+
+        /// <summary>升到目标等级所需等待天数：1→2 = 20 天，2→3 = 30 天</summary>
+        public static int GetUpgradeDays(int targetLevel)
+        {
+            return targetLevel <= 2 ? 20 : 30;
+        }
+
+        /// <summary>能否升级：是荣军院 + 未满级 + 已过等待期 + 钱够</summary>
+        public static bool CanUpgrade(Settlement s, out string reason)
+        {
+            reason = null;
+            MeritHallRecord rec = FindHall(s);
+            if (rec == null) { reason = "这里还不是荣军院"; return false; }
+            if (rec.Level >= MaxHallLevel) { reason = "已经是最高等级了"; return false; }
+
+            int target = rec.Level + 1;
+            int needDays = GetUpgradeDays(target);
+            int elapsed = MeritDataManager.GetCurrentDay() - rec.LastUpgradeDay;
+            if (elapsed < needDays)
+            {
+                reason = string.Format("还需 {0} 天才能扩建（已过 {1} / {2} 天）",
+                    needDays - elapsed, elapsed, needDays);
+                return false;
+            }
+
+            int needGold = GetUpgradeGold(target);
+            int gold = Hero.MainHero != null ? Hero.MainHero.Gold : 0;
+            if (gold < needGold)
+            {
+                reason = string.Format("需要 {0} 第纳尔（当前 {1}）", needGold, gold);
+                return false;
+            }
+            return true;
+        }
+
+        /// <summary>升级：扣钱 → 记等待起点 → 等级 +1（栏位随等级提升，见 GetSquireSlots）</summary>
+        public static bool Upgrade(Settlement s, out string reason)
+        {
+            if (!CanUpgrade(s, out reason)) return false;
+
+            MeritHallRecord rec = FindHall(s);
+            if (rec == null) { reason = "找不到荣军院记录"; return false; }
+
+            int target = rec.Level + 1;
+            try
+            {
+                int gold = GetUpgradeGold(target);
+                TaleWorlds.CampaignSystem.Actions.GiveGoldAction.ApplyBetweenCharacters(
+                    Hero.MainHero, null, gold, true);
+
+                rec.Level = target;
+                rec.LastUpgradeDay = MeritDataManager.GetCurrentDay();
+
+                MeritDebug.Log("荣军院", string.Format("{0} 升级到 {1} 级（侍从栏位 {2}）",
+                    s.StringId, rec.Level, GetSquireSlots(rec.Level)));
+
+                InformationManager.DisplayMessage(new InformationMessage(string.Format(
+                    "{0} 已扩建到 {1} 级，可安置 {2} 位侍从。",
+                    rec.DisplayName ?? s.Name.ToString(), rec.Level, GetSquireSlots(rec.Level))));
+
+                NotifyMapRefresh(s);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                reason = "升级过程中发生异常（详见运行日志）";
+                MeritModSubModule.LogError("MeritHallManager.Upgrade异常", ex);
+                return false;
+            }
         }
 
         /// <summary>能否改造：玩家家族的村庄 + 尚未改造 + 数量未超上限</summary>
@@ -176,7 +273,9 @@ namespace MeritMod.Core
                 DisplayName = name,
                 Level = 1,
                 SquireIds = new List<string>(),
-                BuiltDay = MeritDataManager.GetCurrentDay()
+                BuiltDay = MeritDataManager.GetCurrentDay(),
+                // 模块D：等待期从改造完成那天起算（否则 LastUpgradeDay=0 会变成"立刻可升 2 级"）
+                LastUpgradeDay = MeritDataManager.GetCurrentDay()
             });
 
             MeritDebug.Log("荣军院", string.Format("{0} 已改造为荣军院「{1}」（原名保留，可撤销）",
