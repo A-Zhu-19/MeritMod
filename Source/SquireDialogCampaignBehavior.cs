@@ -96,8 +96,18 @@ namespace MeritMod.Core
                 IsSquireConversation, null);
             // ⑤ 荣军院驻留（模块2）：只在玩家身处荣军院村庄时出现。
             //    ⚠️ 照项目既有风格：**不置灰、不隐藏**——不能驻留（如正带队）时走侍从口吻的劝阻台词。
-            starter.AddPlayerLine("squire_menu_station", "squire_root", "close_window",
-                "去荣军院当个头人吧。", ConditionCanStationInHall, DoStationInHall);
+            // 驻留前先问身份 —— 身份是「头人身份」，只在当值这一刻才有意义（模块C）
+            starter.AddPlayerLine("squire_menu_station", "squire_root", "squire_station_identity",
+                "去荣军院当个头人吧。", ConditionCanStationInHall, null);
+            starter.AddDialogLine("squire_station_identity_line", "squire_station_identity", "squire_station_identity",
+                "{=!}{PLAYER_TITLE}，您要我在院里当个平民头人，还是给我挂个贵族名分？",
+                IsSquireConversation, null);
+            starter.AddPlayerLine("squire_station_as_commoner", "squire_station_identity", "close_window",
+                "当个平民头人吧。", null, DoStationAsCommoner);
+            starter.AddPlayerLine("squire_station_as_noble", "squire_station_identity", "close_window",
+                "给你个贵族名分。", null, DoStationAsNoble);
+            starter.AddPlayerLine("squire_station_cancel", "squire_station_identity", "squire_root",
+                "再等等。", null, null);
             starter.AddPlayerLine("squire_menu_station_deny", "squire_root", "squire_station_deny",
                 "去荣军院当个头人吧。", ConditionStationDenied, null);
             starter.AddDialogLine("squire_station_deny_line", "squire_station_deny", "squire_root",
@@ -516,17 +526,76 @@ namespace MeritMod.Core
             return MeritHallStationService.IsStationed(Hero.OneToOneConversationHero);
         }
 
+        /// <summary>本次驻留申请的身份：true = 贵族（由对话设置，驻留成功后复位）</summary>
+        private static bool _pendingNobleStation;
+
+        /// <summary>对话「当个平民头人吧」——平民：每人 +10% 荣军院生产</summary>
+        private void DoStationAsCommoner()
+        {
+            _pendingNobleStation = false;
+            DoStationInHall();
+        }
+
+        /// <summary>对话「给你个贵族名分」——贵族：军事增益，但三级荣军院才有贵族栏位</summary>
+        private void DoStationAsNoble()
+        {
+            try
+            {
+                Settlement s = Settlement.CurrentSettlement;
+                MeritHallRecord rec = MeritHallManager.FindHall(s);
+                int slots = rec != null ? MeritHallManager.GetNobleSlots(rec.Level) : 0;
+                int used = MeritHallManager.CountNobleHeadmen(s);
+
+                if (slots <= 0)
+                {
+                    InformationManager.DisplayMessage(new InformationMessage(
+                        "贵族名分得三级荣军院才有，先把它扩建起来吧"));
+                    return;
+                }
+                if (used >= slots)
+                {
+                    InformationManager.DisplayMessage(new InformationMessage(string.Format(
+                        "贵族栏位已满（{0}/{1}），先给他个平民身份吧", used, slots)));
+                    return;
+                }
+
+                _pendingNobleStation = true;
+                DoStationInHall();
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("DoStationAsNoble异常", ex);
+            }
+        }
+
         private void DoStationInHall()
         {
             try
             {
+                Hero hero = Hero.OneToOneConversationHero;
                 string reason;
                 if (!MeritHallStationService.Station(
-                        Hero.OneToOneConversationHero, Settlement.CurrentSettlement, out reason))
+                        hero, Settlement.CurrentSettlement, out reason))
                 {
                     if (!string.IsNullOrEmpty(reason))
                         InformationManager.DisplayMessage(new InformationMessage(reason));
+                    _pendingNobleStation = false;
+                    return;
                 }
+
+                // 落定「头人身份」——身份随驻留生效，不绑在侍从的晋升上
+                try
+                {
+                    SquireInfo info = SquireManager.GetSquireByHero(hero);
+                    if (info != null)
+                    {
+                        info.IsNobleHeadman = _pendingNobleStation;
+                        MeritDebug.Log("荣军院", string.Format("{0} 驻留身份 = {1}",
+                            hero.StringId, _pendingNobleStation ? "贵族" : "平民"));
+                    }
+                }
+                catch { }
+                _pendingNobleStation = false;
             }
             catch (Exception ex)
             {
