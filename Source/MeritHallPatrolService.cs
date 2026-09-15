@@ -42,12 +42,12 @@ namespace MeritMod.Core
         private const int EscortPerSquad = 4;
 
         /// <summary>
-        /// 巡逻队的速度上限倍数（>1 = 比村民走得快 ⇒ 动画自然切成跑）。
+        /// 巡逻队的速度上限倍数（**1.0 = 原速走路**，维护者 2026-09-15 拍板回到走路）。
         /// ⚠️ 速度由 `Agent.SetMaximumSpeedLimit(值, isMultiplier: true)` 控制；`WalkingBehavior` 本身**不管速度**
         ///   （它只有 SetIndoorWandering / SetOutdoorWandering / SetCustomWanderTarget 三个公开方法）。
-        /// ⚠️ 别设太猛：跟不上的队员会被甩开，队伍就散了。
+        /// ⚠️ 想让他们跑起来就把这个数调大（1.8 试过、能跑，但维护者觉得走路更合适）。
         /// </summary>
-        private const float PatrolSpeedMultiplier = 1.8f;
+        private const float PatrolSpeedMultiplier = 1.0f;
 
         private static readonly List<LocationCharacter> _added = new List<LocationCharacter>();
         private static readonly Dictionary<LocationCharacter, Agent> _captainAgents =
