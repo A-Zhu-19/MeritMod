@@ -98,6 +98,15 @@ namespace MeritMod.Core
                 starter.AddGameMenuOption(MenuId, "merit_hall_village_goods", "查看村庄物资",
                     MeritHallVillageGoodsCondition, MeritHallVillageGoodsConsequence);
 
+                // ②-3 荣军院驻军（模块 H）
+                //      往荣军院所在村庄挂一支**原生驻军**，用原生「管理驻军」界面存取兵。
+                //      ⚠️ 原生`GarrisonPartyComponent` 只服务城镇（`OnInitialize` 硬写 `Settlement.Town`），
+                //         村庄会 NRE ⇒ 由 `MeritGarrisonPatch` 惰性挂补丁拦掉那一行；
+                //         村庄驻军的部队上限走 `CalculateGarrisonPartySizeLimit`（村庄=基础 200 + 领导加成）。
+                //      ⚠️ 驻军会被算进 `Village.GetDefenderParties` ⇒ 村庄被劫掠时**会真的参战**。
+                starter.AddGameMenuOption(MenuId, "merit_hall_garrison", "管理荣军院驻军",
+                    MeritHallGarrisonCondition, MeritHallGarrisonConsequence);
+
                 // ③ 扩建荣军院（模块 D：升级体系）
                 //    口径：1→2 级 20 天·5w，2→3 级 30 天·20w；栏位 5 → 10 → 15。
                 //    未满级时**始终显示**（不置灰），悬停给出"还差多少天/多少钱"；点不动时屏幕提示原因。
@@ -607,6 +616,43 @@ namespace MeritMod.Core
             catch (Exception ex)
             {
                 MeritModSubModule.LogError("MeritHallTakeConsequence异常", ex);
+            }
+        }
+
+        /// <summary>条件：当前是荣军院 → 显示「管理荣军院驻军」</summary>
+        private bool MeritHallGarrisonCondition(MenuCallbackArgs args)
+        {
+            try
+            {
+                Settlement s = Settlement.CurrentSettlement;
+                if (!IsCurrentHall(s)) return false;
+                if (s.Village == null) return false;   // 荣军院驻军只挂在村庄上
+
+                args.optionLeaveType = GameMenuOption.LeaveType.ManageGarrison;   // 与原生「管理驻军」同款图标
+                return true;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHallGarrisonCondition异常", ex);
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 打开驻军管理界面（与城镇「管理驻军」同一套 `PartyScreenHelper.OpenScreenAsManageTroops`）。
+        /// 首次进入会顺手把驻军营建起来（空的），之后再来就是纯管理。
+        /// </summary>
+        private void MeritHallGarrisonConsequence(MenuCallbackArgs args)
+        {
+            try
+            {
+                Settlement s = Settlement.CurrentSettlement;
+                if (!IsCurrentHall(s) || s.Village == null) return;
+                MeritHallGarrisonService.OpenManageScreen(s);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHallGarrisonConsequence异常", ex);
             }
         }
 

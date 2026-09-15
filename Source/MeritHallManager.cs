@@ -256,7 +256,7 @@ namespace MeritMod.Core
                     try { s = Settlement.Find(rec.SettlementId); } catch { }
 
                     string product = "-";
-                    int stashItems = 0, stationed = 0;
+                    int stashItems = 0, stationed = 0, garrison = 0;
                     if (s != null)
                     {
                         try
@@ -268,6 +268,7 @@ namespace MeritMod.Core
                         catch { }
                         try { if (s.Stash != null) stashItems = s.Stash.Count; } catch { }
                         try { stationed = MeritHallStationService.CountStationed(s); } catch { }
+                        try { garrison = MeritHallGarrisonService.CountGarrison(s); } catch { }
                     }
 
                     int waitDays = 0;
@@ -279,12 +280,13 @@ namespace MeritMod.Core
                     }
 
                     sb.AppendFormat(
-                        "\n  [{0}] 等级={1} 田地={2} 驻留={3}/{4} 特产={5} 库房={6}件 升级等待={7}天",
+                        "\n  [{0}] 等级={1} 田地={2} 驻留={3}/{4} 驻军={8}人 特产={5} 库房={6}件 升级等待={7}天",
                         rec.DisplayName ?? rec.SettlementId,
                         rec.Level, GetFieldCount(rec.Level),
                         stationed, GetSquireSlots(rec.Level),
                         product, stashItems,
-                        rec.Level >= MaxHallLevel ? -(int)1 : waitDays);
+                        rec.Level >= MaxHallLevel ? -(int)1 : waitDays,
+                        garrison);
                 }
 
                 MeritDebug.Log("荣军院", sb.ToString());
@@ -552,6 +554,11 @@ namespace MeritMod.Core
                     new InvalidOperationException("PartyBase.CustomName 不可写"));
                 return false;
             }
+
+            // 模块H：荣军院没了，驻扎在村里的驻军随之解散
+            //（不做"把人退回玩家队里"的处理 —— 撤销是彻底收回，避免玩家用撤销当免费兵源；
+            //  搬迁也走这条路：荣军院换个村庄，旧村的驻军一并解散）
+            MeritHallGarrisonService.RemoveGarrison(s, "荣军院离开该村庄");
 
             if (rec != null) Halls.Remove(rec);
             MeritDebug.Log("荣军院", string.Format("{0} 已撤销荣军院，恢复原名{1}",

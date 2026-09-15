@@ -425,6 +425,8 @@ namespace MeritMod.Core
                 MeritHallStationService.EnsureStationedSupporters();
                 // 模块B：荣军院田地的每日产出（进 Settlement.Stash，即荣军院自己的库房）
                 MeritHallManager.ProduceDaily();
+                // 模块H：荣军院驻军的每日口粮（从同一个贮藏处扣；不够只告警，不减员）
+                MeritHallGarrisonService.UpkeepDaily();
                 // 运行日志：荣军院状态快照（数量/等级/田地/驻留/库房/升级等待）
                 MeritHallManager.DumpHallStatus();
             }
