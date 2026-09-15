@@ -181,28 +181,10 @@ namespace MeritMod.Core
 
                 float tidiness = GetTidiness();
 
-                // 【本次唯一改动】出生即归位：队员 Agent 刚一生成，立刻挪到队长身边的队形位。
-                //   原因：15 人的落点由原生按 `npc_common` 分配（我们无法指定具体位置），
-                //   不这么做开局会散在村里各处、要跑一阵才聚拢（维护者 2026-09-15 反馈）。
-                //   ⚠️ 用 `Agent.TeleportToPosition(Vec3)`（`Agent.cs:4264`）—— 一次性瞬移，
-                //     之后仍由 TickFormation 每 0.05s 推目标点维持队形。
-                try
-                {
-                    Vec3 capPos = captain.Position;
-                    Vec2 dir = captain.GetMovementDirection();
-                    dir = dir.LengthSquared > 0.0001f ? dir.Normalized() : new Vec2(0f, 1f);
-                    Vec2 right = new Vec2(-dir.y, dir.x);
-
-                    float fwd0, lat0;
-                    GetSlotOffset(slot % EscortPerSquad, GetFormation(), out fwd0, out lat0);
-                    Vec2 start = capPos.AsVec2 + dir * fwd0 + right * lat0;
-                    follower.TeleportToPosition(new Vec3(start.x, start.y, capPos.z));
-                }
-                catch (Exception ex)
-                {
-                    MeritDebug.Log("荣军院", "队员出生归位失败（不影响后续跟随）：" + ex.Message);
-                }
-
+                // ⚠️ 这里**曾经**做过"出生即 TeleportToPosition 到队长身边"，已于 2026-09-15 撤销：
+                //   `TeleportToPosition` 不做地形/碰撞校验，落点若在墙里/树下/地形下方，
+                //   Agent 会卡住并让寻路反复重算 ⇒ **持续卡顿**，视觉上还表现为"没移到队长旁边"。
+                //   ⇒ 开局分散改由 `4e17859` 的"落后超过 3m 就跑着归位"解决（几秒内自然聚拢）。
                 _squad.Add(new SquadMember
                 {
                     Follower = follower,
@@ -357,33 +339,8 @@ namespace MeritMod.Core
                     m.HasPushed = true;
                     m.LastPushTime = now;
 
-                    // ══════════ [改动2 · 归位] 首次 tick 补做瞬移 ══════════
-                    // 生成时那次 `TeleportToPosition` 常常无效（Agent 刚 spawn、navmesh 还没就绪，
-                    // 表现为"没有移到侍从旁边"）。这里在**第一次 tick** 补一次：仍离得远就直接挪过去。
-                    if (!m.Placed)
-                    {
-                        m.Placed = true;
-                        if (gap > 6.0f)
-                        {
-                            try
-                            {
-                                m.Follower.TeleportToPosition(pos);
-                                MeritDebug.Log("荣军院", string.Format(
-                                    "[归位] 队员 Agent {0} 距队长 {1:F1}m ⇒ 直接瞬移到队形位", m.Follower.Index, gap));
-                                continue;   // 本 tick 已经归位，不必再推目标点
-                            }
-                            catch (Exception tex)
-                            {
-                                MeritDebug.Log("荣军院", "[归位] 瞬移失败（改为走过去）：" + tex.Message);
-                            }
-                        }
-                        else
-                        {
-                            MeritDebug.Log("荣军院", string.Format(
-                                "[归位] 队员 Agent {0} 本就离队形位 {1:F1}m，无需瞬移", m.Follower.Index, gap));
-                        }
-                    }
-
+                    // ⚠️ "首次 tick 归位瞬移"已于 2026-09-15 撤销 —— 同样是 `TeleportToPosition`，
+                    //   同样不做地形校验，会造成卡顿（见 RegisterFormation 里的说明）。开局聚拢交给"落后就跑"。
                     Agent.AIScriptedFrameFlags flags = gap > CatchUpDistance
                         ? Agent.AIScriptedFrameFlags.None        // 落后：跑着追
                         : Agent.AIScriptedFrameFlags.DoNotRun;   // 在位：走路
