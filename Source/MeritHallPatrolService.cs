@@ -70,6 +70,9 @@ namespace MeritMod.Core
             public Agent Captain;
             public int Slot;
             public float Seed;
+            /// <summary>平滑缓动用的"当前目标点"（不是理想点，见 TickFormation 的缓动+死区逻辑）</summary>
+            public Vec2 TargetPos;
+            public bool HasTarget;
         }
 
         private static readonly List<SquadMember> _squad = new List<SquadMember>();
@@ -290,8 +293,23 @@ namespace MeritMod.Core
                     Vec2 right = new Vec2(-dir.y, dir.x);   // 队长朝向的右手侧
 
                     // 前后沿朝向、左右沿垂直方向
-                    Vec2 target = capPos.AsVec2 + dir * fwd + right * lat;
-                    Vec3 pos = new Vec3(target.x, target.y, capPos.z);
+                    // 【平滑缓动 + 死区】让队形"在小范围内可动"，而不是把人死钉在理想点上
+                    //   （死钉会频繁急调 ⇒ 看着机械突兀）。维护者 2026-09-15 定的口径。
+                    const float DeadZone = 0.35f;      // 偏移小于它就完全不调节，队员自然站定/小幅晃
+                    const float SmoothFactor = 0.12f;  // 每 tick 只走 12% 的路 ⇒ 约 0.4s 缓动到位，不急停急转
+                    Vec2 ideal = capPos.AsVec2 + dir * fwd + right * lat;
+
+                    if (!m.HasTarget)
+                    {
+                        m.TargetPos = ideal;
+                        m.HasTarget = true;
+                    }
+                    else if (m.TargetPos.Distance(ideal) > DeadZone)
+                    {
+                        m.TargetPos = m.TargetPos + (ideal - m.TargetPos) * SmoothFactor;
+                    }
+
+                    Vec3 pos = new Vec3(m.TargetPos.x, m.TargetPos.y, capPos.z);
 
                     var wp = new WorldPosition(mission.Scene, pos);
                     // ⚠️ `Agent.AIScriptedFrameFlags.DoNotRun`（0x10）= 只走不跑。
