@@ -121,8 +121,8 @@ namespace MeritMod.Core
 
                 _lastSettlementId = s.StringId;
                 MeritDebug.Log("荣军院", string.Format(
-                    "{0} 村庄场景巡逻队：{1} 支小队，共放置 {2} 人（队形/整齐度见 MCM「荣军院/巡逻队」）",
-                    s.StringId, squads, placed));
+                    "{0} 村庄场景巡逻队：{1} 支小队，共放置 {2} 人 | 行为=OutdoorWanderer（村民同款）| tag={3} | 队形/整齐度见 MCM「荣军院/巡逻队」",
+                    s.StringId, squads, placed, PatrolSpawnTag));
             }
             catch (Exception ex)
             {
@@ -421,7 +421,16 @@ namespace MeritMod.Core
                 LocationCharacter self = null;
                 var lc = new LocationCharacter(
                     agentData,
-                    SandBoxManager.Instance.AgentBehaviorManager.AddWandererBehaviors,
+                    // ⚠️⚠️ 必须用**村民同款**的 `AddOutdoorWandererBehaviors`，**不是** `AddWandererBehaviors`。
+                    //   原生 `CommonVillagersCampaignBehavior.CreateVillageMan` 就是这么配的：
+                    //     行为 = `AddOutdoorWandererBehaviors`，tag = `"npc_common"`，fixedLocation = false。
+                    //   两者差别（`BehaviorSets`）：
+                    //     · `AddWandererBehaviors`        → 只有 `WalkingBehavior`
+                    //     · `AddOutdoorWandererBehaviors` → `WalkingBehavior.SetIndoorWandering(false)`
+                    //                                       **+ `ChangeLocationBehavior`**
+                    //   `ChangeLocationBehavior` 才是"在村子里换地点走动"的那个行为；
+                    //   少了它，NPC 就会像站桩一样杵在原地不动（维护者 2026-09-15 指出的"站桩 NPC"）。
+                    SandBoxManager.Instance.AgentBehaviorManager.AddOutdoorWandererBehaviors,
                     PatrolSpawnTag,
                     false,
                     LocationCharacter.CharacterRelations.Friendly,
