@@ -104,8 +104,19 @@ namespace MeritMod.Core
                 IsSquireConversation, null);
             starter.AddPlayerLine("squire_station_as_commoner", "squire_station_identity", "close_window",
                 "当个平民头人吧。", null, DoStationAsCommoner);
+            // 贵族名分：**条件满足才直接封**；不满足走一段委婉劝阻的对话，
+            // ⚠️ 不再用"弹个提示然后结束对话"的做法（2026-09-15 维护者指定）。
             starter.AddPlayerLine("squire_station_as_noble", "squire_station_identity", "close_window",
-                "给你个贵族名分。", null, DoStationAsNoble);
+                "给你个贵族名分。", ConditionCanBeNoble, DoStationAsNoble);
+            starter.AddPlayerLine("squire_station_as_noble_denied", "squire_station_identity", "squire_noble_denied",
+                "给你个贵族名分。", ConditionNobleDenied, null);
+            starter.AddDialogLine("squire_noble_denied_line", "squire_noble_denied", "squire_noble_denied_opt",
+                "{=!}……{PLAYER_TITLE}，这院子的规格，还撑不起贵族的名分。我先当着平民头人，等院子扩起来再说，成么？",
+                IsSquireConversation, null);
+            starter.AddPlayerLine("squire_noble_denied_commoner", "squire_noble_denied_opt", "close_window",
+                "那就先当个平民头人吧。", null, DoStationAsCommoner);
+            starter.AddPlayerLine("squire_noble_denied_wait", "squire_noble_denied_opt", "squire_root",
+                "那再等等。", null, null);
             starter.AddPlayerLine("squire_station_cancel", "squire_station_identity", "squire_root",
                 "再等等。", null, null);
             starter.AddPlayerLine("squire_menu_station_deny", "squire_root", "squire_station_deny",
@@ -536,29 +547,16 @@ namespace MeritMod.Core
             DoStationInHall();
         }
 
-        /// <summary>对话「给你个贵族名分」——贵族：军事增益，但三级荣军院才有贵族栏位</summary>
+        /// <summary>
+        /// 对话「给你个贵族名分」——贵族：军事增益，但三级荣军院才有贵族栏位。
+        /// ⚠️ 条件检查已**前移到选项条件**（`ConditionCanBeNoble`）：不满足时玩家根本走不到这里，
+        ///   而是落到 `squire_noble_denied` 那段委婉劝阻的对话里
+        ///   （2026-09-15 维护者指定，不再"弹提示然后结束对话"）。
+        /// </summary>
         private void DoStationAsNoble()
         {
             try
             {
-                Settlement s = Settlement.CurrentSettlement;
-                MeritHallRecord rec = MeritHallManager.FindHall(s);
-                int slots = rec != null ? MeritHallManager.GetNobleSlots(rec.Level) : 0;
-                int used = MeritHallManager.CountNobleHeadmen(s);
-
-                if (slots <= 0)
-                {
-                    InformationManager.DisplayMessage(new InformationMessage(
-                        "贵族名分得三级荣军院才有，先把它扩建起来吧"));
-                    return;
-                }
-                if (used >= slots)
-                {
-                    InformationManager.DisplayMessage(new InformationMessage(string.Format(
-                        "贵族栏位已满（{0}/{1}），先给他个平民身份吧", used, slots)));
-                    return;
-                }
-
                 _pendingNobleStation = true;
                 DoStationInHall();
             }
@@ -566,6 +564,27 @@ namespace MeritMod.Core
             {
                 MeritModSubModule.LogError("DoStationAsNoble异常", ex);
             }
+        }
+
+        /// <summary>条件：当前荣军院还能再封一位贵族头人（三级 + 尚有贵族栏位）</summary>
+        private bool ConditionCanBeNoble()
+        {
+            try
+            {
+                Settlement s = Settlement.CurrentSettlement;
+                MeritHallRecord rec = MeritHallManager.FindHall(s);
+                if (rec == null) return false;
+                int slots = MeritHallManager.GetNobleSlots(rec.Level);
+                if (slots <= 0) return false;
+                return MeritHallManager.CountNobleHeadmen(s) < slots;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>条件：封不了贵族 ⇒ 走劝阻对话（与上面互补，保证这个选项恒有一个可见）</summary>
+        private bool ConditionNobleDenied()
+        {
+            return !ConditionCanBeNoble();
         }
 
         private void DoStationInHall()

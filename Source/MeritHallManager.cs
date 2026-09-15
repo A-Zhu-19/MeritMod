@@ -114,10 +114,10 @@ namespace MeritMod.Core
             return 15;
         }
 
-        /// <summary>升到目标等级所需金钱：1→2 = 5w，2→3 = 20w</summary>
+        /// <summary>升到目标等级所需金钱：1→2 = 10w，2→3 = 40w（2026-09-15 维护者要求翻倍）</summary>
         public static int GetUpgradeGold(int targetLevel)
         {
-            return targetLevel <= 2 ? 50000 : 200000;
+            return targetLevel <= 2 ? 100000 : 400000;
         }
 
         /// <summary>升到目标等级所需等待天数：1→2 = 20 天，2→3 = 30 天</summary>
@@ -391,12 +391,9 @@ namespace MeritMod.Core
                 return false;
             }
 
-            string matReason;
-            if (!CheckMaterials(target, out matReason))
-            {
-                reason = matReason;
-                return false;
-            }
+            // ⚠️ 物资消耗已取消（2026-09-15 维护者拍板）：扩建只看**钱 + 等待天数**。
+            //    `GetUpgradeMaterials` / `CheckMaterials` / `ConsumeMaterials` 三个方法保留在文件里
+            //    备将来复用，但**不再参与任何流程**。
             return true;
         }
 
@@ -415,8 +412,7 @@ namespace MeritMod.Core
                 TaleWorlds.CampaignSystem.Actions.GiveGoldAction.ApplyBetweenCharacters(
                     Hero.MainHero, null, gold, true);
 
-                // 扣升级物资（环境中不存在的物品会被跳过）
-                ConsumeMaterials(target);
+                // 物资消耗已取消（2026-09-15 维护者拍板）
 
                 rec.Level = target;
                 rec.LastUpgradeDay = MeritDataManager.GetCurrentDay();
