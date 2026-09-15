@@ -211,6 +211,12 @@ namespace MeritMod.Core
                 ApplyOptionTexts(menu, isHall);
                 ApplyNativeOptionGating(menu, isHall);
                 ApplyOwnOptionTexts(menu);
+
+                // 模块H-2：村庄场景巡逻队（1 位贵族头人 + 4 位优先高阶驻军，不足补民兵）。
+                // ⚠️ 必须赶在玩家「进村」之前把角色放进 village_center 的 Location ——
+                //   原生 `MissionAgentHandler.SpawnLocationCharacters` 读的就是它（同 MeritHallTavernService）。
+                if (isHall) MeritHallPatrolService.Refresh(s);
+                else MeritHallPatrolService.ClearAll();
             }
             catch (Exception ex)
             {
