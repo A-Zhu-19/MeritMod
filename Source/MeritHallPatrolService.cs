@@ -174,6 +174,28 @@ namespace MeritMod.Core
 
                 float tidiness = GetTidiness();
 
+                // 【本次唯一改动】出生即归位：队员 Agent 刚一生成，立刻挪到队长身边的队形位。
+                //   原因：15 人的落点由原生按 `npc_common` 分配（我们无法指定具体位置），
+                //   不这么做开局会散在村里各处、要跑一阵才聚拢（维护者 2026-09-15 反馈）。
+                //   ⚠️ 用 `Agent.TeleportToPosition(Vec3)`（`Agent.cs:4264`）—— 一次性瞬移，
+                //     之后仍由 TickFormation 每 0.05s 推目标点维持队形。
+                try
+                {
+                    Vec3 capPos = captain.Position;
+                    Vec2 dir = captain.GetMovementDirection();
+                    dir = dir.LengthSquared > 0.0001f ? dir.Normalized() : new Vec2(0f, 1f);
+                    Vec2 right = new Vec2(-dir.y, dir.x);
+
+                    float fwd0, lat0;
+                    GetSlotOffset(slot % EscortPerSquad, GetFormation(), out fwd0, out lat0);
+                    Vec2 start = capPos.AsVec2 + dir * fwd0 + right * lat0;
+                    follower.TeleportToPosition(new Vec3(start.x, start.y, capPos.z));
+                }
+                catch (Exception ex)
+                {
+                    MeritDebug.Log("荣军院", "队员出生归位失败（不影响后续跟随）：" + ex.Message);
+                }
+
                 _squad.Add(new SquadMember
                 {
                     Follower = follower,
