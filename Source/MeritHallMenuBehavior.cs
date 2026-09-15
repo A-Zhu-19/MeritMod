@@ -83,13 +83,13 @@ namespace MeritMod.Core
                 starter.AddGameMenuOption(MenuId, "merit_hall_convert", "改造为荣军院",
                     MeritHallConvertCondition, MeritHallConvertConsequence);
 
-                // ② 取用荣军院物资（只在「是荣军院」时出现）
-                //    数据源 = **Settlement.ItemRoster**（`Settlement.ItemRoster => Party.ItemRoster`）——
-                //    就是原生村庄「买产品」界面**左侧那份村庄库存**（村民产出的食物/原材料）。
-                //    原生「买产品」走 InventoryScreenHelper.OpenScreenAsTrade(..., isTrading: true) 要花钱；
-                //    这里改走 OpenScreenAsStash(..., isTrading: false) ⇒ **不花钱、直接拿**（同一个界面布局）。
-                //    同时把原生「买产品」在荣军院菜单里隐掉 —— 见 ApplyNativeOptionGating()。
-                starter.AddGameMenuOption(MenuId, "merit_hall_take", "取用荣军院物资",
+                // ② 打开荣军院贮藏处（只在「是荣军院」时出现）
+                //    数据源 = **Settlement.Stash** —— 荣军院**自己的**库房。
+                //    ⚠️ 原生村庄从不用 Stash（只有城镇/城堡的「仓库」在用），所以这个库房天然属于荣军院；
+                //       荣军院生产出的物资会进这里（模块 B）。
+                //    ⚠️ 2026-09-15 修正：旧版这里拿的是 `Settlement.ItemRoster`（村民自己的库房）
+                //       并免费直接拿 —— 等于掏村民钱包，已作废；村民产出仍旧归村民，走原生「买产品」。
+                starter.AddGameMenuOption(MenuId, "merit_hall_take", "打开荣军院贮藏处",
                     MeritHallTakeCondition, MeritHallTakeConsequence);
 
                 // ③ 撤销荣军院（只在「是荣军院」时出现；不限归属，用于救回早期误改的村庄）
@@ -326,20 +326,14 @@ namespace MeritMod.Core
             }
         }
 
-        /// <summary>荣军院菜单里把原生「买产品」整项隐掉（配合 ApplyNativeOptionGating）</summary>
-        private static bool HallTradeHiddenCondition(MenuCallbackArgs args)
-        {
-            return false;   // condition 返回 false ⇒ 该选项不显示（GameMenuOption.GetConditionsHold 的语义）
-        }
-
-        /// <summary>条件：当前是荣军院 → 显示「取用荣军院物资」</summary>
+        /// <summary>条件：当前是荣军院 → 显示「打开荣军院贮藏处」</summary>
         private bool MeritHallTakeCondition(MenuCallbackArgs args)
         {
             try
             {
                 Settlement s = Settlement.CurrentSettlement;
                 if (!IsCurrentHall(s)) return false;
-                if (s.ItemRoster == null) return false;
+                if (s.Stash == null) return false;   // 用荣军院自己的库房，不是村民的 ItemRoster
 
                 args.optionLeaveType = GameMenuOption.LeaveType.Trade;   // 与原生「买产品」同款图标
                 return true;
@@ -351,20 +345,18 @@ namespace MeritMod.Core
             }
         }
 
-        /// <summary>取用荣军院物资：直接打开**村庄库存**（Settlement.ItemRoster）的存取界面。
+        /// <summary>打开荣军院贮藏处：存取**荣军院自己的库房**（`Settlement.Stash`）。
         ///
-        /// 对照原生（PlayerTownVisitCampaignBehavior.cs:1360-1363 的 village/trade 处理器）：
-        ///   原生 = OpenScreenAsTrade(ItemRoster, Village)  → 内部 isTrading: **true**（花钱买）
-        ///   这里 = OpenScreenAsStash(ItemRoster)           → 内部 isTrading: **false**（免费直接拿）
-        /// 两者界面布局一致（左侧都是村庄那份库存），只是收不收钱的区别。
+        /// ⚠️ 与村民库房彻底分开：村民产出仍在 `Settlement.ItemRoster`（原生「买产品」要花钱买），
+        ///    荣军院的生产产出（模块 B）进 `Stash`，走 `OpenScreenAsStash`（`isTrading:false`）免费存取。
         /// </summary>
         private void MeritHallTakeConsequence(MenuCallbackArgs args)
         {
             try
             {
                 Settlement s = Settlement.CurrentSettlement;
-                if (!IsCurrentHall(s) || s.ItemRoster == null) return;
-                InventoryScreenHelper.OpenScreenAsStash(s.ItemRoster);
+                if (!IsCurrentHall(s) || s.Stash == null) return;
+                InventoryScreenHelper.OpenScreenAsStash(s.Stash);
             }
             catch (Exception ex)
             {
@@ -393,12 +385,11 @@ namespace MeritMod.Core
                 if (!NativeOptionConditions.ContainsKey(TradeOptionId))
                     NativeOptionConditions[TradeOptionId] = opt.OnCondition;
 
-                if (isHall)
+                if (NativeOptionConditions[TradeOptionId] != null)
                 {
-                    opt.OnCondition = HallTradeHiddenCondition;
-                }
-                else if (NativeOptionConditions[TradeOptionId] != null)
-                {
+                    // ⚠️ 2026-09-15：**不再隐藏**原生「买产品」—— 村民的产出归村民，
+                    //    荣军院的产出进 Stash（走「打开荣军院贮藏处」），两者彻底分开。
+                    //    这里只负责把早期版本可能设过的隐藏条件**还原**回去。
                     opt.OnCondition = NativeOptionConditions[TradeOptionId];
                 }
                 return;
