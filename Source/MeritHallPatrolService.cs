@@ -239,7 +239,14 @@ namespace MeritMod.Core
                                 // 队员：跟着队长走
                                 Agent cap;
                                 if (_captainAgents.TryGetValue(followCaptain, out cap) && cap != null)
+                                {
                                     MakeFollow(a, cap);
+                                }
+                                else
+                                {
+                                    // 队长 Agent 还没生成（原生生成顺序若与加入顺序不一致就会走到这里）
+                                    MeritDebug.Log("荣军院", "绑定跟随跳过：队员生成时队长 Agent 尚未就绪");
+                                }
                             }
                         }
                         catch { }
@@ -280,8 +287,19 @@ namespace MeritMod.Core
                 //    用全限定名，避免 `using SandBox;` 把一堆同名类型引进来造成歧义。
                 var nav = follower.GetComponent<SandBox.CampaignAgentComponent>().AgentNavigator;
                 if (nav == null) return;
-                var group = nav.GetActiveBehaviorGroup();
-                if (group == null) return;
+                // ⚠️⚠️ 必须用**指定组** `GetBehaviorGroup<DailyBehaviorGroup>()`，
+                //   **绝对不要**用 `GetActiveBehaviorGroup()`（原生 `SandBoxHelpers.MissionHelper.FollowAgent` 那样写）：
+                //   本回调的运行时机是 `MissionAgentHandler.cs:887-890` ——
+                //   `CreateAgentNavigator` → `AddBehaviors` → **才** `AfterAgentCreated`，
+                //   那一刻行为组尚未被任务激活 ⇒ "活动组"取到 null，方法会静默返回（2026-09-15 实测：
+                //   全程没有一条绑定日志，队伍各自闲逛）。原生 `ClanMemberRolesCampaignBehavior.FollowMainAgent`
+                //   用的就是这个指定组写法，稳。
+                var group = nav.GetBehaviorGroup<DailyBehaviorGroup>();
+                if (group == null)
+                {
+                    MeritDebug.Log("荣军院", "绑定跟随失败：DailyBehaviorGroup 为空");
+                    return;
+                }
 
                 var follow = group.GetBehavior<FollowAgentBehavior>();
                 if (follow == null) follow = group.AddBehavior<FollowAgentBehavior>();
