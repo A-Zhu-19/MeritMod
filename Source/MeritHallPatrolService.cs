@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using SandBox.Missions.AgentBehaviors;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.AgentOrigins;
 using TaleWorlds.CampaignSystem.Party;
@@ -7,48 +8,45 @@ using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.Settlements.Locations;
 using TaleWorlds.Core;
+using TaleWorlds.MountAndBlade;
 
 namespace MeritMod.Core
 {
     /// <summary>
-    /// 荣军院巡逻队：玩家进村时，在**村庄场景里**站出 1 位贵族头人 + 4 位驻军（优先高阶，不足补民兵）。
+    /// 荣军院巡逻队：玩家进村时，在**村庄场景里**站出若干支小队 —— **每位贵族头人带一队**
+    /// （1 位贵族头人 + 4 位驻军，优先高阶，不足补民兵），队员**跟着队长行进**。
     ///
-    /// 机制（全部照抄原生，零 Harmony 补丁）：
-    ///   · 原生 `CommonVillagersCampaignBehavior.cs:84` 就是在 `village_center` 这个 Location 上
-    ///     `AddLocationCharacters(...)` 生成村民的 —— 我们走**同一个 Location**。
-    ///   · `MissionAgentHandler.SpawnLocationCharacters` 遍历的正是
-    ///     `CampaignMission.Current.Location.GetCharacterList()`（`MissionAgentHandler.cs:554`）
-    ///     ⇒ **只要在 Mission 打开之前把角色加进 Location，原生就会自动生成 Agent**
-    ///       （我们项目 `MeritHallTavernService` 已用同款机制，注释也记了这条）。
-    ///   · 走动 = 复用原生行为工厂 **`AddWandererBehaviors`**（`BehaviorSets` 里加的是 `WalkingBehavior`，
-    ///     也就是村民逛村子用的那个）。⚠️ **不要**用 `AddPatrollingGuardBehaviors` —— 它加的是
-    ///     `PatrollingGuardBehavior`，**需要巡逻路线数据**，而村庄的 `npc_common` 只是闲逛点、没有巡逻线
-    ///     ⇒ 人会站着不动（2026-09-15 实测）。落点 tag 用村民同款的 `npc_common`（村庄场景必然有这个点）。
+    /// 机制（全部复用原生，零 Harmony 补丁）：
+    ///   · 落点/生成：往 `village_center` 的 Location 加角色（和村民同一个 Location，
+    ///     `CommonVillagersCampaignBehavior.cs:84`）；原生 `MissionAgentHandler.SpawnLocationCharacters`
+    ///     会读 `CampaignMission.Current.Location.GetCharacterList()` 自动生成 Agent（项目内 `MeritHallTavernService` 同款）。
+    ///   · 走动：行为工厂用 **`AddWandererBehaviors`**（加的是 `WalkingBehavior`，村民逛村子用的那个）。
+    ///     ⚠️ **不要**用 `AddPatrollingGuardBehaviors` —— 它加的 `PatrollingGuardBehavior` 需要**巡逻路线数据**，
+    ///     村庄的 `npc_common` 只是闲逛点、没有巡逻线 ⇒ 人会站着不动（2026-09-15 实测）。
+    ///   · **成队**：队员在 `LocationCharacter.afterAgentCreated` 里调
+    ///     `EscortAgentBehavior.AddEscortAgentBehavior(队员, 队长Agent, null)`（原生 public static 便利入口）
+    ///     ⇒ 跟着队长走。队长自己用随机闲逛 ⇒ 视觉上就是"一队人在村里巡逻"。
+    ///     ⚠️ 路线是**随机**的，不是固定绕圈 —— 固定绕圈需要 `PatrolAgentBehavior.SetDynamicPatrolArea(GameEntity)`，
+    ///       而那要求场景里配好巡逻点实体，村庄没有（维护者 2026-09-15 选择接受随机路线）。
     ///
-    /// 注入时机：村庄菜单初始化时（`MeritHallMenuBehavior.OnAfterGameMenuInitialized`，我们已有的钩子），
-    ///   即"玩家点进村之前"。每次刷新**先撤掉上次加的**再加，避免在常驻 Location 里堆积。
+    /// ⚠️ 时序：本服务在**菜单里**（进村之前）跑，那时 Agent 还没生成；
+    ///   所以用 `afterAgentCreated` 回调 + 一张"队长 LocationCharacter → 队长 Agent"的字典来延迟绑定，
+    ///   并且**必须先加队长、后加他的队员**（原生按 `GetCharacterList()` 顺序生成）。
     ///
-    /// ⚠️ 存档影响：**无** —— 全是运行时场景对象（`LocationCharacter`），不进存档。
+    /// ⚠️ 存档影响：**无** —— 全是运行时场景对象，不进存档。
     /// </summary>
     internal static class MeritHallPatrolService
     {
         private const string VillageCenterId = "village_center";
-
-        /// <summary>落点 tag：用村民同款的 `npc_common`（村庄场景必然存在这个 usable point）</summary>
         private const string PatrolSpawnTag = "npc_common";
+        private const int EscortPerSquad = 4;
 
-        /// <summary>除队长外的人数（维护者拍板：一共 5 人）</summary>
-        private const int EscortCount = 4;
-
-        /// <summary>我们往 Location 里加过的角色（用于下次刷新时先撤掉，避免堆积）</summary>
         private static readonly List<LocationCharacter> _added = new List<LocationCharacter>();
-
-        /// <summary>上一次刷新对应的据点 StringId（换村时先清旧村）</summary>
+        private static readonly Dictionary<LocationCharacter, Agent> _captainAgents =
+            new Dictionary<LocationCharacter, Agent>();
         private static string _lastSettlementId;
 
-        /// <summary>
-        /// 刷新巡逻队（村庄菜单初始化时调用）。重复调用安全：先撤旧的再加新的。
-        /// </summary>
+        /// <summary>刷新巡逻队（村庄菜单初始化时调用）。重复调用安全：先撤旧的再加新的。</summary>
         public static void Refresh(Settlement s)
         {
             try
@@ -61,27 +59,38 @@ namespace MeritMod.Core
                 Location loc = s.LocationComplex.GetLocationWithId(VillageCenterId);
                 if (loc == null) return;
 
-                int placed = 0;
-
-                // ① 队长：贵族头人（用他本人的 CharacterObject）
-                Hero captain = FindNobleCaptain(s);
-                if (captain != null && captain.CharacterObject != null)
+                List<Hero> captains = FindNobleCaptains(s);
+                if (captains.Count == 0)
                 {
-                    if (AddOne(loc, captain.CharacterObject, true)) placed++;
+                    MeritDebug.Log("荣军院", string.Format("{0} 村庄场景巡逻队：暂无贵族头人，不生成小队", s.StringId));
+                    _lastSettlementId = s.StringId;
+                    return;
                 }
 
-                // ② 4 位：优先高阶驻军，不足用民兵补
-                List<CharacterObject> escort = PickEscort(s, EscortCount);
-                for (int i = 0; i < escort.Count; i++)
+                List<CharacterObject> pool = BuildEscortPool(s, captains.Count * EscortPerSquad);
+
+                int squads = 0, placed = 0, idx = 0;
+                for (int i = 0; i < captains.Count; i++)
                 {
-                    if (AddOne(loc, escort[i], false)) placed++;
+                    Hero cap = captains[i];
+                    if (cap == null || cap.CharacterObject == null) continue;
+
+                    // 队长：先加（队员要跟随他，生成顺序必须在前）
+                    LocationCharacter captainLc = AddOne(loc, cap.CharacterObject, null);
+                    if (captainLc == null) continue;
+                    squads++; placed++;
+
+                    // 本队 4 名队员
+                    for (int k = 0; k < EscortPerSquad && idx < pool.Count; k++, idx++)
+                    {
+                        if (AddOne(loc, pool[idx], captainLc) != null) placed++;
+                    }
                 }
 
                 _lastSettlementId = s.StringId;
-                MeritDebug.Log("荣军院", string.Format("{0} 村庄场景巡逻队：队长={1}，队员 {2} 人，共放置 {3} 人（落点 tag={4}）",
-                    s.StringId,
-                    captain != null ? captain.StringId : "无",
-                    escort.Count, placed, PatrolSpawnTag));
+                MeritDebug.Log("荣军院", string.Format(
+                    "{0} 村庄场景巡逻队：{1} 支小队（贵族头人带队），共放置 {2} 人（每人 1 队长 + {3} 队员，落点 tag={4}）",
+                    s.StringId, squads, placed, EscortPerSquad, PatrolSpawnTag));
             }
             catch (Exception ex)
             {
@@ -89,10 +98,10 @@ namespace MeritMod.Core
             }
         }
 
-        /// <summary>撤掉我们加过的所有角色（换村/重开菜单/离开时用）</summary>
+        /// <summary>撤掉我们加过的所有角色（换村/重开菜单时用）</summary>
         public static void ClearAll()
         {
-            if (_added.Count == 0) return;
+            if (_added.Count == 0 && _captainAgents.Count == 0) return;
             try
             {
                 int removed = 0;
@@ -116,15 +125,17 @@ namespace MeritMod.Core
             finally
             {
                 _added.Clear();
+                _captainAgents.Clear();
                 _lastSettlementId = null;
             }
         }
 
         // ─────────────────────── 内部 ───────────────────────
 
-        /// <summary>找该荣军院的贵族头人（第一位；没有则返回 null，此时只出驻军）</summary>
-        private static Hero FindNobleCaptain(Settlement s)
+        /// <summary>该荣军院**全部**贵族头人（每人一支小队）</summary>
+        private static List<Hero> FindNobleCaptains(Settlement s)
         {
+            var result = new List<Hero>();
             try
             {
                 List<SquireInfo> list = MeritHallManager.GetStationedHeadmen(s);
@@ -133,26 +144,22 @@ namespace MeritMod.Core
                     SquireInfo info = list[i];
                     if (info == null || !info.IsNobleHeadman) continue;
                     Hero h = Hero.FindFirst(x => x != null && x.StringId == info.HeroStringId);
-                    if (h != null) return h;
+                    if (h != null && !result.Contains(h)) result.Add(h);
                 }
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("MeritHallPatrolService.FindNobleCaptain异常", ex);
+                MeritModSubModule.LogError("MeritHallPatrolService.FindNobleCaptains异常", ex);
             }
-            return null;
+            return result;
         }
 
-        /// <summary>
-        /// 挑队员：**优先高阶驻军**（按 `CharacterObject.Tier` 降序），不足 want 个时用**民兵**补满。
-        /// ⚠️ 同一兵种只放一个（场景里要的是"看得见的几个人"，不是把花名册搬进去）。
-        /// </summary>
-        private static List<CharacterObject> PickEscort(Settlement s, int want)
+        /// <summary>队员池：**优先高阶驻军**（按 Tier 降序），不足用**民兵**补满 want 个。</summary>
+        private static List<CharacterObject> BuildEscortPool(Settlement s, int want)
         {
             var result = new List<CharacterObject>();
             try
             {
-                // ① 驻军：按 Tier 降序
                 MobileParty garrison = MeritHallGarrisonService.GetGarrison(s);
                 if (garrison != null && garrison.MemberRoster != null)
                 {
@@ -163,22 +170,24 @@ namespace MeritMod.Core
                         if (!pool.Contains(e.Character)) pool.Add(e.Character);
                     }
                     pool.Sort((a, b) => b.Tier.CompareTo(a.Tier));   // 高阶在前
-                    for (int i = 0; i < pool.Count && result.Count < want; i++) result.Add(pool[i]);
+                    // 同一个兵种可重复入队（每队 4 人，人数优先）
+                    int k = 0;
+                    while (result.Count < want && pool.Count > 0)
+                    {
+                        result.Add(pool[k % pool.Count]);
+                        k++;
+                        if (k > want * 4) break;   // 保险丝
+                    }
                 }
 
-                // ② 不够 → 民兵补满（用村庄文化的民兵兵种）
-                if (result.Count < want && s.Culture != null)
+                if (result.Count < want && s.Culture != null && s.Culture.MeleeMilitiaTroop != null)
                 {
-                    CharacterObject militia = s.Culture.MeleeMilitiaTroop;
-                    if (militia != null && !result.Contains(militia))
-                    {
-                        while (result.Count < want) result.Add(militia);   // 同一个兵种可重复出镜
-                    }
+                    while (result.Count < want) result.Add(s.Culture.MeleeMilitiaTroop);
                 }
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("MeritHallPatrolService.PickEscort异常", ex);
+                MeritModSubModule.LogError("MeritHallPatrolService.BuildEscortPool异常", ex);
             }
             return result;
         }
@@ -186,38 +195,66 @@ namespace MeritMod.Core
         /// <summary>
         /// 往 Location 里加一个角色。
         /// ⚠️ 骨架必须带 `_settlement` 后缀（定居点动作集绑在这个骨架上，原生同款见 `TavernEmployeesCampaignBehavior.cs:140`）。
-        /// ⚠️ 行为工厂用 `AddPatrollingGuardBehaviors`（会绕着走）；`fixedLocation: false` 才允许移动。
+        /// ⚠️ `afterAgentCreated` 里做两件事：队长登记自己的 Agent；队员查队长 Agent 并调用护送跟随。
         /// </summary>
-        private static bool AddOne(Location loc, CharacterObject co, bool isCaptain)
+        private static LocationCharacter AddOne(Location loc, CharacterObject co, LocationCharacter followCaptain)
         {
             try
             {
-                if (loc == null || co == null) return false;
+                if (loc == null || co == null) return null;
 
-                Monster monster = FaceGen.GetMonsterWithSuffix(co.Race, "_settlement");
+                // ⚠️ 必须全限定 `TaleWorlds.Core.FaceGen` —— 本文件同时 using 了 `TaleWorlds.MountAndBlade`，
+                    //    裸写 `FaceGen` 会撞上 `TaleWorlds.MountAndBlade.FaceGen` 报 CS0104。
+                Monster monster = TaleWorlds.Core.FaceGen.GetMonsterWithSuffix(co.Race, "_settlement");
                 AgentData agentData = new AgentData(new PartyAgentOrigin(null, co)).Monster(monster);
 
+                LocationCharacter self = null;
                 var lc = new LocationCharacter(
                     agentData,
-                    // ⚠️ 必须用**村民同款**的 wander 行为：它加的是 `WalkingBehavior` —— 就是村民逛村子用的那个。
-                    //   而 `AddPatrollingGuardBehaviors` 加的是 `PatrollingGuardBehavior`，那个**需要巡逻路线数据**
-                    //   （城镇/城堡场景里配好的巡逻线），村庄的 `npc_common` 只是闲逛点、没有巡逻线
-                    //   ⇒ 人会站在原地不动（2026-09-15 实测：5 个人都杵着，姿态和村民一样）。
                     SandBoxManager.Instance.AgentBehaviorManager.AddWandererBehaviors,
-                    PatrolSpawnTag,          // npc_common（村民同款落点，村庄场景必然有）
-                    false,                   // fixedLocation=false ⇒ 允许离开落点走动
+                    PatrolSpawnTag,
+                    false,                    // fixedLocation=false ⇒ 允许离开落点走动
                     LocationCharacter.CharacterRelations.Friendly,
-                    null,                    // actionSetCode：null 由原生按性别/文化生成
-                    false);                  // useCivilianEquipment=false ⇒ 军装（驻军/头人当然穿甲）
+                    null,                     // actionSetCode：null 由原生按性别/文化生成
+                    false,                    // useCivilianEquipment=false ⇒ 军装
+                    isFixedCharacter: false,
+                    specialItem: null,
+                    isHidden: false,
+                    isVisualTracked: false,
+                    overrideBodyProperties: true,
+                    afterAgentCreated: agent =>
+                    {
+                        try
+                        {
+                            if (agent == null) return;
+                            // ⚠️ 回调参数类型是接口 `IAgent`，而护送 API 要的是具体类 `Agent` ⇒ 显式转换
+                            Agent a = (Agent)agent;
+                            if (followCaptain == null)
+                            {
+                                // 队长：登记自己，供本队队员查询
+                                if (self != null) _captainAgents[self] = a;
+                            }
+                            else
+                            {
+                                // 队员：跟着队长走（原生 public static 便利入口）
+                                Agent cap;
+                                if (_captainAgents.TryGetValue(followCaptain, out cap) && cap != null)
+                                    EscortAgentBehavior.AddEscortAgentBehavior(a, cap, null);
+                            }
+                        }
+                        catch { }
+                    },
+                    forceSpawnOnSpecialTargetTag: false);
 
+                self = lc;   // 闭包捕获的是变量，这里赋值后回调里能拿到
                 loc.AddCharacter(lc);
                 _added.Add(lc);
-                return true;
+                return lc;
             }
             catch (Exception ex)
             {
                 MeritModSubModule.LogError("MeritHallPatrolService.AddOne异常（" + co.StringId + "）", ex);
-                return false;
+                return null;
             }
         }
 
