@@ -41,6 +41,14 @@ namespace MeritMod.Core
         private const string PatrolSpawnTag = "npc_common";
         private const int EscortPerSquad = 4;
 
+        /// <summary>
+        /// 巡逻队的速度上限倍数（>1 = 比村民走得快 ⇒ 动画自然切成跑）。
+        /// ⚠️ 速度由 `Agent.SetMaximumSpeedLimit(值, isMultiplier: true)` 控制；`WalkingBehavior` 本身**不管速度**
+        ///   （它只有 SetIndoorWandering / SetOutdoorWandering / SetCustomWanderTarget 三个公开方法）。
+        /// ⚠️ 别设太猛：跟不上的队员会被甩开，队伍就散了。
+        /// </summary>
+        private const float PatrolSpeedMultiplier = 1.8f;
+
         private static readonly List<LocationCharacter> _added = new List<LocationCharacter>();
         private static readonly Dictionary<LocationCharacter, Agent> _captainAgents =
             new Dictionary<LocationCharacter, Agent>();
@@ -229,6 +237,9 @@ namespace MeritMod.Core
                             if (agent == null) return;
                             // ⚠️ 回调参数类型是接口 `IAgent`，而护送 API 要的是具体类 `Agent` ⇒ 显式转换
                             Agent a = (Agent)agent;
+
+                            // 让巡逻队跑起来：把速度上限乘个系数（>1 时动画会自然切成跑）
+                            try { a.SetMaximumSpeedLimit(PatrolSpeedMultiplier, true); } catch { }
                             if (followCaptain == null)
                             {
                                 // 队长：登记自己，供本队队员查询
