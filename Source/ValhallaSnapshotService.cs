@@ -527,12 +527,33 @@ namespace MeritMod.Core
             var om = Game.Current != null ? Game.Current.ObjectManager : null;
             if (om == null) return;
 
+            int okCount = 0, missing = 0;
             foreach (EquipSlotSnapshot s in snap)
             {
+                if (s == null) continue;
                 try
                 {
+                    // 槽位白名单：只允许我们采集过的那 11 个槽。防的是存档 JSON 被改坏、
+                    // 或跨版本槽位语义变化导致 `equipment[(int)index]` 越界（数组越界在开发版
+                    // 可能触发 Debug 断言，光靠 try-catch 未必干净）。
+                    if (Array.IndexOf(RealEquipmentSlots, (EquipmentIndex)s.Slot) < 0)
+                    {
+                        missing++;
+                        MeritDebug.Log("英灵", string.Format("装备槽位非法，已跳过：槽 {0}", s.Slot));
+                        continue;
+                    }
+
                     ItemObject item = om.GetObject<ItemObject>(s.ItemId);
-                    if (item == null) continue;
+                    if (item == null)
+                    {
+                        // ⭐ 装备在当前环境不存在（典型场景：卸载了提供该装备的 mod）
+                        //    ⇒ 直接跳过这一槽，英雄就"光着这一件"，绝不因为缺件而崩。
+                        missing++;
+                        MeritDebug.Log("英灵", string.Format(
+                            "装备缺失，已跳过：槽 {0} 的 {1}（当前环境找不到这个物品）", s.Slot, s.ItemId));
+                        continue;
+                    }
+
                     ItemModifier mod = string.IsNullOrEmpty(s.ModifierId)
                         ? null
                         : om.GetObject<ItemModifier>(s.ModifierId);
@@ -541,11 +562,20 @@ namespace MeritMod.Core
                         ? null
                         : om.GetObject<ItemObject>(s.CosmeticItemId);
                     equipment[(EquipmentIndex)s.Slot] = new EquipmentElement(item, mod, cosmetic);
+                    okCount++;
                 }
                 catch (Exception ex)
                 {
-                    MeritDebug.Log("英灵", string.Format("还原装备槽 {0} 异常: {1}", s.Slot, ex.Message));
+                    missing++;
+                    MeritDebug.Log("英灵", string.Format("还原装备槽 {0} 异常（已跳过该槽）: {1}", s.Slot, ex.Message));
                 }
+            }
+
+            if (missing > 0)
+            {
+                MeritModSubModule.LogError("英灵装备缺失", new Exception(string.Format(
+                    "本次还原装备：成功 {0} 件、缺失或跳过 {1} 件（多为卸载了装备来源 mod）—— 缺失槽位保持空置，英雄会光着那几件",
+                    okCount, missing)));
             }
         }
 
