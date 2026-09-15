@@ -276,7 +276,9 @@ namespace MeritMod.Core
             if (follower == null || target == null) return;
             try
             {
-                var nav = follower.GetComponent<CampaignAgentComponent>().AgentNavigator;
+                // ⚠️ `CampaignAgentComponent` 在 `SandBox` 命名空间（`Sandbox\CampaignAgentComponent.cs:7`）——
+                //    用全限定名，避免 `using SandBox;` 把一堆同名类型引进来造成歧义。
+                var nav = follower.GetComponent<SandBox.CampaignAgentComponent>().AgentNavigator;
                 if (nav == null) return;
                 var group = nav.GetActiveBehaviorGroup();
                 if (group == null) return;
