@@ -188,6 +188,10 @@ namespace MeritMod.UI
             forceNames.Add("玩家部队");
 
             // 玩家封地驻军（v1.4.6中城镇和城堡都用Town类，GarrisonParty在Fief基类上）
+            // ⚠️ 模块H：荣军院驻军建在**村庄**上，而村庄没有 Town（`Settlement.Town` 恒为 null）
+            //    ⇒ 必须走 MeritHallGarrisonService.GetGarrison（扫 `Settlement.Parties` 里的
+            //      `GarrisonPartyComponent`），否则荣军院驻军永远不出现在下拉框里
+            //      （这就是「面板检测不到驻军」的根因）。
             try
             {
                 var clan = Clan.PlayerClan;
@@ -196,10 +200,20 @@ namespace MeritMod.UI
                     foreach (var settlement in clan.Settlements)
                     {
                         if (settlement == null) continue;
-                        if (!settlement.IsTown && !settlement.IsCastle) continue;
 
-                        // 注意：Settlement.Party不是驻军，必须用Town.GarrisonParty
-                        var garrisonParty = settlement.Town?.GarrisonParty;
+                        MobileParty garrisonParty;
+                        if (settlement.IsTown || settlement.IsCastle)
+                        {
+                            // 注意：Settlement.Party不是驻军，必须用Town.GarrisonParty
+                            garrisonParty = settlement.Town?.GarrisonParty;
+                        }
+                        else
+                        {
+                            // 村庄：没有驻军就不占下拉位（城镇保持原样，0 人也列出）
+                            garrisonParty = MeritHallGarrisonService.GetGarrison(settlement);
+                            if (garrisonParty == null) continue;
+                        }
+
                         int garrisonCount = garrisonParty?.MemberRoster?.TotalManCount ?? 0;
                         string name = string.Format("{0}（驻军{1}）",
                             settlement.Name?.ToString() ?? settlement.StringId, garrisonCount);

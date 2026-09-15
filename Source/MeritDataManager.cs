@@ -2487,13 +2487,20 @@ namespace MeritMod.Core
                     PlayerPartyLocation, playerActual, false);
             }
 
-            // 2) 封地驻军（other=玩家主力）
+            // 2) 封地驻军（other=玩家主力）—— 含模块H 的荣军院驻军（挂在**村庄**上，没有 Town）
             if (Clan.PlayerClan?.Settlements != null)
             {
                 foreach (var settlement in Clan.PlayerClan.Settlements)
                 {
-                    if (settlement == null || (!settlement.IsTown && !settlement.IsCastle)) continue;
-                    var garrisonParty = settlement.Town?.GarrisonParty?.Party;
+                    if (settlement == null) continue;
+
+                    MobileParty garrisonMobile;
+                    if (settlement.IsTown || settlement.IsCastle)
+                        garrisonMobile = settlement.Town?.GarrisonParty;
+                    else
+                        garrisonMobile = MeritHallGarrisonService.GetGarrison(settlement);
+
+                    var garrisonParty = garrisonMobile?.Party;
                     if (garrisonParty?.MemberRoster == null) continue;
                     var garrisonActual = BuildRosterCountDict(garrisonParty.MemberRoster);
                     ReconcileLocation(settlement.StringId, garrisonActual, currentDay,
@@ -2776,19 +2783,28 @@ namespace MeritMod.Core
                 if (!string.IsNullOrEmpty(clanLoc)) return clanLoc;
             }
 
-            // 玩家封地驻军：优先CurrentSettlement，兜底遍历玩家城/堡比对GarrisonParty
+            // 玩家封地驻军：优先CurrentSettlement，兜底遍历玩家城/堡/村庄比对驻军部队
+            // ⚠️ 模块H：荣军院驻军挂在**村庄**上（村庄没有 Town）⇒ 不能只认 IsTown/IsCastle，
+            //    否则士兵从玩家队转进荣军院时档案位置解析成 null，档案留在玩家队里、面板看不到。
             if (mp.IsGarrison)
             {
                 Settlement gs = mp.CurrentSettlement;
-                if (gs != null && (gs.IsTown || gs.IsCastle) && gs.OwnerClan == Clan.PlayerClan)
+                if (gs != null && gs.OwnerClan == Clan.PlayerClan
+                    && (gs.IsTown || gs.IsCastle || gs.Village != null))
                     return gs.StringId;
                 if (Clan.PlayerClan != null && Clan.PlayerClan.Settlements != null)
                 {
                     foreach (var settlement in Clan.PlayerClan.Settlements)
                     {
-                        if (settlement == null || (!settlement.IsTown && !settlement.IsCastle)) continue;
-                        if (settlement.Town != null && settlement.Town.GarrisonParty == mp)
-                            return settlement.StringId;
+                        if (settlement == null) continue;
+
+                        MobileParty g;
+                        if (settlement.IsTown || settlement.IsCastle)
+                            g = settlement.Town?.GarrisonParty;
+                        else
+                            g = MeritHallGarrisonService.GetGarrison(settlement);
+
+                        if (g != null && g == mp) return settlement.StringId;
                     }
                 }
             }
