@@ -1,19 +1,26 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using Newtonsoft.Json;
 
 namespace MeritMod.Core
 {
     /// <summary>
-    /// 英灵殿数据管理：英灵名录的增删查 + 存档读写。
+    /// 英灵殿数据管理：英灵名录的增删查 + 存储。
     ///
-    /// 【存档方式】与 `SquireManager` 完全一致：**每条英灵一个 JSON 字符串**，
-    ///   交由 `MeritCampaignBehavior` 走内嵌存档（`Merit_Ver=3` 整条流分片，
-    ///   单元素远小于 32KB —— 一条快照约 2KB，安全）。
+    /// 【存储两处】
+    ///   ① 游戏存档内嵌（独立键 `Merit_Valhallas`，每条一个紧凑 JSON）—— 跟档，含**召唤状态**
+    ///   ② 外部档案 `Configs\MeritMod\valhalla\英灵名录.json`（每行一条）—— **跨存档收藏**，兼作内嵌的备份
     ///
-    /// 【语义】录入英灵 = **复制快照**，**不消耗原侍从**（维护者 2026-09-14 明确）；
-    ///   取出英灵 = **新建英雄 + 新档案**，不夺舍、不替换任何现有 NPC。
+    /// 【合并语义】（2026-09-14 外部化）
+    ///   · 读档 = 内嵌 ∪ 外部，按 `SnapshotId` 去重，**同 id 以内嵌为准**（它带当前档的召唤状态）
+    ///   · 保存 = 两处都写全量
+    ///   · ⚠️ **外部档案不存召唤状态**：英灵在档1 被召唤出去了，切到档2 必须仍可召唤
+    ///     ⇒ 写外部时把 `SummonedHeroStringId` 清空；从外部补进来的也一律置空
+    ///
+    /// 【语义】录入英灵 = **复制快照**、**不消耗原侍从**；
+    ///   取出英灵 = **新建英雄 + 新档案**，不夺舍、不替换任何现有 NPC（维护者 2026-09-14 拍板）。
     /// </summary>
     public static class ValhallaManager
     {
@@ -24,14 +31,44 @@ namespace MeritMod.Core
         /// <summary>英灵名录</summary>
         public static List<ValhallaHero> Heroes { get; private set; } = new List<ValhallaHero>();
 
-        // ───────────────────────── 存档 ─────────────────────────
+        /// <summary>⚠️ 读档/迁移期间挂起外部档案写入：避免"先清空再逐条补"的中间态被写进文件</summary>
+        private static bool _suspendArchiveWrite;
 
-        /// <summary>导出为字符串列表（内嵌存档用）</summary>
+        // ───────────────────────── 存档（内嵌）─────────────────────────
+
+        /// <summary>导出为字符串列表（内嵌存档用）。顺带体检单条长度 —— 原生存档器对单个字符串用
+        /// `WriteShort((short)len)` 写入，**硬上限 32767**，超了就是保存即坏档（内部资料 铁律 9）。</summary>
         public static List<string> SaveToStrings()
         {
             try
             {
-                return Heroes.Select(h => JsonConvert.SerializeObject(h, Formatting.None)).ToList();
+                var list = new List<string>(Heroes.Count);
+                int maxBytes = 0, maxChars = 0;
+                string maxName = "";
+                foreach (ValhallaHero h in Heroes)
+                {
+                    string json = JsonConvert.SerializeObject(h, Formatting.None);
+                    list.Add(json);
+                    int chars = json.Length;
+                    int bytes = System.Text.Encoding.UTF8.GetByteCount(json);
+                    if (bytes > maxBytes)
+                    {
+                        maxBytes = bytes; maxChars = chars;
+                        maxName = h != null ? h.DisplayName : "?";
+                    }
+                }
+
+                MeritDebug.Log("英灵", string.Format(
+                    "英灵快照长度：共 {0} 位，最长 {1} 字节/{2} 字符（{3}）／单元素上限 32767",
+                    list.Count, maxBytes, maxChars, maxName));
+
+                if (maxBytes > 30000)
+                {
+                    MeritModSubModule.LogError("英灵快照长度告警", new Exception(string.Format(
+                        "当前最长一条 {0} 字节/{1} 字符（{2}），已逼近 32767 单元素硬限，保存有坏档风险",
+                        maxBytes, maxChars, maxName)));
+                }
+                return list;
             }
             catch (Exception ex)
             {
@@ -40,9 +77,10 @@ namespace MeritMod.Core
             }
         }
 
-        /// <summary>从字符串列表恢复</summary>
+        /// <summary>从内嵌字符串列表恢复（**不碰外部档案**）</summary>
         public static void LoadFromStrings(List<string> strings)
         {
+            _suspendArchiveWrite = true;
             Heroes = new List<ValhallaHero>();
             try
             {
@@ -62,18 +100,121 @@ namespace MeritMod.Core
                         catch { /* 单条坏了就跳过，不影响其余 */ }
                     }
                 }
-                MeritModSubModule.LogInfo(string.Format("英灵殿载入：{0} 位英灵", Heroes.Count));
+                MeritModSubModule.LogInfo(string.Format("英灵殿载入（存档内嵌）：{0} 位英灵", Heroes.Count));
             }
             catch (Exception ex)
             {
                 MeritModSubModule.LogError("ValhallaManager.LoadFromStrings异常", ex);
             }
+            finally { _suspendArchiveWrite = false; }
         }
 
-        /// <summary>新开战役时必须显式清空（静态列表不会自动重置）</summary>
+        // ───────────────────────── 外部档案（跨存档收藏 / 备份）─────────────────────────
+
+        /// <summary>
+        /// 把当前名录**全量**写入外部档案（每行一条紧凑 JSON）。
+        /// ⚠️ 写出去的是"纯净版"：临时清掉 `SummonedHeroStringId` / `SummonedDay` ——
+        ///   召唤状态是**跟档**的，带到别的存档会让那位英灵在新档里召唤不出来。
+        /// </summary>
+        public static void SaveArchive()
+        {
+            if (_suspendArchiveWrite) return;
+            try
+            {
+                MeritPaths.EnsureValhallaDir();
+                var sb = new System.Text.StringBuilder();
+                int n = 0;
+                foreach (ValhallaHero h in Heroes)
+                {
+                    if (h == null || string.IsNullOrEmpty(h.SnapshotId)) continue;
+
+                    string oldSummon = h.SummonedHeroStringId;
+                    int oldDay = h.SummonedDay;
+                    try
+                    {
+                        h.SummonedHeroStringId = null;
+                        h.SummonedDay = 0;
+                        sb.AppendLine(JsonConvert.SerializeObject(h, Formatting.None));
+                        n++;
+                    }
+                    finally
+                    {
+                        h.SummonedHeroStringId = oldSummon;
+                        h.SummonedDay = oldDay;
+                    }
+                }
+                File.WriteAllText(MeritPaths.ValhallaArchivePath, sb.ToString());
+                MeritDebug.Log("英灵", string.Format("外部英灵档案已写入：{0} 位 → {1}",
+                    n, MeritPaths.ValhallaArchivePath));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("ValhallaManager.SaveArchive异常", ex);
+            }
+        }
+
+        /// <summary>
+        /// 读外部档案并合并进当前名录（跨存档恢复 + 旧档迁移）。
+        /// 规则：按 `SnapshotId` 去重，**同 id 保留当前内存那份**（带当前档的召唤状态）；
+        ///       从外部补进来的视为"未召唤"。返回补入位数。
+        /// </summary>
+        public static int MergeArchive()
+        {
+            int added = 0;
+            _suspendArchiveWrite = true;
+            try
+            {
+                string path = MeritPaths.ValhallaArchivePath;
+                if (!File.Exists(path))
+                {
+                    // 首次跑（旧档升级 / 全新环境）：名录里已有的英灵直接迁移到外部档案
+                    MeritModSubModule.LogInfo("英灵殿外部档案不存在，将按当前名录初始化");
+                    return 0;
+                }
+
+                var known = new HashSet<string>(Heroes.Where(h => h != null).Select(h => h.SnapshotId));
+                foreach (string line in File.ReadAllLines(path))
+                {
+                    if (string.IsNullOrWhiteSpace(line)) continue;
+                    try
+                    {
+                        ValhallaHero h = JsonConvert.DeserializeObject<ValhallaHero>(line.Trim());
+                        if (h == null || string.IsNullOrEmpty(h.SnapshotId)) continue;
+                        if (known.Contains(h.SnapshotId)) continue;
+                        h.SummonedHeroStringId = null;   // 召唤状态跟档，一律不跨档
+                        h.SummonedDay = 0;
+                        Heroes.Add(h);
+                        known.Add(h.SnapshotId);
+                        added++;
+                    }
+                    catch { /* 单行坏了跳过 */ }
+                }
+
+                if (added > 0)
+                {
+                    MeritModSubModule.LogInfo(string.Format(
+                        "英灵殿外部档案合并：从跨存档收藏补入 {0} 位英灵", added));
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("ValhallaManager.MergeArchive异常", ex);
+            }
+            finally
+            {
+                _suspendArchiveWrite = false;
+                // 合并完成后立刻把全量对齐回外部档案：既落定"内嵌独有的迁移"，也保证收藏始终完整
+                SaveArchive();
+            }
+            return added;
+        }
+
+        /// <summary>只清内存，**不动外部档案** —— 跨存档收藏正是靠它活下来</summary>
         public static void Clear()
         {
+            _suspendArchiveWrite = true;
             Heroes = new List<ValhallaHero>();
+            _suspendArchiveWrite = false;
         }
 
         // ───────────────────────── 名录操作 ─────────────────────────
@@ -86,6 +227,7 @@ namespace MeritMod.Core
 
             Heroes.Add(hero);
             MeritDebug.Log("英灵", string.Format("录入英灵：{0}（名录共 {1} 位）", hero.DisplayName, Heroes.Count));
+            SaveArchive();
             return true;
         }
 
@@ -105,6 +247,8 @@ namespace MeritMod.Core
             if (n > 0)
             {
                 MeritDebug.Log("英灵", string.Format("移除英灵 {0}（名录余 {1} 位）", snapshotId, Heroes.Count));
+                // ⚠️ 必须同步删掉外部档案里的那一份，否则下次读档它又回来了
+                SaveArchive();
                 return true;
             }
             return false;

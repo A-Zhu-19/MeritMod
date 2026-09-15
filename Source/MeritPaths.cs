@@ -44,6 +44,12 @@ namespace MeritMod.Core
         /// </summary>
         public static string DefaultSurnamesFilePath => Path.Combine(ModuleDataDir, "姓氏库.txt");
 
+        /// <summary>英灵名录目录（**跨存档**：英灵是玩家的收藏，不该跟某个存档绑定）</summary>
+        public static string ValhallaDir => Path.Combine(RootDir, "valhalla");
+
+        /// <summary>英灵名录外部档案（每行一条紧凑 JSON；同时充当内嵌存档的备份）</summary>
+        public static string ValhallaArchivePath => Path.Combine(ValhallaDir, "英灵名录.json");
+
         static MeritPaths()
         {
             try
@@ -105,6 +111,13 @@ namespace MeritMod.Core
         public static void EnsureSavesDir()
         {
             Directory.CreateDirectory(SavesDir);
+        }
+
+        /// <summary>确保英灵名录目录存在（跨存档收藏）</summary>
+        public static void EnsureValhallaDir()
+        {
+            try { Directory.CreateDirectory(ValhallaDir); }
+            catch { }
         }
 
         // ============================================================

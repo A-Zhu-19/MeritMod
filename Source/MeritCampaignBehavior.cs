@@ -213,6 +213,8 @@ namespace MeritMod.Core
             // 英灵殿名录：同样走独立键（旧档无此键 → null → 空名录，天然向后兼容）
             List<string> valhallas = ValhallaManager.SaveToStrings();
             ds.SyncData(ValhallaManager.SaveKey, ref valhallas);
+            // 外部档案同步全量（跨存档收藏 + 内嵌的备份；召唤状态会被剔掉，那玩意儿跟档）
+            ValhallaManager.SaveArchive();
         }
 
         /// <summary>从游戏存档读取。true=读到内嵌数据；false=该存档无内嵌数据（旧档/新档），
@@ -320,6 +322,8 @@ namespace MeritMod.Core
             List<string> valhallas = null;
             ds.SyncData(ValhallaManager.SaveKey, ref valhallas);
             ValhallaManager.LoadFromStrings(valhallas);
+            // 与外部档案合并：补入跨存档收藏里本档还没有的英灵（同 id 以内嵌为准）
+            ValhallaManager.MergeArchive();
 
             MeritHallManager.SyncDisplayNames();
             if (MeritHallManager.Halls.Count > 0)
@@ -393,6 +397,8 @@ namespace MeritMod.Core
                     MeritDataManager.Batches.Count, MeritDataManager.Veterans.Count, MeritDataManager.LastSettlementDay));
                 MeritDebug.DumpState("读档后");
                 SquireManager.LoadBackup();
+                // 旧档迁移路径（存档内无内嵌数据）同样要接上跨存档英灵收藏
+                ValhallaManager.MergeArchive();
                 MeritPaths.TryRemoveLegacyEmptyDirs();
             }
             catch (Exception ex)
@@ -823,6 +829,8 @@ namespace MeritMod.Core
                 // 否则上一战役的侍从会残留并在首次保存时被写进新档（跨战役串档）
                 SquireManager.Clear();
             ValhallaManager.Clear();     // 同理：英灵名录也是静态列表，新战役必须显式清空，否则会跨战役串档
+            // ⚠️ Clear 只清内存、**不动外部档案** —— 英灵是跨存档收藏，新战役照样继承
+            ValhallaManager.MergeArchive();
                 MeritModSubModule.LogInfo("新游戏，荣誉MOD数据已初始化");
             }
             catch (Exception ex)
