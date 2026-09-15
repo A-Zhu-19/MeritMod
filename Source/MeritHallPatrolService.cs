@@ -51,7 +51,12 @@ namespace MeritMod.Core
         private const float FlankBack = 1.5f;       // 队形1：后侧
         private const float MaxJitter = 0.3f;       // 整齐度=1 时的最大随机微抖
         private const float MaxSpeedSpread = 0.05f; // 整齐度=1 时的速度差异
-        private const float UpdateInterval = 0.2f;
+        /// <summary>
+        /// 队形目标点的推送间隔。
+        /// ⚠️ 别设大（原本 0.2s）：那样 Agent 走到旧目标点就会**停一下**、等下一次推送才继续
+        ///   ⇒ 实测「跑跑停停、很鬼畜」。改成 0.05s（20Hz）让目标点连续存在，走起来才顺。
+        /// </summary>
+        private const float UpdateInterval = 0.05f;
 
         private static readonly List<LocationCharacter> _added = new List<LocationCharacter>();
         private static readonly Dictionary<LocationCharacter, Agent> _captainAgents =
@@ -289,7 +294,10 @@ namespace MeritMod.Core
                     Vec3 pos = new Vec3(target.x, target.y, capPos.z);
 
                     var wp = new WorldPosition(mission.Scene, pos);
-                    m.Follower.SetScriptedPosition(ref wp, false);
+                    // ⚠️ `Agent.AIScriptedFrameFlags.DoNotRun`（0x10）= 只走不跑。
+                    //   不传这个 flag 时 scripted 移动默认**全速跑**（实测：队员一路小跑、队长却在走）。
+                    // ⚠️ 别用 `NeverSlowDown`(0x8) —— 那会让它不减速、直接撞上队长。
+                    m.Follower.SetScriptedPosition(ref wp, false, Agent.AIScriptedFrameFlags.DoNotRun);
                 }
                 catch { }
             }
