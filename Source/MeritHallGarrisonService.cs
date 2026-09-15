@@ -346,6 +346,10 @@ namespace MeritMod.Core
                     MobileParty party = GetGarrison(s);
                     if (party == null) continue;
 
+                    // 双保险：`PartyBase.IsStarving => _remainingFoodPercentage < 0`，
+                    // 把它顶到满，确保任何路径下都不会被算成饿（见 MeritMobilePartyFoodConsumptionModel）
+                    try { party.Party.RemainingFoodPercentage = 100; } catch { }
+
                     int count = 0;
                     try { count = party.MemberRoster.TotalManCount; } catch { }
                     if (count <= 0) continue;
