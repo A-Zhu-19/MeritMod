@@ -20,9 +20,10 @@ namespace MeritMod.Core
     ///     `CampaignMission.Current.Location.GetCharacterList()`（`MissionAgentHandler.cs:554`）
     ///     ⇒ **只要在 Mission 打开之前把角色加进 Location，原生就会自动生成 Agent**
     ///       （我们项目 `MeritHallTavernService` 已用同款机制，注释也记了这条）。
-    ///   · 走动 = 复用原生的行为工厂：`SandBoxManager.Instance.AgentBehaviorManager.AddPatrollingGuardBehaviors`
-    ///     （`AgentBehaviorManager.cs:54`）。落点 tag 用村民同款的 `npc_common` —— 村庄场景**必然有这个点**，
-    ///     而 `sp_guard_patrol` 是沙盒城镇场景的 tag，村庄未必配，所以**不能**拿它冒险。
+    ///   · 走动 = 复用原生行为工厂 **`AddWandererBehaviors`**（`BehaviorSets` 里加的是 `WalkingBehavior`，
+    ///     也就是村民逛村子用的那个）。⚠️ **不要**用 `AddPatrollingGuardBehaviors` —— 它加的是
+    ///     `PatrollingGuardBehavior`，**需要巡逻路线数据**，而村庄的 `npc_common` 只是闲逛点、没有巡逻线
+    ///     ⇒ 人会站着不动（2026-09-15 实测）。落点 tag 用村民同款的 `npc_common`（村庄场景必然有这个点）。
     ///
     /// 注入时机：村庄菜单初始化时（`MeritHallMenuBehavior.OnAfterGameMenuInitialized`，我们已有的钩子），
     ///   即"玩家点进村之前"。每次刷新**先撤掉上次加的**再加，避免在常驻 Location 里堆积。
@@ -198,7 +199,11 @@ namespace MeritMod.Core
 
                 var lc = new LocationCharacter(
                     agentData,
-                    SandBoxManager.Instance.AgentBehaviorManager.AddPatrollingGuardBehaviors,   // 巡逻：会走动
+                    // ⚠️ 必须用**村民同款**的 wander 行为：它加的是 `WalkingBehavior` —— 就是村民逛村子用的那个。
+                    //   而 `AddPatrollingGuardBehaviors` 加的是 `PatrollingGuardBehavior`，那个**需要巡逻路线数据**
+                    //   （城镇/城堡场景里配好的巡逻线），村庄的 `npc_common` 只是闲逛点、没有巡逻线
+                    //   ⇒ 人会站在原地不动（2026-09-15 实测：5 个人都杵着，姿态和村民一样）。
+                    SandBoxManager.Instance.AgentBehaviorManager.AddWandererBehaviors,
                     PatrolSpawnTag,          // npc_common（村民同款落点，村庄场景必然有）
                     false,                   // fixedLocation=false ⇒ 允许离开落点走动
                     LocationCharacter.CharacterRelations.Friendly,
