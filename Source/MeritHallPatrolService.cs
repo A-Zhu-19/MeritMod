@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using SandBox.Missions.AgentBehaviors;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.AgentOrigins;
 using TaleWorlds.CampaignSystem.Party;
@@ -176,6 +177,25 @@ namespace MeritMod.Core
                     if (_squad[i] != null && _squad[i].Captain == captain) slot++;
 
                 float tidiness = GetTidiness();
+
+                // ⚠️⚠️ 关键：摘掉队员的 `WalkingBehavior`（村民闲逛那个）。
+                //   它挂在 `DailyBehaviorGroup` 上、**每帧都在决定"去哪儿走"**，
+                //   会和我们在 TickFormation 里推的 scripted position **抢控制权** ——
+                //   实测症状：队员一会儿被队形拉过去、一会儿又自己溜达去了（"路人模式"）。
+                //   队长**不摘**（他要在村里闲逛带队，队形以他的行进方向为基准）。
+                try
+                {
+                    var nav = follower.GetComponent<SandBox.CampaignAgentComponent>().AgentNavigator;
+                    if (nav != null)
+                    {
+                        var daily = nav.GetBehaviorGroup<DailyBehaviorGroup>();
+                        if (daily != null) daily.RemoveBehavior<WalkingBehavior>();
+                    }
+                }
+                catch (Exception ex)
+                {
+                    MeritDebug.Log("荣军院", "摘除队员 WalkingBehavior 失败：" + ex.Message);
+                }
 
                 _squad.Add(new SquadMember
                 {
