@@ -47,6 +47,90 @@ namespace MeritMod.Core
             catch { }
             return result;
         }
+
+        /// <summary>
+        /// 【模块E-1】贵族头人提升**玩家从权贵处招募的档位上限**。
+        /// 原生：`Min(6, 基础1 + 关系档位(0..7) + 定居点同阵营+1 + ...)`（见 `DefaultVolunteerModel.cs:24`）。
+        /// 我方：seller 是荣军院的**贵族头人** ⇒ 再加「本村贵族头人数」档。
+        /// ⚠️ 封顶必须保持 `Min(6, ...)` 与原生一致 —— `Hero.VolunteerTypes` 是 **`CharacterObject[6]`**
+        ///   （`Hero.cs:1503`，索引 0..5），越界就是新的坑。
+        /// </summary>
+        public override int MaximumIndexHeroCanRecruitFromHero(Hero buyerHero, Hero sellerHero, int useValueAsRelation = -101)
+        {
+            int result = base.MaximumIndexHeroCanRecruitFromHero(buyerHero, sellerHero, useValueAsRelation);
+            try
+            {
+                string sid; int nobles, level;
+                if (TryGetNobleHeadmanHall(sellerHero, out sid, out nobles, out level) && nobles > 0)
+                {
+                    int boosted = result + nobles;
+                    if (boosted > 6) boosted = 6;
+                    MeritDebug.Log("荣军院", string.Format("{0} 贵族头人 {1} 位 → 招募档位 {2} → {3}",
+                        sid, nobles, result, boosted));
+                    result = boosted;
+                }
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("MeritVolunteerModel.档位异常", ex); }
+            return result;
+        }
+
+        /// <summary>
+        /// 【模块E-2】三级荣军院的贵族头人，其权贵志愿兵池出**贵族兵**。
+        /// 照抄原生同款先例（`DefaultVolunteerModel.cs:111`）：
+        ///   城堡附属村庄的乡村权贵 → `Culture.EliteBasicTroop`，否则 → `Culture.BasicTroop`。
+        /// ⚠️ 生效时机：`GetBasicVolunteer` 全项目只在 `RecruitmentCampaignBehavior.cs:228` 一处被调用
+        ///   （权贵**志愿兵池填充**时）⇒ **不是立刻生效，要等池子刷新**。
+        /// ⚠️ 文化没有贵族兵（`EliteBasicTroop == null`）时回退原生结果，不崩。
+        /// </summary>
+        public override CharacterObject GetBasicVolunteer(Hero sellerHero)
+        {
+            try
+            {
+                string sid; int nobles, level;
+                if (TryGetNobleHeadmanHall(sellerHero, out sid, out nobles, out level) && level >= 3)
+                {
+                    CharacterObject elite = sellerHero.Culture != null ? sellerHero.Culture.EliteBasicTroop : null;
+                    if (elite != null)
+                    {
+                        MeritDebug.Log("荣军院", string.Format("{0}（三级）贵族头人 {1} → 志愿兵池改用贵族兵 {2}",
+                            sid, sellerHero.StringId, elite.StringId));
+                        return elite;
+                    }
+                }
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("MeritVolunteerModel.贵族兵异常", ex); }
+            return base.GetBasicVolunteer(sellerHero);
+        }
+
+        /// <summary>
+        /// 该权贵是不是**荣军院的贵族头人**：是则返回他所在的荣军院记录，否则 null。
+        /// ⚠️ 判定要便宜并**宽松早退** —— `GetDailyVolunteerProductionProbability` 每天对**所有权贵**调用，
+        ///   所以先用 `CurrentSettlement?.Village != null` 挡掉绝大多数（城镇/城堡权贵、无据点英雄）。
+        /// </summary>
+        private static bool TryGetNobleHeadmanHall(Hero hero, out string settlementId, out int nobleCount, out int level)
+        {
+            settlementId = null; nobleCount = 0; level = 0;
+            if (hero == null) return false;
+            Settlement s = hero.CurrentSettlement;
+            if (s == null || s.Village == null) return false;
+            MeritHallRecord rec = MeritHallManager.FindHall(s);
+            if (rec == null) return false;
+
+            // 只认"本人就在驻留名单里且挂了贵族名分"的 —— 路过的权贵不算
+            var list = MeritHallManager.GetStationedHeadmen(s);
+            for (int i = 0; i < list.Count; i++)
+            {
+                var info = list[i];
+                if (info != null && info.IsNobleHeadman && info.HeroStringId == hero.StringId)
+                {
+                    settlementId = rec.SettlementId;
+                    level = rec.Level;
+                    nobleCount = MeritHallManager.CountNobleHeadmen(s);
+                    return true;
+                }
+            }
+            return false;
+        }
     }
 
     public class MeritClanTierModel : DefaultClanTierModel
