@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using SandBox.Missions.AgentBehaviors;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.AgentOrigins;
 using TaleWorlds.CampaignSystem.Party;
@@ -8,32 +7,32 @@ using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.Settlements.Locations;
 using TaleWorlds.Core;
+using TaleWorlds.Engine;
+using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
 
 namespace MeritMod.Core
 {
     /// <summary>
-    /// 荣军院巡逻队：玩家进村时，在**村庄场景里**站出若干支小队 —— **每位贵族头人带一队**
-    /// （1 位贵族头人 + 4 位驻军，优先高阶，不足补民兵），队员**跟着队长行进**。
+    /// 荣军院巡逻队：玩家进村时，每位贵族头人带一支 4 人小队站进村庄场景，**成队形行进**。
     ///
     /// 机制（全部复用原生，零 Harmony 补丁）：
-    ///   · 落点/生成：往 `village_center` 的 Location 加角色（和村民同一个 Location，
-    ///     `CommonVillagersCampaignBehavior.cs:84`）；原生 `MissionAgentHandler.SpawnLocationCharacters`
-    ///     会读 `CampaignMission.Current.Location.GetCharacterList()` 自动生成 Agent（项目内 `MeritHallTavernService` 同款）。
-    ///   · 走动：行为工厂用 **`AddWandererBehaviors`**（加的是 `WalkingBehavior`，村民逛村子用的那个）。
-    ///     ⚠️ **不要**用 `AddPatrollingGuardBehaviors` —— 它加的 `PatrollingGuardBehavior` 需要**巡逻路线数据**，
-    ///     村庄的 `npc_common` 只是闲逛点、没有巡逻线 ⇒ 人会站着不动（2026-09-15 实测）。
-    ///   · **成队**：队员在 `LocationCharacter.afterAgentCreated` 里调
-    ///     `EscortAgentBehavior.AddEscortAgentBehavior(队员, 队长Agent, null)`（原生 public static 便利入口）
-    ///     ⇒ 跟着队长走。队长自己用随机闲逛 ⇒ 视觉上就是"一队人在村里巡逻"。
-    ///     ⚠️ 路线是**随机**的，不是固定绕圈 —— 固定绕圈需要 `PatrolAgentBehavior.SetDynamicPatrolArea(GameEntity)`，
-    ///       而那要求场景里配好巡逻点实体，村庄没有（维护者 2026-09-15 选择接受随机路线）。
+    ///   · 落点/生成：往 `village_center` 的 Location 加角色（村民同一个 Location，
+    ///     `CommonVillagersCampaignBehavior.cs:84`），原生 `MissionAgentHandler.SpawnLocationCharacters`
+    ///     会自动生成 Agent。**必须在菜单里（进村前）加**。
+    ///   · 走动：行为工厂用 `AddWandererBehaviors`（`WalkingBehavior`，村民逛村子那个）。
+    ///     ⚠️ 别用 `AddPatrollingGuardBehaviors`：`PatrollingGuardBehavior` 要巡逻路线数据，村庄没有 ⇒ 站着不动。
     ///
-    /// ⚠️ 时序：本服务在**菜单里**（进村之前）跑，那时 Agent 还没生成；
-    ///   所以用 `afterAgentCreated` 回调 + 一张"队长 LocationCharacter → 队长 Agent"的字典来延迟绑定，
-    ///   并且**必须先加队长、后加他的队员**（原生按 `GetCharacterList()` 顺序生成）。
+    /// 【模块 H-3 · 队形】队长排头，4 名队员按 **MCM 选项**排成队形，由我们自己每 0.2s 推位置：
+    ///   · 队形 0 = 2×2 尾随（两排两列跟在队长身后）
+    ///   · 队形 1 = 两前两后（2 人护在队长前侧、2 人在后侧）
+    ///   · 整齐度滑块 0..1：0 = 严丝合缝、步调统一；1 = 目标点加 ±0.3m 随机微抖 + 各人速度差约 5%（更自然）
+    ///   ⚠️ **不再用 `FollowAgentBehavior`** —— 它内部硬编码了很小的偏移常量（前后 0.6m / 左右 1m，都是
+    ///     `private const` 改不了），4 个人会挤成一坨；改成自己算位置才能真正控制队形。
+    ///   ⚠️ ⚠️ **绝不要**用 `EscortAgentBehavior.AddEscortAgentBehavior` —— 它内部把"被护送者"写死成
+    ///     `Agent.Main`（玩家），传 (队员, 队长) 会变成"队员跟着玩家跑、队长被当目标点占住"。
     ///
-    /// ⚠️ 存档影响：**无** —— 全是运行时场景对象，不进存档。
+    /// 存档影响：**无** —— 全是运行时场景对象。
     /// </summary>
     internal static class MeritHallPatrolService
     {
@@ -41,26 +40,43 @@ namespace MeritMod.Core
         private const string PatrolSpawnTag = "npc_common";
         private const int EscortPerSquad = 4;
 
-        /// <summary>
-        /// 巡逻队的速度上限倍数（**1.0 = 原速走路**，维护者 2026-09-15 拍板回到走路）。
-        /// ⚠️ 速度由 `Agent.SetMaximumSpeedLimit(值, isMultiplier: true)` 控制；`WalkingBehavior` 本身**不管速度**
-        ///   （它只有 SetIndoorWandering / SetOutdoorWandering / SetCustomWanderTarget 三个公开方法）。
-        /// ⚠️ 想让他们跑起来就把这个数调大（1.8 试过、能跑，但维护者觉得走路更合适）。
-        /// </summary>
+        /// <summary>速度上限倍数（1.0 = 原速走路；调大即跑起来）</summary>
         private const float PatrolSpeedMultiplier = 1.0f;
+
+        // ── 队形尺寸（米）──
+        private const float LateralOffset = 1.2f;   // 左右半宽
+        private const float TailRow1 = 2.0f;        // 队形0：第一排距队长（身后）
+        private const float TailRow2 = 3.5f;        // 队形0：第二排
+        private const float FlankFront = 1.5f;      // 队形1：前侧距队长（身前）
+        private const float FlankBack = 1.5f;       // 队形1：后侧
+        private const float MaxJitter = 0.3f;       // 整齐度=1 时的最大随机微抖
+        private const float MaxSpeedSpread = 0.05f; // 整齐度=1 时的速度差异
+        private const float UpdateInterval = 0.2f;
 
         private static readonly List<LocationCharacter> _added = new List<LocationCharacter>();
         private static readonly Dictionary<LocationCharacter, Agent> _captainAgents =
             new Dictionary<LocationCharacter, Agent>();
         private static string _lastSettlementId;
 
-        /// <summary>刷新巡逻队（村庄菜单初始化时调用）。重复调用安全：先撤旧的再加新的。</summary>
+        /// <summary>待控队形成员（队员 Agent → 队长 Agent + 队形槽位）</summary>
+        private sealed class SquadMember
+        {
+            public Agent Follower;
+            public Agent Captain;
+            public int Slot;
+            public float Seed;
+        }
+
+        private static readonly List<SquadMember> _squad = new List<SquadMember>();
+        private static float _tickTimer;
+
+        // ─────────────────────── 刷新 / 清理 ───────────────────────
+
         public static void Refresh(Settlement s)
         {
             try
             {
                 ClearAll();
-
                 if (s == null || s.LocationComplex == null) return;
                 if (!MeritHallManager.IsMeritHall(s)) return;
 
@@ -83,22 +99,18 @@ namespace MeritMod.Core
                     Hero cap = captains[i];
                     if (cap == null || cap.CharacterObject == null) continue;
 
-                    // 队长：先加（队员要跟随他，生成顺序必须在前）
                     LocationCharacter captainLc = AddOne(loc, cap.CharacterObject, null);
                     if (captainLc == null) continue;
                     squads++; placed++;
 
-                    // 本队 4 名队员
                     for (int k = 0; k < EscortPerSquad && idx < pool.Count; k++, idx++)
-                    {
                         if (AddOne(loc, pool[idx], captainLc) != null) placed++;
-                    }
                 }
 
                 _lastSettlementId = s.StringId;
                 MeritDebug.Log("荣军院", string.Format(
-                    "{0} 村庄场景巡逻队：{1} 支小队（贵族头人带队），共放置 {2} 人（每人 1 队长 + {3} 队员，落点 tag={4}）",
-                    s.StringId, squads, placed, EscortPerSquad, PatrolSpawnTag));
+                    "{0} 村庄场景巡逻队：{1} 支小队，共放置 {2} 人（队形/整齐度见 MCM「荣军院/巡逻队」）",
+                    s.StringId, squads, placed));
             }
             catch (Exception ex)
             {
@@ -106,9 +118,10 @@ namespace MeritMod.Core
             }
         }
 
-        /// <summary>撤掉我们加过的所有角色（换村/重开菜单时用）</summary>
         public static void ClearAll()
         {
+            _squad.Clear();
+            _tickTimer = 0f;
             if (_added.Count == 0 && _captainAgents.Count == 0) return;
             try
             {
@@ -138,9 +151,152 @@ namespace MeritMod.Core
             }
         }
 
+        // ─────────────────────── 队形控制（模块 H-3）───────────────────────
+
+        /// <summary>
+        /// 把一名队员登记进队形控制（由 `MeritMissionBehavior.OnMissionTick` 每 0.2s 推位置）。
+        /// ⚠️ 不再使用 `FollowAgentBehavior` —— 见类顶注释。
+        /// </summary>
+        private static void RegisterFormation(Agent follower, Agent captain)
+        {
+            try
+            {
+                if (follower == null || captain == null) return;
+
+                int slot = 0;
+                for (int i = 0; i < _squad.Count; i++)
+                    if (_squad[i] != null && _squad[i].Captain == captain) slot++;
+
+                float tidiness = GetTidiness();
+
+                _squad.Add(new SquadMember
+                {
+                    Follower = follower,
+                    Captain = captain,
+                    Slot = slot % EscortPerSquad,
+                    Seed = (float)(new Random(follower.Index * 7919 + 13).NextDouble() * 6.2831853f)
+                });
+
+                // 速度差异制造"步子不一样"（整齐度越低越统一）
+                if (PatrolSpeedMultiplier != 1.0f || tidiness > 0f)
+                {
+                    float spread = tidiness * MaxSpeedSpread * ((slot % 2 == 0) ? 1f : -1f);
+                    try { follower.SetMaximumSpeedLimit(PatrolSpeedMultiplier * (1f + spread), true); } catch { }
+                }
+
+                MeritDebug.Log("荣军院", string.Format("巡逻队：队员 Agent {0} 入列（第 {1} 位，跟随队长 Agent {2}）",
+                    follower.Index, slot, captain.Index));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHallPatrolService.RegisterFormation异常", ex);
+            }
+        }
+
+        private static float GetTidiness()
+        {
+            float t = 1f;
+            try
+            {
+                var st = MeritModSettings.Instance;
+                if (st != null) t = st.PatrolTidiness;
+            }
+            catch { }
+            if (t < 0f) t = 0f;
+            if (t > 1f) t = 1f;
+            return t;
+        }
+
+        private static int GetFormation()
+        {
+            try
+            {
+                var st = MeritModSettings.Instance;
+                if (st != null) return st.PatrolFormation;
+            }
+            catch { }
+            return 0;
+        }
+
+        /// <summary>队形槽位 → (前后偏移, 左右偏移)，前后为正表示队长**身前**</summary>
+        private static void GetSlotOffset(int slot, int formation, out float forward, out float lateral)
+        {
+            if (formation == 1)
+            {
+                // 两前两后
+                switch (slot)
+                {
+                    case 0: forward = FlankFront; lateral = -LateralOffset; return;
+                    case 1: forward = FlankFront; lateral = LateralOffset; return;
+                    case 2: forward = -FlankBack; lateral = -LateralOffset; return;
+                    default: forward = -FlankBack; lateral = LateralOffset; return;
+                }
+            }
+            // 0 = 2×2 尾随
+            switch (slot)
+            {
+                case 0: forward = -TailRow1; lateral = -LateralOffset; return;
+                case 1: forward = -TailRow1; lateral = LateralOffset; return;
+                case 2: forward = -TailRow2; lateral = -LateralOffset; return;
+                default: forward = -TailRow2; lateral = LateralOffset; return;
+            }
+        }
+
+        /// <summary>每帧由 MissionBehavior 调；内部按 0.2s 节流</summary>
+        public static void TickFormation(float dt)
+        {
+            if (_squad.Count == 0) return;
+            _tickTimer -= dt;
+            if (_tickTimer > 0f) return;
+            _tickTimer = UpdateInterval;
+
+            Mission mission = Mission.Current;
+            if (mission == null) { _squad.Clear(); return; }
+
+            int formation = GetFormation();
+            float tidiness = GetTidiness();
+
+            for (int i = _squad.Count - 1; i >= 0; i--)
+            {
+                SquadMember m = _squad[i];
+                try
+                {
+                    if (m == null || m.Follower == null || m.Captain == null
+                        || !m.Follower.IsActive() || !m.Captain.IsActive())
+                    {
+                        _squad.RemoveAt(i);
+                        continue;
+                    }
+
+                    float fwd, lat;
+                    GetSlotOffset(m.Slot, formation, out fwd, out lat);
+
+                    // 整齐度 → 随机微抖（用固定 seed 的正弦，避免每帧乱跳）
+                    float t = (float)mission.CurrentTime;
+                    if (tidiness > 0f)
+                    {
+                        fwd += tidiness * MaxJitter * (float)Math.Sin(m.Seed + t * 0.7f);
+                        lat += tidiness * MaxJitter * (float)Math.Cos(m.Seed * 1.7f + t * 0.5f);
+                    }
+
+                    Vec3 capPos = m.Captain.Position;
+                    Vec2 dir = m.Captain.GetMovementDirection();
+                    dir = dir.LengthSquared > 0.0001f ? dir.Normalized() : new Vec2(0f, 1f);
+                    Vec2 right = new Vec2(-dir.y, dir.x);   // 队长朝向的右手侧
+
+                    // 前后沿朝向、左右沿垂直方向
+                    Vec2 target = capPos.AsVec2 + dir * fwd + right * lat;
+                    Vec3 pos = new Vec3(target.x, target.y, capPos.z);
+
+                    var wp = new WorldPosition(mission.Scene, pos);
+                    m.Follower.SetScriptedPosition(ref wp, false);
+                }
+                catch { }
+            }
+        }
+
         // ─────────────────────── 内部 ───────────────────────
 
-        /// <summary>该荣军院**全部**贵族头人（每人一支小队）</summary>
         private static List<Hero> FindNobleCaptains(Settlement s)
         {
             var result = new List<Hero>();
@@ -162,7 +318,6 @@ namespace MeritMod.Core
             return result;
         }
 
-        /// <summary>队员池：**优先高阶驻军**（按 Tier 降序），不足用**民兵**补满 want 个。</summary>
         private static List<CharacterObject> BuildEscortPool(Settlement s, int want)
         {
             var result = new List<CharacterObject>();
@@ -177,14 +332,13 @@ namespace MeritMod.Core
                         if (e.Character == null || e.Character.IsHero || e.Number <= 0) continue;
                         if (!pool.Contains(e.Character)) pool.Add(e.Character);
                     }
-                    pool.Sort((a, b) => b.Tier.CompareTo(a.Tier));   // 高阶在前
-                    // 同一个兵种可重复入队（每队 4 人，人数优先）
+                    pool.Sort((a, b) => b.Tier.CompareTo(a.Tier));
                     int k = 0;
                     while (result.Count < want && pool.Count > 0)
                     {
                         result.Add(pool[k % pool.Count]);
                         k++;
-                        if (k > want * 4) break;   // 保险丝
+                        if (k > want * 4) break;
                     }
                 }
 
@@ -200,19 +354,12 @@ namespace MeritMod.Core
             return result;
         }
 
-        /// <summary>
-        /// 往 Location 里加一个角色。
-        /// ⚠️ 骨架必须带 `_settlement` 后缀（定居点动作集绑在这个骨架上，原生同款见 `TavernEmployeesCampaignBehavior.cs:140`）。
-        /// ⚠️ `afterAgentCreated` 里做两件事：队长登记自己的 Agent；队员查队长 Agent 并调用护送跟随。
-        /// </summary>
         private static LocationCharacter AddOne(Location loc, CharacterObject co, LocationCharacter followCaptain)
         {
             try
             {
                 if (loc == null || co == null) return null;
 
-                // ⚠️ 必须全限定 `TaleWorlds.Core.FaceGen` —— 本文件同时 using 了 `TaleWorlds.MountAndBlade`，
-                    //    裸写 `FaceGen` 会撞上 `TaleWorlds.MountAndBlade.FaceGen` 报 CS0104。
                 Monster monster = TaleWorlds.Core.FaceGen.GetMonsterWithSuffix(co.Race, "_settlement");
                 AgentData agentData = new AgentData(new PartyAgentOrigin(null, co)).Monster(monster);
 
@@ -221,10 +368,10 @@ namespace MeritMod.Core
                     agentData,
                     SandBoxManager.Instance.AgentBehaviorManager.AddWandererBehaviors,
                     PatrolSpawnTag,
-                    false,                    // fixedLocation=false ⇒ 允许离开落点走动
+                    false,
                     LocationCharacter.CharacterRelations.Friendly,
-                    null,                     // actionSetCode：null 由原生按性别/文化生成
-                    false,                    // useCivilianEquipment=false ⇒ 军装
+                    null,
+                    false,
                     isFixedCharacter: false,
                     specialItem: null,
                     isHidden: false,
@@ -235,36 +382,27 @@ namespace MeritMod.Core
                         try
                         {
                             if (agent == null) return;
-                            // ⚠️ 回调参数类型是接口 `IAgent`，而护送 API 要的是具体类 `Agent` ⇒ 显式转换
                             Agent a = (Agent)agent;
 
-                            // 让巡逻队跑起来：把速度上限乘个系数（>1 时动画会自然切成跑）
-                            try { a.SetMaximumSpeedLimit(PatrolSpeedMultiplier, true); } catch { }
                             if (followCaptain == null)
                             {
-                                // 队长：登记自己，供本队队员查询
-                                if (self != null) _captainAgents[self] = a;
+                                if (self != null) _captainAgents[self] = a;      // 队长登记，供本队队员查询
+                                try { a.SetMaximumSpeedLimit(PatrolSpeedMultiplier, true); } catch { }
                             }
                             else
                             {
-                                // 队员：跟着队长走
                                 Agent cap;
                                 if (_captainAgents.TryGetValue(followCaptain, out cap) && cap != null)
-                                {
-                                    MakeFollow(a, cap);
-                                }
+                                    RegisterFormation(a, cap);
                                 else
-                                {
-                                    // 队长 Agent 还没生成（原生生成顺序若与加入顺序不一致就会走到这里）
-                                    MeritDebug.Log("荣军院", "绑定跟随跳过：队员生成时队长 Agent 尚未就绪");
-                                }
+                                    MeritDebug.Log("荣军院", "入列跳过：队员生成时队长 Agent 尚未就绪");
                             }
                         }
                         catch { }
                     },
                     forceSpawnOnSpecialTargetTag: false);
 
-                self = lc;   // 闭包捕获的是变量，这里赋值后回调里能拿到
+                self = lc;
                 loc.AddCharacter(lc);
                 _added.Add(lc);
                 return lc;
@@ -276,57 +414,6 @@ namespace MeritMod.Core
             }
         }
 
-        /// <summary>
-        /// 让 follower 跟着 target 走。
-        ///
-        /// ⚠️⚠️ **绝对不要**用 `EscortAgentBehavior.AddEscortAgentBehavior(owner, target, ...)` ——
-        ///   那个静态方法内部把"被护送者"**硬编码成 `Agent.Main`（玩家）**：
-        ///   `escortAgentBehavior.Initialize(Agent.Main, targetAgent, ...)`（`EscortAgentBehavior.cs:274-288`）。
-        ///   传 `(队员, 队长)` 的实际效果是「**队员跟着玩家**、目的地是队长」
-        ///   ⇒ 实测症状：队员追着玩家跑、队长被当成目标点占在原地（2026-09-15 维护者实测）。
-        ///
-        /// ✅ 正解是 `FollowAgentBehavior`：`SetTargetAgent(target)` + `SetScriptedBehavior`，
-        ///   完全照抄原生 `SandBoxHelpers.MissionHelper.FollowAgent`（用 `GetActiveBehaviorGroup()` 而不是写死某个组名，
-        ///   兼容性更好；原生 `ClanMemberRolesCampaignBehavior.FollowMainAgent` 也是同一套，只是写死了 `DailyBehaviorGroup`）。
-        /// </summary>
-        private static void MakeFollow(Agent follower, Agent target)
-        {
-            if (follower == null || target == null) return;
-            try
-            {
-                // ⚠️ `CampaignAgentComponent` 在 `SandBox` 命名空间（`Sandbox\CampaignAgentComponent.cs:7`）——
-                //    用全限定名，避免 `using SandBox;` 把一堆同名类型引进来造成歧义。
-                var nav = follower.GetComponent<SandBox.CampaignAgentComponent>().AgentNavigator;
-                if (nav == null) return;
-                // ⚠️⚠️ 必须用**指定组** `GetBehaviorGroup<DailyBehaviorGroup>()`，
-                //   **绝对不要**用 `GetActiveBehaviorGroup()`（原生 `SandBoxHelpers.MissionHelper.FollowAgent` 那样写）：
-                //   本回调的运行时机是 `MissionAgentHandler.cs:887-890` ——
-                //   `CreateAgentNavigator` → `AddBehaviors` → **才** `AfterAgentCreated`，
-                //   那一刻行为组尚未被任务激活 ⇒ "活动组"取到 null，方法会静默返回（2026-09-15 实测：
-                //   全程没有一条绑定日志，队伍各自闲逛）。原生 `ClanMemberRolesCampaignBehavior.FollowMainAgent`
-                //   用的就是这个指定组写法，稳。
-                var group = nav.GetBehaviorGroup<DailyBehaviorGroup>();
-                if (group == null)
-                {
-                    MeritDebug.Log("荣军院", "绑定跟随失败：DailyBehaviorGroup 为空");
-                    return;
-                }
-
-                var follow = group.GetBehavior<FollowAgentBehavior>();
-                if (follow == null) follow = group.AddBehavior<FollowAgentBehavior>();
-                group.SetScriptedBehavior<FollowAgentBehavior>();
-                follow.SetTargetAgent(target);
-
-                MeritDebug.Log("荣军院", string.Format("巡逻队：Agent {0} 开始跟随 Agent {1}",
-                    follower.Index, target.Index));
-            }
-            catch (Exception ex)
-            {
-                MeritModSubModule.LogError("MeritHallPatrolService.MakeFollow异常", ex);
-            }
-        }
-
-        /// <summary>反查某个 LocationCharacter 现在挂在哪个 Location 上</summary>
         private static Location FindOwningLocation(LocationCharacter lc)
         {
             try

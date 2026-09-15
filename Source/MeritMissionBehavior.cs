@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.MapEvents;
@@ -54,6 +54,20 @@ namespace MeritMod.Core
         public MeritMissionBehavior()
         {
             MeritDebug.Log("Mission挂载探针", "MeritMissionBehavior 被构造");
+        }
+
+        /// <summary>
+        /// 模块 H-3：驱动荣军院巡逻队的队形（内部按 0.2s 节流，只在村庄场景、且队里有人时才干活）。
+        /// ⚠️ 全程 try-catch —— 这里在 Mission 每帧热路径上，任何异常都不能往外抛。
+        /// </summary>
+        public override void OnMissionTick(float dt)
+        {
+            try
+            {
+                base.OnMissionTick(dt);
+                MeritHallPatrolService.TickFormation(dt);
+            }
+            catch { }
         }
 
         public override void OnBehaviorInitialize()

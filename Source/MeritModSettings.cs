@@ -130,6 +130,22 @@ namespace MeritMod
         [SettingPropertyGroup("侍从设置/部队移速")]
         public float SquireIndependentSpeedMult { get; set; } = 1.2f;
 
+        // ───────────────── 荣军院 · 巡逻队（模块 H-3）─────────────────
+
+        [SettingPropertyInteger(
+            "巡逻队队形", 0, 1, "0",
+            RequireRestart = false,
+            HintText = "0 = 2×2 尾随（队长排头，4 人两排两列跟在后头）；1 = 两前两后（2 人护在队长前侧、2 人在后侧）")]
+        [SettingPropertyGroup("荣军院/巡逻队")]
+        public int PatrolFormation { get; set; } = 0;
+
+        [SettingPropertyFloatingInteger(
+            "巡逻队整齐度", 0f, 1f, "0.00",
+            RequireRestart = false,
+            HintText = "0 = 完全一致（队形严丝合缝、步调统一）；1 = 默认差距（位置随机微抖 ±0.3m、各人速度差约 5%，看起来更自然）")]
+        [SettingPropertyGroup("荣军院/巡逻队")]
+        public float PatrolTidiness { get; set; } = 1f;
+
         [SettingPropertyFloatingInteger(
             "遇敌逃离速度倍率",
             1.0f, 4.0f, "0.00",
