@@ -409,8 +409,16 @@ namespace MeritMod.Core
         {
             SquireInfo info = SquireManager.GetSquireByHero(squireHero);
             if (info == null) return false;
-            SquirePartyMode next = info.PartyMode == SquirePartyMode.Follow ? SquirePartyMode.Idle : SquirePartyMode.Follow;
-            return SquirePartyBrain.SetMode(squireHero, next) == SquirePartyMode.Follow;
+            // ⚠️ 判定必须与对话条件同源：对话用的是 IsFollowing()（模式为 Follow **且** 有独立部队），
+            //    这里若只看 PartyMode，会出现「条件显示让他跟随、点了却切到 Idle」的错位。
+            bool followingNow = IsFollowing(squireHero);
+            SquirePartyMode next = followingNow ? SquirePartyMode.Idle : SquirePartyMode.Follow;
+            SquirePartyMode applied = SquirePartyBrain.SetMode(squireHero, next);
+            MeritDebug.Log("侍从AI", string.Format(
+                "对话切换模式：{0} → {1}（{2}，独立部队={3}）",
+                followingNow ? "Follow" : "Idle", applied, squireHero.Name,
+                GetIndependentParty(info) != null ? "有" : "无"));
+            return applied == SquirePartyMode.Follow;
         }
 
         /// <summary>某侍从是否处于跟随状态（独立带队且模式为Follow）</summary>

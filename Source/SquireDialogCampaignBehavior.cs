@@ -730,7 +730,11 @@ namespace MeritMod.Core
             Hero h = Hero.OneToOneConversationHero;
             if (h != null)
             {
-                SquireFollowBehavior.ToggleFollow(h);
+                bool following = SquireFollowBehavior.ToggleFollow(h);
+                // 2026-09-16：切换过去全程无日志无反馈，"没触发/被撤销/看不出来"分不清，这里给一行明确反馈
+                InformationManager.DisplayMessage(new InformationMessage(following
+                    ? string.Format("{0} 已率部跟上您的队伍。", h.Name)
+                    : string.Format("{0} 已改为自由行动，将前往附近城镇周边待命。", h.Name)));
                 GameTexts.SetVariable("PLAYER_TITLE", GetSquireTitle(h));
             }
         }
