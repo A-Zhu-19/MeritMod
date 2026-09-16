@@ -345,6 +345,8 @@
     <Compile Include="..\Source\MeritIndustryData.cs" />
     <Compile Include="..\Source\MeritIndustryService.cs" />
     <Compile Include="..\Source\MeritIndustryMenuBehavior.cs" />
+    <Compile Include="..\Source\MeritIndustryPanelVM.cs" />
+    <Compile Include="..\Source\MeritIndustryPanelManager.cs" />
     <Compile Include="..\Source\MeritHallPatrolService.cs" />
     <Compile Include="..\Source\MeritMobilePartyFoodConsumptionModel.cs" />
     <Compile Include="..\Source\MeritHallGarrisonService.cs" />

@@ -35,13 +35,19 @@ namespace MeritMod.Core
         {
             try
             {
-                starter.AddGameMenuOption(MenuId, "merit_industry_build", "荣军院产业·建造",
-                    BuildCondition, BuildConsequence);
+                // 【2026-09-16 改版】原来是「建造」「拆除」两个原生弹窗；
+                // 现在改成**一个入口打开正式面板**（左右两栏 + 选中 + 底部按钮），
+                // 见 `MeritIndustryPanelManager` 与母本 `PrefabTemplates\Panels\MeritIndustryPanel.*.xml`。
+                // ⚠️ 下面两个弹窗项的代码**保留**（万一面板出问题可以快速切回来），只是不再注册。
+                starter.AddGameMenuOption(MenuId, "merit_industry_panel", "荣军院产业",
+                    PanelCondition, PanelConsequence);
 
-                starter.AddGameMenuOption(MenuId, "merit_industry_remove", "荣军院产业·拆除",
-                    RemoveCondition, RemoveConsequence);
+                // starter.AddGameMenuOption(MenuId, "merit_industry_build", "荣军院产业·建造",
+                //     BuildCondition, BuildConsequence);
+                // starter.AddGameMenuOption(MenuId, "merit_industry_remove", "荣军院产业·拆除",
+                //     RemoveCondition, RemoveConsequence);
 
-                MeritDebug.Log("荣军院", "[产业] 菜单入口已注册（village 菜单：建造 / 拆除）");
+                MeritDebug.Log("荣军院", "[产业] 菜单入口已注册（village 菜单：荣军院产业 → 打开面板）");
             }
             catch (Exception ex)
             {
@@ -49,7 +55,35 @@ namespace MeritMod.Core
             }
         }
 
-        // ─────────────────────── 建造 ───────────────────────
+        // ─────────────────────── 面板入口（现行） ───────────────────────
+
+        private bool PanelCondition(MenuCallbackArgs args)
+        {
+            try
+            {
+                Settlement s = Settlement.CurrentSettlement;
+                if (!MeritHallManager.IsMeritHall(s)) return false;
+                args.optionLeaveType = GameMenuOption.LeaveType.Manage;
+                return true;
+            }
+            catch { return false; }
+        }
+
+        private void PanelConsequence(MenuCallbackArgs args)
+        {
+            try
+            {
+                Settlement s = Settlement.CurrentSettlement;
+                if (!MeritHallManager.IsMeritHall(s)) return;
+                MeritMod.UI.MeritIndustryPanelManager.Open(s);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritIndustryMenuBehavior.PanelConsequence异常", ex);
+            }
+        }
+
+        // ─────────────────────── 建造（旧版弹窗，保留备切） ───────────────────────
 
         private bool BuildCondition(MenuCallbackArgs args)
         {
