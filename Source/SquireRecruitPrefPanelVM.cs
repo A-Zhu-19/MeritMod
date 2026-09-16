@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Encyclopedia.Pages;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
 
@@ -15,7 +16,7 @@ namespace MeritMod.Core
     ///
     /// 绑定对照（改 Prefab 时务必同步）：
     ///   SummaryText     → 顶部第二行「已设置 N 种 · 权重合计 W」
-    ///   SquireNameText  → 顶部第三行「侍从：<名> · 候选兵种来自其文化（<文化>）」
+    ///   SquireNameText  → 顶部第三行「侍从：<名> · 候选兵种：其文化的正规军（<文化>）」
     ///   HintText        → 面板底部提示
     ///   ConfiguredRows  → 左栏列表（已设置的兵种，可点选）
     ///   AvailableRows   → 右栏列表（可加入的兵种，**点一下即加入**）
@@ -103,7 +104,7 @@ namespace MeritMod.Core
                         string.Format("权重 {0}", _prefs[i].Value), null, false));
                 }
 
-                // ── 右栏：可加入（= 该侍从所属文化的兵种，见 SquireRecruitTroopPool 的说明） ──
+                // ── 右栏：可加入（= 该侍从所属文化的**正规军**，见 SquireRecruitTroopPool 的说明） ──
                 List<SquireRecruitTroopPool.Candidate> pool = SquireRecruitTroopPool.GetCultureTroops(_info);
                 for (int i = 0; i < pool.Count; i++)
                 {
@@ -283,7 +284,7 @@ namespace MeritMod.Core
         {
             string culture = SquireRecruitTroopPool.GetCultureName(_info);
             if (string.IsNullOrEmpty(culture)) return string.Format("侍从：{0}", _heroName);
-            return string.Format("侍从：{0} · 候选兵种来自其文化（{1}）", _heroName, culture);
+            return string.Format("侍从：{0} · 候选兵种：其文化的正规军（{1}）", _heroName, culture);
         }
 
         private static string ResolveHeroName(SquireInfo info)
@@ -383,16 +384,31 @@ namespace MeritMod.Core
     /// <summary>
     /// 右栏「可加入的兵种」的来源。
     ///
-    /// ⚠️⚠️ **本轮是临时来源，必读**：维护者本轮的指示是「先给一个可用来源，**不要**做按可招募性 / 兵种树筛选
-    ///   的复杂逻辑（那是下一步）」。所以这里**只按文化过滤**，选的是**该侍从所属文化的兵种**，理由：
-    ///     ① 与「招募」语义最贴近 —— 定居点权贵志愿兵池的本源就是
-    ///        `VolunteerModel.GetBasicVolunteer` 返回的 `Culture.BasicTroop` / `Culture.EliteBasicTroop`
-    ///        （反编译 `DefaultVolunteerModel.cs:111-118`），文化兵种列表天然覆盖它们；
-    ///     ② **不依赖侍从此刻有没有独立部队、在地图哪里** —— 用「当前部队里已有的兵种」的话，
-    ///        新晋升、部队被打散、或正在城里时右栏会是空的，设置面板就废了；文化过滤在任何时刻都列得出来；
-    ///     ③ 零新 API：复用项目已有的 `ObjectManager.GetObjectTypeList&lt;CharacterObject&gt;()`
-    ///        （`MeritIndustryData.DumpTradeGoods` / `SquirePromotionService.EnsureUpgradeParentMap` 的先例）。
-    ///   下一步要做的事（**本轮刻意没做**）：按兵种树归并、只列可招募的树、顶级兵折算同树低级兵。
+    /// **最终口径（2026-09-15 定稿）= 与游戏内「百科 · 部队」页一致的正规军**：
+    ///   ① **直接复用**原生百科判定 `DefaultEncyclopediaUnitPage.IsValidEncyclopediaItem`
+    ///      —— 口径来源：`TaleWorlds.CampaignSystem.Encyclopedia.Pages.DefaultEncyclopediaUnitPage.cs`
+    ///      v1.4 反编译 **186-201 行**（v1.3 同名文件 **184-199 行**，两版逐字一致）。它排除：
+    ///      `IsTemplate == true`（模板兵）、`HiddenInEncyclopedia == true`（百科隐藏的剧情/特殊兵）、
+    ///      `HeroObject != null`（英雄）、以及职业不在 { Soldier, Mercenary, Bandit, Gangster, CaravanGuard }
+    ///      且（不是 Villager，或 Villager 没有升级目标）者。
+    ///      ⇒ 维护者反馈里那批「百科里都查不到的不可招募兵」正是在这里被挡掉的。
+    ///   ② 再叠加**正规军**限定 `Occupation == Soldier` ⇒ **雇佣兵（Mercenary）被明确排除**（维护者要求），
+    ///      同时排掉 Bandit / Gangster / CaravanGuard / 村民。
+    ///   ③ 仍走项目统一入口 `MeritDataManager.IsTrackableTroop()`（排除英雄 / 不可转移单位 / 剧情临时兵）。
+    ///
+    /// **为什么仍是「该侍从所属文化」而不是全大陆**：招募的物理渠道就是文化绑定的 ——
+    ///   定居点权贵志愿兵池的本源是 `VolunteerModel.GetBasicVolunteer` 返回的
+    ///   `Culture.BasicTroop` / `Culture.EliteBasicTroop`（反编译 `DefaultVolunteerModel.cs:111-118`），
+    ///   非本文化的正规军实际上招不到；且全大陆正规军有 150+ 种，右栏会长到没法用。
+    ///   ⚠️ 若日后要改成全大陆口径：删掉本方法里的 `tc != culture` 一行即可，其余不用动。
+    ///
+    /// **不依赖侍从此刻有没有独立部队、在地图哪里** —— 用「当前部队里已有的兵种」的话，
+    ///   新晋升、部队被打散、或正在城里时右栏会是空的，设置面板就废了。兵种列表取自
+    ///   `ObjectManager.GetObjectTypeList&lt;CharacterObject&gt;()`
+    ///   （`MeritIndustryData.DumpTradeGoods` / `SquirePromotionService.EnsureUpgradeParentMap` 的先例）。
+    ///
+    /// **刻意不做**（阶段 2 的事）：按兵种树归并、只列「此刻真能招募到」的树、顶级兵折算同树低级兵
+    ///   —— 原生权贵志愿兵池只到 Tier4，顶级兵永远不会出现在村里，所以候选列表**必须**允许列 Tier 高的正规军。
     /// </summary>
     internal static class SquireRecruitTroopPool
     {
@@ -418,12 +434,14 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// 取「该侍从所属文化的兵种」。
+        /// 取「该侍从所属文化的**正规军**兵种」
+        /// （= 百科 · 部队页口径 ∩ `Occupation.Soldier`，口径来源见类文档）。
         /// **排序**：先按档位升序、再按名字 —— 玩家一般先看最低阶的志愿兵，符合招募直觉。
         /// </summary>
         public static List<Candidate> GetCultureTroops(SquireInfo info)
         {
             var result = new List<Candidate>();
+            int skippedMercenary = 0, skippedNonRegular = 0, skippedNotTrackable = 0;
             try
             {
                 CultureObject culture = GetSquireCulture(info);
@@ -431,6 +449,10 @@ namespace MeritMod.Core
 
                 var all = Campaign.Current?.ObjectManager?.GetObjectTypeList<CharacterObject>();
                 if (all == null) return result;
+
+                // 百科「部队」页实例：**只用来复用它的 IsValidEncyclopediaItem**。
+                // 每次取池构造一次（构造函数只建过滤器组、不遍历兵种），**不跨存档缓存**（避免残留旧 Culture 引用）。
+                DefaultEncyclopediaUnitPage encyclopediaPage = CreateEncyclopediaUnitPage();
 
                 string cultureName = culture.Name != null ? culture.Name.ToString() : "";
                 var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -443,11 +465,21 @@ namespace MeritMod.Core
 
                     CultureObject tc = null;
                     try { tc = t.Culture; } catch { }
-                    if (tc == null || tc != culture) continue;
+                    if (tc == null || tc != culture) continue;              // ← 要改全大陆口径就删这一行
 
-                    // 排除原生任务临时兵 / 剧情兵 / 部队面板不可转移的（复用项目统一入口，零新 API）
-                    if (!MeritDataManager.IsTrackableTroop(t)) continue;
-                    if (IsNoisyOccupation(t)) continue;
+                    // ① 与游戏内百科「部队」页同一个判定（挡掉模板兵 / 百科隐藏兵 / 英雄 / 非部队职业）
+                    if (!PassesEncyclopediaRule(encyclopediaPage, t)) continue;
+
+                    // ② 只要正规军：Occupation.Soldier。**雇佣兵在这里被明确排除**（维护者的要求）
+                    if (!IsRegularArmyTroop(t, out bool isMercenary))
+                    {
+                        if (isMercenary) skippedMercenary++;
+                        else skippedNonRegular++;
+                        continue;
+                    }
+
+                    // ③ 排除原生任务临时兵 / 剧情兵 / 部队面板不可转移的（复用项目统一入口，零新 API）
+                    if (!MeritDataManager.IsTrackableTroop(t)) { skippedNotTrackable++; continue; }
 
                     int tier = 1;
                     try { tier = t.Tier; } catch { }
@@ -466,12 +498,83 @@ namespace MeritMod.Core
                     if (a.Tier != b.Tier) return a.Tier.CompareTo(b.Tier);
                     return string.CompareOrdinal(a.Name, b.Name);
                 });
+
+                // 开面板才跑一次，打一行汇总即可（**不逐兵种打日志**）
+                MeritDebug.Log("募兵", string.Format(
+                    "[募兵] 候选兵种池：按百科正规军口径取得 {0} 种（已排除雇佣兵 {1} 种、非正规军 {2} 种、非可追踪 {3} 种 · 文化 {4}）",
+                    result.Count, skippedMercenary, skippedNonRegular, skippedNotTrackable, cultureName));
             }
             catch (Exception ex)
             {
                 MeritModSubModule.LogError("SquireRecruitTroopPool.GetCultureTroops异常", ex);
             }
             return result;
+        }
+
+        /// <summary>
+        /// 造一个百科「部队」页实例，**只用于复用它的 `IsValidEncyclopediaItem`**（口径来源见类文档）。
+        /// 刻意**不缓存实例**（跨存档会残留旧 Culture 引用）；构造失败返回 null，调用方自动回退等价条件。
+        /// </summary>
+        private static DefaultEncyclopediaUnitPage CreateEncyclopediaUnitPage()
+        {
+            try { return new DefaultEncyclopediaUnitPage(); }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquireRecruitTroopPool 构造百科部队页异常（将回退等价条件）", ex);
+                return null;
+            }
+        }
+
+        /// <summary>百科口径判定：优先复用原生页面；页面拿不到时回退到等价手写条件</summary>
+        private static bool PassesEncyclopediaRule(DefaultEncyclopediaUnitPage page, CharacterObject t)
+        {
+            if (page != null)
+            {
+                try { return page.IsValidEncyclopediaItem(t); }
+                catch { }
+            }
+            return MatchesEncyclopediaRule(t);
+        }
+
+        /// <summary>
+        /// 与百科 `DefaultEncyclopediaUnitPage.IsValidEncyclopediaItem` **逐条等价**的兜底实现
+        /// （口径来源：v1.4 反编译 186-201 行 / v1.3 同名文件 184-199 行，两版逐字一致）。
+        /// 正常路径走原生页面，这里只在原生页面构造失败时才生效。
+        /// </summary>
+        private static bool MatchesEncyclopediaRule(CharacterObject t)
+        {
+            try
+            {
+                if (t == null) return false;
+                if (t.IsTemplate) return false;                 // 百科条件①：模板兵
+                if (t.HiddenInEncyclopedia) return false;       // 百科条件②：百科隐藏的剧情 / 特殊兵
+                if (t.HeroObject != null) return false;         // 百科条件③：英雄
+
+                Occupation o = t.Occupation;                    // 百科条件④：职业白名单
+                if (o == Occupation.Soldier || o == Occupation.Mercenary || o == Occupation.Bandit
+                    || o == Occupation.Gangster || o == Occupation.CaravanGuard) return true;
+                if (o == Occupation.Villager) return t.UpgradeTargets != null && t.UpgradeTargets.Length != 0;
+                return false;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>
+        /// 「正规军」判定：**只认 `Occupation.Soldier`**。
+        /// 百科白名单里的 Mercenary / Bandit / Gangster / CaravanGuard / Villager 全部排除
+        /// —— 雇佣兵是维护者明确要求排除的（`isMercenary` 供汇总日志单独计数）。
+        /// 刻意**不做**「可招募性」判定（那是阶段 2 的事）。
+        /// </summary>
+        private static bool IsRegularArmyTroop(CharacterObject t, out bool isMercenary)
+        {
+            isMercenary = false;
+            try
+            {
+                Occupation o = t.Occupation;
+                if (o == Occupation.Mercenary) { isMercenary = true; return false; }
+                return o == Occupation.Soldier;
+            }
+            catch { return false; }
         }
 
         private static CultureObject GetSquireCulture(SquireInfo info)
@@ -483,20 +586,6 @@ namespace MeritMod.Core
                 return h.Culture;
             }
             catch { return null; }
-        }
-
-        /// <summary>
-        /// 明显不是「定居点志愿兵」的职业，右栏里列出来只会误导玩家。
-        /// ⚠️ 只排这几种最常见的噪音，**不做**「可招募性」判定（那是下一步）。
-        /// </summary>
-        private static bool IsNoisyOccupation(CharacterObject t)
-        {
-            try
-            {
-                Occupation o = t.Occupation;
-                return o == Occupation.Bandit || o == Occupation.Villager || o == Occupation.Townsfolk;
-            }
-            catch { return false; }
         }
 
         private static string SafeName(CharacterObject t)
