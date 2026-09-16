@@ -39,6 +39,14 @@ namespace MeritMod.Core
         /// 老档没有这个字段 ⇒ 读出 0 ⇒ 视为"早就过了等待期"，不影响升级。
         /// </summary>
         public int LastUpgradeDay { get; set; }
+
+        /// <summary>
+        /// 已建造的**产业键**（见 `MeritIndustryData.All`，如 "farm"/"lumber"）。
+        /// ⚠️ 存档走 JSON 自动序列化（`SaveToStrings` 用 `JsonConvert.SerializeObject`），
+        ///   所以加这个字段**不需要改任何存档代码**；旧档反序列化后为 null，
+        ///   由 `ProduceDaily` 按"尚无产业"回退到村庄特产口径。
+        /// </summary>
+        public List<string> BuiltIndustries { get; set; } = new List<string>();
     }
 
     /// <summary>
@@ -207,27 +215,42 @@ namespace MeritMod.Core
                     try { s = Settlement.Find(rec.SettlementId); } catch { }
                     if (s == null || s.Village == null || s.Stash == null) continue;
 
-                    TaleWorlds.Core.ItemObject product = null;
-                    try
+                    // ══════════ 模块B 深化：改成**按已建产业**产出（产业表见 MeritIndustryData）══════════
+                    // ⚠️ 旧档没有 BuiltIndustries（JSON 反序列化后为 null）⇒ 回退到老的"村庄主特产"口径，
+                    //   保证老玩家不会因为这次改动而突然断产。
+                    int commoners = CountCommonerHeadmen(s);          // 平民头人管生产，每人 +10%
+                    float mult = commoners > 0 ? 1f + 0.10f * commoners : 1f;
+
+                    List<string> built = rec.BuiltIndustries;
+                    if (built == null || built.Count == 0)
                     {
-                        if (s.Village.VillageType != null) product = s.Village.VillageType.PrimaryProduction;
+                        TaleWorlds.Core.ItemObject fallback = null;
+                        try
+                        {
+                            if (s.Village.VillageType != null) fallback = s.Village.VillageType.PrimaryProduction;
+                        }
+                        catch { }
+                        if (fallback == null) continue;
+
+                        int fields0 = GetFieldCount(rec.Level);
+                        int amount0 = (int)Math.Round(BaseYieldPerField * fields0 * mult);
+                        if (amount0 <= 0) continue;
+
+                        s.Stash.AddToCounts(fallback, amount0);
+                        MeritDebug.Log("荣军院", string.Format(
+                            "[产业] {0} 尚无产业，按村庄特产产出 {1} x{2}（田地 {3} 块，平民 {4} 人）",
+                            rec.SettlementId, fallback.StringId, amount0, fields0, commoners));
+                        continue;
                     }
-                    catch { }
-                    if (product == null) continue;
 
-                    int fields = GetFieldCount(rec.Level);
-                    int amount = BaseYieldPerField * fields;
+                    List<KeyValuePair<TaleWorlds.Core.ItemObject, int>> outputs =
+                        MeritIndustryData.CalcDailyOutput(s, built);
+                    for (int k = 0; k < outputs.Count; k++)
+                        s.Stash.AddToCounts(outputs[k].Key, outputs[k].Value);
 
-                    // 模块C：平民头人每人 +10% 生产速度（贵族不加生产，他们管军事）
-                    int commoners = CountCommonerHeadmen(s);
-                    if (commoners > 0)
-                        amount = (int)Math.Round(amount * (1f + 0.10f * commoners));
-
-                    if (amount <= 0) continue;
-
-                    s.Stash.AddToCounts(product, amount);
-                    MeritDebug.Log("荣军院", string.Format("{0} 产出 {1} x{2}（{3} 块田地，平民 {4} 人）",
-                        rec.SettlementId, product.StringId, amount, fields, commoners));
+                    MeritDebug.Log("荣军院", string.Format(
+                        "[产业] {0} 产出 {1} 项（已建产业 {2} 个，平民 {3} 人 ×{4:F2}）",
+                        rec.SettlementId, outputs.Count, built.Count, commoners, mult));
                 }
             }
             catch (Exception ex)
@@ -290,6 +313,11 @@ namespace MeritMod.Core
                 }
 
                 MeritDebug.Log("荣军院", sb.ToString());
+
+                // 【任务2 · 诊断】每天随日报打一次本版本**全部可交易商品**的真实 id+名字。
+                // 用途：以后要往 `MeritIndustryData.All` 扩充产业时，照这份真实清单挑产物，
+                //      而不是猜 id（上次升级物资就是猜 id 猜废的）。
+                MeritIndustryData.DumpTradeGoods();
             }
             catch (Exception ex)
             {
