@@ -75,7 +75,7 @@ namespace MeritMod.Core
                 {
                     MeritIndustryData.Industry ind = MeritIndustryData.Find(built[i]);
                     if (ind == null) continue;
-                    _builtRows.Add(new MeritIndustryItemVM(ind.Key, ind.DisplayName,
+                    _builtRows.Add(new MeritIndustryItemVM(this, ind.Key, ind.DisplayName,
                         string.Format("产出 {0} ×{1}/天", ind.ItemId, ind.BaseYield),
                         false));
                 }
@@ -92,7 +92,7 @@ namespace MeritMod.Core
                         ? string.Format("🔒 需要 {0} 级荣军院", ind.RequiredLevel)
                         : string.Format("产出 {0} ×{1}/天　造价 {2}", ind.ItemId, ind.BaseYield, ind.Cost);
 
-                    _buildableRows.Add(new MeritIndustryItemVM(ind.Key, ind.DisplayName, detail, locked));
+                    _buildableRows.Add(new MeritIndustryItemVM(this, ind.Key, ind.DisplayName, detail, locked));
                 }
 
                 OnPropertyChanged("BuiltRows");
@@ -104,30 +104,44 @@ namespace MeritMod.Core
             }
         }
 
-        public void ExecuteSelectBuilt(MeritIndustryItemVM item)
+        /// <summary>
+        /// 统一的"某一行被点了"入口。
+        /// ⚠️⚠️ 关键：`Command.Click` 是在**该行的 DataContext（= 行 VM）** 上找方法，
+        ///   所以真正被 Gauntlet 调用的是 `MeritIndustryItemVM.ExecuteSelect()`，
+        ///   它再回调到这里（实测：把方法写在根 VM 上时点击完全没有反应，只有音效）。
+        /// </summary>
+        public void SelectItem(MeritIndustryItemVM item)
         {
-            // 【诊断】确认 Gauntlet 到底有没有把"该行的 VM"传进来 —— 传 null 就会表现为"有点击音效但选不中"。
-            MeritDebug.Log("荣军院", string.Format("[产业面板] 左栏点击：参数={0}",
-                item == null ? "null" : item.Key + "/" + item.NameText));
+            try
+            {
+                if (item == null) return;
 
-            _selectedBuilt = item;
-            for (int i = 0; i < _builtRows.Count; i++)
-                _builtRows[i].IsSelected = ReferenceEquals(_builtRows[i], item);
-
-            OnPropertyChanged("HasSelectedBuilt");
+                if (_builtRows.Contains(item))
+                {
+                    _selectedBuilt = item;
+                    for (int i = 0; i < _builtRows.Count; i++)
+                        _builtRows[i].IsSelected = ReferenceEquals(_builtRows[i], item);
+                    OnPropertyChanged("HasSelectedBuilt");
+                    MeritDebug.Log("荣军院", string.Format("[产业面板] 左栏选中 {0}", item.Key));
+                }
+                else if (_buildableRows.Contains(item))
+                {
+                    _selectedBuildable = item;
+                    for (int i = 0; i < _buildableRows.Count; i++)
+                        _buildableRows[i].IsSelected = ReferenceEquals(_buildableRows[i], item);
+                    OnPropertyChanged("HasSelectedBuildable");
+                    MeritDebug.Log("荣军院", string.Format("[产业面板] 右栏选中 {0}", item.Key));
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritIndustryPanelVM.SelectItem异常", ex);
+            }
         }
 
-        public void ExecuteSelectBuildable(MeritIndustryItemVM item)
-        {
-            MeritDebug.Log("荣军院", string.Format("[产业面板] 右栏点击：参数={0}",
-                item == null ? "null" : item.Key + "/" + item.NameText));
+        public void ExecuteSelectBuilt(MeritIndustryItemVM item) { SelectItem(item); }
 
-            _selectedBuildable = item;
-            for (int i = 0; i < _buildableRows.Count; i++)
-                _buildableRows[i].IsSelected = ReferenceEquals(_buildableRows[i], item);
-
-            OnPropertyChanged("HasSelectedBuildable");
-        }
+        public void ExecuteSelectBuildable(MeritIndustryItemVM item) { SelectItem(item); }
 
         [DataSourceProperty] public bool HasSelectedBuilt { get { return _selectedBuilt != null; } }
         [DataSourceProperty] public bool HasSelectedBuildable { get { return _selectedBuildable != null; } }
@@ -179,15 +193,26 @@ namespace MeritMod.Core
     {
         private bool _isSelected;
         private readonly bool _locked;
+        private readonly MeritIndustryPanelVM _owner;
 
         // ⚠️ 参数不用 `MeritIndustryData.Industry`（它是 internal 嵌套类型，出现在 public 构造函数签名里会报
         //    CS0051「可访问性不一致」）⇒ 拆成基本类型传入。
-        public MeritIndustryItemVM(string key, string name, string detail, bool locked)
+        public MeritIndustryItemVM(MeritIndustryPanelVM owner, string key, string name, string detail, bool locked)
         {
+            _owner = owner;
             Key = key ?? "";
             NameText = string.IsNullOrEmpty(name) ? "?" : name;
             DetailText = detail;
             _locked = locked;
+        }
+
+        /// <summary>
+        /// ⚠️⚠️ **这个方法必须留在行 VM 上** —— Prefab 里 `Command.Click="ExecuteSelect"` 是在
+        ///   该行的 DataContext（行 VM）上找方法的。写在根 VM 上时点击会静默失败（有音效、无动作）。
+        /// </summary>
+        public void ExecuteSelect()
+        {
+            if (_owner != null) _owner.SelectItem(this);
         }
 
         public string Key { get; private set; }
