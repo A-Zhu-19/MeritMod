@@ -9,26 +9,25 @@ namespace MeritMod.Core
     /// <summary>
     /// 藏兵洞热键逻辑（2026-09-16）。
     ///
-    /// ⚠️ 本类**不再**注册 `CampaignEvents.TickEvent` —— 实测那是死事件（详见
-    ///   `MeritHideoutHotkeyPatch` 的类注释）。每帧驱动改由 `CampaignEventDispatcher.Tick`
-    ///   的 Harmony Postfix 提供，它每帧调用下面的 `HotkeyTick(dt)`。
+    /// ⚠️ 每帧驱动来自 `MeritHideoutHotkeyPatch`（挂在**无条件每帧**的 `Campaign.Tick` 上），
+    ///   它每帧调用下面的 `HotkeyTick()`。不能用 `CampaignEvents.TickEvent`（死事件），
+    ///   也不能挂 `CampaignEventDispatcher.Tick`（游戏暂停时不派发）—— 两次踩坑记录见补丁类注释。
     ///
-    /// 键位：
-    ///   · **Alt+H** 主键（H 在原生地图上没有绑定，不会被原生抢）
-    ///   · Alt+P 也认 —— 但 P 是原生「打开部队」键且原生不看修饰键，
-    ///     所以按 Alt+P 时原生会先把部队界面打开；本类检测到后**请求关掉它**，
-    ///     置 `_pendingOpen`，等下一帧界面真关了再打开藏兵洞。
+    /// 键位：**Alt+H** 主键（H 在原生地图上没有绑定）；Alt+P 也认，但 P 是原生「打开部队」键
+    ///   且原生不看修饰键，所以按 Alt+P 时原生会先开部队界面，本类会请求关掉它并延迟一帧再开藏兵洞。
     ///
-    /// 门控 `MeritModSettings.Instance.EnableHideout` **默认关闭**，放在最前。
+    /// 门控 `MeritModSettings.Instance.EnableHideout` **默认关闭**。
     /// </summary>
     internal sealed class MeritHideoutHotkeyBehavior : CampaignBehaviorBase
     {
-        private static float _diagTimer;
+        /// <summary>诊断心跳用真实毫秒（Environment.TickCount）。
+        /// ⚠️ 不能用 tick 的 dt —— 那是**游戏时间增量**，累积到 15 遥遥无期（上一版就是这么白打的）。</summary>
+        private static int _lastDiagTick;
         private static bool _pendingOpen;
 
         public override void RegisterEvents()
         {
-            MeritModSubModule.LogInfo("[藏兵洞] 热键已就绪：每帧由 CampaignEventDispatcher.Tick 补丁驱动，键位 Alt+H / Alt+P");
+            MeritModSubModule.LogInfo("[藏兵洞] 热键已就绪：每帧由 Campaign.Tick 补丁驱动（暂停时也有效），键位 Alt+H / Alt+P");
         }
 
         public override void SyncData(IDataStore dataStore)
@@ -37,18 +36,15 @@ namespace MeritMod.Core
         }
 
         /// <summary>每帧调用（由 MeritHideoutHotkeyPatch 的 Postfix 驱动）</summary>
-        public static void HotkeyTick(float dt)
+        public static void HotkeyTick()
         {
             try
             {
-                // ── 诊断心跳（每 15 秒一行，刻意放在门控**之前**）──
-                // ① 没有心跳        → 补丁没挂上 / Campaign.Tick 没跑
-                // ② 有心跳但开关=关  → MCM 开关没读到
-                // ③ 有心跳且开关=开 但按键无反应 → 按键检测问题
-                _diagTimer += dt;
-                if (_diagTimer >= 15f)
+                // ── 诊断心跳（真实 15 秒一行，刻意放在门控**之前**）──
+                int nowMs = Environment.TickCount;
+                if (_lastDiagTick == 0 || (nowMs - _lastDiagTick) >= 15000)
                 {
-                    _diagTimer = 0f;
+                    _lastDiagTick = nowMs == 0 ? 1 : nowMs;
                     bool sw = MeritModSettings.Instance != null && MeritModSettings.Instance.EnableHideout;
                     MeritModSubModule.LogInfo(string.Format(
                         "[藏兵洞] 心跳：每帧驱动运行中，MCM开关={0}，部队界面开着={1}",

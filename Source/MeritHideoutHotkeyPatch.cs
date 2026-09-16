@@ -7,40 +7,39 @@ namespace MeritMod.Core
     /// <summary>
     /// 藏兵洞热键的**每帧驱动**（2026-09-16）。
     ///
-    /// 【为什么不用 CampaignEvents.TickEvent —— 实测它是个死事件】
-    ///   现场日志：behavior 的注册日志打出来了，但心跳日志 0 行 ⇒ `OnTick` 一次都没被调用。
-    ///   反编译核对根因（`CampaignEventDispatcher.cs:1044`）：
-    ///     `_eventReceivers` 是 `campaignStarter.AddBehavior(...)` 注册进来的 **behavior 实例数组**，
-    ///     `Tick` 只对这些实例调 `receiver.Tick(dt)`；
-    ///     而 `CampaignEvents.TickEvent` 的 `Invoke` 写在 `CampaignEvents.Tick(float)`（单例的 override）里，
-    ///     **那个单例并不在 `_eventReceivers` 数组里** ⇒ `_tickEvent` 永远没人 Invoke。
-    ///   （项目里 `SquireFollowBehavior.cs:28` 也挂了同一个事件，同理无效。）
+    /// 【为什么要打这个补丁 —— 两次踩坑的最终结论】
+    ///   ① `CampaignEvents.TickEvent`：**死事件**。`CampaignEventDispatcher.Tick` 只遍历
+    ///      `_eventReceivers`（= `AddBehavior` 注册进来的 behavior 实例数组）调 `receiver.Tick(dt)`，
+    ///      而该事件的 Invoke 写在 `CampaignEvents.Tick`（单例的 override）里，
+    ///      **单例不在那个数组里** ⇒ 永久不触发（实测：注册日志有、心跳 0 行）。
+    ///   ② 退而求其次挂 `CampaignEventDispatcher.Tick`：能跑，但它被 `Campaign.Tick()` 包在
+    ///      `if (_dt > 0f || CurrentTickCount < 3)` 里 ⇒ **游戏暂停（`_dt == 0`）时整条链不派发**，
+    ///      表现为"时间流逝时 Alt+H 能开、暂停时按不动"（维护者实测）。
     ///
-    /// 【改用】给 `CampaignEventDispatcher.Tick` 打 Postfix —— 它由 `Campaign.Tick()` 每帧直接调用
-    ///   （`Campaign.cs:964: CampaignEventDispatcher.Instance.Tick(_dt)`），是**确定会跑**的地方。
+    /// 【现行方案】改挂 `Campaign.Tick()` 本身 —— 该方法是**每帧无条件**被调用的
+    ///   （`internal void Tick()`，内部才有 `if (_dt > 0)` 分支；`_tickData.Tick()` 等都在无条件段），
+    ///   所以暂停时照样驱动。
     ///
-    /// ⚠️ 挂载方式：`[HarmonyPatch]` 特性（与项目里 `RosterAddToCountsAtIndexPatch` 同一套机制）。
-    ///   这是 campaign 层的每帧派发方法，**不是** VM 构造函数、也不是渲染/引擎热路径
-    ///   ⇒ 不触发铁律第 9 条那个风险（那条针对的是"模块加载期 patch VM 类型与引擎热方法"）。
-    ///
-    /// ⚠️ 异常只报一次：本补丁每帧都会跑，若一直抛异常会把 rgl_log 刷爆。
+    /// ⚠️ 挂载走 `[HarmonyPatch]` 特性（`MeritModSubModule.cs:83` 的 `PatchAll` 自动扫描），
+    ///   与项目里 `RosterAddToCountsAtIndexPatch` 同一套机制。
+    /// ⚠️ Postfix 只做轻量判断，且异常**只报一次后自停** —— 这是每帧方法，不能让异常把日志刷爆。
     /// </summary>
-    [HarmonyPatch(typeof(CampaignEventDispatcher), "Tick")]
+    [HarmonyPatch(typeof(Campaign), "Tick")]
     internal static class MeritHideoutHotkeyPatch
     {
         private static bool _disabled;
 
-        private static void Postfix(float dt)
+        private static void Postfix()
         {
             if (_disabled) return;
             try
             {
-                MeritHideoutHotkeyBehavior.HotkeyTick(dt);
+                MeritHideoutHotkeyBehavior.HotkeyTick();
             }
             catch (Exception ex)
             {
                 _disabled = true;
-                MeritModSubModule.LogError("藏兵洞热键Patch异常（为防刷屏，已停用后续每帧尝试）", ex);
+                MeritModSubModule.LogError("藏兵洞热键Patch异常（为防每帧刷屏，已停用后续尝试）", ex);
             }
         }
     }
