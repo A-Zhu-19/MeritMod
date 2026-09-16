@@ -141,6 +141,26 @@ namespace MeritMod.UI
             set { if (_selectedNameText != value) { _selectedNameText = value; OnPropertyChangedWithValue(value, "SelectedNameText"); } }
         }
 
+        /// <summary>
+        /// 右栏**第二行**：选中者的岗位（2026-09-16 维护者要求「名字和状态分两行写」）。
+        /// ⚠️ 原先名字和岗位挤在 `SelectedNameText` 一行里（`{名字}　当前：{岗位}`），
+        ///   而且中间用的是**全角空格** `　` —— 游戏字体里未必有该字形，可能显示成空白/方框。
+        ///   现在名字归 `SelectedNameText`、岗位归本属性，各占一行。
+        /// ⚠️ 本属性是从 `_selectedRow` 现算的**只读**属性，改动后由 `SelectRow` 手动发通知。
+        /// </summary>
+        [DataSourceProperty]
+        public string SelectedStatusText
+        {
+            get
+            {
+                // 未选中时这一行兼作提示 —— 面板里原本就在同一位置印着一行固定提示文案，
+                // 合并到同一行显示，可以省掉一次连锁的布局调整（该栏是绝对定位）。
+                return _selectedRow != null
+                    ? string.Format("当前岗位：{0}", _selectedRow.RoleText)
+                    : "未选中侍从时，岗位按钮不可用";
+            }
+        }
+
         [DataSourceProperty]
         public bool HasSelected
         {
@@ -171,9 +191,9 @@ namespace MeritMod.UI
                 if (_selectedRow != null) _selectedRow.IsSelected = true;
 
                 HasSelected = _selectedRow != null;
-                SelectedNameText = _selectedRow != null
-                    ? string.Format("{0}　当前：{1}", _selectedRow.NameText, _selectedRow.RoleText)
-                    : "（未选中）";
+                // 名字与岗位**分行**（2026-09-16）：这里只放名字，岗位走只读属性 SelectedStatusText
+                SelectedNameText = _selectedRow != null ? _selectedRow.NameText : "（未选中）";
+                OnPropertyChangedWithValue(SelectedStatusText, "SelectedStatusText");
             }
             catch (Exception ex)
             {
