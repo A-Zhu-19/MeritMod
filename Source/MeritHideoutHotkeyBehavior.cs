@@ -1,4 +1,5 @@
 using System;
+using Helpers;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.InputSystem;
 using TaleWorlds.Library;
@@ -31,6 +32,13 @@ namespace MeritMod.Core
             MeritHideoutManager.SyncData(dataStore);
         }
 
+        /// <summary>
+        /// 延迟打开标志：按 Alt+P 时原生会**同时**把部队界面打开（原生检测 P 键不看修饰键），
+        /// 我们的 tick 在同帧稍后才跑 ⇒ 直接开会被 `PartyScreenSession.IsOpen` 挡掉。
+        /// 所以先请求关掉原生界面，等下一帧界面真关了再开藏兵洞。
+        /// </summary>
+        private static bool _pendingOpen;
+
         private void OnTick(float dt)
         {
             try
@@ -39,20 +47,50 @@ namespace MeritMod.Core
                 MeritHideoutManager.Tick();
 
                 // ② 门控（默认关闭）
-                if (MeritModSettings.Instance == null || !MeritModSettings.Instance.EnableHideout) return;
+                if (MeritModSettings.Instance == null || !MeritModSettings.Instance.EnableHideout)
+                {
+                    _pendingOpen = false;
+                    return;
+                }
 
-                // ③ 已经在藏兵洞界面、或别的部队界面开着 → 不响应热键（防叠加、防冲突）
+                // ③ 藏兵洞自己开着 → 什么都不做
                 if (MeritHideoutManager.IsOpening) return;
-                if (PartyScreenSession.IsOpen) return;
 
-                // ④ Alt + P
-                if (!Input.IsKeyPressed(InputKey.P)) return;
-                if (!Input.IsKeyDown(InputKey.LeftAlt) && !Input.IsKeyDown(InputKey.RightAlt)) return;
+                bool altDown = Input.IsKeyDown(InputKey.LeftAlt) || Input.IsKeyDown(InputKey.RightAlt);
 
-                MeritHideoutManager.OpenScreen();
+                // ④ 主键 Alt+H（H 在原生地图上没有绑定，不会与原生抢）；
+                //    Alt+P 也认 —— 但它会先触发原生部队界面，走下面的"先关再开"路径。
+                bool wantOpen = altDown
+                    && (Input.IsKeyPressed(InputKey.H) || Input.IsKeyPressed(InputKey.P));
+
+                if (wantOpen)
+                {
+                    if (PartyScreenSession.IsOpen)
+                    {
+                        // 原生界面正开着（Alt+P 的必然结果）→ 先请求关闭，下一帧再开藏兵洞
+                        _pendingOpen = true;
+                        try { PartyScreenHelper.CloseScreen(false); } catch { }
+                        MeritDebug.Log("藏兵洞", "[藏兵洞] 检测到其它部队界面已打开（多半是 P 键触发了原生界面），已请求关闭，下一帧打开藏兵洞");
+                    }
+                    else
+                    {
+                        _pendingOpen = false;
+                        MeritHideoutManager.OpenScreen();
+                    }
+                    return;
+                }
+
+                // ⑤ 上一帧请求的延迟打开：界面已关就补开
+                if (_pendingOpen)
+                {
+                    if (PartyScreenSession.IsOpen) return;   // 还没关掉，继续等
+                    _pendingOpen = false;
+                    MeritHideoutManager.OpenScreen();
+                }
             }
             catch (Exception ex)
             {
+                _pendingOpen = false;
                 MeritModSubModule.LogError("藏兵洞热键异常", ex);
             }
         }
