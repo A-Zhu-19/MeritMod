@@ -400,7 +400,32 @@ namespace MeritMod.Core
             if (h == null) return null;
             MobileParty mp = h.PartyBelongedTo;
             if (mp == null || !mp.IsActive || mp == MobileParty.MainParty) return null;
-            if (mp.LeaderHero != h) return null;
+            if (mp.LeaderHero != h)
+            {
+                // 【归属自愈 2026-09-16】原生有多条路径会把队伍领袖置空且**都不会恢复**：
+                //   战败结算(MapEvent)、被俘(TakePrisonerAction)、传送(TeleportationCampaignBehavior)、
+                //   家族界面换领袖(ClanPartiesVM)、关部队界面时用「开界面那一刻的旧快照」覆盖(PartyScreenData)，
+                //   以及 **mod 自己的 Recall**（AddHeroToPartyAction 摘出英雄会让旧队伍的领袖变 null）。
+                // ⚠️ LeaderHero 是**所有侍从行为的共同地基**：一旦为空，部队类对话选项会整组消失、
+                //   模式值改了也不会有任何行为（`SquirePartyBrain.SetMode` 里 `if (mp != null) ApplyOrder` 直接跳过）。
+                // 仅在「领袖为空」时补回 —— 绝不动别人正在带的队伍。
+                if (mp.LeaderHero == null)
+                {
+                    try
+                    {
+                        mp.ChangePartyLeader(h);
+                        MeritDebug.Log("侍从AI", string.Format(
+                            "部队领袖被原生置空，已补回：{0} → 部队「{1}」",
+                            h.Name != null ? h.Name.ToString() : h.StringId,
+                            mp.Name != null ? mp.Name.ToString() : mp.StringId));
+                    }
+                    catch (Exception ex)
+                    {
+                        MeritModSubModule.LogError(string.Format("补回部队领袖异常：{0}", h.StringId), ex);
+                    }
+                }
+                if (mp.LeaderHero != h) return null;
+            }
             return mp;
         }
 
