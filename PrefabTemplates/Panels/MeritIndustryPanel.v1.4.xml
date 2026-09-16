@@ -49,11 +49,11 @@
                           <Children>
                             <NavigatableListPanel Id="BuiltList" DataSource="{BuiltRows}" WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" StackLayout.LayoutMethod="VerticalTopToBottom">
                               <ItemTemplate>
-                                <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="!Item.Height" MarginTop="2" MarginBottom="2" Command.Click="ExecuteSelectBuilt">
+                                <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="62" MarginTop="2" MarginBottom="2" Brush="Popup.SelectionElement.Tuple" Command.Click="ExecuteSelectBuilt">
                                   <Children>
-                                    <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Sprite="BlankWhiteSquare_9" Color="#22FFFFFF" />
+                                    
                                     <Widget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="4" HorizontalAlignment="Left" Sprite="BlankWhiteSquare_9" Color="#FFD700FF" IsVisible="@IsSelected" />
-                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="30" MarginLeft="16" MarginTop="12" Brush.FontSize="20" Brush.TextVerticalAlignment="Center" Text="@NameText" />
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="30" MarginLeft="16" MarginTop="12" Brush="Popup.Tuple.Text" Brush.FontSize="20" Brush.TextVerticalAlignment="Center" Text="@NameText" />
                                     <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="22" MarginLeft="16" MarginTop="44" Brush.FontSize="14" Brush.TextVerticalAlignment="Center" Text="@DetailText" Brush.FontColor="#FFAAAAAA" />
                                   </Children>
                                 </ButtonWidget>
@@ -96,11 +96,11 @@
                           <Children>
                             <NavigatableListPanel Id="BuildList" DataSource="{BuildableRows}" WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" StackLayout.LayoutMethod="VerticalTopToBottom">
                               <ItemTemplate>
-                                <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="!Item.Height" MarginTop="2" MarginBottom="2" Command.Click="ExecuteSelectBuildable">
+                                <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="62" MarginTop="2" MarginBottom="2" Brush="Popup.SelectionElement.Tuple" Command.Click="ExecuteSelectBuildable">
                                   <Children>
-                                    <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Sprite="BlankWhiteSquare_9" Color="#22FFFFFF" />
+                                    
                                     <Widget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="4" HorizontalAlignment="Left" Sprite="BlankWhiteSquare_9" Color="#FFD700FF" IsVisible="@IsSelected" />
-                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="30" MarginLeft="16" MarginTop="12" Brush.FontSize="20" Brush.TextVerticalAlignment="Center" Text="@NameText" Brush.FontColor="@NameColor" />
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="30" MarginLeft="16" MarginTop="12" Brush="Popup.Tuple.Text" Brush.FontSize="20" Brush.TextVerticalAlignment="Center" Text="@NameText" Brush.FontColor="@NameColor" />
                                     <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="22" MarginLeft="16" MarginTop="44" Brush.FontSize="14" Brush.TextVerticalAlignment="Center" Text="@DetailText" Brush.FontColor="#FFAAAAAA" />
                                   </Children>
                                 </ButtonWidget>
