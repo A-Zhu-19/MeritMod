@@ -250,6 +250,23 @@ namespace MeritMod.UI
                 MeritModSubModule.LogError("MeritPanelVM.LoadForces异常", ex);
             }
 
+            // 【藏兵洞】纯数据仓库，不依附任何定居点 ⇒ 单独列一个条目。
+            // 受 MCM「启用藏兵洞（作弊）」开关控制：关着就不占下拉位。
+            try
+            {
+                if (MeritModSettings.Instance != null && MeritModSettings.Instance.EnableHideout)
+                {
+                    int hideoutCount = 0;
+                    try { hideoutCount = MeritHideoutManager.GetRoster().TotalManCount; } catch { }
+                    _forceLocationIds.Add(MeritHideoutManager.HideoutLocation);
+                    forceNames.Add(string.Format("藏兵洞（{0}人）", hideoutCount));
+                }
+            }
+            catch (Exception exHideout)
+            {
+                MeritModSubModule.LogError("MeritPanelVM.LoadForces藏兵洞条目异常", exHideout);
+            }
+
             // 玩家家族中由同伴/侍从带领的独立部队 + 已覆灭但留有档案的部队
             var listedClanLocs = new HashSet<string>();
             try

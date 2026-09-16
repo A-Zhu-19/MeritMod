@@ -2121,6 +2121,13 @@ namespace MeritMod.Core
         /// </summary>
         private static string ResolveLeftContainerLoc(SessionSnapshot snap, bool isLoot)
         {
+            // 【藏兵洞】左侧是**纯数据 roster**（原生 `OpenScreenWithDummyRosterWithMainParty` 把
+            // `LeftOwnerParty` 设成 null），位置解析不出来、默认会落到 `other_party`
+            // ⇒ 兵被拖进藏兵洞时会被当成"玩家净减"，档案被误标成遣散。
+            // 所以这里在界面打开期间直接定向到藏兵洞专用位置（与护民队同一条已跑通的转移路径）。
+            // ⚠️ 标志由 `MeritHideoutManager.Tick()` 每帧巡检，界面一关就清零，不会污染其它界面。
+            if (MeritHideoutManager.IsOpening) return MeritHideoutManager.HideoutLocation;
+
             // 侍从建队分兵：左dummy新队无Owner，直接定向到未来队长的clanparty位置
             if (!string.IsNullOrEmpty(PartyScreenSession.PendingCreatePartyLeaderId))
                 return ClanPartyLocPrefix + PartyScreenSession.PendingCreatePartyLeaderId;
@@ -2871,6 +2878,9 @@ namespace MeritMod.Core
                 catch { }
                 return string.IsNullOrEmpty(vname) ? "荣军院护民队" : (vname + "（荣军院护民队）");
             }
+
+            // 【藏兵洞】不分位置，固定显示名
+            if (MeritHideoutManager.IsHideoutLocation(locId)) return "藏兵洞";
 
             try
             {

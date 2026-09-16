@@ -162,6 +162,7 @@ namespace MeritMod
                     campaignStarter.AddBehavior(new MeritHallIssueBlocker()); // 荣军院私人头人：禁止被发原生任务
                     campaignStarter.AddBehavior(new MeritIndustryMenuBehavior());
                     campaignStarter.AddBehavior(new MeritHallAdjustMenuBehavior()); // adjust submenu: rename / restore / move // 荣军院产业：村庄菜单加「建造/拆除产业」
+                    campaignStarter.AddBehavior(new MeritHideoutHotkeyBehavior()); // 藏兵洞（作弊，MCM 默认关闭）：Alt+P 无限存取兵
                     campaignStarter.AddBehavior(new MeritHallVillageOutputCopyBehavior()); // 荣军院：村庄原生产出时往贮藏处再复制一份（村民那份照旧不动）
                     campaignStarter.AddBehavior(new MeritHallEscortDispatchBehavior()); // 荣军院巡逻队：村民队伍出村拨兵护航、回村回收
                     // 侍从AI模型：用自定义模型替换原生 Campaign.Current.Models.MobilePartyAIModel，

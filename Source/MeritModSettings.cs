@@ -113,6 +113,26 @@ namespace MeritMod
             }
         }
 
+        // ── 作弊功能（2026-09-16）──
+
+        private bool _enableHideout = false;
+
+        [SettingPropertyBool(
+            "启用藏兵洞（作弊）",
+            RequireRestart = false,
+            HintText = "开启后在地图上按 Alt+P 打开藏兵洞：一个不分位置、容量无限的兵员仓库，可任意存取士兵，且接入侍从士兵功勋档案。默认关闭")]
+        [SettingPropertyGroup("作弊")]
+        public bool EnableHideout
+        {
+            get => _enableHideout;
+            set
+            {
+                if (_enableHideout == value) return;
+                _enableHideout = value;
+                OnPropertyChanged(nameof(EnableHideout));
+            }
+        }
+
         // ── 侍从设置 ──
 
         [SettingPropertyBool(

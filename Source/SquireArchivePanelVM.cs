@@ -363,6 +363,9 @@ namespace MeritMod.UI
                 return "荣军院护民队";
             }
 
+            // 【藏兵洞】不分位置，固定显示名
+            if (MeritHideoutManager.IsHideoutLocation(loc)) return "藏兵洞";
+
             if (loc.StartsWith(MeritDataManager.ClanPartyLocPrefix))
             {
                 string heroId = loc.Substring(MeritDataManager.ClanPartyLocPrefix.Length);
