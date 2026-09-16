@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Linq;
 using System.Reflection;
 using Bannerlord.UIExtenderEx;
@@ -162,6 +162,7 @@ namespace MeritMod
                     campaignStarter.AddBehavior(new MeritHallIssueBlocker()); // 荣军院私人头人：禁止被发原生任务
                     campaignStarter.AddBehavior(new MeritIndustryMenuBehavior());
                     campaignStarter.AddBehavior(new MeritHallAdjustMenuBehavior()); // adjust submenu: rename / restore / move // 荣军院产业：村庄菜单加「建造/拆除产业」
+                    campaignStarter.AddBehavior(new MeritHallVillageOutputCopyBehavior()); // 荣军院：村庄原生产出时往贮藏处再复制一份（村民那份照旧不动）
                     // 侍从AI模型：用自定义模型替换原生 Campaign.Current.Models.MobilePartyAIModel，
                     // 使侍从接入原生决策链（导航能力过滤 / 真实战力评估 / 侵略性 / 逃跑仲裁 / 领地清剿）。
                     campaignStarter.AddModel<MobilePartyAIModel>(new MeritMobilePartyAIModel());
