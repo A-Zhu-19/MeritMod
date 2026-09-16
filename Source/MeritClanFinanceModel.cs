@@ -32,13 +32,38 @@ namespace MeritMod.Core
             bool applyWithdrawals = false, bool includeDetails = false)
         {
             ExplainedNumber result = base.CalculateClanIncome(clan, includeDescriptions, applyWithdrawals, includeDetails);
+            AddTavernIncome(clan, result);
+            return result;
+        }
 
+        /// <summary>
+        /// ⚠️ **必须同时重写这个方法** —— 反编译实证（`DefaultClanFinanceModel.cs:108`）：
+        ///   `CalculateClanGoldChange` 内部直接调用**私有的** `CalculateClanIncomeInternal`，
+        ///   **完全绕过** `CalculateClanIncome` 这个虚方法。
+        ///   而**每日结算**与 **Alt 大地图明细**（`MapInfoVM.cs:204`，它传的就是
+        ///   `includeDescriptions: true`）走的都是 `CalculateClanGoldChange`
+        ///   ⇒ 只重写 Income 的话，酒馆收入既不入账、也不显示。
+        ///
+        /// ⚠️ 两个方法都要加、且**不会重复计**：它们各自被不同路径调用
+        ///   （家族面板只调 Income，结算与 Alt 明细只调 GoldChange），互不叠加。
+        /// </summary>
+        public override ExplainedNumber CalculateClanGoldChange(Clan clan, bool includeDescriptions = false,
+            bool applyWithdrawals = false, bool includeDetails = false)
+        {
+            ExplainedNumber result = base.CalculateClanGoldChange(clan, includeDescriptions, applyWithdrawals, includeDetails);
+            AddTavernIncome(clan, result);
+            return result;
+        }
+
+        /// <summary>把各荣军院酒馆收入逐村加进财务结果（纯计算，绝不产生副作用）</summary>
+        private void AddTavernIncome(Clan clan, ExplainedNumber result)
+        {
             try
             {
-                if (clan == null || clan != Clan.PlayerClan) return result;
+                if (clan == null || clan != Clan.PlayerClan) return;
 
                 var halls = MeritHallManager.Halls;
-                if (halls == null || halls.Count == 0) return result;
+                if (halls == null || halls.Count == 0) return;
 
                 for (int i = 0; i < halls.Count; i++)
                 {
@@ -57,16 +82,14 @@ namespace MeritMod.Core
                     result.Add(income, new TextObject(string.Format("{0}的荣军院酒馆收入", name)));
 
                     MeritDebug.Log("酒馆", string.Format(
-                        "[酒馆] {0} 日收入 {1}（户数 {2} × 1 + 工作人员 {3} 人 ×10%）| 带说明={4} | 本家族日收入合计={5}",
-                        s.StringId, income, hearths, workers, includeDescriptions, result.ResultNumber));
+                        "[酒馆] {0} 日收入 {1}（户数 {2} × 1 + 工作人员 {3} 人 ×10%）| 计入后本家族收支合计={4}",
+                        s.StringId, income, hearths, workers, result.ResultNumber));
                 }
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("MeritClanFinanceModel.CalculateClanIncome异常", ex);
+                MeritModSubModule.LogError("MeritClanFinanceModel 酒馆收入计算异常", ex);
             }
-
-            return result;
         }
     }
 }
