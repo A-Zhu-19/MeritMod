@@ -865,6 +865,9 @@ namespace MeritMod.Core
                 // ⚠️ 那种部队 IsGarrison=true 但村庄没有 Town ⇒ 原生会裸访问 CurrentSettlement.Town
                 //    （DefaultMobilePartyFoodConsumptionModel / DefaultCombatXpModel 等），迟早 0xC0000005。
                 MeritHallGarrisonService.PurgeLegacyVillageGarrisons();
+                // 模块B 深化：读档**立刻**播报产业状态与可选商品清单（只打日志、不发物资），
+                // 省得为了看一眼数值还要在游戏里等过一天。
+                MeritHallManager.DumpIndustryOnLoad();
                 // 旧档自愈：把旧版本遗留、停在NotSpawned的侍从补激活为Active
                 SquireManager.EnsureSquiresActive();
                 // 旧档自愈：修复0.3.4前同伴被同时挂进家族组+同伴组的双挂

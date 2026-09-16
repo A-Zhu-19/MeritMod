@@ -260,6 +260,58 @@ namespace MeritMod.Core
         }
 
         /// <summary>
+        /// 【读档即播报】不用等到过一天，读档时立刻把产业状态与可选商品清单打一遍。
+        /// ⚠️ **只打日志、不发物资** —— 真正的产出仍由每日 `ProduceDaily` 负责。
+        /// 用途：核对产业管线的数值（已建产业/槽位/平民头人加成/各产业日产），以及拿到
+        /// `[产业诊断]` 里那份**真实商品清单**（将来扩充产业表照它挑产物，不猜 id）。
+        /// </summary>
+        public static void DumpIndustryOnLoad()
+        {
+            try
+            {
+                MeritIndustryData.DumpTradeGoods();
+
+                if (Halls == null || Halls.Count == 0) return;
+                foreach (MeritHallRecord rec in Halls)
+                {
+                    if (rec == null || string.IsNullOrEmpty(rec.SettlementId)) continue;
+
+                    Settlement s = null;
+                    try { s = Settlement.Find(rec.SettlementId); } catch { }
+                    if (s == null || s.Village == null) continue;
+
+                    int commoners = CountCommonerHeadmen(s);
+                    float mult = commoners > 0 ? 1f + 0.10f * commoners : 1f;
+                    int slots = MeritIndustryData.GetSlotCount(rec.Level);
+                    List<string> built = rec.BuiltIndustries;
+
+                    if (built == null || built.Count == 0)
+                    {
+                        MeritDebug.Log("荣军院", string.Format(
+                            "[产业] {0} 等级 {1}（槽位 {2}），尚无产业 ⇒ 按村庄特产产出 | 平民头人 {3} 人 ×{4:F2}",
+                            rec.SettlementId, rec.Level, slots, commoners, mult));
+                        continue;
+                    }
+
+                    List<KeyValuePair<TaleWorlds.Core.ItemObject, int>> outputs =
+                        MeritIndustryData.CalcDailyOutput(s, built);
+                    var sb = new System.Text.StringBuilder();
+                    for (int i = 0; i < outputs.Count; i++)
+                        sb.AppendFormat("{0}×{1} ", outputs[i].Key.StringId, outputs[i].Value);
+
+                    MeritDebug.Log("荣军院", string.Format(
+                        "[产业] {0} 等级 {1}，已建 {2}/{3}：{4}| 平民头人 {5} 人 ×{6:F2}",
+                        rec.SettlementId, rec.Level, built.Count, slots,
+                        sb.ToString(), commoners, mult));
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHallManager.DumpIndustryOnLoad异常", ex);
+            }
+        }
+
+        /// <summary>
         /// 荣军院状态快照（**运行日志**，非局内消息）—— 便于排查问题与新增功能自检。
         /// 每日随产出一起打印：总数 / 每座的等级、田地数、驻留人数、栏位上限、特产、库房存量、升级等待。
         /// </summary>
