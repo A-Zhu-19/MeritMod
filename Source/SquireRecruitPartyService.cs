@@ -456,6 +456,10 @@ namespace MeritMod.Core
                 foreach (Settlement s in Settlement.All)
                 {
                     if (s == null || (!s.IsVillage && !s.IsTown) || s.Notables == null) continue;
+                    // 机制上不可能产这棵树的定居点直接跳过：
+                    // 贵族线只在该文化的「城堡附属村庄」出现（原生 `GetBasicVolunteer`），
+                    // 城镇与附属城镇的村庄一律只产平民线。判据与真正招募时共用同一套。
+                    if (!SquirePartyBrain.IsSettlementPossibleSourceForTree(s, treeId)) continue;
                     foreach (Hero notable in s.Notables)
                     {
                         if (notable == null || !notable.IsAlive) continue;

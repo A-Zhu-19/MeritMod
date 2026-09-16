@@ -992,6 +992,123 @@ namespace MeritMod.Core
             return true;
         }
 
+        /// <summary>一个目标兵种树的「产地范围」：属于哪个文化、是不是贵族线</summary>
+        private sealed class TargetScope
+        {
+            public CultureObject Culture;
+            public bool NobleLine;
+        }
+
+        /// <summary>
+        /// 把偏好树列表解析成「产地范围」。
+        /// <para>**零硬编码**：树 id 就是该树的**顶级兵 StringId**（`GetTreeIds` 的约定），
+        /// 直接反查这个兵种就能拿到它的 `Culture`；贵族线判定 = 该树与 `Culture.EliteBasicTroop` **同树**
+        /// （与招募时用的同树判据完全一致）。诺德、阿塞莱这些后续加的文化自动适用，不需要任何配置表。</para>
+        /// <para>返回空列表 = 推不出文化 ⇒ 调用方不过滤，退回原来的全量行为（绝不因为解析失败就不招兵）。</para>
+        /// </summary>
+        private static List<TargetScope> BuildTargetScopes(List<KeyValuePair<string, int>> prefs)
+        {
+            var list = new List<TargetScope>();
+            if (prefs == null || prefs.Count == 0) return list;
+            try
+            {
+                for (int i = 0; i < prefs.Count; i++)
+                {
+                    string id = prefs[i].Key;
+                    if (string.IsNullOrEmpty(id)) continue;
+
+                    CharacterObject top = null;
+                    try
+                    {
+                        var om = TaleWorlds.ObjectSystem.MBObjectManager.Instance;
+                        if (om != null) top = om.GetObject<CharacterObject>(id);
+                    }
+                    catch { }
+                    if (top == null || top.Culture == null) continue;
+
+                    bool noble = false;
+                    try
+                    {
+                        CharacterObject elite = top.Culture.EliteBasicTroop;
+                        if (elite != null) noble = IsSameTreeOf(elite.StringId, id);
+                    }
+                    catch { }
+
+                    bool dup = false;
+                    for (int k = 0; k < list.Count; k++)
+                    {
+                        if (list[k] != null && list[k].Culture == top.Culture && list[k].NobleLine == noble)
+                        {
+                            dup = true;
+                            break;
+                        }
+                    }
+                    if (!dup) list.Add(new TargetScope { Culture = top.Culture, NobleLine = noble });
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquirePartyBrain.BuildTargetScopes异常", ex);
+            }
+            return list;
+        }
+
+        /// <summary>两个兵种是否同一棵树（叶子集合有交集）—— 与招募时的同树判据保持一致</summary>
+        private static bool IsSameTreeOf(string troopIdA, string troopIdB)
+        {
+            if (string.IsNullOrEmpty(troopIdA) || string.IsNullOrEmpty(troopIdB)) return false;
+            string[] a, b;
+            try { a = MeritDataManager.GetTreeIds(troopIdA); } catch { a = null; }
+            try { b = MeritDataManager.GetTreeIds(troopIdB); } catch { b = null; }
+            if (a == null || b == null || a.Length == 0 || b.Length == 0) return false;
+            for (int i = 0; i < a.Length; i++)
+            {
+                if (string.IsNullOrEmpty(a[i])) continue;
+                for (int k = 0; k < b.Length; k++)
+                    if (a[i] == b[k]) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// 这个定居点**机制上**产不产目标兵。
+        /// 范围列表为空（推不出文化）⇒ 一律返回 true，不过滤。
+        /// </summary>
+        private static bool IsInTargetScope(Settlement s, List<TargetScope> scopes)
+        {
+            if (scopes == null || scopes.Count == 0) return true;
+            if (s == null) return false;
+            CultureObject sc;
+            try { sc = s.Culture; } catch { sc = null; }
+            if (sc == null) return false;
+
+            for (int i = 0; i < scopes.Count; i++)
+            {
+                TargetScope t = scopes[i];
+                if (t == null || t.Culture == null) continue;
+                if (sc != t.Culture) continue;
+                if (!t.NobleLine) return true;   // 平民线：该文化的村庄/城镇都可能产
+                // 贵族线：**只有附属城堡的村庄**（原生 `GetBasicVolunteer` 的 EliteBasicTroop 分支）
+                if (s.IsVillage && s.Village != null && s.Village.Bound != null && s.Village.Bound.IsCastle)
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// 【给专属募兵队派队前的预校验用】这个定居点机制上会不会产这棵树的兵。
+        /// ⚠️ 预校验必须与真正招募用**同一套范围**，否则又会出现「校验通过、实际找不到」的 96 小时空跑。
+        /// </summary>
+        public static bool IsSettlementPossibleSourceForTree(Settlement s, string treeId)
+        {
+            if (s == null || string.IsNullOrEmpty(treeId)) return false;
+            var one = new List<KeyValuePair<string, int>>
+            {
+                new KeyValuePair<string, int>(treeId, 1)
+            };
+            return IsInTargetScope(s, BuildTargetScopes(one));
+        }
+
         /// <summary>检查定居点是否有可招募兵员（有权限+至少一个非null VolunteerType）</summary>
         private static bool HasRecruitableVolunteers(Settlement s, Hero leader)
         {
@@ -1443,11 +1560,21 @@ namespace MeritMod.Core
             Vec2 pos = mp.Position.ToVec2();
             IFaction mf = mp.MapFaction;
 
+            // 【招募范围收缩】按目标树的文化 + 贵族线/平民线，把候选定居点收窄到**真正会产这种兵**的那些。
+            // ⚠️ 机制依据（原生 `DefaultVolunteerModel.GetBasicVolunteer`，v1.4 实证）：
+            //    权贵池的基础志愿兵 = `Culture.BasicTroop`，**只有**「附属城堡的村庄」的村民权贵
+            //    才用 `Culture.EliteBasicTroop` ⇒ **贵族线只在该文化的城堡附属村庄里出现**，
+            //    城镇权贵与附属城镇的村庄一律只产平民线。
+            //    不收缩的话就得把全地图 500+ 个定居点逐个查权贵池 —— 绝大多数地方在机制上就不可能有这种兵，
+            //    白白空判、还把日志刷爆（2026-09-16 实测 5 分钟几千行、明显拖帧）。
+            List<TargetScope> scopes = BuildTargetScopes(prefs);
+
             foreach (Settlement s in Settlement.All)
             {
                 if (s == null) continue;
                 if (scope != null && !scope.Contains(s.StringId)) continue;   // 巡逻模式：自动招募只限本领地
                 if (exclude != null && s.StringId == exclude.StringId) continue;
+                if (!IsInTargetScope(s, scopes)) continue;                    // 机制上不可能产目标兵 ⇒ 直接跳过
                 if (IsInNoRecruitCooldown(s)) continue;
                 if (s.IsUnderSiege) continue;
                 if (s.Village != null && (s.Village.VillageState == Village.VillageStates.Looted
