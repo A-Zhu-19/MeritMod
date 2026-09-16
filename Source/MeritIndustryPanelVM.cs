@@ -45,6 +45,29 @@ namespace MeritMod.Core
             set { if (value != _summaryText) { _summaryText = value; OnPropertyChanged("SummaryText"); } }
         }
 
+        /// <summary>
+        /// 表头第三行：**当前头人的增益总效果**（2026-09-16 维护者要求加在「等级 / 产业槽位」之下）。
+        /// 平民头人每人 +10% 产出，这里显示人数与合计（例：平民头人 3 人 · 产出 +30%）。
+        ///
+        /// ⚠️ 做成**只读计算属性**：该值只在驻留头人变动时改变，而面板每次打开都会重建 VM，
+        ///   因此算一次即可，无需去动 `Refresh()` 的赋值区（那里改起来牵扯面更大）。
+        /// </summary>
+        [DataSourceProperty]
+        public string HeadmanBonusText
+        {
+            get
+            {
+                try
+                {
+                    int c = MeritHallManager.CountCommonerHeadmen(_settlement);
+                    return c > 0
+                        ? string.Format("头人增益：平民头人 {0} 人 · 产出 +{1}%", c, c * 10)
+                        : "头人增益：暂无平民头人 · 产出 +0%";
+                }
+                catch { return ""; }
+            }
+        }
+
         [DataSourceProperty]
         public string HintText
         {
