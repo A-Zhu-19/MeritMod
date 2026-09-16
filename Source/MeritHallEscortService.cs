@@ -100,7 +100,7 @@ namespace MeritMod.Core
 
         // ───────────────────────────── 查询 ─────────────────────────────
 
-        /// <summary>取该村庄的巡逻队（没有返回 null）。
+        /// <summary>取该村庄的护民队（没有返回 null）。
         /// ⚠️ 与 `GetGarrison` 同理：扫 `MobileParty.All` 而不是 `Settlement.Parties`，
         ///    `HomeSettlement` 才是锚点，部队进出聚落也不会跟丢。</summary>
         public static MobileParty GetEscort(Settlement s)
@@ -110,7 +110,11 @@ namespace MeritMod.Core
                 if (s == null || s.Village == null) return null;
                 foreach (MobileParty mp in MobileParty.All)
                 {
-                    if (IsHallEscort(mp, s)) return mp;
+                    if (IsHallEscort(mp, s))
+                    {
+                        MigrateLegacyName(mp);   // 顺手把老档残留的旧名迁成新名（见方法注释）
+                        return mp;
+                    }
                 }
             }
             catch (Exception ex)
@@ -118,6 +122,43 @@ namespace MeritMod.Core
                 MeritModSubModule.LogError("MeritHallEscortService.GetEscort异常", ex);
             }
             return null;
+        }
+
+        /// <summary>
+        /// 把老档里残留的旧名「荣军院巡逻队」迁成新名「荣军院护民队」。
+        ///
+        /// ⚠️ 为什么要反射：`CustomPartyComponent.Name` 是**只读**属性
+        ///   （`public override TextObject Name => _name;`），名字真实存放在
+        ///   `[SaveableField(10)] private TextObject _name` 里，**没有任何公开 setter**。
+        ///   不迁的话，点开护民队后**原生管理界面标题**仍显示旧名「荣军院巡逻队」
+        ///   （维护者实测反馈）。反射改这个字段会随存档一起持久化，改一次永久生效。
+        /// </summary>
+        private static void MigrateLegacyName(MobileParty mp)
+        {
+            try
+            {
+                TextObject n = mp.Name;
+                if (n == null || n.ToString() != EscortLegacyNameMarker) return;   // 已是新名则不做
+
+                CustomPartyComponent cc = mp.PartyComponent as CustomPartyComponent;
+                if (cc == null) return;
+
+                var f = typeof(CustomPartyComponent).GetField(
+                    "_name", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                if (f == null)
+                {
+                    MeritDebug.Log("荣军院", "[护民队] 未找到 CustomPartyComponent._name 字段，旧名未能迁移（不影响功能）");
+                    return;
+                }
+
+                f.SetValue(cc, new TextObject(EscortDisplayName));
+                MeritDebug.Log("荣军院", string.Format("[护民队] {0} 旧名「{1}」已迁移为「{2}」",
+                    mp.StringId, EscortLegacyNameMarker, EscortDisplayName));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("护民队旧名迁移失败", ex);
+            }
         }
 
         /// <summary>巡逻队总人数（含伤员；没有巡逻队返回 0）</summary>

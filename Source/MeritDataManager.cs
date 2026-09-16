@@ -2042,10 +2042,31 @@ namespace MeritMod.Core
             //     ① 玩家部队（正常转移路径）
             //     ② 同一座村庄的定居点位置（老口径遗留）—— 仅当左侧确实是护民队位置时才启用
             //   两个来源都**绝不新建档案**（宁可归类不准，也不制造幽灵档案）。
-            if (leftIsTracked && leftFinal.Count > 0)
+            if (leftIsTracked)
             {
                 string legacyVillageLoc = EscortLocationToSettlementId(leftLoc);   // 非护民队位置时为 null
 
+                // ① 先配平**玩家部队**：兵可能刚从左侧容器放回来，而档案还停在老口径的村庄位置
+                //   （护民队位置ID从"村庄id"改成"meritescort:村庄id"之前放进去的那批）。
+                //   ⚠️ 顺序不能反：若先配平左侧，会把 legacy 位置里本该回玩家队的档案先抢走。
+                if (legacyVillageLoc != null && rightFinal.Count > 0)
+                {
+                    foreach (var kvR in rightFinal)
+                    {
+                        int needR = kvR.Value - GetAliveTroopCount(kvR.Key, rightLoc);
+                        if (needR <= 0) continue;
+
+                        int fromLegacy = Math.Min(needR, GetAliveTroopCount(kvR.Key, legacyVillageLoc));
+                        if (fromLegacy > 0)
+                        {
+                            TransferBatchesBetweenLocations(kvR.Key, fromLegacy, legacyVillageLoc, rightLoc);
+                            MeritDebug.Log("精确转移", string.Format(
+                                "位置自愈：{0} x{1} 由老口径位置 {2} 补回玩家部队", kvR.Key, fromLegacy, legacyVillageLoc));
+                        }
+                    }
+                }
+
+                // ② 再配平**左侧容器**：来源 ①玩家部队 ②老口径村庄位置
                 foreach (var kvLeft in leftFinal)
                 {
                     string tid = kvLeft.Key;
