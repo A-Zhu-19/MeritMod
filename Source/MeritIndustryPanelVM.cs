@@ -92,11 +92,13 @@ namespace MeritMod.Core
 
                     bool locked = r2 != null && ind.RequiredLevel > r2.Level;
                     string itemName = MeritIndustryData.GetItemDisplayName(ind.ItemId);
+                    // 2026-09-16 维护者要求「右侧产出和花费分两行写」⇒ 产出进 detail(OutputText)、造价单独给 CostText
                     string detail = locked
                         ? string.Format("需要 {0} 级荣军院才能建", ind.RequiredLevel)
-                        : string.Format("产出 {0} x{1}/天   造价 {2}", itemName, ind.BaseYield, ind.Cost);
+                        : string.Format("产出 {0} x{1}/天", itemName, ind.BaseYield);
+                    string costText = locked ? null : string.Format("造价 {0} 第纳尔", ind.Cost);
 
-                    _buildableRows.Add(new MeritIndustryItemVM(this, ind.Key, ind.DisplayName, detail, locked));
+                    _buildableRows.Add(new MeritIndustryItemVM(this, ind.Key, ind.DisplayName, detail, locked, costText));
                 }
 
                 OnPropertyChanged("BuiltRows");
@@ -201,12 +203,18 @@ namespace MeritMod.Core
 
         // ⚠️ 参数不用 `MeritIndustryData.Industry`（它是 internal 嵌套类型，出现在 public 构造函数签名里会报
         //    CS0051「可访问性不一致」）⇒ 拆成基本类型传入。
-        public MeritIndustryItemVM(MeritIndustryPanelVM owner, string key, string name, string detail, bool locked)
+        public MeritIndustryItemVM(MeritIndustryPanelVM owner, string key, string name, string detail, bool locked,
+            string costText = null)
         {
             _owner = owner;
             Key = key ?? "";
             NameText = string.IsNullOrEmpty(name) ? "?" : name;
+            // detail = 产出说明、costText = 花费说明
+            // （2026-09-16 维护者要求「右侧产出和花费分两行写」，故拆成两个绑定；
+            //   DetailText 保留为产出，兼容其它引用）
             DetailText = detail;
+            OutputText = detail;
+            CostText = costText;
             _locked = locked;
         }
 
@@ -226,6 +234,14 @@ namespace MeritMod.Core
 
         [DataSourceProperty]
         public string DetailText { get; private set; }
+
+        /// <summary>右侧第一行：产出（2026-09-16 起与花费分行显示）</summary>
+        [DataSourceProperty]
+        public string OutputText { get; private set; }
+
+        /// <summary>右侧第二行：花费（已建造的行不含花费，此处为空）</summary>
+        [DataSourceProperty]
+        public string CostText { get; private set; }
 
         /// <summary>未解锁的产业名称置灰（Prefab 里用 Brush.FontColor="@NameColor"）</summary>
         [DataSourceProperty]
