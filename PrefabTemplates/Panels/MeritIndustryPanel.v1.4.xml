@@ -43,7 +43,7 @@
                 <!-- ★ 容器底：这就是"容纳控件的容器"（照 MeritPanel 的 scrollable_field_9） -->
                 <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="470" VerticalAlignment="Top" MarginTop="34" Sprite="scrollable_field_9">
                   <Children>
-                    <ScrollablePanel Id="BuiltScroll" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" MarginRight="6" ClipRect="BuiltClipRect" InnerPanel="BuiltClipRect\BuiltList" AutoHideScrollBars="true" MouseScrollAxis="Vertical">
+                    <ScrollablePanel Id="BuiltScroll" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" MarginRight="6" ClipRect="BuiltClipRect" InnerPanel="BuiltClipRect\BuiltList" AutoHideScrollBars="true" MouseScrollAxis="Vertical" VerticalScrollbar="..\MSBar2">
                       <Children>
                         <Widget Id="BuiltClipRect" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" ClipContents="true" MarginLeft="10" MarginRight="10" MarginTop="8" MarginBottom="8">
                           <Children>
@@ -63,6 +63,12 @@
                         </Widget>
                       </Children>
                     </ScrollablePanel>
+                          <ScrollbarWidget Id="MSBar" WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="6" HorizontalAlignment="Right" VerticalAlignment="Center" MarginRight="6" MarginTop="8" MarginBottom="8" AlignmentAxis="Vertical" Handle="MSBarHandle" MaxValue="100" MinValue="0">
+                            <Children>
+                              <Widget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="3" HorizontalAlignment="Center" Sprite="BlankWhiteSquare_9" AlphaFactor="0.2" Color="#5a4033FF" />
+                              <ImageWidget Id="MSBarHandle" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="6" SuggestedHeight="10" HorizontalAlignment="Center" Brush="FaceGen.Scrollbar.Handle" />
+                            </Children>
+                          </ScrollbarWidget>
                   </Children>
                 </Widget>
 
@@ -84,7 +90,7 @@
 
                 <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="470" VerticalAlignment="Top" MarginTop="34" Sprite="scrollable_field_9">
                   <Children>
-                    <ScrollablePanel Id="BuildScroll" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" MarginRight="6" ClipRect="BuildClipRect" InnerPanel="BuildClipRect\BuildList" AutoHideScrollBars="true" MouseScrollAxis="Vertical">
+                    <ScrollablePanel Id="BuildScroll" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" MarginRight="6" ClipRect="BuildClipRect" InnerPanel="BuildClipRect\BuildList" AutoHideScrollBars="true" MouseScrollAxis="Vertical" VerticalScrollbar="..\MSBar2">
                       <Children>
                         <Widget Id="BuildClipRect" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" ClipContents="true" MarginLeft="10" MarginRight="10" MarginTop="8" MarginBottom="8">
                           <Children>
@@ -104,6 +110,12 @@
                         </Widget>
                       </Children>
                     </ScrollablePanel>
+                          <ScrollbarWidget Id="MSBar2" WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="6" HorizontalAlignment="Right" VerticalAlignment="Center" MarginRight="6" MarginTop="8" MarginBottom="8" AlignmentAxis="Vertical" Handle="MSBar2Handle" MaxValue="100" MinValue="0">
+                            <Children>
+                              <Widget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="3" HorizontalAlignment="Center" Sprite="BlankWhiteSquare_9" AlphaFactor="0.2" Color="#5a4033FF" />
+                              <ImageWidget Id="MSBar2Handle" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="6" SuggestedHeight="10" HorizontalAlignment="Center" Brush="FaceGen.Scrollbar.Handle" />
+                            </Children>
+                          </ScrollbarWidget>
                   </Children>
                 </Widget>
 
