@@ -1118,19 +1118,65 @@ namespace MeritMod.Core
         {
             if (scopes == null || scopes.Count == 0) return true;
             if (s == null) return false;
+
             CultureObject sc;
             try { sc = s.Culture; } catch { sc = null; }
-            if (sc == null) return false;
 
             for (int i = 0; i < scopes.Count; i++)
             {
                 TargetScope t = scopes[i];
                 if (t == null || t.Culture == null) continue;
+
+                // ── ① 荣军院优先：玩家自己的村子，兵源文化由**驻留头人的文化**决定 ──
+                //    `MeritVolunteerModel.GetBasicVolunteer`（模块 E-2）对**三级**荣军院的**贵族头人**
+                //    直接返回 `头人文化.EliteBasicTroop` —— 与「定居点文化」「是否城堡附属村庄」**都无关**。
+                //    ⇒ 绝不能拿原生那条「文化 + 城堡附属」的规则把它筛掉：
+                //      一位巴旦尼亚文化的侍从驻留成贵族头人，这座荣军院就产巴旦尼亚贵族兵，
+                //      哪怕它坐落在帝国境内、附属的是城镇。这是玩家最可靠的贵族兵源，漏掉它等于白改。
+                if (HallCanProduceCulture(s, t.Culture, t.NobleLine)) return true;
+
+                // ── ② 原生规则：按定居点文化，贵族线只在该文化的附属城堡村庄（`GetBasicVolunteer`）──
+                if (sc == null) continue;
                 if (sc != t.Culture) continue;
                 if (!t.NobleLine) return true;   // 平民线：该文化的村庄/城镇都可能产
-                // 贵族线：**只有附属城堡的村庄**（原生 `GetBasicVolunteer` 的 EliteBasicTroop 分支）
                 if (s.IsVillage && s.Village != null && s.Village.Bound != null && s.Village.Bound.IsCastle)
                     return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// 这座荣军院机制上产不产**目标文化**的兵（按驻留头人自己的文化算，与定居点文化无关）。
+        /// <para>**贵族线**要求该村有**贵族头人**且荣军院**三级** —— 那是
+        /// `MeritVolunteerModel.GetBasicVolunteer`（模块 E-2）的生效条件；
+        /// **平民线**只要求有驻留头人（原生 `Culture.BasicTroop` 走的本来就是头人自己的文化）。</para>
+        /// </summary>
+        private static bool HallCanProduceCulture(Settlement s, CultureObject culture, bool nobleLine)
+        {
+            try
+            {
+                if (s == null || culture == null || s.Notables == null) return false;
+                if (!MeritHallManager.IsMeritHall(s)) return false;
+
+                if (nobleLine)
+                {
+                    MeritHallRecord rec = MeritHallManager.FindHall(s);
+                    if (rec == null || rec.Level < 3) return false;   // 模块 E-2 只在三级生效
+                }
+
+                for (int i = 0; i < s.Notables.Count; i++)
+                {
+                    Hero h = s.Notables[i];
+                    if (h == null || h.Culture != culture) continue;
+                    if (!MeritHallStationService.IsHallHeadman(h)) continue;   // 只认我们驻留的头人
+                    if (!nobleLine) return true;
+                    SquireInfo info = SquireManager.GetSquireByHero(h);
+                    if (info != null && info.IsNobleHeadman) return true;
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquirePartyBrain.HallCanProduceCulture异常", ex);
             }
             return false;
         }
