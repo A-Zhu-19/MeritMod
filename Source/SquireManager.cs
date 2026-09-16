@@ -242,7 +242,11 @@ namespace MeritMod.Core
             if (string.IsNullOrEmpty(CultureSuffix)) CultureSuffix = "";
             if (string.IsNullOrEmpty(PlayerTitle)) PlayerTitle = DefaultPlayerTitle;
             // 旧档迁移：旧版 FollowingPlayer=true 且新模式仍为默认Idle时，转为Follow（只生效一次）
-            if (FollowingPlayer && PartyModeRaw == (int)SquirePartyMode.Idle) PartyModeRaw = (int)SquirePartyMode.Follow;
+            if (FollowingPlayer)
+            {
+                if (PartyModeRaw == (int)SquirePartyMode.Idle) PartyModeRaw = (int)SquirePartyMode.Follow;
+                FollowingPlayer = false;   // ⚠️ 不清掉的话，每次读档都会把玩家改成的 Idle 又掰回 Follow
+            }
             if (TargetSettlementId == null) TargetSettlementId = "";
             if (RaidQueueIds == null) RaidQueueIds = new List<string>();
         }
