@@ -430,18 +430,49 @@ namespace MeritMod.Core
         {
             try
             {
-                SquireRecruitSourcePool.Stats stats;
-                SquireRecruitSourcePool.Pool pool = SquireRecruitSourcePool.Build(
-                    SquireManager.GetSquireByStringId(_pickSquireHeroId), false, out stats);
-                for (int gi = 0; gi < pool.Groups.Count; gi++)
+                if (string.IsNullOrEmpty(treeId)) return false;
+                Hero squire = FindHero(_pickSquireHeroId);
+                if (squire == null) return false;
+
+                // ⚠️ 判据必须与「真正招募时」的 `SquirePartyBrain.HasRecruitableVolunteers` **完全一致**：
+                //    只看这位侍从**按自己的档位真能看到的那些槽位** ——
+                //    `VolunteerModel.MaximumIndexHeroCanRecruitFromHero` 会按关系/声望把可见范围截断，
+                //    池子后几格里躺着的高级兵他看不到、也招不走。
+                //
+                //    2026-09-16 实测踩到的坑：这里原先用的是 `SquireRecruitSourcePool` 的
+                //    「权贵池快照 ∪ 后代」**全量**口径（`snap.PoolIds`，6 个槽位全算），比实际可招范围**宽** ⇒
+                //    预校验放行了一个永远招不到的任务：侍从把全地图扫一遍、逐村判定「有兵员但无偏好兵种」
+                //    之后原地不动，直到连续 96 小时无进展才超时返航，募兵队始终 0 人。
+                HashSet<string> want = new HashSet<string>(StringComparer.Ordinal);
+                string[] prefLeaves;
+                try { prefLeaves = MeritDataManager.GetTreeIds(treeId); } catch { prefLeaves = null; }
+                if (prefLeaves != null)
                 {
-                    SquireRecruitSourcePool.TroopGroup g = pool.Groups[gi];
-                    if (g == null || g.Troops == null) continue;
-                    for (int i = 0; i < g.Troops.Count; i++)
+                    for (int i = 0; i < prefLeaves.Length; i++)
+                        if (!string.IsNullOrEmpty(prefLeaves[i])) want.Add(prefLeaves[i]);
+                }
+                if (want.Count == 0) want.Add(treeId);   // 兵种查不到时退回字面比较（不编造树）
+
+                foreach (Settlement s in Settlement.All)
+                {
+                    if (s == null || (!s.IsVillage && !s.IsTown) || s.Notables == null) continue;
+                    foreach (Hero notable in s.Notables)
                     {
-                        SquireRecruitSourcePool.Candidate c = g.Troops[i];
-                        if (c == null || !c.IsDirectlyRecruitable) continue;
-                        if (IsSameTree(c.Id, treeId)) return true;
+                        if (notable == null || !notable.IsAlive) continue;
+                        CharacterObject[] pool = notable.VolunteerTypes;
+                        if (pool == null) continue;
+                        int maxIndex = Campaign.Current.Models.VolunteerModel
+                            .MaximumIndexHeroCanRecruitFromHero(squire, notable);
+                        for (int i = 0; i < maxIndex && i < pool.Length; i++)
+                        {
+                            CharacterObject t = pool[i];
+                            if (t == null) continue;
+                            string[] leaves;
+                            try { leaves = MeritDataManager.GetTreeIds(t.StringId); } catch { leaves = null; }
+                            if (leaves == null || leaves.Length == 0) continue;
+                            for (int k = 0; k < leaves.Length; k++)
+                                if (!string.IsNullOrEmpty(leaves[k]) && want.Contains(leaves[k])) return true;
+                        }
                     }
                 }
             }

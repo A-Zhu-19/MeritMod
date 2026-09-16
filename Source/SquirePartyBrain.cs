@@ -753,6 +753,14 @@ namespace MeritMod.Core
 
         // ========== 自动募兵：无兵员冷却（settlement.StringId -> 冷却到期天数） ==========
         private static readonly Dictionary<string, int> _noRecruitCooldown = new Dictionary<string, int>();
+
+        /// <summary>「这个定居点此刻有没有该偏好树的兵员」的按小时缓存：键 → 结果 / 缓存到的小时数。
+        /// ⚠️ `FindNearestRecruitableSettlement` 每帧遍历全地图并逐村查权贵池，
+        ///    没有这层缓存会严重拖帧并刷出上千行日志（见 `HasRecruitableVolunteers` 的注释）。</summary>
+        private static readonly Dictionary<string, bool> _volunteerCheckCache =
+            new Dictionary<string, bool>(StringComparer.Ordinal);
+        private static readonly Dictionary<string, long> _volunteerCheckHour =
+            new Dictionary<string, long>(StringComparer.Ordinal);
         private const int NoRecruitCooldownHours = 24; // 无兵员定居点冷却24游戏小时
         private const int RecruitPauseAfterEmpty = 3; // 连续3个定居点无兵员则暂停
         private static int _consecutiveEmptyCount = 0;
@@ -764,6 +772,48 @@ namespace MeritMod.Core
         /// 返回 true 表示已接管移动（正在前往募兵或正在招募），调用方不应再 ApplyModeOrder 覆盖。
         /// 返回 false 表示未接管（人数已满/无条件/已招满），调用方应恢复原模式。
         /// </summary>
+        /// <summary>本次募兵任务已经报过的目标树（侍从 id → 树 id），避免每帧重复刷屏</summary>
+        private static readonly Dictionary<string, string> _loggedRecruitTree =
+            new Dictionary<string, string>(StringComparer.Ordinal);
+
+        /// <summary>专属募兵队任务的目标树正面日志（同一目标只报一次，可检索「本次募兵目标树」）</summary>
+        private static void LogRecruitTargetOnce(string squireHeroId, string treeId)
+        {
+            try
+            {
+                string last;
+                if (_loggedRecruitTree.TryGetValue(squireHeroId, out last) && last == treeId) return;
+                _loggedRecruitTree[squireHeroId] = treeId;
+                MeritDebug.Log("募兵", string.Format(
+                    "[募兵] {0} 本次募兵目标树：{1}（专属募兵队任务，覆盖面板偏好）", squireHeroId, treeId));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquirePartyBrain.LogRecruitTargetOnce异常", ex);
+            }
+        }
+
+        /// <summary>
+        /// 任务树取不到时的告警（同一侍从只报一次）。
+        /// ⚠️ 这一行是刚需：取不到树时会**静默退回面板偏好**，表现就是「设了 A 兵种却满世界找 B 兵种」
+        /// 而且日志里毫无痕迹 —— 2026-09-16 排查「募兵队一直 0 人」时正是卡在这里无法分辨。
+        /// </summary>
+        private static void LogRecruitTreeMissingOnce(string squireHeroId, int fallbackPrefCount)
+        {
+            try
+            {
+                string last;
+                if (_loggedRecruitTree.TryGetValue(squireHeroId, out last) && last == "!MISSING") return;
+                _loggedRecruitTree[squireHeroId] = "!MISSING";
+                MeritDebug.Log("募兵", string.Format(
+                    "[募兵] {0} 取不到本次募兵任务的目标树 ⇒ 退回面板偏好（{1} 种）", squireHeroId, fallbackPrefCount));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquirePartyBrain.LogRecruitTreeMissingOnce异常", ex);
+            }
+        }
+
         public static bool TryAutoRecruit(MobileParty mp, SquireInfo info)
         {
             return TryAutoRecruit(mp, info, null);
@@ -827,10 +877,18 @@ namespace MeritMod.Core
             {
                 string jobTree = SquireRecruitPartyService.GetRecruitingTreeId(info.HeroStringId);
                 if (!string.IsNullOrEmpty(jobTree))
+                {
                     recruitPrefs = new List<KeyValuePair<string, int>>
                     {
                         new KeyValuePair<string, int>(jobTree, 1)
                     };
+                    LogRecruitTargetOnce(info.HeroStringId, jobTree);
+                }
+                else
+                {
+                    // 任务树取不到 ⇒ 下面会静默退回面板偏好，必须留痕（见该方法的注释）
+                    LogRecruitTreeMissingOnce(info.HeroStringId, recruitPrefs != null ? recruitPrefs.Count : 0);
+                }
             }
 
             // 巡逻模式：自动招募只限「当前大型定居点 + 其附属村庄」，不跑出领地找兵
@@ -947,6 +1005,58 @@ namespace MeritMod.Core
         /// （只在此处打，且该定居点随即进入 1 天空跑冷却，不会刷屏）。
         /// </summary>
         private static bool HasRecruitableVolunteers(Settlement s, Hero leader, List<KeyValuePair<string, int>> prefs)
+        {
+            if (s == null || s.Notables == null || leader == null) return false;
+
+            // ── 按游戏小时缓存 ──
+            // ⚠️ 为什么必须缓存：`FindNearestRecruitableSettlement` 是**每帧**跑的（由 `DirectIndependentParty` 驱动），
+            //    而它会遍历 `Settlement.All`（500+ 个）并逐个查权贵池。不缓存的话每帧要读几万次
+            //    `VolunteerTypes`，还会刷出上千行「不前往」日志 ——
+            //    2026-09-16 实测：5 分钟日志 4MB、明显拖帧。
+            string ck = VolunteerCheckCacheKey(s, leader, prefs);
+            long nowHour = 0;
+            try
+            {
+                nowHour = (long)CampaignTime.Now.ToHours;
+                long at;
+                if (_volunteerCheckHour.TryGetValue(ck, out at) && at == nowHour)
+                {
+                    bool hit;
+                    return _volunteerCheckCache.TryGetValue(ck, out hit) && hit;
+                }
+            }
+            catch { }
+
+            bool result = HasRecruitableVolunteersCore(s, leader, prefs);
+            try
+            {
+                if (_volunteerCheckCache.Count > 4096) { _volunteerCheckCache.Clear(); _volunteerCheckHour.Clear(); }
+                _volunteerCheckCache[ck] = result;
+                _volunteerCheckHour[ck] = nowHour;
+            }
+            catch { }
+            return result;
+        }
+
+        /// <summary>缓存键：定居点 + 侍从 + 偏好表签名（只有完全相同的偏好表才能复用同一份结果）</summary>
+        private static string VolunteerCheckCacheKey(Settlement s, Hero leader, List<KeyValuePair<string, int>> prefs)
+        {
+            string sign = "-";
+            if (prefs != null && prefs.Count > 0)
+            {
+                var sb = new System.Text.StringBuilder();
+                for (int i = 0; i < prefs.Count; i++)
+                {
+                    if (sb.Length > 0) sb.Append(',');
+                    sb.Append(prefs[i].Key).Append(':').Append(prefs[i].Value);
+                }
+                sign = sb.ToString();
+            }
+            return (s.StringId ?? "?") + "|" + (leader.StringId ?? "?") + "|" + sign;
+        }
+
+        /// <summary>「这个定居点此刻有没有（该偏好树的）可招兵员」的真身。逐帧调用请走上面的缓存版。</summary>
+        private static bool HasRecruitableVolunteersCore(Settlement s, Hero leader, List<KeyValuePair<string, int>> prefs)
         {
             if (s == null || s.Notables == null || leader == null) return false;
             try
