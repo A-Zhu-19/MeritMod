@@ -118,24 +118,16 @@ namespace MeritMod.Core
                 starter.AddGameMenuOption(MenuId, "merit_hall_headman", "调整头人身份",
                     MeritHallHeadmanCondition, MeritHallHeadmanConsequence);
 
-                // ④ 撤销荣军院（只在「是荣军院」时出现；不限归属，用于救回早期误改的村庄）
-                starter.AddGameMenuOption(MenuId, "merit_hall_restore", "撤销荣军院（还原为村庄）",
-                    MeritHallRestoreCondition, MeritHallRestoreConsequence);
-
-                // ④ 搬迁（批2 · 两段式）：
-                //    第一段 = 在荣军院点「搬迁荣军院（另择一地）」记下源；
-                //    第二段 = 走到玩家自己的另一座村庄点「迁入荣军院」完成；中途可随时取消。
-                //    ⚠️ 玩家按家族等级可以有 1~6 座荣军院，"搬哪一座"必须由玩家指定，
-                //       而弹列表选择要自建面板 —— 两段式让"走位"承担选择，零新 UI。
-                starter.AddGameMenuOption(MenuId, "merit_hall_move_begin", "搬迁荣军院（另择一地）",
-                    MeritHallMoveBeginCondition, MeritHallMoveBeginConsequence);
-
-                starter.AddGameMenuOption(MenuId, "merit_hall_move_cancel", "取消荣军院搬迁",
-                    MeritHallMoveCancelCondition, MeritHallMoveCancelConsequence);
-
-                // 本项文本在 ApplyOwnOptionTexts 里按源荣军院名字动态改写（「迁入荣军院（自「XXX」）」）
-                starter.AddGameMenuOption(MenuId, "merit_hall_move_here", "迁入荣军院",
-                    MeritHallMoveHereCondition, MeritHallMoveHereConsequence);
+                // ④ 荣军院调整（**子菜单**）：改名 / 撤销 / 搬迁 —— 2026-09-16 维护者要求归拢成一项，
+                //    免得村庄菜单被一堆荣军院选项撑爆。实现在独立文件 `MeritHallAdjustMenuBehavior.cs`。
+                starter.AddGameMenuOption(MenuId, "merit_hall_adjust_enter", "荣军院调整",
+                    args =>
+                    {
+                        args.optionLeaveType = GameMenuOption.LeaveType.Submenu;
+                        Settlement ss = Settlement.CurrentSettlement;
+                        return IsCurrentHall(ss) || MeritHallManager.GetPendingMoveSource() != null;
+                    },
+                    args => { GameMenu.SwitchToMenu(MeritHallAdjustMenuBehavior.MenuId); });
 
                 // ④b 英灵殿（只在「是荣军院」时出现）—— 与酒馆并列的村庄菜单**子菜单**
                 starter.AddGameMenuOption(MenuId, "merit_hall_valhalla_enter", "走进英灵殿",

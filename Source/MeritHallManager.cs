@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -612,6 +612,33 @@ namespace MeritMod.Core
         }
 
         /// <summary>撤销荣军院：删记录 + 清 CustomName（村庄恢复原名，原生逻辑从未被改动过）</summary>
+        /// <summary>
+        /// Rename the hall (public wrapper used by the adjust submenu).
+        /// Empty input restores the settlement's original name. Also updates the saved DisplayName.
+        /// </summary>
+        public static bool RenameHall(Settlement s, string newName)
+        {
+            try
+            {
+                if (s == null || s.Party == null) return false;
+                TaleWorlds.Localization.TextObject t = string.IsNullOrEmpty(newName)
+                    ? null : new TaleWorlds.Localization.TextObject(newName);
+                bool ok = SetCustomName(s, t);
+                if (ok)
+                {
+                    MeritHallRecord rec = FindHall(s);
+                    if (rec != null) rec.DisplayName = string.IsNullOrEmpty(newName) ? null : newName;
+                    MeritDebug.Log("荣军院", string.Format("{0} 改名为 {1}", s.StringId,
+                        string.IsNullOrEmpty(newName) ? "(恢复原名)" : newName));
+                }
+                return ok;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHallManager.RenameHall异常", ex);
+                return false;
+            }
+        }
         public static bool Restore(Settlement s)
         {
             if (s == null || s.Party == null) return false;
