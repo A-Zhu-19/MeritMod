@@ -52,7 +52,7 @@
                                 <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="62" MarginTop="2" MarginBottom="2" Brush="Popup.SelectionElement.Tuple" IsSelected="@IsSelected" Command.Click="ExecuteSelect">
                                   <Children>
                                     
-                                    <Widget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="4" HorizontalAlignment="Left" Sprite="BlankWhiteSquare_9" Color="#FFD700FF" IsVisible="@IsSelected" />
+                                    
                                     <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="30" MarginLeft="16" MarginTop="12" Brush="Popup.Tuple.Text" Brush.FontSize="20" Brush.TextVerticalAlignment="Center" Text="@NameText" />
                                     <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="22" MarginLeft="16" MarginTop="44" Brush.FontSize="14" Brush.TextVerticalAlignment="Center" Text="@DetailText" Brush.FontColor="#FFAAAAAA" />
                                   </Children>
@@ -99,7 +99,7 @@
                                 <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="62" MarginTop="2" MarginBottom="2" Brush="Popup.SelectionElement.Tuple" IsSelected="@IsSelected" Command.Click="ExecuteSelect">
                                   <Children>
                                     
-                                    <Widget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="4" HorizontalAlignment="Left" Sprite="BlankWhiteSquare_9" Color="#FFD700FF" IsVisible="@IsSelected" />
+                                    
                                     <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="30" MarginLeft="16" MarginTop="12" Brush="Popup.Tuple.Text" Brush.FontSize="20" Brush.TextVerticalAlignment="Center" Text="@NameText" Brush.FontColor="@NameColor" />
                                     <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="22" MarginLeft="16" MarginTop="44" Brush.FontSize="14" Brush.TextVerticalAlignment="Center" Text="@DetailText" Brush.FontColor="#FFAAAAAA" />
                                   </Children>

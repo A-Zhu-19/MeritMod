@@ -72,6 +72,19 @@ namespace MeritMod.Core
             catch { return null; }
         }
 
+        /// <summary>
+        /// 物品的**中文显示名**（面板/提示里用）。
+        /// ⚠️ 别把 `StringId`（grain / hardwood 这种英文 id）直接显示给玩家 —— 界面上要中文。
+        /// 名字走 `ItemObject.Name`，跟随游戏语言；取不到就退回 id。
+        /// </summary>
+        public static string GetItemDisplayName(string itemId)
+        {
+            ItemObject it = ResolveItem(itemId);
+            if (it == null) return itemId;
+            try { return it.Name != null ? it.Name.ToString() : itemId; }
+            catch { return itemId; }
+        }
+
         /// <summary>该等级能建几个产业（槽位数 = 等级，1/2/3）</summary>
         public static int GetSlotCount(int hallLevel)
         {

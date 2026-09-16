@@ -75,8 +75,11 @@ namespace MeritMod.Core
                 {
                     MeritIndustryData.Industry ind = MeritIndustryData.Find(built[i]);
                     if (ind == null) continue;
+                    // ⚠️ 显示**中文物品名**（不要给玩家看 grain/hardwood 这种英文 id）
+                    // ⚠️ 不用 emoji（🔒 之类游戏字体没有字形，会显示成方框），也不用全角空格。
+                    string itemName = MeritIndustryData.GetItemDisplayName(ind.ItemId);
                     _builtRows.Add(new MeritIndustryItemVM(this, ind.Key, ind.DisplayName,
-                        string.Format("产出 {0} ×{1}/天", ind.ItemId, ind.BaseYield),
+                        string.Format("产出 {0} x{1}/天", itemName, ind.BaseYield),
                         false));
                 }
 
@@ -88,9 +91,10 @@ namespace MeritMod.Core
                     if (built.Contains(ind.Key)) continue;
 
                     bool locked = r2 != null && ind.RequiredLevel > r2.Level;
+                    string itemName = MeritIndustryData.GetItemDisplayName(ind.ItemId);
                     string detail = locked
-                        ? string.Format("🔒 需要 {0} 级荣军院", ind.RequiredLevel)
-                        : string.Format("产出 {0} ×{1}/天　造价 {2}", ind.ItemId, ind.BaseYield, ind.Cost);
+                        ? string.Format("需要 {0} 级荣军院才能建", ind.RequiredLevel)
+                        : string.Format("产出 {0} x{1}/天   造价 {2}", itemName, ind.BaseYield, ind.Cost);
 
                     _buildableRows.Add(new MeritIndustryItemVM(this, ind.Key, ind.DisplayName, detail, locked));
                 }
