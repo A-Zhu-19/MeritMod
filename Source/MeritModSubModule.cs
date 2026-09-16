@@ -180,6 +180,9 @@ namespace MeritMod
                     //    **没有 IsCustomParty** ⇒ 不拦的话驻军会被判 IsStarving 而**每天饿伤减员**。
                     campaignStarter.AddModel<TaleWorlds.CampaignSystem.ComponentInterfaces.MobilePartyFoodConsumptionModel>(
                         new MeritMobilePartyFoodConsumptionModel());
+                    // 酒馆收入：接进家族财务明细（大地图金额汇总），按村庄户数 + 驻留头人加成
+                    campaignStarter.AddModel<TaleWorlds.CampaignSystem.ComponentInterfaces.ClanFinanceModel>(
+                        new MeritClanFinanceModel());
                     // 注：荣军院**不再**替换遭遇菜单（原 MeritEncounterGameMenuModel 已归档到 内部归档）。
                     //     现行走 B 方案——荣军院直接进原生 village 菜单，只在其上追加专属选项并改写文案，
                     //     这样原生村庄的招募 / 补给等功能全部天然保留（详见 MeritHallMenuBehavior.cs）。
