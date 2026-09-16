@@ -36,12 +36,12 @@
             </ButtonWidget>
 
             <!-- ==================== 左栏：已建造 ==================== -->
-            <Widget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="!Column.Width" HorizontalAlignment="Left" VerticalAlignment="Top" MarginLeft="24" MarginTop="126" MarginBottom="70">
+            <Widget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="!Column.Width" HorizontalAlignment="Left" VerticalAlignment="Top" MarginLeft="24" MarginTop="126" MarginBottom="86">
               <Children>
                 <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="26" Brush.FontSize="18" Brush.TextVerticalAlignment="Center" Text="已建造" Brush.FontColor="#FFCCCCCC" />
 
                 <!-- ★ 容器底：这就是"容纳控件的容器"（照 MeritPanel 的 scrollable_field_9） -->
-                <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="470" VerticalAlignment="Top" MarginTop="34" Sprite="scrollable_field_9">
+                <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" VerticalAlignment="Top" MarginTop="34" MarginBottom="52" Sprite="scrollable_field_9">
                   <Children>
                     <ScrollablePanel Id="BuiltScroll" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" MarginRight="6" ClipRect="BuiltClipRect" InnerPanel="BuiltClipRect\BuiltList" AutoHideScrollBars="true" MouseScrollAxis="Vertical" VerticalScrollbar="..\MSBar">
                       <Children>
@@ -84,11 +84,11 @@
             <Widget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="3" HorizontalAlignment="Center" VerticalAlignment="Top" MarginTop="136" MarginBottom="70" Sprite="BlankWhiteSquare_9" AlphaFactor="0.2" Color="#FFFFFFFF" />
 
             <!-- ==================== 右栏：可建造 ==================== -->
-            <Widget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="!Column.Width" HorizontalAlignment="Right" VerticalAlignment="Top" MarginRight="24" MarginTop="126" MarginBottom="70">
+            <Widget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="!Column.Width" HorizontalAlignment="Right" VerticalAlignment="Top" MarginRight="24" MarginTop="126" MarginBottom="86">
               <Children>
                 <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="26" Brush.FontSize="18" Brush.TextVerticalAlignment="Center" Text="可建造" Brush.FontColor="#FFCCCCCC" />
 
-                <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="470" VerticalAlignment="Top" MarginTop="34" Sprite="scrollable_field_9">
+                <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" VerticalAlignment="Top" MarginTop="34" MarginBottom="52" Sprite="scrollable_field_9">
                   <Children>
                     <ScrollablePanel Id="BuildScroll" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" MarginRight="6" ClipRect="BuildClipRect" InnerPanel="BuildClipRect\BuildList" AutoHideScrollBars="true" MouseScrollAxis="Vertical" VerticalScrollbar="..\MSBar2">
                       <Children>
