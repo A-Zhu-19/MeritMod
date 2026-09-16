@@ -37,7 +37,24 @@ namespace MeritMod.Core
 
         /// <summary>任务回撤返航（劫掠中断/烧完、斩首收工）：复用 Returning 的逢敌必避寻路，
         /// 【不带】损失汇报流程；进入玩家参战半径后由 CheckReturnHomeArrivals 自动转 Follow。</summary>
-        ReturnHome = 9
+        ReturnHome = 9,
+
+        /// <summary>【专属募兵队专用】玩家在对话里下了「替我招募一批士兵」之后，侍从切进本模式：
+        /// 允许**非跟随**状态下自主前往定居点募兵，并且本次**只招募兵队要的那棵树**。
+        ///
+        /// <para>**为什么必须新开一个模式**：募兵不是模式，而是挂在独立带队 AI 上的一个附加行为
+        /// （`SquirePartyBrain.DirectIndependentParty` → `TryAutoRecruit`），
+        /// 而 `DirectIndependentParty` 对 `Follow`/`Raid` 直接 `return null`、
+        /// `TryAutoRecruit` 又对 `Follow`/`Raid`/`ReturnHome` 直接 `return false`
+        /// —— 所以在现有的任何一个模式下，侍从**都不会**去募兵。
+        /// 玩家发了募兵指令却看到侍从仍是「跟随玩家」，根因就在这里。</para>
+        ///
+        /// <para>**退出**：该侍从名下不再有「招募中」的募兵队任务时，由
+        /// `SquireRecruitPartyService.RestoreFinishedModes` 按 `SquireInfo.RecruitPrevMode`
+        /// 切回进入前的模式（任务目标本身没被动过，见 `ResetTaskRuntime` 只清运行时态）。</para>
+        ///
+        /// <para>⚠️ 只有「专属募兵队」这条任务会用到本值；MCM 的常规自动募兵一律沿用原行为。</para></summary>
+        Recruit = 10
     }
 
     /// <summary>
@@ -142,6 +159,13 @@ namespace MeritMod.Core
 
         /// <summary>自动募兵开关：非跟随状态下就近前往定居点招募，招满即走</summary>
         public bool AutoRecruit { get; set; }
+
+        /// <summary>【专属募兵队】进入 `SquirePartyMode.Recruit` 之前的原模式（`(int)SquirePartyMode`）。
+        /// -1 = 当前不在募兵模式（或没有记录）。募兵队任务结束后由
+        /// `SquireRecruitPartyService.RestoreFinishedModes` 用它把侍从切回原任务。
+        /// ⚠️ 用 int 而不是枚举、且不给 [JsonIgnore]：与 `PartyModeRaw` 同风格随档保存；
+        ///    旧档缺这个字段时 Newtonsoft 保留初始值 -1，不会被误判成「原模式 = Idle」。</summary>
+        public int RecruitPrevMode { get; set; } = -1;
 
         /// <summary>自动募兵的偏好兵种与权重（元素格式 "troopId|weight"）。与 PlayerTitle 同层级、同生命周期：
         /// 按侍从一份 = 按他的部队一份，在对话的设置面板里改，随档保存。

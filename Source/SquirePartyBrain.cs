@@ -386,6 +386,12 @@ namespace MeritMod.Core
                         else OrderIdleInternal(mp);
                         break;
                     }
+                    case SquirePartyMode.Recruit:
+                        // 【专属募兵队】本模式的移动**完全交给每帧的** `DirectIndependentParty → TryAutoRecruit`
+                        // （它会下发「前往最近的、有本树志愿兵的定居点」，进村后开招）。
+                        // 这里只在它没接管时给一个兜底指令，免得队伍停在原地不动。
+                        if (!TryAutoRecruit(mp, info)) OrderIdleInternal(mp);
+                        break;
                     default: // Idle
                         OrderIdleInternal(mp);
                         break;
@@ -772,7 +778,11 @@ namespace MeritMod.Core
         /// </summary>
         public static bool TryAutoRecruit(MobileParty mp, SquireInfo info, Hero buyer)
         {
-            if (mp == null || info == null || !info.AutoRecruit) return false;
+            if (mp == null || info == null) return false;
+            // 【专属募兵队】Recruit 模式是玩家在对话里**明确下达的任务**（还指定了兵种与数量），
+            // 所以它不吃 MCM 的自动募兵开关；其余模式仍严格跟随该开关（与改动前逐行一致）。
+            bool jobDriven = info.PartyMode == SquirePartyMode.Recruit;
+            if (!info.AutoRecruit && !jobDriven) return false;
             if (info.PartyMode == SquirePartyMode.Follow || info.PartyMode == SquirePartyMode.Raid
                 || info.PartyMode == SquirePartyMode.ReturnHome) return false;
             if (mp.MapEvent != null || mp.SiegeEvent != null) return false;
@@ -810,6 +820,18 @@ namespace MeritMod.Core
             // 只在本方法取一次再往下传：这段跑在「每小时 + 每帧 AI」两条高频路径上，
             // 不能在定居点循环里反复取（SquireRecruitPrefStore.Get 每次都要新建一个 List）。
             List<KeyValuePair<string, int>> recruitPrefs = SquireRecruitPrefStore.Get(info.HeroStringId);
+            // 【专属募兵队】本次要招的兵种是玩家派队时选的那一棵树 ⇒ 按它覆盖面板里的常规偏好。
+            // 不覆盖的话，「面板偏好」与「派队时选的兵种」不一致时侍从会招回一堆用不上的兵，
+            // 而募兵队那边按树收货，永远等不到自己要的人。
+            if (jobDriven)
+            {
+                string jobTree = SquireRecruitPartyService.GetRecruitingTreeId(info.HeroStringId);
+                if (!string.IsNullOrEmpty(jobTree))
+                    recruitPrefs = new List<KeyValuePair<string, int>>
+                    {
+                        new KeyValuePair<string, int>(jobTree, 1)
+                    };
+            }
 
             // 巡逻模式：自动招募只限「当前大型定居点 + 其附属村庄」，不跑出领地找兵
             HashSet<string> recruitScope = GetPatrolRecruitScope(info);
@@ -2434,6 +2456,8 @@ namespace MeritMod.Core
                 }
                 case SquirePartyMode.Returning:
                     return "返回玩家身边";
+                case SquirePartyMode.Recruit:
+                    return SquireRecruitPartyService.DescribeModeForSquire(info.HeroStringId);
                 default:
                 {
                     Settlement home = FindIdleHome(party, refresh: false);
@@ -2457,6 +2481,7 @@ namespace MeritMod.Core
                 case SquirePartyMode.Harass: return "袭扰";
                 case SquirePartyMode.Assassinate: return info.NeedAssassinateReport ? "押解" : "斩首";
                 case SquirePartyMode.Returning: return "返回中";
+                case SquirePartyMode.Recruit: return "募兵";
                 default: return "待命";
             }
         }

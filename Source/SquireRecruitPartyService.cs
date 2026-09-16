@@ -403,7 +403,10 @@ namespace MeritMod.Core
                     return;
                 }
 
-                CreateRecruitParty(squire, treeId, need);
+                MobileParty created = CreateRecruitParty(squire, treeId, need);
+                // ⚠️ 只在**建队真的成功**后才把侍从切进募兵模式：建队失败还切模式的话，
+                //    他会带着「募兵」状态空跑一趟，且没有任何任务能把他切回来。
+                if (created != null) EnterRecruitMode(squire);
                 ClearPick();
             }
             catch (Exception ex)
@@ -626,12 +629,17 @@ namespace MeritMod.Core
         {
             try
             {
-                if (_jobs.Count == 0) return;
-                for (int i = _jobs.Count - 1; i >= 0; i--)
+                if (_jobs.Count > 0)
                 {
-                    Job job = _jobs[i];
-                    TickJob(job, i);
+                    for (int i = _jobs.Count - 1; i >= 0; i--)
+                    {
+                        Job job = _jobs[i];
+                        TickJob(job, i);
+                    }
                 }
+                // ⚠️ **无任务时也必须扫**：任务可能因读档丢失、或募兵队被外部销毁，
+                //    此时侍从会卡在「募兵」模式里出不来 —— 这一扫是唯一的出口。
+                RestoreFinishedModes();
             }
             catch (Exception ex)
             {
@@ -851,6 +859,122 @@ namespace MeritMod.Core
             catch (Exception ex)
             {
                 MeritModSubModule.LogError("SquireRecruitPartyService.DestroyRecruitParty异常", ex);
+            }
+        }
+
+        // ───────────────────────── 侍从「募兵」模式 ─────────────────────────
+
+        /// <summary>
+        /// 该侍从名下**正在招募**的募兵队要的兵种树 id（没有则 null）。
+        /// 给 `SquirePartyBrain.TryAutoRecruit` 用：Recruit 模式下本次招募目标以它为准，
+        /// 而不是玩家在面板里设的常规偏好。
+        /// </summary>
+        public static string GetRecruitingTreeId(string squireHeroId)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(squireHeroId) || _jobs.Count == 0) return null;
+                for (int i = 0; i < _jobs.Count; i++)
+                {
+                    Job j = _jobs[i];
+                    if (j == null || j.SquireHeroId != squireHeroId) continue;
+                    if (j.State != StateRecruiting) continue;
+                    if (!string.IsNullOrEmpty(j.TreeId)) return j.TreeId;
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        /// <summary>家族/部队界面状态行用的**长**文本（`SquirePartyBrain.GetStateLongText` 调）。
+        /// 没有任何任务时返回「募兵中」，绝不返回 null/空串。</summary>
+        public static string DescribeModeForSquire(string squireHeroId)
+        {
+            try
+            {
+                if (!string.IsNullOrEmpty(squireHeroId) && _jobs.Count > 0)
+                {
+                    for (int i = 0; i < _jobs.Count; i++)
+                    {
+                        Job j = _jobs[i];
+                        if (j == null || j.SquireHeroId != squireHeroId) continue;
+                        string troop = ResolveTroopName(j.TreeId);
+                        if (j.State == StateRecruiting)
+                            return string.Format("募兵中 {0}/{1}（{2}）", j.Got, j.Need, troop);
+                        if (j.State == StateReturning) return string.Format("募兵队返航中 {0}/{1}", j.Got, j.Need);
+                        return string.Format("募兵队交付中 {0}/{1}", j.Got, j.Need);
+                    }
+                }
+            }
+            catch { }
+            return "募兵中";
+        }
+
+        /// <summary>
+        /// 派队成功后把发起侍从切进 `SquirePartyMode.Recruit`，并记下原模式以备恢复。
+        /// ⚠️ 只在**建队真的成功**后调用（见 `OnQuantityConfirmed`）；已经在募兵模式时不覆盖记录。
+        /// </summary>
+        private static void EnterRecruitMode(Hero squire)
+        {
+            try
+            {
+                if (squire == null) return;
+                SquireInfo info = SquireManager.GetSquireByHero(squire);
+                if (info == null) return;
+
+                if (info.PartyMode != SquirePartyMode.Recruit)
+                {
+                    info.RecruitPrevMode = (int)info.PartyMode;
+                    MeritDebug.Log("募兵", string.Format("[募兵] {0} 进入募兵模式（原模式 {1}，任务完成后自动切回）",
+                        squire.Name != null ? squire.Name.ToString() : squire.StringId, info.PartyMode));
+                }
+                SquirePartyBrain.SetMode(squire, SquirePartyMode.Recruit);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquireRecruitPartyService.EnterRecruitMode异常", ex);
+            }
+        }
+
+        /// <summary>
+        /// 每小时兜底：把「已经没有任何募兵任务、却还停在募兵模式」的侍从切回各自的原模式。
+        /// ⚠️ **这是唯一的出口** —— 任务可能在读档时丢失、募兵队可能被外部销毁（战斗全灭/被解散），
+        ///    没有这一扫，侍从会永远卡在「募兵」状态里不动。
+        /// </summary>
+        public static void RestoreFinishedModes()
+        {
+            try
+            {
+                List<SquireInfo> all = SquireManager.Squires;
+                if (all == null || all.Count == 0) return;
+                for (int i = 0; i < all.Count; i++)
+                {
+                    SquireInfo info = all[i];
+                    if (info == null || info.PartyMode != SquirePartyMode.Recruit) continue;
+                    if (FindJobBySquire(info.HeroStringId) != null) continue;   // 还有任务在跑，别动
+
+                    int prev = info.RecruitPrevMode;
+                    info.RecruitPrevMode = -1;
+                    // 原模式越界 / 就是募兵模式本身 / 是「驻留」⇒ 一律退回跟随玩家（最安全的默认）
+                    SquirePartyMode back = (prev >= 0 && prev <= (int)SquirePartyMode.ReturnHome
+                                            && prev != (int)SquirePartyMode.Recruit
+                                            && prev != (int)SquirePartyMode.Stationed)
+                        ? (SquirePartyMode)prev
+                        : SquirePartyMode.Follow;
+
+                    Hero h = FindHero(info.HeroStringId);
+                    if (h != null && SquireManager.IsSquire(h))
+                        SquirePartyBrain.SetMode(h, back);
+                    else
+                        info.PartyMode = back;   // 英雄暂时不在场（驻留/离队）⇒ 只改字段，等他回来自然生效
+
+                    MeritDebug.Log("募兵", string.Format("[募兵] {0} 募兵任务已结束，模式切回「{1}」",
+                        (h != null && h.Name != null) ? h.Name.ToString() : info.HeroStringId, back));
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquireRecruitPartyService.RestoreFinishedModes异常", ex);
             }
         }
 
