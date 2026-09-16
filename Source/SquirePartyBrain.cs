@@ -814,6 +814,46 @@ namespace MeritMod.Core
             }
         }
 
+        /// <summary>「找不到可去的招募地点」的节流表（队伍 → 最后报过的小时数）</summary>
+        private static readonly Dictionary<string, long> _loggedNoRecruitTarget =
+            new Dictionary<string, long>(StringComparer.Ordinal);
+
+        /// <summary>
+        /// 「范围内没有能招的兵员」的节流日志（每队每游戏小时最多一行）。
+        /// ⚠️ 这一行是刚需：没有它的话，「范围收缩后一个候选都没有」表现为侍从**静止不动且日志一片空白**，
+        /// 无从分辨是卡住了、还是真的没地方可去（2026-09-16 排查时正是这个盲区）。
+        /// </summary>
+        private static void LogNoRecruitTargetOnce(MobileParty mp, List<KeyValuePair<string, int>> prefs)
+        {
+            try
+            {
+                if (mp == null) return;
+                long nowHour = (long)CampaignTime.Now.ToHours;
+                long last;
+                if (_loggedNoRecruitTarget.TryGetValue(mp.StringId, out last) && last == nowHour) return;
+                if (_loggedNoRecruitTarget.Count > 512) _loggedNoRecruitTarget.Clear();
+                _loggedNoRecruitTarget[mp.StringId] = nowHour;
+
+                var sb = new System.Text.StringBuilder();
+                if (prefs != null)
+                {
+                    for (int i = 0; i < prefs.Count; i++)
+                    {
+                        if (sb.Length > 0) sb.Append(',');
+                        sb.Append(prefs[i].Key);
+                    }
+                }
+                MeritDebug.Log("募兵", string.Format(
+                    "[募兵] {0} 找不到可去的招募地点（目标树：{1}）—— 按文化+贵族线收缩后的范围内没有可招兵员",
+                    mp.Name != null ? mp.Name.ToString() : mp.StringId,
+                    sb.Length > 0 ? sb.ToString() : "未设置偏好"));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquirePartyBrain.LogNoRecruitTargetOnce异常", ex);
+            }
+        }
+
         public static bool TryAutoRecruit(MobileParty mp, SquireInfo info)
         {
             return TryAutoRecruit(mp, info, null);
@@ -960,14 +1000,14 @@ namespace MeritMod.Core
                 if (after >= target) return false;
                 // 没招满 → 前往下一个最近的有兵员定居点（排除当前+冷却列表）
                 Settlement next = FindNearestRecruitableSettlement(mp, here, buyer ?? leader, recruitScope, recruitPrefs);
-                if (next == null) return false;
+                if (next == null) { LogNoRecruitTargetOnce(mp, recruitPrefs); return false; }
                 mp.SetMoveGoToSettlement(next, MobileParty.NavigationType.All, false);
                 return true;
             }
 
             // 不在定居点 → 找最近的有兵员定居点前往
             Settlement targetSettlement = FindNearestRecruitableSettlement(mp, null, buyer ?? leader, recruitScope, recruitPrefs);
-            if (targetSettlement == null) return false;
+            if (targetSettlement == null) { LogNoRecruitTargetOnce(mp, recruitPrefs); return false; }
 
             mp.SetMoveGoToSettlement(targetSettlement, MobileParty.NavigationType.All, false);
             return true;
