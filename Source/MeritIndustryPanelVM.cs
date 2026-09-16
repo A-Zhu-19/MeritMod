@@ -106,15 +106,31 @@ namespace MeritMod.Core
 
         public void ExecuteSelectBuilt(MeritIndustryItemVM item)
         {
+            // 【诊断】确认 Gauntlet 到底有没有把"该行的 VM"传进来 —— 传 null 就会表现为"有点击音效但选不中"。
+            MeritDebug.Log("荣军院", string.Format("[产业面板] 左栏点击：参数={0}",
+                item == null ? "null" : item.Key + "/" + item.NameText));
+
             _selectedBuilt = item;
-            for (int i = 0; i < _builtRows.Count; i++) _builtRows[i].IsSelected = ReferenceEquals(_builtRows[i], item);
+            for (int i = 0; i < _builtRows.Count; i++)
+                _builtRows[i].IsSelected = ReferenceEquals(_builtRows[i], item);
+
+            OnPropertyChanged("HasSelectedBuilt");
         }
 
         public void ExecuteSelectBuildable(MeritIndustryItemVM item)
         {
+            MeritDebug.Log("荣军院", string.Format("[产业面板] 右栏点击：参数={0}",
+                item == null ? "null" : item.Key + "/" + item.NameText));
+
             _selectedBuildable = item;
-            for (int i = 0; i < _buildableRows.Count; i++) _buildableRows[i].IsSelected = ReferenceEquals(_buildableRows[i], item);
+            for (int i = 0; i < _buildableRows.Count; i++)
+                _buildableRows[i].IsSelected = ReferenceEquals(_buildableRows[i], item);
+
+            OnPropertyChanged("HasSelectedBuildable");
         }
+
+        [DataSourceProperty] public bool HasSelectedBuilt { get { return _selectedBuilt != null; } }
+        [DataSourceProperty] public bool HasSelectedBuildable { get { return _selectedBuildable != null; } }
 
         public void ExecuteRemove()
         {
@@ -190,7 +206,9 @@ namespace MeritMod.Core
         public bool IsSelected
         {
             get { return _isSelected; }
-            set { if (value != _isSelected) { _isSelected = value; OnPropertyChanged("IsSelected"); } }
+            // ⚠️ 用**无参** OnPropertyChanged()（与功勋面板 VeteranItemVM 一致）——
+            //    Gauntlet 对行内控件的 `@IsSelected` 绑定，走无参通知最稳。
+            set { if (value != _isSelected) { _isSelected = value; OnPropertyChanged(); } }
         }
     }
 }
