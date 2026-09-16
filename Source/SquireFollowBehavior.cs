@@ -80,7 +80,13 @@ namespace MeritMod.Core
             catch (Exception ex) { MeritModSubModule.LogError("OnCanBeGovernorOrHavePartyRole异常", ex); }
         }
 
-        private void OnSessionLaunched(CampaignGameStarter starter) { RefreshAll(); _lastReportCheck = CampaignTime.Now; }
+        private void OnSessionLaunched(CampaignGameStarter starter)
+        {
+            RefreshAll();
+            // 读档后重建「专属募兵队」的内存任务表（任务行存在各侍从档案里，随档恢复）
+            SquireRecruitPartyService.LoadJobs();
+            _lastReportCheck = CampaignTime.Now;
+        }
 
         /// <summary>高频tick：仅做“任务完成回身边后主动汇报”的轻量距离检测（约每0.5游戏小时一次）</summary>
         private void OnTick(float dt)
@@ -118,6 +124,13 @@ namespace MeritMod.Core
             try
             {
                 if (MobileParty.MainParty == null) return;
+
+                // 【专属募兵队】每小时驱动：清无效任务 / 重下跟随指令（防 initiative 覆盖 DefaultBehavior）
+                // / 判定招满 → 返航 / 判定到位 → 弹交付界面 / 界面关掉后销毁。
+                // ⚠️ 它**不在** `SquireManager.Squires` 里（不是侍从队）⇒ 天然不进下面那个循环，
+                //    也天然不进 `GetIndependentParty`（那里末尾有一处裸访问 `mp.LeaderHero` 的补回逻辑）。
+                SquireRecruitPartyService.TickHourly();
+
                 // 清理点②：每小时按「模式是否仍在返航」+「部队是否还在 MobileParty.All」兜底清理避敌状态残留
                 //（覆盖：模式被别处改掉、部队已销毁、读档换存档 —— MobileParty 作 key 会阻止实例回收）
                 SquirePartyBrain.CleanupNotReturningFleeStates();

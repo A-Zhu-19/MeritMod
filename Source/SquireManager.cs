@@ -148,6 +148,15 @@ namespace MeritMod.Core
         /// ⚠️ 扁平 List&lt;string&gt;：原生内嵌存档不能放复杂对象图（历史踩过崩溃），且单元素有 32KB 上限。</summary>
         public List<string> RecruitPrefs { get; set; } = new List<string>();
 
+        /// <summary>【专属募兵任务】发起方=本侍从的「无队长募兵队」任务行（元素格式见
+        /// `SquireRecruitPartyService` 的 `Job` 类文档：`squireHeroId|partyStringId|treeId|need|got|startDay|state`）。
+        /// ⚠️ 为什么挂在这里：`CustomPartyComponent` **没有自定义槽位**（`StringId` 被原生写死成
+        ///   `quest_party_template_N`），募兵队的任务态只能挂在发起方；而本字段与 `PlayerTitle` / `RecruitPrefs`
+        ///   同层级、同生命周期（整体 JSON 化进现有分片存档流），所以读档进出**不需要改
+        ///   `MeritCampaignBehavior` 任何一行**。
+        /// ⚠️ 扁平 `List&lt;string&gt;`：原生内嵌存档不能放复杂对象图，且单元素有 32KB 上限（本行 ~80 字节）。</summary>
+        public List<string> RecruitPartyLines { get; set; } = new List<string>();
+
         /// <summary>刚晋升待感谢（对话后清除）</summary>
         public bool JustPromoted { get; set; }
 
@@ -261,6 +270,8 @@ namespace MeritMod.Core
             if (RaidQueueIds == null) RaidQueueIds = new List<string>();
             // 老档（JSON 里没这个键，或键值为 null）反序列化后为 null ⇒ 不补这里，面板一打开就 NRE
             if (RecruitPrefs == null) RecruitPrefs = new List<string>();
+            // 同上：老档没有「专属募兵任务」键 ⇒ 必须兜底，否则募兵队相关的每次读档都会 NRE
+            if (RecruitPartyLines == null) RecruitPartyLines = new List<string>();
         }
     }
 

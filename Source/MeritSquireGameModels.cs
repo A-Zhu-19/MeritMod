@@ -142,12 +142,22 @@ namespace MeritMod.Core
             {
                 if (clan == null || clan != Clan.PlayerClan || clan.WarPartyComponents == null) return result;
                 int squireParties = 0;
+                int recruitParties = 0;
                 foreach (WarPartyComponent comp in clan.WarPartyComponents)
                 {
                     Hero leader = comp?.MobileParty?.LeaderHero;
                     if (leader != null && SquireManager.IsSquire(leader)) squireParties++;
+
+                    // 【专属募兵队】也是 `CustomPartyComponent`（= `WarPartyComponent`）⇒ 原生
+                    // `Clan.WarPartyComponents.Count` 会把它算进去、顶掉一个名额
+                    // （原生判定就写在 `CompanionRolesCampaignBehavior.cs:798`
+                    //  与 `ClanPartiesVM.cs:491`：`WarPartyLimit > WarPartyComponents.Count`）。
+                    // 所以这里一并补回，做到「建了募兵队不会少一个侍从队名额」，与侍从队的处理一致。
+                    if (comp != null && comp.MobileParty != null
+                        && SquireRecruitPartyService.HasRecruitPartyMark(comp.MobileParty))
+                        recruitParties++;
                 }
-                result += squireParties;
+                result += squireParties + recruitParties;
             }
             catch (Exception ex) { MeritModSubModule.LogError("MeritClanTierModel异常", ex); }
             return result;
@@ -177,6 +187,12 @@ namespace MeritMod.Core
 
                 int hallCap = MeritHallGarrisonService.GetGarrisonPartySizeLimit(party.MobileParty);
                 if (hallCap > 0) return new ExplainedNumber(hallCap);
+
+                // 【专属募兵队】同样是 CustomPartyComponent（普通部队上限只有 20 上下，装不下 100）。
+                // ⚠️ 顺序要紧：必须在下面 `LeaderHero` 判定**之前** —— 它没有队长，一旦掉到下面
+                //    就会直接被 return result（原生 20 人上限），永远招不满。
+                int recruitCap = SquireRecruitPartyService.GetRecruitPartySizeLimit(party.MobileParty);
+                if (recruitCap > 0) return new ExplainedNumber(recruitCap);
 
                 Hero leader = party.MobileParty?.LeaderHero;
                 if (leader == null || !SquireManager.IsSquire(leader)) return result;

@@ -185,6 +185,9 @@ namespace MeritMod.Core
                 "不必自行募兵了。", IsIndependentLeaderAndRecruitOn, DoToggleAutoRecruit);
             starter.AddPlayerLine("squire_orders_recruit_pref", "squire_orders_recruit", "close_window",
                 "限定你募兵的兵种。", IsIndependentLeader, DoOrderRecruitPref);
+            // 【专属募兵队】替玩家主动招募指定兵种（无队长募兵队跟随该侍从，招满返航交付）
+            starter.AddPlayerLine("squire_orders_recruit_party", "squire_orders_recruit", "close_window",
+                "替我招募一批士兵。", IsIndependentLeader, DoOrderRecruitParty);
             starter.AddPlayerLine("squire_orders_recruit_back", "squire_orders_recruit", "squire_orders",
                 "返回。", null, null);
 
@@ -801,6 +804,16 @@ namespace MeritMod.Core
             Hero h = Hero.OneToOneConversationHero;
             OnSquireConversationLeave();
             if (h != null) SquireRecruitPrefPanelManager.OpenByHero(h);
+        }
+
+        /// <summary>专属募兵队：关闭对话后弹【原生】兵种多选弹窗 → 填数量 → 建无队长募兵队。
+        /// 与 `DoOrderRaid` 那批**完全同构**（先干净退对话再弹原生弹窗；原生弹窗自己处理 Screen 时机，
+        /// 所以不需要像自建面板那样延后到下一次 Tick）。条件与 `DoOrderRecruitPref` 同源：只有带队侍从才出现。</summary>
+        private void DoOrderRecruitParty()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            OnSquireConversationLeave();
+            if (h != null) SquireRecruitPartyService.OpenTroopPicker(h);
         }
 
         /// <summary>打开「募兵指令」子菜单：只打一行日志，便于分辨「没触发」与「没生效」</summary>

@@ -1,0 +1,1046 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using Helpers;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Actions;
+using TaleWorlds.CampaignSystem.GameState;
+using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.CampaignSystem.Party.PartyComponents;
+using TaleWorlds.CampaignSystem.Roster;
+using TaleWorlds.CampaignSystem.Settlements;
+using TaleWorlds.Core;
+using TaleWorlds.Library;
+using TaleWorlds.Localization;
+
+namespace MeritMod.Core
+{
+    /// <summary>
+    /// 「为玩家主动招募指定兵种」——派一支**无队长的专属募兵队**跟随募兵侍从，
+    /// 招满「同树」士兵后返航、进参战半径后弹原生部队管理界面交付，交付完销毁
+    /// （募兵扩展 · 功能 2，方案文档 H 节）。
+    ///
+    /// 【交互链路】
+    ///   带队侍从对话 →「募兵指令」→「替我招募一批士兵。」（非独立带队侍从不出现该选项）
+    ///   → `OnSquireConversationLeave()` 后同一调用栈里弹**原生**多选弹窗（`MBInformationManager
+    ///     .ShowMultiSelectionInquiry`，照 `SquireOrderPicker` 的写法；它自己处理 Screen 时机，
+    ///     没有自建面板「退对话时 TopScreen 可能是将要销毁的 Screen」那个时序坑）
+    ///   → 选中一个兵种（列表 = `SquireRecruitSourcePool` 的**真实可招募来源**口径，
+    ///     天然「可招募」且含顶级招牌兵）→ `InformationManager.ShowTextInquiry` 填数量（≤100）
+    ///   → 建无队长募兵队 → `SetMoveEscortParty(募兵侍从的队)` 跟随 → 侍从在定居点自动募兵
+    ///   → 队内总人数 ≥ 需求 → 改跟随玩家返航 → 进参战半径 → 打开原生部队界面 → 玩家接人
+    ///   → 关闭界面后销毁募兵队。
+    ///
+    /// 【为什么不需要自己写「去哪招」】
+    ///   募兵侍从本来就是「自主募兵」的执行者（`SquirePartyBrain.TryAutoRecruit`，每小时 + 每帧两条路径），
+    ///   它的目标人数取自 `mp.Party.PartySizeLimit`。我们给募兵队一个**等于本次需求**的人数上限
+    ///   （见 `GetRecruitPartySizeLimit`），而侍从队只要「本队 + 本队下属募兵队」还没到需求就会继续招
+    ///   ⇒ 侍从去哪、招什么，全部由**既有逻辑**决定，本类一行都不用重写「找村 / 挑兵」。
+    ///
+    /// 【无队长队的三条硬事实（照 `MeritHallEscortService` / `MeritHallGarrisonService` 的范式）】
+    ///   ① `CustomPartyComponent.CreateCustomPartyWithTroopRoster(...)` 那个重载**没有 leader 参数**
+    ///      ⇒ 建出来天然 `LeaderHero == null`。**绝不**调 `Ai.DisableAi()`：小募兵队需要原生避战兜底。
+    ///   ② `CustomPartyComponent` 的 `StringId` 被原生写死成 `quest_party_template_N`
+    ///      （`CustomPartyComponent.cs:66`）⇒ **不能靠 StringId 认队**。本类用**双标记**：
+    ///      独立 `customPartyBaseSpeed` 标记值 + 创建时写死的显示名（两者都是原生 `SaveableField`，随档持久）。
+    ///   ③ 给它独立的 baseSpeed 还有第二个作用：`SquireFollowPatches` 的加速补丁第一句就按
+    ///      `LeaderHero` 判定（`SquireFollowPatches.cs:25-115`），无队长队拿不到侍从那个 ×1.2，
+    ///      会被要跟的侍从甩开 ⇒ 用 baseSpeed 补一点基础速度。
+    ///
+    /// 【雷区（已确认不进）】`SquireFollowBehavior.GetIndependentParty` 末尾有一处裸访问
+    ///   `mp.LeaderHero` 的补回逻辑（`SquireFollowBehavior.cs:454-487`）。本队**不在
+    ///   `SquireManager.Squires` 里**（它不是侍从队），且本类自始至终不调用 `GetIndependentParty`
+    ///   ⇒ 天然不进那条路径。
+    /// </summary>
+    internal static class SquireRecruitPartyService
+    {
+        // ───────────────────────── 常量与标记 ─────────────────────────
+
+        /// <summary>玩家可见的队名（同时是**识别标记①**；`CustomPartyComponent._name` 是原生 SaveableField(10)，随档持久）</summary>
+        public const string RecruitPartyName = "募兵队";
+
+        /// <summary>
+        /// **识别标记②**：专属 `customPartyBaseSpeed`。
+        /// ⚠️ 必须与荣军院两支同型自定义队都不同：驻军 = 原生默认 `0`，护民队 = `0.0001f`（`EscortBaseSpeedTag`）。
+        /// 这里取 `0.05f`：既当标记，又给无队长队一点基础速度补偿（原生会把它并进部队速度）。
+        /// </summary>
+        private const float RecruitBaseSpeedTag = 0.05f;
+        private const float SpeedEpsilon = 0.000001f;
+
+        /// <summary>数量下限</summary>
+        public const int MinNeed = 1;
+        /// <summary>数量上限（维护者明确要求：最多 100）</summary>
+        public const int MaxNeed = 100;
+
+        /// <summary>超时兜底：从下令起超过这么多游戏天仍未招满 ⇒ 直接返航（可预期，不会永久流浪）</summary>
+        private const int TimeoutDays = 30;
+        /// <summary>超时兜底：连续这么多次「进了定居点却一个都没多」+「在路上空转」的整点检查 ⇒ 直接返航</summary>
+        private const int MaxStallChecks = 96;   // 96 游戏小时 = 4 游戏天
+
+        // 任务状态（存进 SquireInfo 的扁平字符串）
+        public const int StateRecruiting = 1;    // 去招募（跟随募兵侍从）
+        public const int StateReturning = 2;     // 已招满，返航（跟随玩家主力）
+        public const int StateDelivering = 3;    // 已到位，交付界面已弹出（等玩家接完人）
+        private const int StateDelivered = 4;    // 交付界面已关闭 ⇒ 销毁募兵队并清任务
+
+        // ───────────────────────── 任务记录 ─────────────────────────
+
+        /// <summary>
+        /// 一条「专属募兵任务」。
+        /// **存储**：整体序列化成一行扁平字符串，放进 **`SquireInfo.RecruitPartyLines`**
+        /// （`List&lt;string&gt;`，随侍从档案一起 JSON 化进现有分片存档流）。
+        /// 【为什么状态必须挂发起方】`CustomPartyComponent` 没有自定义槽位（StringId 被写死），
+        /// 只能挂在「下令的那个侍从」身上 —— 这同时天然解决了「存哪个侍从身上」的问题。
+        /// 行格式：`squireHeroId|partyStringId|treeId|need|got|startDay|state`
+        /// 读档后 `MobileParty` 引用要重解析：按 `partyStringId` 在 `MobileParty.All` 里找。
+        /// </summary>
+        private sealed class Job
+        {
+            public string SquireHeroId;
+            public string PartyStringId;
+            public string TreeId;
+            public int Need;
+            public int Got;
+            public int StartDay;
+            public int State;
+
+            /// <summary>运行时：连续多少次整点检查没有进展 / 没有出过定居点（不序列化，读档后从零开始）</summary>
+            public int StallChecks;
+
+            /// <summary>运行时：进入交付状态时的游戏天（-1 = 未进入）。用来给「界面弹不出来」兜底重试。</summary>
+            public int DeliverWaitDay = -1;
+
+            public MobileParty Party()
+            {
+                if (string.IsNullOrEmpty(PartyStringId)) return null;
+                try
+                {
+                    foreach (MobileParty mp in MobileParty.All)
+                    {
+                        if (mp != null && mp.StringId == PartyStringId) return mp;
+                    }
+                }
+                catch { }
+                return null;
+            }
+        }
+
+        private static readonly List<Job> _jobs = new List<Job>();
+
+        private const char Sep = '|';
+
+        /// <summary>「选兵种 → 填数量」两步之间的上下文（同一次对话流程内有效，跨帧不需要）</summary>
+        private static string _pickTreeId;
+        private static string _pickSquireHeroId;
+
+        // ───────────────────────── 识别 ─────────────────────────
+
+        /// <summary>
+        /// 这支部队是不是我们的**专属募兵队**。双标记命中任一即可（照 `MeritHallEscortService.HasEscortMark`）。
+        /// ⚠️ 绝不用 StringId（被原生写死）；也绝不靠 `LeaderHero`（它本来就是 null）。
+        /// </summary>
+        public static bool HasRecruitPartyMark(MobileParty mp)
+        {
+            if (mp == null) return false;
+            try
+            {
+                if (!mp.IsCustomParty) return false;
+
+                // ① 显示名标记
+                try
+                {
+                    TextObject n = mp.Name;
+                    if (n != null && n.ToString() == RecruitPartyName) return true;
+                }
+                catch { }
+
+                // ② baseSpeed 标记（兜底：万一名子被本地化折腾，这一条仍认得出）
+                try
+                {
+                    CustomPartyComponent cc = mp.PartyComponent as CustomPartyComponent;
+                    if (cc != null && Math.Abs(cc.CustomPartyBaseSpeed - RecruitBaseSpeedTag) < SpeedEpsilon)
+                        return true;
+                }
+                catch { }
+            }
+            catch { }
+            return false;
+        }
+
+        /// <summary>
+        /// 若该部队是募兵队，返回它对应的人数上限；否则返回 0（= 不拦截，交给原生）。
+        /// 供 `MeritPartySizeLimitModel` 与 `SquirePartyBrain` 共用（普通部队上限只有 20 上下，装不下 100）。
+        /// </summary>
+        public static int GetRecruitPartySizeLimit(MobileParty mp)
+        {
+            try
+            {
+                if (mp == null || !mp.IsCustomParty) return 0;
+                if (!HasRecruitPartyMark(mp)) return 0;
+
+                Job job = FindJobByParty(mp);
+                // 找不到任务记录（极少数：读档后任务行丢了）也给一个保底，免得 100 人塞不进去
+                int need = (job != null && job.Need > 0) ? job.Need : MaxNeed;
+                return need < MaxNeed ? MaxNeed : need;
+            }
+            catch { return 0; }
+        }
+
+        /// <summary>募兵队当前人数（拿不到返回 0）</summary>
+        public static int CountRecruitParty(MobileParty mp)
+        {
+            try { return mp != null ? mp.MemberRoster.TotalManCount : 0; }
+            catch { return 0; }
+        }
+
+        /// <summary>
+        /// 【给 `SquirePartyBrain.TryAutoRecruit` 用】本侍从名下专属募兵队**还没招满的剩余需求**。
+        /// 侍从的募兵目标 = 本队目标 + 本值：募兵队的名额不占侍从队自己的 `PartySizeLimit`，
+        /// 不加这一项，侍从会认为「我的人已经够了」而停下，募兵队就永远招不满。
+        /// 返回 0 表示该侍从没有在跑的募兵任务（**绝大多数侍从都是这个分支，零影响**）。
+        /// </summary>
+        public static int GetSubordinateDemand(MobileParty squireParty)
+        {
+            try
+            {
+                if (squireParty == null || _jobs.Count == 0) return 0;
+                Hero leader = squireParty.LeaderHero;
+                if (leader == null || !SquireManager.IsSquire(leader)) return 0;
+
+                int demand = 0;
+                for (int i = 0; i < _jobs.Count; i++)
+                {
+                    Job j = _jobs[i];
+                    if (j.State != StateRecruiting) continue;      // 已经在返航/交付的不再算需求
+                    if (j.SquireHeroId != leader.StringId) continue;
+                    int left = j.Need - j.Got;
+                    if (left > 0) demand += left;
+                }
+                return demand;
+            }
+            catch { return 0; }
+        }
+
+        // ───────────────────────── 发布指令：对话入口 ─────────────────────────
+
+        /// <summary>
+        /// 第一步：弹「选兵种」原生多选弹窗（**在 `OnSquireConversationLeave()` 之后调用**）。
+        /// 列表 = `SquireRecruitSourcePool` 的**真实可招募来源**口径（本世界权贵志愿兵池 ∪ 池的后代），
+        /// 所以「可招募」这件事是数据保证的；口径本身含顶级招牌兵（它们虽不在池里，
+        /// 但池里的兵沿升级链真能长上去，玩家选的就是「兵种树」）。
+        /// </summary>
+        public static void OpenTroopPicker(Hero squireHero)
+        {
+            try
+            {
+                if (squireHero == null) return;
+                SquireInfo info = SquireManager.GetSquireByHero(squireHero);
+                if (info == null) return;
+
+                if (FindJobBySquire(info.HeroStringId) != null)
+                {
+                    InformationManager.DisplayMessage(new InformationMessage(
+                        string.Format("{0} 手下的募兵队还在外头，等他回来再说吧。", squireHero.Name)));
+                    return;
+                }
+
+                // 开面板前丢一次池快照：玩家刚在别处招过兵不触发任何事件、日号也不变（照面板 VM 的注释）
+                SquireRecruitSourcePool.InvalidateSnapshot();
+                SquireRecruitSourcePool.Stats stats;
+                SquireRecruitSourcePool.Pool pool = SquireRecruitSourcePool.Build(info, false, out stats);
+
+                var elements = new List<InquiryElement>();
+                int n = 0;
+                for (int gi = 0; gi < pool.Groups.Count; gi++)
+                {
+                    SquireRecruitSourcePool.TroopGroup g = pool.Groups[gi];
+                    if (g == null || g.Troops == null) continue;
+                    for (int i = 0; i < g.Troops.Count; i++)
+                    {
+                        SquireRecruitSourcePool.Candidate c = g.Troops[i];
+                        if (c == null || string.IsNullOrEmpty(c.Id)) continue;
+                        // 「可招 / 升级 · 档位 N」——玩家一眼能看出哪个是现在就能拿的
+                        string detail = string.IsNullOrEmpty(c.Detail) ? "" : "（" + c.Detail + "）";
+                        elements.Add(new InquiryElement(c.Id, c.Name + detail, null));
+                        n++;
+                    }
+                }
+
+                if (n == 0)
+                {
+                    InformationManager.DisplayMessage(new InformationMessage(
+                        "当前世界没有任何可招募的兵员来源，募兵队派不出去。"));
+                    MeritDebug.Log("募兵", "[募兵] 无法派专属募兵队：候选池为空");
+                    return;
+                }
+
+                // 名单很长（几十~几百项）而玩家要的是「树上的最高位阶」⇒ 档位降序，招牌兵在最上面
+                elements.Sort(delegate (InquiryElement a, InquiryElement b)
+                {
+                    int ta = TierOfElementId(a.Identifier as string);
+                    int tb = TierOfElementId(b.Identifier as string);
+                    if (ta != tb) return tb.CompareTo(ta);
+                    return string.CompareOrdinal(a.Title ?? "", b.Title ?? "");
+                });
+
+                string squireName = squireHero.Name != null ? squireHero.Name.ToString() : "?";
+                var data = new MultiSelectionInquiryData(
+                    titleText: "要我替您招募哪种兵？",
+                    descriptionText: string.Format(
+                        "选定一个兵种，我会带一支募兵队出去，只招这棵树上的兵，招满就回来交给您。\n按档位从高到低排列，共 {0} 种可选。", elements.Count),
+                    inquiryElements: elements,
+                    isExitShown: true,
+                    minSelectableOptionCount: 1,
+                    maxSelectableOptionCount: 1,
+                    affirmativeText: "确定",
+                    negativeText: "取消",
+                    affirmativeAction: new Action<List<InquiryElement>>(chosen =>
+                    {
+                        if (chosen == null || chosen.Count == 0) return;
+                        string treeId = chosen[0] != null ? (chosen[0].Identifier as string) : null;
+                        if (string.IsNullOrEmpty(treeId)) return;
+
+                        // ⚠️ 跨帧只传 id（StringId），不传对象引用
+                        _pickTreeId = treeId;
+                        _pickSquireHeroId = squireHero.StringId;
+                        MeritDebug.Log("募兵", string.Format("[募兵] {0} 选定了募兵兵种：{1}",
+                            squireName, ResolveTroopName(treeId)));
+                        OpenQuantityInput();
+                    }),
+                    negativeAction: null,
+                    soundEventPath: "",
+                    isSeachAvailable: true);
+                MBInformationManager.ShowMultiSelectionInquiry(data, false);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquireRecruitPartyService.OpenTroopPicker异常", ex);
+            }
+        }
+
+        /// <summary>
+        /// 第二步：填数量（**原生文本输入**；旧版本没有 `ShowTextInputPrompt`，统一走
+        /// `InformationManager.ShowTextInquiry` + `TextInquiryData`，与荣军院改名同一套）。
+        /// 上限 100；非法输入由 `textCondition` 当场退回并给提示，不进回调。
+        /// </summary>
+        private static void OpenQuantityInput()
+        {
+            try
+            {
+                string treeId = _pickTreeId;
+                string squireId = _pickSquireHeroId;
+                if (string.IsNullOrEmpty(treeId) || string.IsNullOrEmpty(squireId)) return;
+
+                string troopName = ResolveTroopName(treeId);
+                var inquiryData = new TextInquiryData(
+                    titleText: "派多少人出去招募？",
+                    text: string.Format("最多 {0} 人。招募的是「{1}」所在的整棵兵种树（同树士兵都算数）。",
+                        MaxNeed, troopName),
+                    isAffirmativeOptionShown: true,
+                    isNegativeOptionShown: true,
+                    affirmativeText: "派出去",
+                    negativeText: "取消",
+                    affirmativeAction: new Action<string>(input => OnQuantityConfirmed(input)),
+                    negativeAction: null,
+                    shouldInputBeObfuscated: false,
+                    textCondition: new Func<string, Tuple<bool, string>>(ValidateNeed),
+                    soundEventPath: "",
+                    defaultInputText: "50");
+                InformationManager.ShowTextInquiry(inquiryData, false, false);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquireRecruitPartyService.OpenQuantityInput异常", ex);
+                ClearPick();
+            }
+        }
+
+        /// <summary>数量校验：必须是 1~100 的整数，否则当场退回并给中文提示</summary>
+        private static Tuple<bool, string> ValidateNeed(string input)
+        {
+            string s = input != null ? input.Trim() : "";
+            if (s.Length == 0) return new Tuple<bool, string>(false, "请输入 1 到 100 之间的数字");
+            int v;
+            if (!int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out v))
+                return new Tuple<bool, string>(false, "只能填数字");
+            if (v < MinNeed) return new Tuple<bool, string>(false, "至少 1 人");
+            if (v > MaxNeed) return new Tuple<bool, string>(false, "最多只能派 100 人");
+            return new Tuple<bool, string>(true, "");
+        }
+
+        private static void OnQuantityConfirmed(string input)
+        {
+            try
+            {
+                string treeId = _pickTreeId;
+                string squireId = _pickSquireHeroId;
+
+                string s = input != null ? input.Trim() : "";
+                int need;
+                if (!int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out need))
+                {
+                    InformationManager.DisplayMessage(new InformationMessage("数量只能填数字，募兵队没有派出去。"));
+                    ClearPick();
+                    return;
+                }
+                if (need < MinNeed) { InformationManager.DisplayMessage(new InformationMessage("至少要派 1 人。")); ClearPick(); return; }
+                if (need > MaxNeed) { InformationManager.DisplayMessage(new InformationMessage("最多只能派 100 人。")); ClearPick(); return; }
+
+                if (string.IsNullOrEmpty(treeId) || string.IsNullOrEmpty(squireId)) { ClearPick(); return; }
+                Hero squire = FindHero(squireId);
+                if (squire == null || !squire.IsAlive)
+                {
+                    InformationManager.DisplayMessage(new InformationMessage("那位侍从已经不在了，募兵队没有派出去。"));
+                    ClearPick();
+                    return;
+                }
+                if (!CheckTreeRecruitable(treeId))
+                {
+                    InformationManager.DisplayMessage(new InformationMessage(
+                        "这棵树上的兵在当前世界一个都招不到，换一个吧。"));
+                    MeritDebug.Log("募兵", string.Format("[募兵] 放弃派队：树 {0} 在当前世界无可招成员", treeId));
+                    ClearPick();
+                    return;
+                }
+
+                CreateRecruitParty(squire, treeId, need);
+                ClearPick();
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquireRecruitPartyService.OnQuantityConfirmed异常", ex);
+                ClearPick();
+            }
+        }
+
+        private static void ClearPick()
+        {
+            _pickTreeId = null;
+            _pickSquireHeroId = null;
+        }
+
+        /// <summary>
+        /// 「这棵树上有没有当前世界真能招到的兵」：候选集里同树且此刻**真的躺在某个权贵池里**的项。
+        /// 没有 ⇒ 提示玩家而不是派一支永远招不满的队（方案文档阶段 3 的最后一条验收点）。
+        /// </summary>
+        private static bool CheckTreeRecruitable(string treeId)
+        {
+            try
+            {
+                SquireRecruitSourcePool.Stats stats;
+                SquireRecruitSourcePool.Pool pool = SquireRecruitSourcePool.Build(
+                    SquireManager.GetSquireByStringId(_pickSquireHeroId), false, out stats);
+                for (int gi = 0; gi < pool.Groups.Count; gi++)
+                {
+                    SquireRecruitSourcePool.TroopGroup g = pool.Groups[gi];
+                    if (g == null || g.Troops == null) continue;
+                    for (int i = 0; i < g.Troops.Count; i++)
+                    {
+                        SquireRecruitSourcePool.Candidate c = g.Troops[i];
+                        if (c == null || !c.IsDirectlyRecruitable) continue;
+                        if (IsSameTree(c.Id, treeId)) return true;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquireRecruitPartyService.CheckTreeRecruitable异常", ex);
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// **同树判定**（与阶段 2 的 `TryResolvePrefTree` 同一判据）：两侧都走
+        /// `MeritDataManager.GetTreeIds`（沿 `UpgradeTargets` 递归到叶子、用顶级兵 StringId 标识树），
+        /// 集合**有交集**即同树 —— 不能拿两边的树 id 字面比相等（玩家可能选中间层兵种）。
+        /// </summary>
+        private static bool IsSameTree(string troopIdA, string troopIdB)
+        {
+            if (string.IsNullOrEmpty(troopIdA) || string.IsNullOrEmpty(troopIdB)) return false;
+            string[] a, b;
+            try { a = MeritDataManager.GetTreeIds(troopIdA); } catch { a = null; }
+            try { b = MeritDataManager.GetTreeIds(troopIdB); } catch { b = null; }
+            if (a == null || b == null || a.Length == 0 || b.Length == 0) return false;
+            for (int i = 0; i < a.Length; i++)
+            {
+                if (string.IsNullOrEmpty(a[i])) continue;
+                for (int j = 0; j < b.Length; j++)
+                    if (a[i] == b[j]) return true;
+            }
+            return false;
+        }
+
+        // ───────────────────────── 建队 ─────────────────────────
+
+        /// <summary>
+        /// 建无队长募兵队并让它开始跟随该侍从。
+        /// ⚠️ 逐项独立 try：任何一项失败都不该让部队半死不活（照荣军院两支队伍的写法）。
+        /// ⚠️ **不调 `Ai.DisableAi()`** —— 小募兵队需要原生避战/逃跑兜底（方案 E-3 路线甲）。
+        /// </summary>
+        private static MobileParty CreateRecruitParty(Hero squire, string treeId, int need)
+        {
+            try
+            {
+                SquireInfo info = SquireManager.GetSquireByHero(squire);
+                if (info == null) return null;
+
+                MobileParty main = MobileParty.MainParty;
+                if (main == null) return null;
+
+                string squireName = squire.Name != null ? squire.Name.ToString() : "?";
+                string troopName = ResolveTroopName(treeId);
+
+                // ⚠️ 11 个参数逐个对照 `CustomPartyComponent.cs:202-206`：
+                //    第 9/10 个是坐骑与挽具（留空）、第 11 个就是**识别标记②**（这里兼作速度补偿）。
+                //    这个重载**没有 leader 参数** ⇒ 建出来天然无队长。
+                MobileParty party = CustomPartyComponent.CreateCustomPartyWithTroopRoster(
+                    main.Position,
+                    0f,
+                    main.CurrentSettlement,     // 老家（识别辅助锚点）；玩家在野外时为 null，原生允许
+                    new TextObject(RecruitPartyName),
+                    Clan.PlayerClan,
+                    TroopRoster.CreateDummyTroopRoster(),
+                    TroopRoster.CreateDummyTroopRoster(),
+                    Hero.MainHero,
+                    "",
+                    "",
+                    RecruitBaseSpeedTag);
+
+                if (party == null)
+                {
+                    InformationManager.DisplayMessage(new InformationMessage("建立募兵队失败，详见运行日志。"));
+                    MeritModSubModule.LogError("SquireRecruitPartyService.CreateRecruitParty：CreateCustomParty 返回 null",
+                        new InvalidOperationException("CustomPartyComponent.CreateCustomPartyWithTroopRoster returned null"));
+                    return null;
+                }
+
+                try { party.Aggressiveness = 0f; } catch { }
+                try { party.DesiredAiNavigationType = MobileParty.NavigationType.All; } catch { }
+                // ⚠️ 这里**刻意不做** EnterSettlementAction：募兵队是在野外/城中门口集合后跟着侍从走的，
+                //    进定居点交给原生「被跟的队进城我也进城」那条路（`MobilePartyAi.GetFollowBehavior`）。
+
+                if (!FollowSquire(party, squire))
+                {
+                    MeritDebug.Log("募兵", string.Format("[募兵] 募兵队 {0} 一时找不到要跟的侍从（他可能没有独立部队），稍后每小时重下指令",
+                        party.StringId));
+                }
+
+                var job = new Job
+                {
+                    SquireHeroId = info.HeroStringId,
+                    PartyStringId = party.StringId,
+                    TreeId = treeId,
+                    Need = need,
+                    Got = 0,
+                    StartDay = SafeDay(),
+                    State = StateRecruiting
+                };
+                _jobs.Add(job);
+                SaveJobs(info);
+
+                // R3.1 的显式断言日志：便于事后对照「有没有被别的系统当成侍从队/驻军」
+                MeritDebug.Log("募兵", string.Format(
+                    "[募兵] 派专属募兵队：{0} 要招 {1} x{2}（树 {3}）；队 {4} 无队长={5} 自定义队={6} 老家={7} baseSpeed={8}",
+                    squireName, troopName, need, treeId, party.StringId,
+                    party.LeaderHero == null, party.IsCustomParty,
+                    party.HomeSettlement != null ? party.HomeSettlement.StringId : "无",
+                    party.PartyComponent is CustomPartyComponent
+                        ? ((CustomPartyComponent)party.PartyComponent).CustomPartyBaseSpeed.ToString(CultureInfo.InvariantCulture)
+                        : "?"));
+
+                InformationManager.DisplayMessage(new InformationMessage(string.Format(
+                    "{0} 已带募兵队出发，替您招募 {1}，共 {2} 人。", squireName, troopName, need)));
+                return party;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquireRecruitPartyService.CreateRecruitParty异常", ex);
+                InformationManager.DisplayMessage(new InformationMessage("建立募兵队失败，详见运行日志。"));
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// 让募兵队跟随该侍从的**独立部队**。
+        /// ⚠️ 原生 `SetMoveEscortParty`（`MobileParty.cs:3981`，v1.3 签名一致）⇒ `DefaultBehavior = EscortParty`，
+        ///    原生自带「被跟的队进城我也进城」与海陆转换，比自建 GoToPoint 省事得多。
+        /// ⚠️ 这里**只用 `squire.PartyBelongedTo`**，绝不用 `SquireFollowBehavior.GetIndependentParty`
+        ///    （那条路径末尾会裸访问 `mp.LeaderHero`，见类文档「雷区」）。
+        /// </summary>
+        private static bool FollowSquire(MobileParty recruitParty, Hero squire)
+        {
+            try
+            {
+                if (recruitParty == null || squire == null) return false;
+                MobileParty target = squire.PartyBelongedTo;
+                if (target == null || !target.IsActive) return false;
+                if (target.LeaderHero != squire) return false;   // 侍从本人没在带队 ⇒ 不跟
+
+                // 已经和侍从待在同一个定居点里 ⇒ 原地待命。
+                // ⚠️ 为什么必须挡这一下：`GetFollowBehavior` 对「被跟的队进了定居点」是每帧返回
+                //    `GoToSettlement(那个村)`，于是队伍会**每小时往村里钻一次**（已在村里时
+                //    `EncounterManager` 的 `CurrentSettlement != null` 分支又会再走一遍进入流程）。
+                //    侍从出村后 `target.CurrentSettlement` 变 null，下一小时这里自动恢复跟随。
+                if (target.CurrentSettlement != null && recruitParty.CurrentSettlement == target.CurrentSettlement)
+                {
+                    recruitParty.SetMoveModeHold();
+                    return true;
+                }
+
+                recruitParty.SetMoveEscortParty(target, MobileParty.NavigationType.All, false);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquireRecruitPartyService.FollowSquire异常", ex);
+                return false;
+            }
+        }
+
+        /// <summary>返航：改跟玩家主力（原生自动处理进城 / 海陆）</summary>
+        private static bool FollowMain(MobileParty recruitParty)
+        {
+            try
+            {
+                MobileParty main = MobileParty.MainParty;
+                if (recruitParty == null || main == null || !main.IsActive) return false;
+                recruitParty.SetMoveEscortParty(main, MobileParty.NavigationType.All, false);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquireRecruitPartyService.FollowMain异常", ex);
+                return false;
+            }
+        }
+
+        // ───────────────────────── 每小时驱动 ─────────────────────────
+
+        /// <summary>
+        /// 每小时驱动（由 `SquireFollowBehavior.RefreshAll` 调用，与侍从队同一节流）。
+        /// 做四件事：① 清无效任务 ② 重下跟随指令（防 `DefaultBehavior` 被 initiative 覆盖）
+        /// ③ 判定招满 → 返航 ④ 判定到位 → 弹交付界面 / 关界面后销毁。
+        /// ⚠️ 只在**真的招到兵**时打进度日志，其余状态变化各一行，绝不在逐帧路径打日志。
+        /// </summary>
+        public static void TickHourly()
+        {
+            try
+            {
+                if (_jobs.Count == 0) return;
+                for (int i = _jobs.Count - 1; i >= 0; i--)
+                {
+                    Job job = _jobs[i];
+                    TickJob(job, i);
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquireRecruitPartyService.TickHourly异常", ex);
+            }
+        }
+
+        private static void TickJob(Job job, int index)
+        {
+            // ① 无效任务：队没了 / 侍从没了 ⇒ 直接清（**绝不清侍从的 AutoRecruit**，那是玩家自己的设置）
+            MobileParty party = job.Party();
+            Hero squire = FindHero(job.SquireHeroId);
+            bool partyGone = party == null || !party.IsActive;
+
+            if (job.State == StateDelivered)
+            {
+                if (!partyGone) DestroyRecruitParty(party, "交付完毕");
+                RemoveJobAt(index, "交付完毕");
+                return;
+            }
+
+            if (squire == null || !squire.IsAlive)
+            {
+                if (!partyGone) DestroyRecruitParty(party, "侍从已不在");
+                RemoveJobAt(index, "侍从已不在");
+                return;
+            }
+
+            if (partyGone)
+            {
+                MeritDebug.Log("募兵", string.Format("[募兵] 募兵队已不在地图上，清掉任务（侍从 {0}，已招 {1}/{2}）",
+                    squire.Name != null ? squire.Name.ToString() : "?", job.Got, job.Need));
+                RemoveJobAt(index, "募兵队已不存在");
+                return;
+            }
+
+            int now = CountRecruitParty(party);
+
+            // ④ 交付界面已经弹过：等玩家关掉原生部队界面（`GameStateManager.ActiveState` 不再是 PartyState）
+            if (job.State == StateDelivering)
+            {
+                if (now != job.Got)
+                {
+                    if (now > job.Got)
+                    {
+                        MeritDebug.Log("募兵", string.Format("[募兵] 募兵队 {0} 招到兵（进度 {1}/{2}）",
+                            party.Name != null ? party.Name.ToString() : party.StringId, now, job.Need));
+                    }
+                    job.Got = now;
+                    SaveJobs(SquireManager.GetSquireByStringId(job.SquireHeroId));
+                }
+                if (!IsPartyScreenOpen())
+                {
+                    job.State = StateDelivered;
+                    SaveJobs(SquireManager.GetSquireByStringId(job.SquireHeroId));
+                    MeritDebug.Log("募兵", "[募兵] 交付界面已关闭，销毁募兵队");
+                }
+                else if (job.DeliverWaitDay >= 0 && SafeDay() - job.DeliverWaitDay >= 1)
+                {
+                    // 兜底：界面开着但一整天都没关（玩家挂机 / 界面被原生顶掉没回来）⇒ 退回返航态重新到位，
+                    // 免得永远卡在「已到位」。人不会丢，队伍还在原地等。
+                    job.State = StateReturning;
+                    job.DeliverWaitDay = -1;
+                    SaveJobs(SquireManager.GetSquireByStringId(job.SquireHeroId));
+                    MeritDebug.Log("募兵", "[募兵] 交付界面开着超过 1 天，退回返航态重新到位");
+                }
+                return;
+            }
+
+            int nowDay = SafeDay();
+
+            // ③ 招满 → 返航（**先于**更新 Got 判定，下面还要用上一次的 Got 算「本次有没有进展」）
+            if (job.State == StateRecruiting && now >= job.Need)
+            {
+                job.Got = now;
+                job.State = StateReturning;
+                job.StallChecks = 0;
+                SaveJobs(SquireManager.GetSquireByStringId(job.SquireHeroId));
+                FollowMain(party);
+                MeritDebug.Log("募兵", string.Format("[募兵] 募兵队招满 {0}/{1}，开始返航", now, job.Need));
+                InformationManager.DisplayMessage(new InformationMessage(string.Format(
+                    "募兵队已招满 {0} 人，正在返航交付。", now)));
+                return;
+            }
+
+            // 超时兜底：到天数就返航（路上招不满也要有交代）
+            if (job.State == StateRecruiting && nowDay - job.StartDay >= TimeoutDays)
+            {
+                job.Got = now;
+                job.State = StateReturning;
+                job.StallChecks = 0;
+                SaveJobs(SquireManager.GetSquireByStringId(job.SquireHeroId));
+                FollowMain(party);
+                MeritDebug.Log("募兵", string.Format("[募兵] 募兵队超时（{0} 天）仍未招满，现在带 {1}/{2} 返航",
+                    TimeoutDays, now, job.Need));
+                InformationManager.DisplayMessage(new InformationMessage(string.Format(
+                    "募兵队出去 {0} 天了只招到 {1} 人，先让他们返航。", TimeoutDays, now)));
+                return;
+            }
+
+            // 进展停滞：① 每次整点检查都在定居点里
+            // ⚠️ ② 「跟上一次的人数比」**必须在这里判**（判完才允许更新 job.Got），
+            //    否则 `now == job.Got` 恒成立，这个兜底会每支队伍都误触发。
+            bool noProgress = (now <= job.Got);
+            if (now != job.Got)
+            {
+                if (now > job.Got)
+                {
+                    MeritDebug.Log("募兵", string.Format("[募兵] 募兵队 {0} 招到兵（进度 {1}/{2}）",
+                        party.Name != null ? party.Name.ToString() : party.StringId, now, job.Need));
+                }
+                job.Got = now;
+                SaveJobs(SquireManager.GetSquireByStringId(job.SquireHeroId));
+            }
+
+            if (job.State == StateRecruiting)
+            {
+                bool inSettlement = party.CurrentSettlement != null;
+                if (inSettlement || noProgress) job.StallChecks++;
+                else job.StallChecks = 0;
+
+                if (job.StallChecks >= MaxStallChecks)
+                {
+                    job.State = StateReturning;
+                    job.StallChecks = 0;
+                    SaveJobs(SquireManager.GetSquireByStringId(job.SquireHeroId));
+                    FollowMain(party);
+                    MeritDebug.Log("募兵", string.Format("[募兵] 募兵队连续 {0} 小时没有进展，带 {1}/{2} 返航",
+                        MaxStallChecks, now, job.Need));
+                    InformationManager.DisplayMessage(new InformationMessage(string.Format(
+                        "募兵队招不到更多人了（现在 {0} 人），先让他们返航。", now)));
+                    return;
+                }
+
+                // ② 每小时重下跟随指令（防 initiative 行为覆盖 `DefaultBehavior`）
+                FollowSquire(party, squire);
+                return;
+            }
+
+            // 返航段每小时重下「跟玩家」；到位判定用原生参战半径（3 格）
+            if (job.State == StateReturning)
+            {
+                MobileParty main = MobileParty.MainParty;
+                if (main == null) return;
+
+                // 「到位」= 进原生参战半径（3 格）。玩家若在定居点里，原生部队界面的左队会被
+                // `PartyScreenHelper.InitializePartyScreenLogic` 换掉（`PlayerEncounter.Current != null`
+                // 那条分支），此时**不弹**，等他出城再弹 —— 弹了也只会交付给错误的队伍。
+                bool playerInSettlement = false;
+                try { playerInSettlement = main.CurrentSettlement != null || TaleWorlds.CampaignSystem.Settlements.Settlement.CurrentSettlement != null; }
+                catch { }
+
+                if (party.Position.DistanceSquared(main.Position) <= JoinRadiusSq() && !playerInSettlement)
+                {
+                    job.State = StateDelivering;
+                    job.StallChecks = 0;
+                    job.DeliverWaitDay = nowDay;
+                    SaveJobs(SquireManager.GetSquireByStringId(job.SquireHeroId));
+                    MeritDebug.Log("募兵", string.Format("[募兵] 募兵队已返航到位，弹出交付界面（{0}/{1}）", now, job.Need));
+                    InformationManager.DisplayMessage(new InformationMessage(string.Format(
+                        "募兵队回来了，带回来 {0} 人，请接人。", now)));
+                    try { PartyScreenHelper.OpenScreenAsManageTroops(party); }
+                    catch (Exception ex) { MeritModSubModule.LogError("打开募兵队交付界面异常", ex); }
+                    return;
+                }
+
+                if (party.Position.DistanceSquared(main.Position) <= JoinRadiusSq())
+                {
+                    // 到位了但玩家在定居点里：原地等，每小时提示一次（最多提示到他自己出城）
+                    if (job.DeliverWaitDay < 0)
+                    {
+                        MeritDebug.Log("募兵", string.Format("[募兵] 募兵队已到玩家身边，但玩家在定居点内，等他出城再交付（{0}/{1}）", now, job.Need));
+                        InformationManager.DisplayMessage(new InformationMessage(
+                            "募兵队已在大地图上等您交付，出城后会自动打开界面。"));
+                    }
+                    job.DeliverWaitDay = int.MaxValue;   // 哨兵：已提示过「等出城」，别每小时刷屏
+                    party.SetMoveModeHold();
+                    return;
+                }
+
+                FollowMain(party);
+            }
+        }
+
+        private static float JoinRadiusSq()
+        {
+            try
+            {
+                float r = Campaign.Current.Models.EncounterModel.GetEncounterJoiningRadius;
+                return r * r;
+            }
+            catch { return 9f; }   // 3 格
+        }
+
+        /// <summary>原生部队界面是不是还开着（`PartyScreenHelper` 用的就是 `GameStateManager.ActiveState is PartyState`）</summary>
+        private static bool IsPartyScreenOpen()
+        {
+            try
+            {
+                GameStateManager gsm = GameStateManager.Current;
+                if (gsm == null) return false;
+                return gsm.ActiveState is PartyState;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>销毁募兵队（人不会自动回到玩家队里 —— 交付界面里玩家已经把人接走了）</summary>
+        private static void DestroyRecruitParty(MobileParty party, string reason)
+        {
+            try
+            {
+                if (party == null || !party.IsActive) return;
+                int count = CountRecruitParty(party);
+                DestroyPartyAction.Apply(null, party);
+                MeritDebug.Log("募兵", string.Format("[募兵] 已销毁募兵队（剩 {0} 人，原因：{1}）", count, reason ?? "-"));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquireRecruitPartyService.DestroyRecruitParty异常", ex);
+            }
+        }
+
+        // ───────────────────────── 任务存取 ─────────────────────────
+
+        private static Job FindJobByParty(MobileParty mp)
+        {
+            if (mp == null) return null;
+            for (int i = 0; i < _jobs.Count; i++)
+                if (_jobs[i].PartyStringId == mp.StringId) return _jobs[i];
+            return null;
+        }
+
+        private static Job FindJobBySquire(string squireHeroId)
+        {
+            if (string.IsNullOrEmpty(squireHeroId)) return null;
+            for (int i = 0; i < _jobs.Count; i++)
+                if (_jobs[i].SquireHeroId == squireHeroId) return _jobs[i];
+            return null;
+        }
+
+        private static void RemoveJobAt(int index, string reason)
+        {
+            try
+            {
+                if (index < 0 || index >= _jobs.Count) return;
+                Job job = _jobs[index];
+                _jobs.RemoveAt(index);
+                SquireInfo info = SquireManager.GetSquireByStringId(job.SquireHeroId);
+                SaveJobs(info);
+                MeritDebug.Log("募兵", string.Format("[募兵] 募兵任务结束：{0}（{1}/{2}）",
+                    reason ?? "-", job.Got, job.Need));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquireRecruitPartyService.RemoveJobAt异常", ex);
+            }
+        }
+
+        /// <summary>把 `_jobs` 全量写回**发起方侍从档案**（`SquireInfo.RecruitPartyLines`，随档保存）。
+        /// ⚠️ 每行只属于一个侍从 ⇒ 写回时按 HeroStringId 过滤，不动别人的行。</summary>
+        private static void SaveJobs(SquireInfo info)
+        {
+            try
+            {
+                if (info == null) return;
+                if (info.RecruitPartyLines == null) info.RecruitPartyLines = new List<string>();
+
+                var lines = new List<string>();
+                for (int i = 0; i < _jobs.Count; i++)
+                {
+                    Job j = _jobs[i];
+                    if (j.SquireHeroId != info.HeroStringId) continue;
+                    lines.Add(string.Join(Sep.ToString(), new[]
+                    {
+                        j.SquireHeroId ?? "",
+                        j.PartyStringId ?? "",
+                        j.TreeId ?? "",
+                        j.Need.ToString(CultureInfo.InvariantCulture),
+                        j.Got.ToString(CultureInfo.InvariantCulture),
+                        j.StartDay.ToString(CultureInfo.InvariantCulture),
+                        j.State.ToString(CultureInfo.InvariantCulture)
+                    }));
+                }
+                info.RecruitPartyLines = lines;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquireRecruitPartyService.SaveJobs异常", ex);
+            }
+        }
+
+        /// <summary>
+        /// 会话启动 / 读档后重建内存任务表（由 `SquireFollowBehavior.OnSessionLaunched` → `RefreshAll` 的路径调用）。
+        /// **幂等**：每次全量重建，不在原表上追加。
+        /// ⚠️ 读档后 `MobileParty` 引用要重解析（按 `partyStringId` 在 `MobileParty.All` 里找）——找得到就是重生，
+        ///    找不到就是那支队已经不在了，任务在下次 TickHourly 里被自动清掉。
+        /// </summary>
+        public static void LoadJobs()
+        {
+            try
+            {
+                _jobs.Clear();
+                foreach (SquireInfo info in SquireManager.Squires)
+                {
+                    if (info == null || info.RecruitPartyLines == null) continue;
+                    for (int i = 0; i < info.RecruitPartyLines.Count; i++)
+                    {
+                        Job j = ParseLine(info.RecruitPartyLines[i], info.HeroStringId);
+                        if (j == null) continue;
+
+                        // 「交付中」是跨不了档的瞬时态：读档后回到「返航」，等下次到位再弹界面
+                        if (j.State == StateDelivering || j.State == StateDelivered) j.State = StateReturning;
+                        // 「招募中」的队伍若读档后已不在（极少数），下面 TickHourly 会清
+                        _jobs.Add(j);
+                    }
+                }
+
+                int meaningful = 0;
+                for (int i = 0; i < _jobs.Count; i++)
+                    if (_jobs[i].State == StateRecruiting || _jobs[i].State == StateReturning) meaningful++;
+
+                if (meaningful > 0)
+                {
+                    MeritDebug.Log("募兵", string.Format("[募兵] 读档恢复专属募兵任务：{0} 支", meaningful));
+                    TickHourly();   // 立刻对齐一次状态（重下跟随指令）
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquireRecruitPartyService.LoadJobs异常", ex);
+            }
+        }
+
+        /// <summary>解析一行 `squireHeroId|partyStringId|treeId|need|got|startDay|state`。格式非法返回 null（跳过并打日志）。</summary>
+        private static Job ParseLine(string line, string fallbackSquireId)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(line)) return null;
+                string[] p = line.Split(Sep);
+                if (p.Length < 4) return null;
+
+                var j = new Job();
+                j.SquireHeroId = string.IsNullOrEmpty(p[0]) ? fallbackSquireId : p[0];
+                j.PartyStringId = p[1];
+                j.TreeId = p[2];
+                int need;
+                if (!int.TryParse(p[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out need)) return null;
+                if (need < MinNeed) need = MinNeed;
+                if (need > MaxNeed) need = MaxNeed;
+                j.Need = need;
+
+                int got = 0, startDay = 0, state = StateRecruiting;
+                if (p.Length > 4) int.TryParse(p[4], NumberStyles.Integer, CultureInfo.InvariantCulture, out got);
+                if (p.Length > 5) int.TryParse(p[5], NumberStyles.Integer, CultureInfo.InvariantCulture, out startDay);
+                if (p.Length > 6) int.TryParse(p[6], NumberStyles.Integer, CultureInfo.InvariantCulture, out state);
+                j.Got = got;
+                j.StartDay = startDay;
+                j.State = state;
+                j.DeliverWaitDay = -1;
+                return j;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquireRecruitPartyService.ParseLine异常", ex);
+                return null;
+            }
+        }
+
+        // ───────────────────────── 小工具 ─────────────────────────
+
+        private static int SafeDay()
+        {
+            try { return (int)CampaignTime.Now.ToDays; }
+            catch { return 0; }
+        }
+
+        private static Hero FindHero(string heroId)
+        {
+            if (string.IsNullOrEmpty(heroId)) return null;
+            try { return Hero.FindFirst(h => h != null && h.StringId == heroId); }
+            catch { return null; }
+        }
+
+        private static int TierOfElementId(string troopId)
+        {
+            if (string.IsNullOrEmpty(troopId)) return 0;
+            try
+            {
+                CharacterObject t = Game.Current?.ObjectManager?.GetObject<CharacterObject>(troopId);
+                return t != null ? t.Tier : 0;
+            }
+            catch { return 0; }
+        }
+
+        private static string ResolveTroopName(string troopId)
+        {
+            if (string.IsNullOrEmpty(troopId)) return "?";
+            try
+            {
+                CharacterObject t = Game.Current?.ObjectManager?.GetObject<CharacterObject>(troopId);
+                if (t != null && t.Name != null)
+                {
+                    string n = t.Name.ToString();
+                    if (!string.IsNullOrEmpty(n)) return n;
+                }
+            }
+            catch { }
+            return troopId;
+        }
+    }
+}

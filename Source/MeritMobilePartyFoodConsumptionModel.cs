@@ -31,6 +31,13 @@ namespace MeritMod.Core
             {
                 if (mobileParty != null && mobileParty.IsCustomParty)
                 {
+                    // 【专属募兵队】粮草豁免：它要围着十几个定居点跑，按原生吃背包粮必然半路饿到掉速/减员，
+                    // 结果就是「永远招不满」。理由与下面的荣军院驻军完全一致。
+                    // ⚠️ 判定必须放在驻军那一段**之前**：募兵队的老家可能是任意定居点（野外时为 null），
+                    //    两者本来不重叠，但先判标记更省一次 MeritHallManager 查询。
+                    if (SquireRecruitPartyService.HasRecruitPartyMark(mobileParty))
+                        return false;
+
                     Settlement home = mobileParty.HomeSettlement;
                     if (home != null && home.Village != null && MeritHallManager.FindHall(home) != null)
                         return false;   // 荣军院驻军：粮草由荣军院贮藏处统一扣，不走原生背包消耗

@@ -760,6 +760,18 @@ namespace MeritMod.Core
         /// </summary>
         public static bool TryAutoRecruit(MobileParty mp, SquireInfo info)
         {
+            return TryAutoRecruit(mp, info, null);
+        }
+
+        /// <summary>
+        /// 自动募兵：非跟随状态下、AutoRecruit开启、人数不足时，就近前往友方/中立定居点招募。
+        /// 返回 true 表示已接管移动（正在前往募兵或正在招募），调用方不应再 ApplyModeOrder 覆盖。
+        /// 返回 false 表示未接管（人数已满/无条件/已招满），调用方应恢复原模式。
+        /// <para>**`buyer` = 本次「出钱的人」与「判定可招募档位的买方」**（默认 null = 本队队长，
+        /// 行为与加这个参数之前逐行一致）。专属募兵队那条路传 `Hero.MainHero`（替**玩家**招兵）。</para>
+        /// </summary>
+        public static bool TryAutoRecruit(MobileParty mp, SquireInfo info, Hero buyer)
+        {
             if (mp == null || info == null || !info.AutoRecruit) return false;
             if (info.PartyMode == SquirePartyMode.Follow || info.PartyMode == SquirePartyMode.Raid
                 || info.PartyMode == SquirePartyMode.ReturnHome) return false;
@@ -784,8 +796,11 @@ namespace MeritMod.Core
                 int rankCap = SquireRank.GetLeaderCap(recruitLeader);
                 if (rankCap > 0 && rankCap < limit) limit = rankCap;
             }
+            // 【专属募兵队】本侍从名下的无队长募兵队由他出去招，目标人数就是**玩家指定的需求**
+            // （它的名额不占本队的 `PartySizeLimit`，见 `SquireRecruitPartyService.GetRecruitPartySizeLimit`）
+            int subDemand = SquireRecruitPartyService.GetSubordinateDemand(mp);
             int current = mp.Party.NumberOfAllMembers;
-            int target = (int)(limit * targetRatio);
+            int target = (int)(limit * targetRatio) + subDemand;
             if (current >= target) { _consecutiveEmptyCount = 0; return false; }
 
             Hero leader = mp.LeaderHero;
@@ -805,7 +820,7 @@ namespace MeritMod.Core
             {
                 // 巡逻模式下若当前据点不在领地范围内，不招募（继续巡逻，不脱离路线）
                 if (recruitScope != null && !recruitScope.Contains(here.StringId)) return false;
-                int recruited = RecruitFromSettlement(mp, info, here, target - current, recruitPrefs);
+                int recruited = RecruitFromSettlement(mp, info, here, target - current, recruitPrefs, buyer);
                 if (recruited > 0)
                 {
                     _consecutiveEmptyCount = 0;
@@ -832,14 +847,14 @@ namespace MeritMod.Core
                 int after = mp.Party.NumberOfAllMembers;
                 if (after >= target) return false;
                 // 没招满 → 前往下一个最近的有兵员定居点（排除当前+冷却列表）
-                Settlement next = FindNearestRecruitableSettlement(mp, here, leader, recruitScope, recruitPrefs);
+                Settlement next = FindNearestRecruitableSettlement(mp, here, buyer ?? leader, recruitScope, recruitPrefs);
                 if (next == null) return false;
                 mp.SetMoveGoToSettlement(next, MobileParty.NavigationType.All, false);
                 return true;
             }
 
             // 不在定居点 → 找最近的有兵员定居点前往
-            Settlement targetSettlement = FindNearestRecruitableSettlement(mp, null, leader, recruitScope, recruitPrefs);
+            Settlement targetSettlement = FindNearestRecruitableSettlement(mp, null, buyer ?? leader, recruitScope, recruitPrefs);
             if (targetSettlement == null) return false;
 
             mp.SetMoveGoToSettlement(targetSettlement, MobileParty.NavigationType.All, false);
@@ -916,7 +931,7 @@ namespace MeritMod.Core
         /// <summary>从定居点的 notable 处招募，返回实际招募人数</summary>
         private static int RecruitFromSettlement(MobileParty mp, SquireInfo info, Settlement settlement, int maxCount)
         {
-            return RecruitFromSettlement(mp, info, settlement, maxCount, null);
+            return RecruitFromSettlement(mp, info, settlement, maxCount, null, null);
         }
 
         /// <summary>
@@ -924,12 +939,15 @@ namespace MeritMod.Core
         /// **prefs 为空表（玩家没设置过兵种与比例）时走的是原逻辑** —— 遍历所有权贵、见一个招一个，
         /// 与加这个参数之前逐行一致（回归保护，见本方法内的分支）。
         /// prefs 非空时只招「与偏好同树」的兵，并按「已持有该树数量 / 权重」比值最小的优先维持比例。
+        /// <para>**`buyer` = 出钱的人 + 判定「可招募档位」的买方**（默认 null = 本队队长 `mp.LeaderHero`，
+        /// 行为与加这个参数之前逐行一致）。专属募兵队那条路传 `Hero.MainHero`：队伍本身无队长，
+        /// 而「替玩家招兵」在语义上也该花玩家的钱、用玩家的关系档位。</para>
         /// </summary>
         private static int RecruitFromSettlement(MobileParty mp, SquireInfo info, Settlement settlement, int maxCount,
-            List<KeyValuePair<string, int>> prefs)
+            List<KeyValuePair<string, int>> prefs, Hero buyer = null)
         {
             if (settlement?.Notables == null || maxCount <= 0) return 0;
-            Hero leader = mp.LeaderHero;
+            Hero leader = buyer ?? (mp != null ? mp.LeaderHero : null);
             if (leader == null) return 0;
 
             bool byPref = false;
