@@ -209,17 +209,39 @@ namespace MeritMod.UI
                         }
                         else
                         {
-                            // 村庄：没有驻军就不占下拉位（城镇保持原样，0 人也列出）
                             garrisonParty = MeritHallGarrisonService.GetGarrison(settlement);
-                            if (garrisonParty == null) continue;
                         }
 
-                        int garrisonCount = garrisonParty?.MemberRoster?.TotalManCount ?? 0;
-                        string name = string.Format("{0}（驻军{1}）",
-                            settlement.Name?.ToString() ?? settlement.StringId, garrisonCount);
+                        // ⚠️ 村庄：没有驻军就不占下拉位（城镇保持原样，0 人也列出）。
+                        //    这里**不能再 `continue`** —— 否则"没驻军但有巡逻队"的荣军院村庄，
+                        //    巡逻队条目会被一起跳过（2026-09-16 修）。
+                        if (garrisonParty != null || settlement.IsTown || settlement.IsCastle)
+                        {
+                            int garrisonCount = garrisonParty?.MemberRoster?.TotalManCount ?? 0;
+                            string name = string.Format("{0}（驻军{1}）",
+                                settlement.Name?.ToString() ?? settlement.StringId, garrisonCount);
 
-                        _forceLocationIds.Add(settlement.StringId);
-                        forceNames.Add(name);
+                            _forceLocationIds.Add(settlement.StringId);
+                            forceNames.Add(name);
+                        }
+
+                        // 【荣军院巡逻队】与驻军同村庄，但位置ID**独立**（`meritescort:` 前缀），
+                        // 所以单占一个下拉条目 —— 不这样处理的话玩家在面板里看不出还有一支巡逻队。
+                        try
+                        {
+                            MobileParty escortParty = MeritHallEscortService.GetEscort(settlement);
+                            if (escortParty != null)
+                            {
+                                int escortCount = escortParty.MemberRoster?.TotalManCount ?? 0;
+                                _forceLocationIds.Add(MeritDataManager.GetEscortLocationId(settlement.StringId));
+                                forceNames.Add(string.Format("{0}（荣军院巡逻队{1}）",
+                                    settlement.Name?.ToString() ?? settlement.StringId, escortCount));
+                            }
+                        }
+                        catch (Exception exEscort)
+                        {
+                            MeritModSubModule.LogError("MeritPanelVM.LoadForces巡逻队条目异常", exEscort);
+                        }
                     }
                 }
             }

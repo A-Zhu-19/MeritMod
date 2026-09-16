@@ -348,6 +348,21 @@ namespace MeritMod.UI
         {
             if (string.IsNullOrEmpty(loc)) return "未知";
             if (loc == MeritDataManager.PlayerPartyLocation) return "玩家部队";
+
+            // 【荣军院巡逻队】位置ID是 `meritescort:村庄id`，不是定居点id也不是家族部队前缀，
+            // 落到下面会原样显示成 `meritescort:village_V3_4` ⇒ 这里单独翻译。
+            if (MeritDataManager.IsEscortLocation(loc))
+            {
+                string escortVid = MeritDataManager.EscortLocationToSettlementId(loc);
+                try
+                {
+                    var ev = Settlement.FindAll(x => x != null && x.StringId == escortVid).FirstOrDefault();
+                    if (ev != null) return string.Format("{0}（荣军院巡逻队）", ev.Name?.ToString() ?? escortVid);
+                }
+                catch { }
+                return "荣军院巡逻队";
+            }
+
             if (loc.StartsWith(MeritDataManager.ClanPartyLocPrefix))
             {
                 string heroId = loc.Substring(MeritDataManager.ClanPartyLocPrefix.Length);

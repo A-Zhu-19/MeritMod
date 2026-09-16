@@ -287,7 +287,7 @@ namespace MeritMod.Core
                     try
                     {
                         MeritDataManager.RemoveTroopsFromBatches(
-                            troopId, missing, villageId,
+                            troopId, missing, MeritDataManager.GetEscortLocationId(villageId),
                             includeVeterans: true, currentDay: day, dismissReason: "巡逻队阵亡");
                     }
                     catch (Exception ex)
@@ -325,7 +325,7 @@ namespace MeritMod.Core
                     try
                     {
                         MeritDataManager.RemoveTroopsFromBatches(
-                            lent[i].Key, lent[i].Value, villageId,
+                            lent[i].Key, lent[i].Value, MeritDataManager.GetEscortLocationId(villageId),
                             includeVeterans: true, currentDay: day, dismissReason: "巡逻队随村民队伍覆灭");
                     }
                     catch (Exception ex)
@@ -380,7 +380,7 @@ namespace MeritMod.Core
                         try
                         {
                             MeritDataManager.RemoveTroopsFromBatches(
-                                lent[k].Key, lent[k].Value, vid,
+                                lent[k].Key, lent[k].Value, MeritDataManager.GetEscortLocationId(vid),
                                 includeVeterans: true, currentDay: day, dismissReason: "荣军院已撤销");
                         }
                         catch { }

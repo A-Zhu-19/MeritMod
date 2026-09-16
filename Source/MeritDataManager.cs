@@ -31,6 +31,37 @@ namespace MeritMod.Core
         /// <summary>家族带队部队（同伴/侍从）位置ID前缀，后接队长Hero.StringId，同一角色永远同一档案</summary>
         public const string ClanPartyLocPrefix = "clanparty:";
 
+        /// <summary>
+        /// 荣军院**巡逻队**位置ID前缀，后接村庄 `Settlement.StringId`（2026-09-16）。
+        ///
+        /// ⚠️ 为什么必须给它**独立**位置ID：巡逻队与荣军院驻军驻扎在**同一座村庄**，
+        ///   若共用"村庄id"位置池，功勋面板的部队下拉框只会显示一条「XX村（驻军N）」，
+        ///   玩家**根本看不出自己还有一支巡逻队**（维护者实测反馈）。
+        ///   ⇒ 独立前缀后，驻军占「村庄id」、巡逻队占「meritescort:村庄id」，各占一个条目。
+        ///
+        /// 兵的档案在「主队 ↔ 巡逻队」之间调动时照常由面板对账
+        /// （`GetPartyLocationId` / `ResolvePartyLocationId` 都认得这个前缀，不需要额外处理）。
+        /// </summary>
+        public const string EscortLocPrefix = "meritescort:";
+
+        /// <summary>村庄 StringId → 巡逻队位置ID</summary>
+        public static string GetEscortLocationId(string settlementId)
+        {
+            return string.IsNullOrEmpty(settlementId) ? null : EscortLocPrefix + settlementId;
+        }
+
+        /// <summary>该位置ID是不是荣军院巡逻队</summary>
+        public static bool IsEscortLocation(string loc)
+        {
+            return !string.IsNullOrEmpty(loc) && loc.StartsWith(EscortLocPrefix, StringComparison.Ordinal);
+        }
+
+        /// <summary>巡逻队位置ID → 所在村庄 StringId（不是巡逻队位置则返回 null）</summary>
+        public static string EscortLocationToSettlementId(string loc)
+        {
+            return IsEscortLocation(loc) ? loc.Substring(EscortLocPrefix.Length) : null;
+        }
+
         // ─── 兵种树缓存 ───
         private static readonly Dictionary<string, string[]> _treeCache = new Dictionary<string, string[]>();
 
@@ -2681,12 +2712,16 @@ namespace MeritMod.Core
             }
             // 【荣军院自建部队】驻军 / 巡逻队都是 CustomPartyComponent（`IsGarrison` 恒为 false），
             // 下面那条原生 `mp.IsGarrison` 分支接不住它们 ⇒ 必须在这里单独归位到**所在村庄**。
-            // 与原生驻军共用同一个位置池（= 定居点 StringId）：士兵在主队 ↔ 驻军 ↔ 巡逻队之间调动时
-            // 档案位置**不必变动**，直接交给面板对账即可（`ResolvePartyLocationId` 有同款分支）。
+            // ⚠️ 巡逻队走**独立**前缀（见 EscortLocPrefix 注释）：否则功勋面板下拉框里
+            //    它会被驻军那条「XX村」吃掉，玩家看不到自己还有一支巡逻队。
             if (mp != null && MeritHallGarrisonService.IsHallParty(mp))
             {
                 Settlement hallHome = mp.CurrentSettlement ?? mp.HomeSettlement;
-                if (hallHome != null) return hallHome.StringId;
+                if (hallHome != null)
+                {
+                    if (MeritHallEscortService.HasEscortMark(mp)) return GetEscortLocationId(hallHome.StringId);
+                    return hallHome.StringId;
+                }
             }
 
             if (mp != null && mp.IsGarrison && mp.CurrentSettlement != null)
@@ -2752,6 +2787,21 @@ namespace MeritMod.Core
         /// <summary>按定居点StringId取显示名，取不到回退id</summary>
         public static string GetSettlementDisplayName(string locId)
         {
+            // 【荣军院巡逻队】位置ID不是定居点id，直接照常规去 Settlement 里找会找不到、
+            // 显示成原始串 `meritescort:village_V3_4`。这里单独给个体面的名字。
+            if (IsEscortLocation(locId))
+            {
+                string vid = EscortLocationToSettlementId(locId);
+                string vname = null;
+                try
+                {
+                    var v = Settlement.FindAll(x => x != null && x.StringId == vid).FirstOrDefault();
+                    if (v != null) vname = v.Name?.ToString();
+                }
+                catch { }
+                return string.IsNullOrEmpty(vname) ? "荣军院巡逻队" : (vname + "（荣军院巡逻队）");
+            }
+
             try
             {
                 var s = Settlement.FindAll(x => x != null && x.StringId == locId).FirstOrDefault();
@@ -2800,7 +2850,12 @@ namespace MeritMod.Core
             if (MeritHallGarrisonService.IsHallParty(mp))
             {
                 Settlement hallHome = mp.CurrentSettlement ?? mp.HomeSettlement;
-                if (hallHome != null) return hallHome.StringId;
+                if (hallHome != null)
+                {
+                    // 巡逻队用独立位置ID，让功勋面板能把它单列成一支部队（见 EscortLocPrefix 注释）
+                    if (MeritHallEscortService.HasEscortMark(mp)) return GetEscortLocationId(hallHome.StringId);
+                    return hallHome.StringId;
+                }
             }
 
             // 玩家封地驻军：优先CurrentSettlement，兜底遍历玩家城/堡/村庄比对驻军部队
