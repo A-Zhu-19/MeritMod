@@ -47,10 +47,14 @@ namespace MeritMod.Core
         private static readonly Dictionary<MobileParty, bool> _avoiding = new Dictionary<MobileParty, bool>();
 
         // —— 返航避敌滞回状态（直击"贴近玩家来回抽动"：每帧翻面、净位移≈0）——
-        /// <summary>返航避敌的进入半径（沿用巡逻主动接敌半径）</summary>
-        private const float ReturnFleeEnterRadius = SquirePatrolEngageRadius;   // 12f
-        /// <summary>返航避敌的退出半径：必须拉开到 12×1.5=18 格内也无敌才恢复回程（滞后环，消除边缘振荡）</summary>
-        private const float ReturnFleeExitRadius = SquirePatrolEngageRadius * 1.5f;  // 18f
+        // ⚠️ 2026-09-16 维护者调参：原为「12 格进 / 18 格出」，嫌警戒圈太远（队伍离玩家还老远就绕开），
+        //    改为「5 格进 / 10 格出」。
+        // ⚠️ 刻意**不再引用** `SquirePatrolEngageRadius`（那是"巡逻主动接敌"的口径）——
+        //    返航是"回家"、巡逻是"巡航"，语义不同；绑在一起以后调巡逻时会把返航一起改掉。
+        /// <summary>返航避敌的进入半径（格）</summary>
+        private const float ReturnFleeEnterRadius = 5f;
+        /// <summary>返航避敌的退出半径（格）：必须拉开到 10 格内也无敌才恢复回程（滞后环，消除边缘振荡）</summary>
+        private const float ReturnFleeExitRadius = 10f;
         /// <summary>进入避敌后至少持续的真实毫秒数：防敌人擦边闪过造成的单帧抽动</summary>
         private const int ReturnFleeMinHoldMs = 2500;
 
