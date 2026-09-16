@@ -431,6 +431,10 @@ namespace MeritMod.Core
                 MeritHallGarrisonService.PayWagesDaily();
                 // 贵族头人给驻军 / 护民队带练兵（每人每天 500 经验，满了自动升级，档案跟着走）
                 MeritHallTroopTraining.DailyTick();
+                // 模块E-2 补全：三级荣军院贵族头人的志愿兵池，直接补成该头人文化的贵族兵
+                // （模块 E-2 只改「空槽填充」；池里已躺着的平民兵只会沿平民线往上爬、永远变不成贵族兵
+                //   ⇒ 不开这一层，「贵族头人产贵族兵」要等那些兵被逐个招走才生效，慢到等于没有）
+                MeritHallNobleVolunteerService.DailyTick();
                 // 运行日志：荣军院状态快照（数量/等级/田地/驻留/库房/升级等待）
                 MeritHallManager.DumpHallStatus();
             }

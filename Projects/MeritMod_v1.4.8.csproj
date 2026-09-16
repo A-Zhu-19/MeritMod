@@ -381,6 +381,7 @@
     <Compile Include="..\Source\SquireRecruitPrefPanelManager.cs" />
     <Compile Include="..\Source\SquireRecruitPartyService.cs" />
     <Compile Include="..\Source\SquireNativeRecruitBlocker.cs" />
+    <Compile Include="..\Source\MeritHallNobleVolunteerService.cs" />
     <Compile Include="..\Source\HeroDeveloperPatch.cs" />
     <Compile Include="..\Source\EncyclopediaHeroPagePatch.cs" />
     <Compile Include="..\Source\EquipmentSelectPanelVM.cs" />
