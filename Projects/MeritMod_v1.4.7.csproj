@@ -377,6 +377,7 @@
     <Compile Include="..\Source\SquireTitleInputManager.cs" />
     <Compile Include="..\Source\SquireRecruitPrefStore.cs" />
     <Compile Include="..\Source\SquireRecruitPrefPanelVM.cs" />
+    <Compile Include="..\Source\SquireRecruitSourcePool.cs" />
     <Compile Include="..\Source\SquireRecruitPrefPanelManager.cs" />
     <Compile Include="..\Source\HeroDeveloperPatch.cs" />
     <Compile Include="..\Source\EncyclopediaHeroPagePatch.cs" />

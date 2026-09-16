@@ -37,7 +37,13 @@ namespace MeritMod.Core
         private List<KeyValuePair<string, int>> _prefs = new List<KeyValuePair<string, int>>();
 
         /// <summary>
-        /// 右栏**已展开**的文化组（存文化 StringId）。文化列表本身是动态取的（见 SquireRecruitTroopPool），
+        /// 右栏顶部「显示全部」开关行的伪 key。**不可能与真兵种 id 撞车**（兵种 id 是小写字母 + 下划线），
+        /// 也不会被当成文化 id 用（文化 id 走 `SquireRecruitPrefRowKind.GroupHeader` 那条分支）。
+        /// </summary>
+        private const string ShowAllRowKey = "@ShowAllToggle";
+
+        /// <summary>
+        /// 右栏**已展开**的文化组（存文化 StringId）。文化列表本身是动态取的（见 SquireRecruitSourcePool），
         /// 这里只记状态：**不在集合里 = 折叠** ⇒ 首次打开时只把「该侍从所属文化」那一组放进去，
         /// 其余全默认折叠，免得一进面板就被几百行淹没。**不接档**（面板每次打开重建 VM，状态随之重置）。
         /// </summary>
@@ -45,6 +51,17 @@ namespace MeritMod.Core
 
         /// <summary>默认展开状态是否已定过一次（只在首次 Refresh 决定「默认展开哪一组」）</summary>
         private bool _defaultExpandApplied;
+
+        /// <summary>
+        /// 右栏口径开关：`false`（默认）= **真实可招募来源**（本世界权贵志愿兵池 ∪ 池的后代）；
+        /// `true` = **显示全部**（额外并入种子可达闭包 + 旧百科口径的正规军，让玩家能看到招不到的兵）。
+        /// 由右栏顶部那个**复用组头行的开关行**切换（零 XML 改动）。**不接档**（与 `_expandedGroups` 同范式，
+        /// 面板每次打开重建 VM 时重置为默认口径）。
+        /// </summary>
+        private bool _includeAll;
+
+        /// <summary>本次 Refresh 用到的候选池结果（`BuildSquireLine` 与左栏提示要用它）</summary>
+        private SquireRecruitSourcePool.Pool _pool;
 
         private MBBindingList<SquireRecruitPrefItemVM> _configuredRows = new MBBindingList<SquireRecruitPrefItemVM>();
         private MBBindingList<SquireRecruitPrefItemVM> _availableRows = new MBBindingList<SquireRecruitPrefItemVM>();
@@ -59,6 +76,8 @@ namespace MeritMod.Core
             _heroId = info != null ? (info.HeroStringId ?? "") : "";
             _heroName = ResolveHeroName(info);
             _prefs = SquireRecruitPrefStore.Get(_heroId);
+            // 每次打开面板重新读一次本世界的权贵志愿兵池（见 SquireRecruitSourcePool.InvalidateSnapshot 注释）
+            SquireRecruitSourcePool.InvalidateSnapshot();
             Refresh();
         }
 
@@ -97,8 +116,14 @@ namespace MeritMod.Core
                 for (int i = 0; i < _prefs.Count; i++) totalWeight += _prefs[i].Value;
 
                 SummaryText = string.Format("已设置 {0} 种 · 权重合计 {1}", _prefs.Count, totalWeight);
-                SquireNameText = BuildSquireLine();
-                HintText = "点右栏的文化组头可展开或折叠；点兵种即加入左栏；选中左栏一行后可调整权重或移除。权重是相对值，不必凑成 100。";
+
+                // ── 右栏候选池：**真实可招募来源**口径（见 SquireRecruitSourcePool 类文档）──
+                //    开面板才跑一次（首帧含建图约 1-3ms；同一面板内的折叠 / 展开命中池快照缓存）
+                SquireRecruitSourcePool.Stats stats;
+                _pool = SquireRecruitSourcePool.Build(_info, _includeAll, out stats);
+
+                SquireNameText = BuildSquireLine(_pool);
+                HintText = "点右栏顶部可切换「显示全部」口径；点组头折叠/展开；点兵种即加入左栏；左栏「无来源」= 当前世界已招不到，不会自动移除。";
 
                 _configuredRows.Clear();
                 _availableRows.Clear();
@@ -110,28 +135,44 @@ namespace MeritMod.Core
                 {
                     string id = _prefs[i].Key;
                     chosen.Add(id);
+
+                    // ⚠️ 玩家设过的兵种可能**已不在本世界的真实来源里**（换地图 / 丢领地 / 灭国 / mod 数据变了）。
+                    //    **保留该行 + 给一句提示，绝不自动删** —— 删掉等于静默放宽玩家的限定条件
+                    //    （`SquireRecruitPrefStore` 的空表语义 = 不限制兵种）；项目既有硬约束也是「绝不隐藏行」。
+                    // ⚠️ 宽度受限（fontsize 18、宽 200px），文案必须短 —— 完整解释在底部 HintText
+                    bool hasSource = _pool.RealSourceIds != null && _pool.RealSourceIds.Contains(id);
+                    string weightText = hasSource
+                        ? string.Format("权重 {0}", _prefs[i].Value)
+                        : string.Format("权重 {0} · 无来源", _prefs[i].Value);
+
                     _configuredRows.Add(new SquireRecruitPrefItemVM(this, id, ResolveTroopName(id),
-                        string.Format("权重 {0}", _prefs[i].Value), null, false));
+                        weightText, null, false, false, SquireRecruitPrefRowKind.Configured));
                 }
 
-                // ── 右栏：可加入（= **全大陆**正规军，**按文化分组 + 组头可折叠**；见 SquireRecruitTroopPool 说明） ──
-                SquireRecruitTroopPool.Pool candidatePool = SquireRecruitTroopPool.BuildPool(_info);
+                // ── 右栏顶部：「显示全部」开关行 ──
+                //    复用**组头行**同一个 ItemTemplate（`isGroupHeader: true` 天然支持点击切换）⇒ Prefab 一行不改。
+                //    它只承担「切口径」，不参与 `chosen` 过滤，所以永远排在最前。
+                _availableRows.Add(new SquireRecruitPrefItemVM(this, ShowAllRowKey,
+                    _includeAll ? "[-] 仅显示真实可招募来源" : "[+] 显示全部兵种（含当前世界招不到的）",
+                    null,
+                    _includeAll ? "当前口径：显示全部" : string.Format("当前口径：真实来源 · {0} 种", _pool.Total),
+                    true, true, SquireRecruitPrefRowKind.ShowAllToggle));
 
-                // 默认展开状态只在首次定一次：优先「该侍从所属文化」；它一个正规军都没有时退而展开第一组
-                if (!_defaultExpandApplied && candidatePool.Groups.Count > 0)
+                // 默认展开状态只在首次定一次：优先「该侍从所属文化」；它一个候选都没有时退而展开第一组
+                if (!_defaultExpandApplied && _pool.Groups.Count > 0)
                 {
                     _defaultExpandApplied = true;
-                    string target = candidatePool.OwnCultureId;
+                    string target = _pool.OwnCultureId;
                     bool found = false;
-                    for (int i = 0; i < candidatePool.Groups.Count; i++)
-                        if (candidatePool.Groups[i].CultureId == target) { found = true; break; }
-                    if (!found) target = candidatePool.Groups[0].CultureId;
+                    for (int i = 0; i < _pool.Groups.Count; i++)
+                        if (_pool.Groups[i].CultureId == target) { found = true; break; }
+                    if (!found) target = _pool.Groups[0].CultureId;
                     if (!string.IsNullOrEmpty(target)) _expandedGroups.Add(target);
                 }
 
-                for (int gi = 0; gi < candidatePool.Groups.Count; gi++)
+                for (int gi = 0; gi < _pool.Groups.Count; gi++)
                 {
-                    SquireRecruitTroopPool.TroopGroup g = candidatePool.Groups[gi];
+                    SquireRecruitSourcePool.TroopGroup g = _pool.Groups[gi];
                     if (g == null || string.IsNullOrEmpty(g.CultureId)) continue;
                     bool expanded = _expandedGroups.Contains(g.CultureId);
 
@@ -139,7 +180,7 @@ namespace MeritMod.Core
                     int visible = 0;
                     for (int i = 0; i < g.Troops.Count; i++)
                     {
-                        SquireRecruitTroopPool.Candidate c = g.Troops[i];
+                        SquireRecruitSourcePool.Candidate c = g.Troops[i];
                         if (c != null && !chosen.Contains(c.Id)) visible++;
                     }
                     if (visible <= 0) continue;         // 该组兵种已全在左栏：整组（含组头）不再占位
@@ -148,15 +189,21 @@ namespace MeritMod.Core
                     // 所以 Prefab 一行都不用改；`[-]/[+]` 用纯 ASCII，不赌字体有没有几何箭头字形。
                     _availableRows.Add(new SquireRecruitPrefItemVM(this, g.CultureId,
                         string.Format("{0} {1}（{2}）", expanded ? "[-]" : "[+]", g.CultureName, visible),
-                        null, expanded ? "点此折叠该组" : "点此展开该组", true, true));
+                        null, expanded ? "点此折叠该组" : "点此展开该组", true, true,
+                        SquireRecruitPrefRowKind.GroupHeader));
 
                     if (!expanded) continue;            // ← 折叠 = 该组兵种行**根本不进列表**（不是隐藏）
 
                     for (int i = 0; i < g.Troops.Count; i++)
                     {
-                        SquireRecruitTroopPool.Candidate c = g.Troops[i];
+                        SquireRecruitSourcePool.Candidate c = g.Troops[i];
                         if (c == null || chosen.Contains(c.Id)) continue;
-                        _availableRows.Add(new SquireRecruitPrefItemVM(this, c.Id, c.Name, null, c.Detail, true));
+                        // 行颜色三态（+ 显示全部模式下多一态「无来源」灰）由行 VM 按 `upgradeOnly` 等标志决定，
+                        // `@NameColor` 这个绑定本来就在 ItemTemplate 里 ⇒ 依然零 XML 改动。
+                        bool upgradeOnly = !c.IsDirectlyRecruitable;
+                        bool noSource = !c.IsDirectlyRecruitable && !c.IsReachableFromPool;
+                        _availableRows.Add(new SquireRecruitPrefItemVM(this, c.Id, c.Name, null, c.Detail,
+                            true, false, SquireRecruitPrefRowKind.Troop, upgradeOnly, noSource));
                     }
                 }
 
@@ -240,6 +287,27 @@ namespace MeritMod.Core
             catch (Exception ex)
             {
                 MeritModSubModule.LogError("SquireRecruitPrefPanelVM.ToggleGroup异常", ex);
+            }
+        }
+
+        /// <summary>
+        /// 右栏顶部「显示全部」开关行被点了：在「真实来源」与「显示全部」两个口径之间切换，然后重建右栏。
+        /// **刻意不打日志**（与折叠同属高频交互，打了会刷屏）；候选池的汇总日志在
+        /// `SquireRecruitSourcePool.Build` 里每次真正重建快照时打一行。
+        /// 重建前记下左栏选中项并恢复，免得玩家切一下口径就把选中弄丢了。
+        /// </summary>
+        public void ToggleShowAll()
+        {
+            try
+            {
+                string keepSelected = _selectedConfigured != null ? _selectedConfigured.Key : null;
+                _includeAll = !_includeAll;
+                Refresh();
+                if (!string.IsNullOrEmpty(keepSelected)) SelectByKey(keepSelected);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquireRecruitPrefPanelVM.ToggleShowAll异常", ex);
             }
         }
 
@@ -348,12 +416,25 @@ namespace MeritMod.Core
             catch (Exception ex) { MeritModSubModule.LogError("SquireRecruitPrefPanelVM.ExecuteClose异常", ex); }
         }
 
-        /// <summary>顶部第三行：侍从名 + 候选兵种来源（来源要写给玩家看，免得他以为右栏只有本文化）</summary>
-        private string BuildSquireLine()
+        /// <summary>
+        /// 顶部第三行：侍从名 + **候选兵种的口径**。
+        /// ⚠️ 口径必须写给玩家看：这一版把「全大陆正规军」换成了「本世界权贵志愿兵池」，
+        ///    玩家一眼就要知道为什么列表短了、以及那串数字是从哪来的。
+        /// </summary>
+        private string BuildSquireLine(SquireRecruitSourcePool.Pool pool)
         {
-            string culture = SquireRecruitTroopPool.GetCultureName(_info);
-            if (string.IsNullOrEmpty(culture)) return string.Format("侍从：{0}", _heroName);
-            return string.Format("侍从：{0} · 候选兵种：全大陆正规军，按文化分组（默认展开 {1}）", _heroName, culture);
+            try
+            {
+                if (pool == null) return string.Format("侍从：{0}", _heroName);
+                string caliber = _includeAll ? "（显示全部口径）" : "";
+                // ⚠️ 宽度受限（fontsize 14、整行居中、高 22），文案必须短
+                return string.Format("侍从：{0} · 候选兵种：本世界权贵志愿兵池（{1} 个来源 · 池 {2} 种 → 共 {3} 种可及）{4}",
+                    _heroName, pool.Stats.SettlementsSource, pool.Stats.PoolTroops, pool.Total, caliber);
+            }
+            catch
+            {
+                return string.Format("侍从：{0}", _heroName);
+            }
         }
 
         private static string ResolveHeroName(SquireInfo info)
@@ -391,23 +472,54 @@ namespace MeritMod.Core
     }
 
     /// <summary>
+    /// 面板里一行到底是哪种。**用来取代「两个 bool 猜」**：原来靠 `isAvailableRow` / `isGroupHeader`
+    /// 推导点击行为，加了「显示全部」开关行之后会出现第三种右栏行（既不是兵种、key 也不是文化 id），
+    /// 再猜就会把开关行当成文化组去折叠。颜色也按它分派。
+    /// </summary>
+    public enum SquireRecruitPrefRowKind
+    {
+        /// <summary>未显式指定 ⇒ 按两个旧 bool 反推（保持既有调用点语义不变）</summary>
+        Auto = 0,
+        /// <summary>左栏：已设置的兵种（点 = 选中）</summary>
+        Configured = 1,
+        /// <summary>右栏：兵种（点 = 加入左栏）</summary>
+        Troop = 2,
+        /// <summary>右栏：文化组头（点 = 折叠 / 展开）</summary>
+        GroupHeader = 3,
+        /// <summary>右栏顶部：「显示全部」开关（点 = 切换口径）</summary>
+        ShowAllToggle = 4
+    }
+
+    /// <summary>
     /// 面板里的一行。**左栏 / 右栏共用**（`IsAvailableRow` 区分）：
     ///   · 左栏行：`NameText` + `WeightText`（权重）
-    ///   · 右栏行：`NameText` + `DetailText`（档位 · 文化）
+    ///   · 右栏行：`NameText` + `DetailText`（可招 / 升级 · 档位 · 几处）
+    ///   · 右栏顶部开关行与组头行：**复用同一个 ItemTemplate**（靠 `RowKind` 区分行为）
     /// </summary>
     public class SquireRecruitPrefItemVM : ViewModel
     {
         private bool _isSelected;
-        private readonly bool _isAvailableRow;
-        private readonly bool _isGroupHeader;
+        private readonly bool _isUpgradeOnly;
+        private readonly bool _isNoSource;
+        private readonly SquireRecruitPrefRowKind _rowKind;
         private readonly SquireRecruitPrefPanelVM _owner;
 
         public SquireRecruitPrefItemVM(SquireRecruitPrefPanelVM owner, string key, string name,
-            string weightText, string detailText, bool isAvailableRow, bool isGroupHeader = false)
+            string weightText, string detailText, bool isAvailableRow,
+            bool isGroupHeader = false,
+            SquireRecruitPrefRowKind rowKind = SquireRecruitPrefRowKind.Auto,
+            bool upgradeOnly = false,
+            bool noSource = false)
         {
             _owner = owner;
-            _isAvailableRow = isAvailableRow;
-            _isGroupHeader = isGroupHeader;
+            _rowKind = rowKind == SquireRecruitPrefRowKind.Auto
+                ? (isGroupHeader ? SquireRecruitPrefRowKind.GroupHeader
+                                 : (isAvailableRow ? SquireRecruitPrefRowKind.Troop : SquireRecruitPrefRowKind.Configured))
+                : rowKind;
+
+            _isUpgradeOnly = upgradeOnly;
+            _isNoSource = noSource;
+
             Key = key ?? "";
             NameText = string.IsNullOrEmpty(name) ? "?" : name;
             WeightText = weightText;
@@ -421,9 +533,13 @@ namespace MeritMod.Core
         public void ExecuteSelect()
         {
             if (_owner == null) return;
-            if (_isGroupHeader) _owner.ToggleGroup(this);          // 组头行 → 折叠 / 展开该文化组
-            else if (_isAvailableRow) _owner.AddTroop(this);
-            else _owner.SelectItem(this);
+            switch (_rowKind)
+            {
+                case SquireRecruitPrefRowKind.GroupHeader: _owner.ToggleGroup(this); break;      // 组头行 → 折叠 / 展开
+                case SquireRecruitPrefRowKind.ShowAllToggle: _owner.ToggleShowAll(); break;      // 开关行 → 切换口径
+                case SquireRecruitPrefRowKind.Troop: _owner.AddTroop(this); break;               // 兵种行 → 加入左栏
+                default: _owner.SelectItem(this); break;                                         // 左栏行 → 选中
+            }
         }
 
         public string Key { get; private set; }
@@ -440,11 +556,33 @@ namespace MeritMod.Core
         public string DetailText { get; private set; }
 
         /// <summary>
-        /// 兵种行统一白色；**文化组头行给金色**（与顶部 SummaryText 同色），一眼能分出组头与兵种 ——
-        /// 且**不需要改 Prefab**（`@NameColor` 这个绑定本来就在 ItemTemplate 里）。
+        /// 行名颜色（**零 XML 改动**：`Brush.FontColor="@NameColor"` 这个绑定本来就在 ItemTemplate 里，
+        /// 这里只是多返回几种值）。四态：
+        ///   · 文化组头 / 「显示全部」开关行 → 金色 `#FFF0C060`（与顶部 SummaryText 同色）；
+        ///   · **可招**兵（此刻真的躺在某个权贵的池里）→ 白色 `#FFFFFFFF`；
+        ///   · **只能升级**的高级兵（池里某个兵沿升级链能长到它）→ 浅绿 `#FF90EE90`
+        ///     （与顶部 SquireNameText 同色，**本项目已在这个 panel 里验证可显示**，不赌未验证色值）；
+        ///   · **无来源**（只在「显示全部」模式里才出现的百科全量兵）→ 灰 `#FFAAAAAA`
+        ///     （与 DetailText 同色，同样是本 panel 已验证色值）。
         /// </summary>
         [DataSourceProperty]
-        public string NameColor { get { return _isGroupHeader ? "#FFF0C060" : "#FFFFFFFF"; } }
+        public string NameColor
+        {
+            get
+            {
+                switch (_rowKind)
+                {
+                    case SquireRecruitPrefRowKind.GroupHeader:
+                    case SquireRecruitPrefRowKind.ShowAllToggle:
+                        return "#FFF0C060";
+                    case SquireRecruitPrefRowKind.Troop:
+                        if (_isNoSource) return "#FFAAAAAA";
+                        return _isUpgradeOnly ? "#FF90EE90" : "#FFFFFFFF";
+                    default:
+                        return "#FFFFFFFF";
+                }
+            }
+        }
 
         [DataSourceProperty]
         public bool IsSelected
@@ -457,9 +595,19 @@ namespace MeritMod.Core
     }
 
     /// <summary>
-    /// 右栏「可加入的兵种」的来源。
+    /// 右栏「可加入的兵种」的**旧口径**（第一版）。
     ///
-    /// **最终口径（2026-09-15 定稿）= 与游戏内「百科 · 部队」页一致的正规军**：
+    /// 🔻 **【已旁置·不删】2026-09-15**：右栏候选池已换成
+    ///   `SquireRecruitSourcePool`（真实可招募来源口径 = 本世界权贵志愿兵池 ∪ 池的后代）。
+    ///   **本类整体保留、仍在编译，但面板已不再调用它** —— 留着是为了 A/B 对照
+    ///   （维护者确认新口径稳定后，按项目「静默功能归档而不删除」的约定归入 `内部归档`）。
+    ///   ⇒ 新代码**不要**再往这里加东西；改动请改 `SquireRecruitSourcePool.cs`。
+    ///   ⚠️ 本类口径的实测代价：列出 **284** 个正规军，其中**没有一个**是民兵 / 守卫 / 剧情阴谋 /
+    ///      竞技大赛对手 / DLC 海军 / 雇佣兵家族树这类永远招不到的兵；而且它会放进
+    ///      `conspiracy_*` 这种树键等于自己的兵 ⇒ 玩家一旦选中，阶段 2 的同树折算对它永远 false
+    ///      ⇒ 侍从在村里一粒兵都不招（新口径从根上不放它进来）。
+    ///
+    /// **旧口径的原始设计说明（存档用）**：与游戏内「百科 · 部队」页一致的正规军：
     ///   ① **直接复用**原生百科判定 `DefaultEncyclopediaUnitPage.IsValidEncyclopediaItem`
     ///      —— 口径来源：`TaleWorlds.CampaignSystem.Encyclopedia.Pages.DefaultEncyclopediaUnitPage.cs`
     ///      v1.4 反编译 **186-201 行**（v1.3 同名文件 **184-199 行**，两版逐字一致）。它排除：
