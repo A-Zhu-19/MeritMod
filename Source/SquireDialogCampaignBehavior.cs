@@ -182,7 +182,7 @@ namespace MeritMod.Core
             starter.AddPlayerLine("squire_menu_recruit_on", "squire_orders_recruit", "squire_recruit_result",
                 "准你沿途自行募兵。", IsIndependentLeaderAndRecruitOff, DoToggleAutoRecruit);
             starter.AddPlayerLine("squire_menu_recruit_off", "squire_orders_recruit", "squire_recruit_result",
-                "不必募兵了。", IsIndependentLeaderAndRecruitOn, DoToggleAutoRecruit);
+                "不必自行募兵了。", IsIndependentLeaderAndRecruitOn, DoToggleAutoRecruit);
             starter.AddPlayerLine("squire_orders_recruit_pref", "squire_orders_recruit", "close_window",
                 "限定你募兵的兵种。", IsIndependentLeader, DoOrderRecruitPref);
             starter.AddPlayerLine("squire_orders_recruit_back", "squire_orders_recruit", "squire_orders",

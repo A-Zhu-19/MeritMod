@@ -772,7 +772,7 @@ namespace MeritMod.Core
             {
                 _recruitPauseUntilDay = -1;
                 _consecutiveEmptyCount = 0;
-                MeritDebug.Log("侍从募兵", "暂停结束，恢复募兵");
+                MeritDebug.Log("募兵", "暂停结束，恢复募兵");
             }
 
             float targetRatio = MeritModSettings.Instance?.SquireRecruitTargetRatio ?? 0.8f;
@@ -791,6 +791,11 @@ namespace MeritMod.Core
             Hero leader = mp.LeaderHero;
             if (leader == null) return false;
 
+            // 自动募兵的偏好兵种与权重（空表 = 未设置 = 完全沿用改动前的行为）。
+            // 只在本方法取一次再往下传：这段跑在「每小时 + 每帧 AI」两条高频路径上，
+            // 不能在定居点循环里反复取（SquireRecruitPrefStore.Get 每次都要新建一个 List）。
+            List<KeyValuePair<string, int>> recruitPrefs = SquireRecruitPrefStore.Get(info.HeroStringId);
+
             // 巡逻模式：自动招募只限「当前大型定居点 + 其附属村庄」，不跑出领地找兵
             HashSet<string> recruitScope = GetPatrolRecruitScope(info);
 
@@ -800,11 +805,11 @@ namespace MeritMod.Core
             {
                 // 巡逻模式下若当前据点不在领地范围内，不招募（继续巡逻，不脱离路线）
                 if (recruitScope != null && !recruitScope.Contains(here.StringId)) return false;
-                int recruited = RecruitFromSettlement(mp, info, here, target - current);
+                int recruited = RecruitFromSettlement(mp, info, here, target - current, recruitPrefs);
                 if (recruited > 0)
                 {
                     _consecutiveEmptyCount = 0;
-                    MeritDebug.Log("侍从募兵", string.Format("{0} 在 {1} 招募{2}人",
+                    MeritDebug.Log("募兵", string.Format("{0} 在 {1} 招募{2}人",
                         leader.Name?.ToString() ?? "?", here.Name?.ToString() ?? "?", recruited));
                 }
                 else
@@ -812,14 +817,14 @@ namespace MeritMod.Core
                     // 招募到0人 → 该定居点加入冷却，避免立刻回来
                     MarkNoRecruitCooldown(here);
                     _consecutiveEmptyCount++;
-                    MeritDebug.Log("侍从募兵", string.Format("{0} 无兵员，加入冷却(连续{1}个)",
+                    MeritDebug.Log("募兵", string.Format("{0} 无兵员，加入冷却(连续{1}个)",
                         here.Name?.ToString() ?? "?", _consecutiveEmptyCount));
                     // 连续N个定居点无兵员 → 暂停募兵一段时间
                     if (_consecutiveEmptyCount >= RecruitPauseAfterEmpty)
                     {
                         _recruitPauseUntilDay = nowDay + 1; // 暂停1游戏天
                         _consecutiveEmptyCount = 0;
-                        MeritDebug.Log("侍从募兵", "连续空跑，暂停募兵1天");
+                        MeritDebug.Log("募兵", "连续空跑，暂停募兵1天");
                         return false;
                     }
                 }
@@ -827,14 +832,14 @@ namespace MeritMod.Core
                 int after = mp.Party.NumberOfAllMembers;
                 if (after >= target) return false;
                 // 没招满 → 前往下一个最近的有兵员定居点（排除当前+冷却列表）
-                Settlement next = FindNearestRecruitableSettlement(mp, here, leader, recruitScope);
+                Settlement next = FindNearestRecruitableSettlement(mp, here, leader, recruitScope, recruitPrefs);
                 if (next == null) return false;
                 mp.SetMoveGoToSettlement(next, MobileParty.NavigationType.All, false);
                 return true;
             }
 
             // 不在定居点 → 找最近的有兵员定居点前往
-            Settlement targetSettlement = FindNearestRecruitableSettlement(mp, null, leader, recruitScope);
+            Settlement targetSettlement = FindNearestRecruitableSettlement(mp, null, leader, recruitScope, recruitPrefs);
             if (targetSettlement == null) return false;
 
             mp.SetMoveGoToSettlement(targetSettlement, MobileParty.NavigationType.All, false);
@@ -863,9 +868,25 @@ namespace MeritMod.Core
         /// <summary>检查定居点是否有可招募兵员（有权限+至少一个非null VolunteerType）</summary>
         private static bool HasRecruitableVolunteers(Settlement s, Hero leader)
         {
+            return HasRecruitableVolunteers(s, leader, null);
+        }
+
+        /// <summary>
+        /// 检查定居点是否有可招募兵员。**给了偏好表时，只有「与偏好同树」的兵员才算数** ——
+        /// 否则侍从会一路跑去「有兵员但一个都不是玩家要的」村子空跑，既不招兵也白跑路。
+        /// 同时顺带记一行「有兵员但没有偏好兵种」，把「为什么一直不招」的现场证据留在日志里
+        /// （只在此处打，且该定居点随即进入 1 天空跑冷却，不会刷屏）。
+        /// </summary>
+        private static bool HasRecruitableVolunteers(Settlement s, Hero leader, List<KeyValuePair<string, int>> prefs)
+        {
             if (s == null || s.Notables == null || leader == null) return false;
             try
             {
+                bool byPref = false;
+                bool anyVolunteer = false;
+                Dictionary<string, PrefPick> prefIndex = null;
+                if (prefs != null && prefs.Count > 0) byPref = TryBuildPrefTreeIndex(prefs, out prefIndex);
+
                 foreach (Hero notable in s.Notables)
                 {
                     if (notable == null || !notable.IsAlive) continue;
@@ -873,8 +894,19 @@ namespace MeritMod.Core
                     int maxIndex = Campaign.Current.Models.VolunteerModel.MaximumIndexHeroCanRecruitFromHero(leader, notable);
                     for (int i = 0; i < maxIndex && i < notable.VolunteerTypes.Length; i++)
                     {
-                        if (notable.VolunteerTypes[i] != null) return true;
+                        CharacterObject troop = notable.VolunteerTypes[i];
+                        if (troop == null) continue;
+                        if (!byPref) return true;
+                        anyVolunteer = true;
+                        string pickKey;
+                        if (TryResolvePrefTree(troop, prefIndex, out pickKey)) return true;
                     }
+                }
+
+                if (byPref && anyVolunteer)
+                {
+                    MeritDebug.Log("募兵", string.Format("[募兵] {0} 不前往：有兵员但无偏好兵种（偏好 {1} 种）",
+                        s.Name?.ToString() ?? "?", prefs.Count));
                 }
             }
             catch { }
@@ -884,9 +916,38 @@ namespace MeritMod.Core
         /// <summary>从定居点的 notable 处招募，返回实际招募人数</summary>
         private static int RecruitFromSettlement(MobileParty mp, SquireInfo info, Settlement settlement, int maxCount)
         {
+            return RecruitFromSettlement(mp, info, settlement, maxCount, null);
+        }
+
+        /// <summary>
+        /// 从定居点的 notable 处招募，返回实际招募人数。
+        /// **prefs 为空表（玩家没设置过兵种与比例）时走的是原逻辑** —— 遍历所有权贵、见一个招一个，
+        /// 与加这个参数之前逐行一致（回归保护，见本方法内的分支）。
+        /// prefs 非空时只招「与偏好同树」的兵，并按「已持有该树数量 / 权重」比值最小的优先维持比例。
+        /// </summary>
+        private static int RecruitFromSettlement(MobileParty mp, SquireInfo info, Settlement settlement, int maxCount,
+            List<KeyValuePair<string, int>> prefs)
+        {
             if (settlement?.Notables == null || maxCount <= 0) return 0;
             Hero leader = mp.LeaderHero;
             if (leader == null) return 0;
+
+            bool byPref = false;
+            Dictionary<string, PrefPick> prefIndex = null;
+            Dictionary<string, int> heldByTree = null;
+            List<string> keyTrees = null;
+            Dictionary<string, int> pickedByTree = null;
+            List<PickedTroop> picked = null;
+            if (prefs != null && prefs.Count > 0)
+            {
+                byPref = TryBuildPrefTreeIndex(prefs, out prefIndex);
+                if (byPref)
+                {
+                    heldByTree = CountRosterByPrefTrees(mp, prefIndex, out keyTrees);
+                    pickedByTree = new Dictionary<string, int>(StringComparer.Ordinal);
+                    picked = new List<PickedTroop>();
+                }
+            }
 
             int recruited = 0;
             try
@@ -899,11 +960,26 @@ namespace MeritMod.Core
                     int maxIndex = Campaign.Current.Models.VolunteerModel.MaximumIndexHeroCanRecruitFromHero(leader, notable);
                     for (int i = 0; i < maxIndex && i < notable.VolunteerTypes.Length; i++)
                     {
-                        if (recruited >= maxCount) return recruited;
+                        if (recruited >= maxCount) break;
                         CharacterObject troop = notable.VolunteerTypes[i];
                         if (troop == null) continue;
-                        if (mp.Party.NumberOfAllMembers >= mp.Party.PartySizeLimit) return recruited;
+                        if (mp.Party.NumberOfAllMembers >= mp.Party.PartySizeLimit) break;
+                        if (byPref)
+                        {
+                            // 只招「与偏好同树」的兵；池中无偏好兵种 → 本次完全不招（不退回原逻辑）
+                            string pickKey;
+                            if (!TryResolvePrefTree(troop, prefIndex, out pickKey)) continue;
+                            int cost0 = Campaign.Current.Models.PartyWageModel.GetTroopRecruitmentCost(troop, leader).RoundedResultNumber;
+                            if (leader.Gold < cost0) continue;
+                            picked.Add(new PickedTroop { Troop = troop, TreeKey = pickKey, Cost = cost0 });
+                            int n0;
+                            pickedByTree.TryGetValue(pickKey, out n0);
+                            pickedByTree[pickKey] = n0 + 1;
+                            recruited++;
+                            continue;
+                        }
 
+                        // ── 以下 = 未设置偏好时的原逻辑（与改动前逐行一致，不要动） ──
                         int cost = Campaign.Current.Models.PartyWageModel.GetTroopRecruitmentCost(troop, leader).RoundedResultNumber;
                         // 从侍从英雄（玩家金库）扣费，recipient=null 表示花费
                         if (leader.Gold < cost) continue;
@@ -915,12 +991,245 @@ namespace MeritMod.Core
                         recruited++;
                     }
                 }
+
+                if (byPref && picked.Count > 0)
+                {
+                    // 先定完要招哪些、各招几个，再统一执行 —— 顺序按「已持有/权重」比值升序，
+                    // 比值小（= 相对更缺）的树先招，从而在招兵过程中自然维持玩家设的比例。
+                    picked.Sort(delegate (PickedTroop a, PickedTroop b)
+                    {
+                        float ra = RatioFor(pickedByTree, heldByTree, a.TreeKey, prefIndex);
+                        float rb = RatioFor(pickedByTree, heldByTree, b.TreeKey, prefIndex);
+                        if (ra < rb) return -1;
+                        if (ra > rb) return 1;
+                        int ia = IndexOfKeyTree(keyTrees, a.TreeKey);
+                        int ib = IndexOfKeyTree(keyTrees, b.TreeKey);
+                        return ia.CompareTo(ib);   // 同比值时按偏好表顺序，保证稳定（不抖动）
+                    });
+
+                    for (int k = 0; k < picked.Count; k++)
+                    {
+                        PickedTroop pt = picked[k];
+                        CharacterObject troop = pt.Troop;
+                        // 定位 + 清位 + 返回该权贵，一个函数做完：`OnTroopRecruited` 的 notable 参数必须是
+                        // 「真正被取走这个兵的那个权贵」，分两步做会在清位后查不到人（就变 null 了）。
+                        Hero owner = TakeVolunteerFromSettlement(settlement, troop);
+                        if (owner == null) continue;                 // 池子已变 → 跳过这人
+                        if (leader.Gold < pt.Cost) continue;
+                        GiveGoldAction.ApplyBetweenCharacters(leader, null, pt.Cost, true);
+                        mp.AddElementToMemberRoster(troop, 1);
+                        CampaignEventDispatcher.Instance.OnTroopRecruited(leader, settlement, owner, troop, 1);
+                    }
+
+                    MeritDebug.Log("募兵", string.Format("[募兵] {0} 在{1}按偏好招募：{2}",
+                        leader.Name?.ToString() ?? "?", settlement.Name?.ToString() ?? "?",
+                        DescribePicked(picked, pickedByTree, heldByTree, prefIndex)));
+                }
+                else if (byPref && recruited <= 0)
+                {
+                    // 只在这里打一行：真的进了定居点枚举权贵却没招到（=「因偏好而放弃招募」）。
+                    // 该定居点随即被调用方加入 1 天空跑冷却，所以不会重复刷。
+                    MeritDebug.Log("募兵", string.Format("[募兵] {0} 在{1}放弃招募：池中无偏好兵种（偏好 {2} 种）",
+                        leader.Name?.ToString() ?? "?", settlement.Name?.ToString() ?? "?", prefs.Count));
+                }
             }
             catch (Exception ex)
             {
                 MeritModSubModule.LogError("RecruitFromSettlement异常", ex);
             }
             return recruited;
+        }
+
+        #region 自动募兵 · 偏好兵种与比例（阶段 2）
+
+        /// <summary>本次要招的一个兵：哪个兵 + 按哪棵树计比例 + 单价</summary>
+        private sealed class PickedTroop
+        {
+            public CharacterObject Troop;
+            public string TreeKey;
+            public int Cost;
+        }
+
+        /// <summary>一条偏好折算出来的「树」：用该兵种 Upgrades 的**第一个叶子**（含自己）当稳定键</summary>
+        private sealed class PrefPick
+        {
+            public string TreeKey;
+            public int Weight = 1;
+        }
+
+        /// <summary>
+        /// 把玩家的偏好表折算成「树键 → 权重」。
+        /// <para>**这不是多余的**：玩家的偏好键可以是兵种树上的**任意一层**，而项目的
+        /// `MeritDataManager.GetTreeIds(troopId)` 是**沿 UpgradeTargets 向下递归到叶子**、
+        /// 用**顶级兵 StringId** 标识树，叶子兵种（顶级兵）得到的树 id 就是它自己的 id。
+        /// 所以「同树」判定 = 两者的树 id 集合**有交集**，不能拿候选的树 id 去和偏好键**字面比相等**
+        /// （玩家选了中间层兵种时那样比必然全不匹配）。</para>
+        /// <para>键取「第一个叶子」而不是整个集合：集合可能多于一棵（分叉兵种同时属于多棵树），
+        /// 需要一个**稳定**的键来记账，而 `GetTreeIds` 返回的数组顺序在同进程内是稳定的。</para>
+        /// <para>权重走 `SquireRecruitPrefStore.ClampWeight`（恒 ≥ 1），所以后面做除法不会除零。</para>
+        /// </summary>
+        private static bool TryBuildPrefTreeIndex(List<KeyValuePair<string, int>> prefs, out Dictionary<string, PrefPick> index)
+        {
+            index = new Dictionary<string, PrefPick>(StringComparer.Ordinal);
+            if (prefs == null) return false;
+            for (int i = 0; i < prefs.Count; i++)
+            {
+                string id = prefs[i].Key;
+                if (string.IsNullOrEmpty(id)) continue;
+                string key = FirstTreeLeafOf(id);
+                if (string.IsNullOrEmpty(key) || index.ContainsKey(key)) continue;
+                index[key] = new PrefPick { TreeKey = key, Weight = SquireRecruitPrefStore.ClampWeight(prefs[i].Value) };
+            }
+            return index.Count > 0;
+        }
+
+        /// <summary>兵种 StringId → 它所属树的第一个叶子 id；查不到该兵种时退回它自己的 id（不编造）</summary>
+        private static string FirstTreeLeafOf(string troopId)
+        {
+            if (string.IsNullOrEmpty(troopId)) return null;
+            try
+            {
+                string[] ids = MeritDataManager.GetTreeIds(troopId);
+                if (ids != null && ids.Length > 0 && !string.IsNullOrEmpty(ids[0])) return ids[0];
+            }
+            catch { }
+            return troopId;
+        }
+
+        /// <summary>
+        /// 候选兵种是不是玩家要的（**同树即算**），是则给出它的记账树键。
+        /// 判据写在 `GetTreeIds` 的语义上：候选的任一叶子出现在偏好叶子集合里 ⇒ 同树。
+        /// 志愿者池里的兵基本就是叶子（池子只往上升到 4 阶，`DefaultVolunteerModel.MaxVolunteerTier`），
+        /// 此时它第一个叶子就是它自己，等价于「候选的树 id ∈ 玩家设的树的集合」。
+        /// </summary>
+        private static bool TryResolvePrefTree(CharacterObject troop, Dictionary<string, PrefPick> index, out string treeKey)
+        {
+            treeKey = null;
+            if (troop == null || index == null || index.Count == 0) return false;
+            string[] leaves;
+            try { leaves = MeritDataManager.GetTreeIds(troop.StringId); }
+            catch { leaves = null; }
+            if (leaves == null || leaves.Length == 0) return false;
+            for (int i = 0; i < leaves.Length; i++)
+            {
+                if (string.IsNullOrEmpty(leaves[i])) continue;
+                if (index.ContainsKey(leaves[i])) { treeKey = leaves[i]; return true; }
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// 数本部队当前名册里各「偏好树」已有多少人（含其他来源的兵，只要同树就算）。
+        /// 这就是比例公式的「已持有」，也是日志里「该树已招 N」的来源。
+        /// </summary>
+        private static Dictionary<string, int> CountRosterByPrefTrees(MobileParty mp, Dictionary<string, PrefPick> index,
+            out List<string> keyTrees)
+        {
+            var held = new Dictionary<string, int>(StringComparer.Ordinal);
+            keyTrees = new List<string>();
+            foreach (string k in index.Keys)
+            {
+                held[k] = 0;
+                keyTrees.Add(k);
+            }
+            try
+            {
+                TroopRoster roster = mp != null && mp.Party != null ? mp.Party.MemberRoster : null;
+                if (roster == null) return held;
+                for (int i = 0; i < roster.Count; i++)
+                {
+                    TroopRosterElement e = roster.GetElementCopyAtIndex(i);
+                    if (e.Character == null || e.Number <= 0) continue;
+                    string key;
+                    if (TryResolvePrefTree(e.Character, index, out key))
+                    {
+                        int n;
+                        held.TryGetValue(key, out n);
+                        held[key] = n + e.Number;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("CountRosterByPrefTrees异常", ex);
+            }
+            return held;
+        }
+
+        /// <summary>比例值 = （已持有 + 本次已挑中）/ 权重 —— 越小越缺、越该优先招</summary>
+        private static float RatioFor(Dictionary<string, int> pickedByTree, Dictionary<string, int> heldByTree,
+            string treeKey, Dictionary<string, PrefPick> index)
+        {
+            int held = 0, added = 0;
+            if (heldByTree != null) heldByTree.TryGetValue(treeKey, out held);
+            if (pickedByTree != null) pickedByTree.TryGetValue(treeKey, out added);
+            PrefPick p;
+            int w = (index != null && index.TryGetValue(treeKey, out p) && p.Weight > 0) ? p.Weight : 1;
+            return (held + added) / (float)w;
+        }
+
+        /// <summary>偏好表里的顺序（同比值时的稳定排序依据）；找不到给 int.MaxValue</summary>
+        private static int IndexOfKeyTree(List<string> keyTrees, string treeKey)
+        {
+            if (keyTrees == null) return int.MaxValue;
+            int i = keyTrees.IndexOf(treeKey);
+            return i < 0 ? int.MaxValue : i;
+        }
+
+        /// <summary>
+        /// 在定居点权贵池里找**还留着的**指定兵种：同一次遍历里定位 + 清空池位，返回该权贵。
+        /// 找不到（池子已变）返回 null，调用方跳过 —— 不依赖事先记下的下标，天然不会错位。
+        /// </summary>
+        private static Hero TakeVolunteerFromSettlement(Settlement s, CharacterObject troop)
+        {
+            if (s == null || s.Notables == null || troop == null) return null;
+            foreach (Hero notable in s.Notables)
+            {
+                if (notable == null || notable.VolunteerTypes == null) continue;
+                for (int i = 0; i < notable.VolunteerTypes.Length; i++)
+                {
+                    if (notable.VolunteerTypes[i] != troop) continue;
+                    notable.VolunteerTypes[i] = null;
+                    return notable;
+                }
+            }
+            return null;
+        }
+
+        /// <summary>日志用摘要：逗号分隔的「兵种名 x数量（该树已招 N）」，按招兵顺序、同树只报一条</summary>
+        private static string DescribePicked(List<PickedTroop> picked, Dictionary<string, int> pickedByTree,
+            Dictionary<string, int> heldByTree, Dictionary<string, PrefPick> index)
+        {
+            var sb = new System.Text.StringBuilder();
+            var emitted = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < picked.Count; i++)
+            {
+                PickedTroop pt = picked[i];
+                if (pt == null || pt.Troop == null) continue;
+                if (!emitted.Add(pt.TreeKey)) continue;    // 同一棵树只报一条，避免同树多名重复
+                string name = pt.Troop.Name != null ? pt.Troop.Name.ToString() : pt.Troop.StringId;
+                int n = 0, held = 0, added = 0;
+                pickedByTree.TryGetValue(pt.TreeKey, out n);
+                heldByTree.TryGetValue(pt.TreeKey, out held);
+                pickedByTree.TryGetValue(pt.TreeKey, out added);
+                if (sb.Length > 0) sb.Append("，");
+                sb.Append(name).Append(" x").Append(n)
+                  .Append("（该树已招 ").Append(held + added).Append("）");
+            }
+            return sb.ToString();
+        }
+        #endregion
+
+        /// <summary>兵种 StringId → 显示名；查不到就用 id 兜底（不编造名字）</summary>
+        private static string ResolveTroopName(string troopId)
+        {
+            try
+            {
+                CharacterObject t = Game.Current?.ObjectManager?.GetObject<CharacterObject>(troopId);
+                if (t != null && t.Name != null) return t.Name.ToString();
+            }
+            catch { }
+            return troopId;
         }
 
         /// <summary>找最近的可募兵定居点（友方/中立、非被围非被劫、有兵员、不在冷却），可排除指定定居点</summary>
@@ -944,7 +1253,8 @@ namespace MeritMod.Core
             return set.Count > 0 ? set : null;
         }
 
-        private static Settlement FindNearestRecruitableSettlement(MobileParty mp, Settlement exclude, Hero leader, HashSet<string> scope = null)
+        private static Settlement FindNearestRecruitableSettlement(MobileParty mp, Settlement exclude, Hero leader,
+            HashSet<string> scope = null, List<KeyValuePair<string, int>> prefs = null)
         {
             Settlement best = null;
             float bestSq = float.MaxValue;
@@ -962,8 +1272,8 @@ namespace MeritMod.Core
                     || s.Village.VillageState == Village.VillageStates.BeingRaided)) continue;
                 if (mf != null && s.MapFaction != null && mf.IsAtWarWith(s.MapFaction)) continue;
                 if (!s.IsTown && !s.IsVillage) continue;
-                // 兵员检查：必须有可招募的志愿者，避免围着空村子打转
-                if (!HasRecruitableVolunteers(s, leader)) continue;
+                // 兵员检查：必须有可招募的志愿者，避免围着空村子打转；设了偏好时只认同树的兵员
+                if (!HasRecruitableVolunteers(s, leader, prefs)) continue;
 
                 float dSq = pos.DistanceSquared(s.Position.ToVec2());
                 if (dSq < bestSq) { bestSq = dSq; best = s; }
