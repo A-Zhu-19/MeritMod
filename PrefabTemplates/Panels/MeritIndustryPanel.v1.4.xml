@@ -43,7 +43,7 @@
                 <!-- ★ 容器底：这就是"容纳控件的容器"（照 MeritPanel 的 scrollable_field_9） -->
                 <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="470" VerticalAlignment="Top" MarginTop="34" Sprite="scrollable_field_9">
                   <Children>
-                    <ScrollablePanel Id="BuiltScroll" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" MarginRight="6" ClipRect="BuiltClipRect" InnerPanel="BuiltClipRect\BuiltList" AutoHideScrollBars="true" MouseScrollAxis="Vertical" VerticalScrollbar="..\MSBar2">
+                    <ScrollablePanel Id="BuiltScroll" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" MarginRight="6" ClipRect="BuiltClipRect" InnerPanel="BuiltClipRect\BuiltList" AutoHideScrollBars="true" MouseScrollAxis="Vertical" VerticalScrollbar="..\MSBar">
                       <Children>
                         <Widget Id="BuiltClipRect" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" ClipContents="true" MarginLeft="10" MarginRight="10" MarginTop="8" MarginBottom="8">
                           <Children>
