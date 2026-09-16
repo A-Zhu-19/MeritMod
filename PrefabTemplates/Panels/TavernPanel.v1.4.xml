@@ -56,10 +56,11 @@
                                 <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="!Item.Height" MarginTop="2" MarginBottom="2" Brush="Popup.SelectionElement.Tuple" IsSelected="@IsSelected" Command.Click="ExecuteSelect">
                                   <Children>
                                     <!-- 第一行：姓名 -->
-                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="26" MarginLeft="16" MarginRight="16" MarginTop="8" Brush="Popup.Tuple.Text" Brush.FontSize="20" Brush.TextVerticalAlignment="Center" Text="@NameText" />
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" <ImageWidget ImageId="@Portrait" WidthSizePolicy="Fixed" SuggestedWidth="64" HeightSizePolicy="Fixed" SuggestedHeight="72" HorizontalAlignment="Left" VerticalAlignment="Top" MarginLeft="8" MarginTop="2" />
+                                    SuggestedHeight="26" MarginLeft="80" MarginRight="16" MarginTop="8" Brush="Popup.Tuple.Text" Brush.FontSize="20" Brush.TextVerticalAlignment="Center" Text="@NameText" />
                                     <!-- 第二行：所在荣军院 + 当前岗位 -->
-                                    <TextWidget WidthSizePolicy="Fixed" SuggestedWidth="220" HeightSizePolicy="Fixed" SuggestedHeight="22" HorizontalAlignment="Left" MarginLeft="16" MarginTop="38" Brush.FontSize="14" Brush.TextVerticalAlignment="Center" Text="@HallText" Brush.FontColor="#FFAAAAAA" />
-                                    <TextWidget WidthSizePolicy="Fixed" SuggestedWidth="110" HeightSizePolicy="Fixed" SuggestedHeight="22" HorizontalAlignment="Left" MarginLeft="248" MarginTop="38" Brush.FontSize="14" Brush.TextVerticalAlignment="Center" Text="@RoleText" Brush.FontColor="#FFF0C060" />
+                                    <TextWidget WidthSizePolicy="Fixed" SuggestedWidth="180" HeightSizePolicy="Fixed" SuggestedHeight="22" HorizontalAlignment="Left" MarginLeft="80" MarginTop="38" Brush.FontSize="14" Brush.TextVerticalAlignment="Center" Text="@HallText" Brush.FontColor="#FFAAAAAA" />
+                                    <TextWidget WidthSizePolicy="Fixed" SuggestedWidth="110" HeightSizePolicy="Fixed" SuggestedHeight="22" HorizontalAlignment="Left" MarginLeft="264" MarginTop="38" Brush.FontSize="14" Brush.TextVerticalAlignment="Center" Text="@RoleText" Brush.FontColor="#FFF0C060" />
                                     <!-- 右侧：状态 -->
                                     <TextWidget WidthSizePolicy="Fixed" SuggestedWidth="100" HeightSizePolicy="Fixed" SuggestedHeight="22" HorizontalAlignment="Right" MarginRight="16" MarginTop="38" Brush.FontSize="14" Brush.TextHorizontalAlignment="Right" Brush.TextVerticalAlignment="Center" Text="@StatusText" Brush.FontColor="#FF90EE90" />
                                   </Children>
