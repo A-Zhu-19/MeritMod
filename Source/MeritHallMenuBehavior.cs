@@ -129,6 +129,18 @@ namespace MeritMod.Core
                     },
                     args => { GameMenu.SwitchToMenu(MeritHallAdjustMenuBehavior.MenuId); });
 
+                // ④-1 迁入荣军院（搬迁的**第二段**）
+                //   ⚠️ 这一项**必须留在村庄菜单**，不能收进「荣军院调整」子菜单 —— 它的使用场景是
+                //     「在源荣军院点「搬迁荣军院」记下源 → 走到**目标村庄** → 在那里点这一项完成搬迁」，
+                //     而目标村庄此刻**还不是荣军院**，`merit_hall_adjust` 子菜单的入口条件
+                //     （`IsCurrentHall || 有待搬迁源`）在那里两条都不成立 ⇒ 玩家根本进不去子菜单，
+                //     搬迁的第二段会彻底断掉。
+                //   条件自带过滤（搬迁中 + 玩家自己的村庄 + 不是源 + 不是荣军院），所以平时它
+                //   **根本不出现在菜单里**，不会占版面。文本会显示成「迁入荣军院（自「XXX」）」
+                //   （见 ApplyOwnOptionTexts），让玩家一眼看出搬的是哪一座。
+                starter.AddGameMenuOption(MenuId, "merit_hall_move_here", "迁入荣军院",
+                    MeritHallMoveHereCondition, MeritHallMoveHereConsequence);
+
                 // ④b 英灵殿（只在「是荣军院」时出现）—— 与酒馆并列的村庄菜单**子菜单**
                 starter.AddGameMenuOption(MenuId, "merit_hall_valhalla_enter", "走进英灵殿",
                     MeritHallValhallaEnterCondition, MeritHallValhallaEnterConsequence);
@@ -726,6 +738,12 @@ namespace MeritMod.Core
         }
 
         // ==================== 选项：搬迁（批2 · 两段式）====================
+        // ⚠️ 2026-09-16 搬迁被拆到两处，改逻辑时别只改一边：
+        //   · **发起段**（记下搬迁源 / 取消搬迁）→ 已收进「荣军院调整」子菜单
+        //     （`MeritHallAdjustMenuBehavior` 的 `mh_adjust_move_begin` / `mh_adjust_move_cancel`）；
+        //     本类的 MoveBegin* / MoveCancel* **不再注册**，仅作参考保留。
+        //   · **完成段**（「迁入荣军院」）→ **必须留在村庄菜单**（理由见 OnSessionLaunched ④-1），
+        //     仍注册在本类，用下面这组 Condition / Consequence。
 
         /// <summary>① 搬迁荣军院：当前是荣军院即可发起</summary>
         private bool MeritHallMoveBeginCondition(MenuCallbackArgs args)
@@ -793,6 +811,7 @@ namespace MeritMod.Core
                 if (!s.IsVillage) return false;
                 if (s.OwnerClan != Clan.PlayerClan) return false;
 
+                args.optionLeaveType = GameMenuOption.LeaveType.Manage;   // 搬迁完成是"操作"类，与子菜单里的撤销/取消同级
                 return true;
             }
             catch (Exception ex)
