@@ -118,6 +118,9 @@ namespace MeritMod.Core
             try
             {
                 if (MobileParty.MainParty == null) return;
+                // 清理点②：每小时按「模式是否仍在返航」+「部队是否还在 MobileParty.All」兜底清理避敌状态残留
+                //（覆盖：模式被别处改掉、部队已销毁、读档换存档 —— MobileParty 作 key 会阻止实例回收）
+                SquirePartyBrain.CleanupNotReturningFleeStates();
                 foreach (SquireInfo info in SquireManager.Squires)
                 {
                     if (info == null) continue;
@@ -196,6 +199,8 @@ namespace MeritMod.Core
         {
             try
             {
+                // 清理点③：主动解散 —— 部队即将消失，避敌滞回状态立即作废
+                SquirePartyBrain.ResetRaidFleeState(party);
                 Hero leader = party?.LeaderHero;
                 if (leader != null && SquireManager.IsSquire(leader) && !string.IsNullOrEmpty(leader.StringId))
                     _disbandedLeaderIds.Add(leader.StringId);
@@ -229,11 +234,13 @@ namespace MeritMod.Core
         {
             try
             {
+                // 清理点④：部队销毁 —— 必须在任何 return 之前无条件清（残留会让 MobileParty 实例无法回收，
+                // 并在重建后带着旧避敌状态继续返航）
+                SquirePartyBrain.ResetRaidFleeState(party);
                 Hero leader = ResolveRoutLeader(party);
                 if (leader == null) return;
                 SquireInfo info = SquireManager.GetSquireByHero(leader) ?? SquireManager.GetSquireByStringId(leader.StringId);
                 if (info == null) return;
-                SquirePartyBrain.ResetRaidFleeState(party);
 
                 // 主动解散：ApplyForDisbanding 先触发 OnPartyDisbanded 登记，此处消费标记，不重建并清任务态
                 bool disbanded = !string.IsNullOrEmpty(leader.StringId) && _disbandedLeaderIds.Remove(leader.StringId);
@@ -343,7 +350,10 @@ namespace MeritMod.Core
 
         /// <summary>返航（ReturnHome）到位收尾：不带任何汇报，进入玩家参战半径即切回 Follow。
         /// ⚠️ 不能复用 CheckLossReports —— 那里被 NeedLossReport 门控，而返航携带的是
-        /// NeedRaidReport / NeedAssassinateReport，根本进不去。</summary>
+        /// NeedRaidReport / NeedAssassinateReport，根本进不去。
+        /// ⚠️ 到位优先于避敌：编队点本身就在玩家身边，已进参战半径却还继续"逃"是反直觉的，
+        /// 且会与 DirectReturning 的避敌一起造出"贴着玩家来回抽动、永远进不来"的僵局。
+        /// 转 Follow 的同时必须清掉该队的避敌滞回状态，否则下次返航会带着旧状态进来。</summary>
         private void CheckReturnHomeArrivals()
         {
             try
@@ -354,7 +364,10 @@ namespace MeritMod.Core
                 float rSq = joinR * joinR;
                 foreach (SquireInfo info in SquireManager.Squires)
                 {
-                    if (info == null || info.PartyMode != SquirePartyMode.ReturnHome) continue;
+                    if (info == null) continue;
+                    // Returning（击溃重建返航）与 ReturnHome（任务回撤返航）共用同一套返航决策，
+                    // 到位优先必须一并覆盖，否则 Returning 会被它的 0.5h 汇报检测拖住继续抽动。
+                    if (info.PartyMode != SquirePartyMode.ReturnHome && info.PartyMode != SquirePartyMode.Returning) continue;
                     Hero hero = info.GetHero();
                     if (hero == null || !hero.IsAlive) continue;
 
@@ -363,14 +376,21 @@ namespace MeritMod.Core
                     {
                         // 没有独立部队却停在返航态（如荣军院召回把他并进了玩家队伍）：
                         // 且不在「待重建」「坐牢」两种正当无队状态时，自愈为 Follow，避免永久卡「返回中」。
-                        if (!info.PendingRebuild && !hero.IsPrisoner
+                        if (info.PartyMode == SquirePartyMode.ReturnHome
+                            && !info.PendingRebuild && !hero.IsPrisoner
                             && hero.PartyBelongedTo == MobileParty.MainParty)
                             SquirePartyBrain.SetMode(hero, SquirePartyMode.Follow);
                         continue;
                     }
                     if (mp.MapEvent != null) continue;   // 战斗中先不切，打完再收尾
                     if (mp.Position.DistanceSquared(main.Position) <= rSq)
+                    {
+                        // 到位即收尾，且清掉避敌滞回（Requirement③）
+                        SquirePartyBrain.ResetRaidFleeState(mp);
                         SquirePartyBrain.SetMode(hero, SquirePartyMode.Follow);
+                        MeritDebug.Log("侍从AI决策", string.Format("{0} 返航到位：进入{1:F0}格参战半径，转跟随（避敌状态已清）",
+                            hero.Name?.ToString() ?? "?", joinR));
+                    }
                 }
             }
             catch (Exception ex) { MeritModSubModule.LogError("CheckReturnHomeArrivals异常", ex); }
