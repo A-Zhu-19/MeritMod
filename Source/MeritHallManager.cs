@@ -270,6 +270,7 @@ namespace MeritMod.Core
             try
             {
                 MeritIndustryData.DumpTradeGoods();
+                MeritIndustryData.DumpIndustryTable();   // 顺便把 1/2/3 级可选产业整张表列出来
 
                 if (Halls == null || Halls.Count == 0) return;
                 foreach (MeritHallRecord rec in Halls)

@@ -9,52 +9,70 @@ namespace MeritMod.Core
     /// <summary>
     /// 荣军院**产业系统**（模块 B 深化）：每个产业固定产一样货，按荣军院等级解锁槽位。
     ///
-    /// ⚠️⚠️ 铁律：**产业产出的物品一律取 `DefaultItems` 的公开属性**（`DefaultItems.Grain` 等），
-    ///   **绝不硬编码 id 字符串** —— 上次升级物资就是因为猜 `hardwood`/`iron`/`tools` 的 id，
-    ///   最后不得不把物资消耗整个取消。`DefaultItems` 是引擎自己初始化的，跨版本稳定。
-    ///   想扩充新产业？先在游戏里看 `[产业诊断]` 那条日志列出的**真实商品清单**，再往表里加。
+    /// ⚠️ 物品 id 的来历：全部取自游戏里 `[产业诊断]` 打出来的**真实商品清单**
+    ///   （`DumpTradeGoods` 枚举 `ObjectManager` 里所有 `IsTradeGood` 的 `ItemObject`，2026-09-16 实测 41 种）。
+    ///   **绝不再凭记忆写 id** —— 上次升级物资就是因为猜 `hardwood`/`iron`/`tools` 的 id 而整个作废。
+    ///   运行期用 `ObjectManager.GetObject<ItemObject>(id)` 解析，**查不到就跳过并记日志**（跨版本安全）。
     ///
-    /// 头人增益（沿用模块 C 口径）：
+    /// 头人增益（模块 C 口径）：
     ///   · **平民头人**：每人 **+10% 全部产业产量**（他们管生产）
     ///   · **贵族头人**：不加产量，走军事线（招募档位 / 贵族兵 / 驻军上限 / 巡逻队）
     /// </summary>
     internal static class MeritIndustryData
     {
-        /// <summary>一个产业：产出一种货，按等级解锁</summary>
         public sealed class Industry
         {
             public string Key;          // 存档里记的稳定键（不用物品 id，避免物品改名就丢档）
-            public string DisplayName;  // 面板上的中文名
-            public Func<ItemObject> GetItem;   // 取产物（用 DefaultItems 属性，绝不写 id 字符串）
+            public string ItemId;       // 真实物品 id（来自 [产业诊断] 清单）
+            public string DisplayName;  // 面板/日志上显示的中文名
             public int RequiredLevel;
             public int Cost;
             public int BaseYield;
         }
 
         /// <summary>
-        /// 产业总表。等级 1/2/3 各解锁一批，槽位数 = 等级（1/2/3）。
-        /// ⚠️ 产物全部来自 `DefaultItems` 属性 —— 见类顶说明。
+        /// 产业总表（18 个）。槽位数 = 等级（1/2/3），所以每级只是"可选池"变大。
+        /// ⚠️ 所有 `ItemId` 都来自实测清单；`trash` / `stolen_goods` 这种莫名其妙的**不要**收进来。
         /// </summary>
         public static readonly List<Industry> All = new List<Industry>
         {
-            // ── 一级：地里长的、山上砍的 ──
-            new Industry { Key = "farm",    DisplayName = "麦田",   GetItem = () => DefaultItems.Grain,    RequiredLevel = 1, Cost = 0,     BaseYield = 8 },
-            new Industry { Key = "lumber",  DisplayName = "林场",   GetItem = () => DefaultItems.HardWood, RequiredLevel = 1, Cost = 0,     BaseYield = 6 },
-            new Industry { Key = "hunt",    DisplayName = "猎场",   GetItem = () => DefaultItems.Meat,     RequiredLevel = 1, Cost = 0,     BaseYield = 5 },
+            // ── 一级：地里种的、山上砍的（开局就能建） ──
+            new Industry { Key = "farm",      ItemId = "grain",    DisplayName = "麦田",   RequiredLevel = 1, Cost = 0,     BaseYield = 8 },
+            new Industry { Key = "lumber",    ItemId = "hardwood", DisplayName = "林场",   RequiredLevel = 1, Cost = 0,     BaseYield = 6 },
+            new Industry { Key = "hunt",      ItemId = "meat",     DisplayName = "猎场",   RequiredLevel = 1, Cost = 0,     BaseYield = 5 },
+            new Industry { Key = "vineyard",  ItemId = "grape",    DisplayName = "葡萄园", RequiredLevel = 1, Cost = 0,     BaseYield = 5 },
 
-            // ── 二级：初加工 ──
-            new Industry { Key = "tannery", DisplayName = "制皮坊", GetItem = () => DefaultItems.Hides,    RequiredLevel = 2, Cost = 8000,  BaseYield = 6 },
-            new Industry { Key = "mine",    DisplayName = "铁矿场", GetItem = () => DefaultItems.IronOre,  RequiredLevel = 2, Cost = 8000,  BaseYield = 5 },
-            new Industry { Key = "kiln",    DisplayName = "炭窑",   GetItem = () => DefaultItems.Charcoal, RequiredLevel = 2, Cost = 8000,  BaseYield = 6 },
-            new Industry { Key = "sawmill", DisplayName = "木材厂", GetItem = () => DefaultItems.Planks,   RequiredLevel = 2, Cost = 8000,  BaseYield = 4 },
+            // ── 二级：原料初加工 ──
+            new Industry { Key = "tannery",   ItemId = "hides",    DisplayName = "制皮坊", RequiredLevel = 2, Cost = 8000,  BaseYield = 6 },
+            new Industry { Key = "mine",      ItemId = "iron",     DisplayName = "铁矿场", RequiredLevel = 2, Cost = 8000,  BaseYield = 5 },
+            new Industry { Key = "saltworks", ItemId = "salt",     DisplayName = "盐场",   RequiredLevel = 2, Cost = 8000,  BaseYield = 4 },
+            new Industry { Key = "claypit",   ItemId = "clay",     DisplayName = "黏土坑", RequiredLevel = 2, Cost = 8000,  BaseYield = 6 },
+            new Industry { Key = "sheepfold", ItemId = "wool",     DisplayName = "牧羊场", RequiredLevel = 2, Cost = 8000,  BaseYield = 5 },
 
-            // ── 三级：精工 ──
-            new Industry { Key = "felt",    DisplayName = "制毡坊", GetItem = () => DefaultItems.Felt,     RequiredLevel = 3, Cost = 20000, BaseYield = 4 },
-            new Industry { Key = "smithy",  DisplayName = "工具坊", GetItem = () => DefaultItems.Tools,    RequiredLevel = 3, Cost = 20000, BaseYield = 3 },
-            new Industry { Key = "foundry", DisplayName = "炼铁厂", GetItem = () => DefaultItems.IronIngot1, RequiredLevel = 3, Cost = 20000, BaseYield = 6 },
+            // ── 三级：精工与特产 ──
+            new Industry { Key = "feltworks", ItemId = "felt",     DisplayName = "制毡坊", RequiredLevel = 3, Cost = 20000, BaseYield = 5 },
+            new Industry { Key = "sawmill",   ItemId = "planks",   DisplayName = "木材厂", RequiredLevel = 3, Cost = 20000, BaseYield = 4 },
+            new Industry { Key = "smithy",    ItemId = "tools",    DisplayName = "工具坊", RequiredLevel = 3, Cost = 20000, BaseYield = 3 },
+            new Industry { Key = "silvermine",ItemId = "silver",   DisplayName = "银矿",   RequiredLevel = 3, Cost = 20000, BaseYield = 2 },
+            new Industry { Key = "winery",    ItemId = "wine",     DisplayName = "酒坊",   RequiredLevel = 3, Cost = 20000, BaseYield = 3 },
+            new Industry { Key = "weavery",   ItemId = "linen",    DisplayName = "纺织坊", RequiredLevel = 3, Cost = 20000, BaseYield = 3 },
+            new Industry { Key = "pottery",   ItemId = "pottery",  DisplayName = "陶窑",   RequiredLevel = 3, Cost = 20000, BaseYield = 4 },
+            new Industry { Key = "spice",     ItemId = "spice",    DisplayName = "香料行", RequiredLevel = 3, Cost = 20000, BaseYield = 2 },
+            new Industry { Key = "jewelry",   ItemId = "jewelry",  DisplayName = "首饰坊", RequiredLevel = 3, Cost = 20000, BaseYield = 2 },
         };
 
-        /// <summary>该等级能建几个产业（= 槽位数 = 等级）</summary>
+        /// <summary>按 id 解析物品（跨版本安全：查不到返回 null，由调用方跳过并记日志）</summary>
+        public static ItemObject ResolveItem(string itemId)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(itemId)) return null;
+                return TaleWorlds.Core.Game.Current?.ObjectManager?.GetObject<ItemObject>(itemId);
+            }
+            catch { return null; }
+        }
+
+        /// <summary>该等级能建几个产业（槽位数 = 等级，1/2/3）</summary>
         public static int GetSlotCount(int hallLevel)
         {
             if (hallLevel <= 1) return 1;
@@ -70,15 +88,15 @@ namespace MeritMod.Core
             return null;
         }
 
-        /// <summary>该等级解锁、当前**还没建**的产业（给面板"可建造"栏用）</summary>
+        /// <summary>该等级解锁、且当前**还没建**的产业（给面板"可建造"栏用）</summary>
         public static List<Industry> GetBuildable(int hallLevel, List<string> built)
         {
             var result = new List<Industry>();
             for (int i = 0; i < All.Count; i++)
             {
                 Industry ind = All[i];
-                if (ind.RequiredLevel > hallLevel) continue;          // 没解锁
-                if (built != null && built.Contains(ind.Key)) continue; // 已建
+                if (ind.RequiredLevel > hallLevel) continue;
+                if (built != null && built.Contains(ind.Key)) continue;
                 result.Add(ind);
             }
             return result;
@@ -86,8 +104,8 @@ namespace MeritMod.Core
 
         /// <summary>
         /// 算出某座荣军院今天该产多少、产什么。
-        /// ⚠️ **平民头人每人 +10%**（模块 C 口径），贵族头人不加产量。
-        /// 返回值里 Amount 已含加成；多个产业共用同一个加成系数（各自取整）。
+        /// ⚠️ **平民头人每人 +10%**（模块 C 口径）；贵族头人不加产量。
+        /// 产物按 id 解析，取不到就跳过并记日志（绝不让一个坏 id 拖垮整条产出线）。
         /// </summary>
         public static List<KeyValuePair<ItemObject, int>> CalcDailyOutput(Settlement s, List<string> built)
         {
@@ -104,11 +122,11 @@ namespace MeritMod.Core
                     Industry ind = Find(built[i]);
                     if (ind == null) continue;
 
-                    ItemObject item = null;
-                    try { item = ind.GetItem(); } catch { }
+                    ItemObject item = ResolveItem(ind.ItemId);
                     if (item == null)
                     {
-                        MeritDebug.Log("荣军院", string.Format("[产业] {0} 的产物取不到，本次跳过（物品可能不在该版本里）", ind.Key));
+                        MeritDebug.Log("荣军院", string.Format(
+                            "[产业] 产业 {0} 的物品 id「{1}」在本版本里解析不到，本次跳过", ind.Key, ind.ItemId));
                         continue;
                     }
 
@@ -124,18 +142,41 @@ namespace MeritMod.Core
             return output;
         }
 
+        /// <summary>按等级把可选产业打一遍（读档时调用，让玩家/排查者一眼看到整张表）</summary>
+        public static void DumpIndustryTable()
+        {
+            try
+            {
+                for (int lv = 1; lv <= 3; lv++)
+                {
+                    var names = new List<string>();
+                    for (int i = 0; i < All.Count; i++)
+                    {
+                        Industry ind = All[i];
+                        if (ind.RequiredLevel != lv) continue;
+                        bool ok = ResolveItem(ind.ItemId) != null;
+                        names.Add(string.Format("{0}→{1}{2}", ind.DisplayName, ind.ItemId, ok ? "" : "⚠解析失败"));
+                    }
+                    MeritDebug.Log("荣军院", string.Format("[产业表] {0} 级解锁 {1} 种：{2}",
+                        lv, names.Count, string.Join("、", names.ToArray())));
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritIndustryData.DumpIndustryTable异常", ex);
+            }
+        }
+
         /// <summary>
-        /// 【诊断】把所有**可交易商品**（`IsTradeGood`）的 id 与名字打进运行日志。
-        /// 用途：将来要扩充产业表时，照着这份**真实清单**挑产物，而不是猜 id。
-        /// 每天最多打一次（由调用方控制调用时机）。
+        /// 【诊断】把所有**可交易商品**的真实 id 与名字打进运行日志。
+        /// 用途：将来要扩充产业表时，照这份真实清单挑产物，而不是猜 id。
         /// </summary>
         public static void DumpTradeGoods()
         {
             try
             {
                 var names = new List<string>();
-                // ⚠️ `ItemObject.All` 不存在（只有 `CharacterObject.All` 那类特例），
-                //   得走 `ObjectManager` 的类型列表接口。
+                // ⚠️ `ItemObject.All` 不存在（只有 `CharacterObject.All` 那类特例），得走 ObjectManager。
                 var all = TaleWorlds.Core.Game.Current?.ObjectManager?.GetObjectTypeList<ItemObject>();
                 if (all == null) return;
                 foreach (ItemObject item in all)
