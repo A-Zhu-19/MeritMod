@@ -1,17 +1,19 @@
 <Prefab>
   <Constants>
-    <!-- 尺寸体系照抄功勋面板 MeritPanel（1100×720 / 列宽 500 / 行高 76 / 关闭钮 36） -->
+    <!-- 尺寸体系 1:1 照抄功勋面板 MeritPanel -->
     <Constant Name="Panel.Width" Value="1100" />
     <Constant Name="Panel.Height" Value="720" />
     <Constant Name="Column.Width" Value="500" />
     <Constant Name="Item.Height" Value="76" />
     <Constant Name="CloseButton.Size" Value="36" />
-    <Constant Name="List.MaxHeight" Value="500" />
   </Constants>
   <Window>
     <!-- 荣军院产业面板（模拟经营）
-         布局照功勋面板 MeritPanel：深色遮罩 + StdAssets\Popup\canvas 底图 + 标题 + 分隔线 + 左右两列
-         列表容器用项目既有的 NavigatableListPanel + ItemTemplate（同荣耀军院人手面板 TavernPanel）
+         ⚠️ 结构 1:1 复刻功勋面板 MeritPanel 的左右两栏：
+            · 每栏外层 Widget = 固定宽 !Column.Width + 高 StretchToParent
+            · 每栏内层套一个 Sprite="scrollable_field_9" 的**容器底**（这是"容纳控件的容器"）
+            · 列表用 ScrollablePanel + ClipRect + **InnerPanel**（缺 InnerPanel 就不会滚动！）
+            · 两栏之间一条 3px 半透明竖线
          根 DataSource = MeritIndustryPanelVM -->
     <Widget Id="MeritIndustryPanelRoot" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent">
       <Children>
@@ -23,7 +25,6 @@
             <ImageWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Sprite="StdAssets\Popup\canvas" />
             <ImageWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Sprite="StdAssets\Popup\canvas_gradient" />
 
-            <!-- 标题 + 副标题（副标题显示等级/槽位） -->
             <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginTop="14" HorizontalAlignment="Center" Brush.FontSize="30" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="荣军院产业" />
             <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="24" MarginTop="66" HorizontalAlignment="Center" Brush.FontSize="16" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="@SummaryText" Brush.FontColor="#FFF0C060" />
             <ImageWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="26" MarginTop="94" MarginLeft="-10" MarginRight="-10" Sprite="StdAssets\Popup\divider" />
@@ -34,31 +35,36 @@
               </Children>
             </ButtonWidget>
 
-            <!-- ============ 左列：已建造 ============ -->
-            <Widget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="!Column.Width" SuggestedHeight="470" HorizontalAlignment="Left" VerticalAlignment="Top" MarginLeft="24" MarginTop="126">
+            <!-- ==================== 左栏：已建造 ==================== -->
+            <Widget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="!Column.Width" HorizontalAlignment="Left" VerticalAlignment="Top" MarginLeft="24" MarginTop="126" MarginBottom="70">
               <Children>
                 <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="26" Brush.FontSize="18" Brush.TextVerticalAlignment="Center" Text="已建造" Brush.FontColor="#FFCCCCCC" />
 
-                <ScrollablePanel WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="!List.MaxHeight" MarginTop="32" AutoHideScrollBars="true" ClipRect="BuiltClipRect" MarginBottom="0">
+                <!-- ★ 容器底：这就是"容纳控件的容器"（照 MeritPanel 的 scrollable_field_9） -->
+                <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" VerticalAlignment="Top" MarginTop="34" MarginBottom="52" Sprite="scrollable_field_9">
                   <Children>
-                    <Widget Id="BuiltClipRect" WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" ClipContents="true" MaxHeight="!List.MaxHeight">
+                    <ScrollablePanel Id="BuiltScroll" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" MarginRight="6" ClipRect="BuiltClipRect" InnerPanel="BuiltClipRect">
                       <Children>
-                        <NavigatableListPanel DataSource="{BuiltRows}" WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" StackLayout.LayoutMethod="VerticalTopToBottom">
-                          <ItemTemplate>
-                            <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="!Item.Height" MarginTop="2" MarginBottom="2" Command.Click="ExecuteSelectBuilt">
-                              <Children>
-                                <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Sprite="BlankWhiteSquare_9" Color="#22FFFFFF" />
-                                <Widget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="4" HorizontalAlignment="Left" Sprite="BlankWhiteSquare_9" Color="#FFD700FF" IsVisible="@IsSelected" />
-                                <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="30" MarginLeft="16" MarginTop="12" Brush.FontSize="20" Brush.TextVerticalAlignment="Center" Text="@NameText" />
-                                <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="22" MarginLeft="16" MarginTop="44" Brush.FontSize="14" Brush.TextVerticalAlignment="Center" Text="@DetailText" Brush.FontColor="#FFAAAAAA" />
-                              </Children>
-                            </ButtonWidget>
-                          </ItemTemplate>
-                        </NavigatableListPanel>
+                        <Widget Id="BuiltClipRect" WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" ClipContents="true">
+                          <Children>
+                            <NavigatableListPanel Id="BuiltList" DataSource="{BuiltRows}" WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" StackLayout.LayoutMethod="VerticalTopToBottom">
+                              <ItemTemplate>
+                                <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="!Item.Height" MarginTop="2" MarginBottom="2" Command.Click="ExecuteSelectBuilt">
+                                  <Children>
+                                    <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Sprite="BlankWhiteSquare_9" Color="#22FFFFFF" />
+                                    <Widget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="4" HorizontalAlignment="Left" Sprite="BlankWhiteSquare_9" Color="#FFD700FF" IsVisible="@IsSelected" />
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="30" MarginLeft="16" MarginTop="12" Brush.FontSize="20" Brush.TextVerticalAlignment="Center" Text="@NameText" />
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="22" MarginLeft="16" MarginTop="44" Brush.FontSize="14" Brush.TextVerticalAlignment="Center" Text="@DetailText" Brush.FontColor="#FFAAAAAA" />
+                                  </Children>
+                                </ButtonWidget>
+                              </ItemTemplate>
+                            </NavigatableListPanel>
+                          </Children>
+                        </Widget>
                       </Children>
-                    </Widget>
+                    </ScrollablePanel>
                   </Children>
-                </ScrollablePanel>
+                </Widget>
 
                 <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="180" SuggestedHeight="40" HorizontalAlignment="Center" VerticalAlignment="Bottom" Command.Click="ExecuteRemove" Brush="ButtonBrush3">
                   <Children>
@@ -68,31 +74,38 @@
               </Children>
             </Widget>
 
-            <!-- ============ 右列：可建造 ============ -->
-            <Widget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="!Column.Width" SuggestedHeight="470" HorizontalAlignment="Right" VerticalAlignment="Top" MarginRight="24" MarginTop="126">
+            <!-- ==================== 中间分隔线（照 MeritPanel 的 3px 竖线） ==================== -->
+            <Widget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="3" HorizontalAlignment="Center" VerticalAlignment="Top" MarginTop="136" MarginBottom="70" Sprite="BlankWhiteSquare_9" AlphaFactor="0.2" Color="#FFFFFFFF" />
+
+            <!-- ==================== 右栏：可建造 ==================== -->
+            <Widget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="!Column.Width" HorizontalAlignment="Right" VerticalAlignment="Top" MarginRight="24" MarginTop="126" MarginBottom="70">
               <Children>
                 <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="26" Brush.FontSize="18" Brush.TextVerticalAlignment="Center" Text="可建造" Brush.FontColor="#FFCCCCCC" />
 
-                <ScrollablePanel WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="!List.MaxHeight" MarginTop="32" AutoHideScrollBars="true" ClipRect="BuildClipRect" MarginBottom="0">
+                <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" VerticalAlignment="Top" MarginTop="34" MarginBottom="52" Sprite="scrollable_field_9">
                   <Children>
-                    <Widget Id="BuildClipRect" WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" ClipContents="true" MaxHeight="!List.MaxHeight">
+                    <ScrollablePanel Id="BuildScroll" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" MarginRight="6" ClipRect="BuildClipRect" InnerPanel="BuildClipRect">
                       <Children>
-                        <NavigatableListPanel DataSource="{BuildableRows}" WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" StackLayout.LayoutMethod="VerticalTopToBottom">
-                          <ItemTemplate>
-                            <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="!Item.Height" MarginTop="2" MarginBottom="2" Command.Click="ExecuteSelectBuildable">
-                              <Children>
-                                <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Sprite="BlankWhiteSquare_9" Color="#22FFFFFF" />
-                                <Widget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="4" HorizontalAlignment="Left" Sprite="BlankWhiteSquare_9" Color="#FFD700FF" IsVisible="@IsSelected" />
-                                <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="30" MarginLeft="16" MarginTop="12" Brush.FontSize="20" Brush.TextVerticalAlignment="Center" Text="@NameText" Brush.FontColor="@NameColor" />
-                                <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="22" MarginLeft="16" MarginTop="44" Brush.FontSize="14" Brush.TextVerticalAlignment="Center" Text="@DetailText" Brush.FontColor="#FFAAAAAA" />
-                              </Children>
-                            </ButtonWidget>
-                          </ItemTemplate>
-                        </NavigatableListPanel>
+                        <Widget Id="BuildClipRect" WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" ClipContents="true">
+                          <Children>
+                            <NavigatableListPanel Id="BuildList" DataSource="{BuildableRows}" WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" StackLayout.LayoutMethod="VerticalTopToBottom">
+                              <ItemTemplate>
+                                <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="!Item.Height" MarginTop="2" MarginBottom="2" Command.Click="ExecuteSelectBuildable">
+                                  <Children>
+                                    <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Sprite="BlankWhiteSquare_9" Color="#22FFFFFF" />
+                                    <Widget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="4" HorizontalAlignment="Left" Sprite="BlankWhiteSquare_9" Color="#FFD700FF" IsVisible="@IsSelected" />
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="30" MarginLeft="16" MarginTop="12" Brush.FontSize="20" Brush.TextVerticalAlignment="Center" Text="@NameText" Brush.FontColor="@NameColor" />
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="22" MarginLeft="16" MarginTop="44" Brush.FontSize="14" Brush.TextVerticalAlignment="Center" Text="@DetailText" Brush.FontColor="#FFAAAAAA" />
+                                  </Children>
+                                </ButtonWidget>
+                              </ItemTemplate>
+                            </NavigatableListPanel>
+                          </Children>
+                        </Widget>
                       </Children>
-                    </Widget>
+                    </ScrollablePanel>
                   </Children>
-                </ScrollablePanel>
+                </Widget>
 
                 <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="180" SuggestedHeight="40" HorizontalAlignment="Center" VerticalAlignment="Bottom" Command.Click="ExecuteBuild" Brush="ButtonBrush3">
                   <Children>
@@ -102,12 +115,9 @@
               </Children>
             </Widget>
 
-            <!-- 两列之间的分隔线 -->
-            <Widget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="2" SuggestedHeight="440" HorizontalAlignment="Center" VerticalAlignment="Top" MarginTop="136" Sprite="BlankWhiteSquare_9" Color="#33FFFFFF" />
+            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="30" VerticalAlignment="Bottom" MarginBottom="54" MarginLeft="24" MarginRight="24" Brush.FontSize="13" Brush.TextVerticalAlignment="Center" Brush.TextHorizontalAlignment="Center" Text="@HintText" Brush.FontColor="#FF888888" />
 
-            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="34" VerticalAlignment="Bottom" MarginBottom="58" MarginLeft="24" MarginRight="24" Brush.FontSize="13" Brush.TextVerticalAlignment="Center" Brush.TextHorizontalAlignment="Center" Text="@HintText" Brush.FontColor="#FF888888" />
-
-            <ListPanel WidthSizePolicy="CoverChildren" HeightSizePolicy="Fixed" SuggestedHeight="40" VerticalAlignment="Bottom" MarginBottom="12" HorizontalAlignment="Center" StackLayout.LayoutMethod="HorizontalLeftToRight">
+            <ListPanel WidthSizePolicy="CoverChildren" HeightSizePolicy="Fixed" SuggestedHeight="40" VerticalAlignment="Bottom" MarginBottom="10" HorizontalAlignment="Center" StackLayout.LayoutMethod="HorizontalLeftToRight">
               <Children>
                 <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="160" Command.Click="ExecuteClose" Brush="ButtonBrush3">
                   <Children>
