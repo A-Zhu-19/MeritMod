@@ -356,6 +356,11 @@ namespace MeritMod.Core
 
                 int nobleSlots = MeritHallManager.GetNobleSlots(rec.Level);
                 int nobles = MeritHallManager.CountNobleHeadmen(s);
+                // 平民栏位：头人总栏位（= 该等级的侍从栏位 5/10/15）里，除贵族栏位之外的部分。
+                // 例：1级 4+1=5、2级 8+2=10、3级 12+3=15 ⇒ 三档都与侍从栏位总数自洽。
+                int commoners = MeritHallManager.CountCommonerHeadmen(s);
+                int commonerSlots = MeritHallManager.GetSquireSlots(rec.Level) - nobleSlots;
+                if (commonerSlots < 0) commonerSlots = 0;
                 var elements = new List<InquiryElement>();
                 foreach (SquireInfo info in headmen)
                 {
@@ -369,8 +374,8 @@ namespace MeritMod.Core
                 var data = new MultiSelectionInquiryData(
                     titleText: "调整头人身份",
                     descriptionText: string.Format(
-                        "选择一位头人切换身份。\n本座贵族栏位 {0} 个，当前贵族 {1} 人。\n平民：每人 +10% 生产；贵族：军事增益。",
-                        nobleSlots, nobles),
+                        "选择一位头人切换身份。\n平民栏位 {0}/{1}，贵族栏位 {2}/{3}。\n平民：每人 +10% 生产；贵族：军事增益。",
+                        commoners, commonerSlots, nobles, nobleSlots),
                     inquiryElements: elements,
                     isExitShown: true,
                     minSelectableOptionCount: 1,
