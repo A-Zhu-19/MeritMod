@@ -148,17 +148,13 @@ namespace MeritMod.Core
             starter.AddPlayerLine("squire_menu_equip_intown", "squire_root", "squire_in_town",
                 "管理你的装备。", IsIndependentLeaderInTown, null);
             starter.AddPlayerLine("squire_menu_orders", "squire_root", "squire_orders",
-                "我有件事交给你。", IsIndependentLeader, null);
+                "我有件事派你去做。", IsIndependentLeader, null);
             // 跟随切换（互斥显示）
             starter.AddPlayerLine("squire_menu_follow_on", "squire_root", "squire_follow_result",
                 "跟随我。", IsLeaderAndNotFollowing, DoToggleFollow);
             starter.AddPlayerLine("squire_menu_follow_off", "squire_root", "squire_follow_result",
                 "你自由行动吧。", IsLeaderAndFollowing, DoToggleFollow);
-            // 自动募兵开关（互斥显示）
-            starter.AddPlayerLine("squire_menu_recruit_on", "squire_root", "squire_recruit_result",
-                "开启自动募兵。", IsIndependentLeaderAndRecruitOff, DoToggleAutoRecruit);
-            starter.AddPlayerLine("squire_menu_recruit_off", "squire_root", "squire_recruit_result",
-                "关闭自动募兵。", IsIndependentLeaderAndRecruitOn, DoToggleAutoRecruit);
+            // 自动募兵开关已移入「募兵指令」子菜单（squire_orders_recruit），此处不再重复出现
             starter.AddPlayerLine("squire_menu_report", "squire_root", "squire_report",
                 "汇报一下你的情况。", null, null);
             starter.AddPlayerLine("squire_menu_title", "squire_root", "squire_title_hint",
@@ -174,12 +170,23 @@ namespace MeritMod.Core
                 "进攻指令。", null, null);
             starter.AddPlayerLine("squire_orders_def_in", "squire_orders", "squire_orders_def",
                 "防守指令。", null, null);
-            starter.AddPlayerLine("squire_orders_recruit_in", "squire_orders", "squire_recruit_soon",
-                "募兵指令。", null, null);
-            starter.AddPlayerLine("squire_orders_recruit_pref", "squire_orders", "close_window",
-                "设置自动募兵兵种。", IsIndependentLeader, DoOrderRecruitPref);
+            starter.AddPlayerLine("squire_orders_recruit_in", "squire_orders", "squire_orders_recruit",
+                "募兵指令。", null, DoOpenRecruitOrders);
             starter.AddPlayerLine("squire_orders_back", "squire_orders", "squire_root",
-                "没事了。", null, null);
+                "暂不差遣。", null, null);
+
+            // 募兵子菜单：自动募兵开关与兵种比例一并收在这里（原本散在主菜单，已归拢）
+            starter.AddDialogLine("squire_orders_recruit_line", "squire_orders_recruit", "squire_orders_recruit",
+                "{=!}营中兵员请{PLAYER_TITLE}吩咐，是自行招募，还是指定兵种？",
+                IsSquireConversation, null);
+            starter.AddPlayerLine("squire_menu_recruit_on", "squire_orders_recruit", "squire_recruit_result",
+                "准你沿途自行募兵。", IsIndependentLeaderAndRecruitOff, DoToggleAutoRecruit);
+            starter.AddPlayerLine("squire_menu_recruit_off", "squire_orders_recruit", "squire_recruit_result",
+                "不必募兵了。", IsIndependentLeaderAndRecruitOn, DoToggleAutoRecruit);
+            starter.AddPlayerLine("squire_orders_recruit_pref", "squire_orders_recruit", "close_window",
+                "限定你募兵的兵种。", IsIndependentLeader, DoOrderRecruitPref);
+            starter.AddPlayerLine("squire_orders_recruit_back", "squire_orders_recruit", "squire_orders",
+                "返回。", null, null);
 
             // 进攻子菜单
             starter.AddDialogLine("squire_orders_atk_line", "squire_orders_atk", "squire_orders_atk",
@@ -203,11 +210,6 @@ namespace MeritMod.Core
             starter.AddPlayerLine("squire_orders_def_back", "squire_orders_def", "squire_orders",
                 "返回。", null, null);
 
-            // 募兵占位
-            starter.AddDialogLine("squire_recruit_soon_line", "squire_recruit_soon", "squire_root",
-                "{=!}回{PLAYER_TITLE}，自主募兵的细则还在筹备，您可先用主菜单的开关启用自动募兵。",
-                IsSquireConversation, null);
-
             // ⑤ 跟随切换结果
             starter.AddDialogLine("squire_follow_on_line", "squire_follow_result", "squire_root",
                 "{=!}是，{PLAYER_TITLE}，我这就率部跟上您的队伍。",
@@ -221,7 +223,7 @@ namespace MeritMod.Core
                 "{=!}是，{PLAYER_TITLE}，沿途我会自行招募兵员补充部队。",
                 IsAutoRecruitNowOn, null);
             starter.AddDialogLine("squire_recruit_off_line", "squire_recruit_result", "squire_root",
-                "{=!}是，{PLAYER_TITLE}，我不再自行募兵，兵员听您调配。",
+                "{=!}是，{PLAYER_TITLE}，我不再自行募兵，兵员任凭您调配。",
                 IsAutoRecruitNowOff, null);
 
             // ⑥ 汇报（含服役天数/击杀/斩将/参战次数，侍从口吻）
@@ -799,6 +801,14 @@ namespace MeritMod.Core
             Hero h = Hero.OneToOneConversationHero;
             OnSquireConversationLeave();
             if (h != null) SquireRecruitPrefPanelManager.OpenByHero(h);
+        }
+
+        /// <summary>打开「募兵指令」子菜单：只打一行日志，便于分辨「没触发」与「没生效」</summary>
+        private void DoOpenRecruitOrders()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            string heroName = (h != null) ? h.Name.ToString() : "?";
+            MeritDebug.Log("募兵", string.Format("[募兵] 打开募兵指令：{0}", heroName));
         }
 
         private void OpenTitleInput()
