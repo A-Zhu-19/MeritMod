@@ -518,6 +518,11 @@ namespace MeritMod.Core
                 if (!MeritDataManager.IsClanLeaderHero(recruiterHero)) return;
 
                 string loc = MeritDataManager.GetClanPartyLocationId(recruiterHero);
+                // 【专属募兵队】这笔招募其实进了该侍从名下那支**无队长募兵队** ⇒ 位置要按那支队算
+                // （募兵队无队长、位置落 other_party，天生不在家族带队部队的对账口径里）。
+                // 否则会记成 clanparty:squire_xxx，与侍从队的实际名册对不上，对账时被误判成遣散。
+                MobileParty recvParty = SquireRecruitPartyService.ActiveRecruitDestParty;
+                if (recvParty != null) loc = MeritDataManager.GetPartyLocationId(recvParty.Party);
                 string leaderName = recruiterHero.Name?.ToString() ?? recruiterHero.StringId;
                 string setName = recruitmentSettlement != null
                     ? (recruitmentSettlement.Name?.ToString() ?? recruitmentSettlement.StringId)

@@ -2793,11 +2793,18 @@ namespace MeritMod.Core
             //    它会被驻军那条「XX村」吃掉，玩家看不到自己还有一支巡逻队。
             if (mp != null && MeritHallGarrisonService.IsHallParty(mp))
             {
-                Settlement hallHome = mp.CurrentSettlement ?? mp.HomeSettlement;
-                if (hallHome != null)
+                // ⚠️ 【专属募兵队】必须先排除：它建队时若玩家恰好在荣军院村庄，`HomeSettlement` 就是那座
+                //    荣军院，而 `IsHallParty` 的判据（自建队 + HomeSettlement 是荣军院）会**误命中**它，
+                //    于是它被归位到那个村、变成**被追踪的容器** ⇒ 名下一旦对不上就被判遣散。
+                //    募兵队本来就该落到底部的 other_party（不参与对账），这里显式放行。
+                if (!SquireRecruitPartyService.HasRecruitPartyMark(mp))
                 {
-                    if (MeritHallEscortService.HasEscortMark(mp)) return GetEscortLocationId(hallHome.StringId);
-                    return hallHome.StringId;
+                    Settlement hallHome = mp.CurrentSettlement ?? mp.HomeSettlement;
+                    if (hallHome != null)
+                    {
+                        if (MeritHallEscortService.HasEscortMark(mp)) return GetEscortLocationId(hallHome.StringId);
+                        return hallHome.StringId;
+                    }
                 }
             }
 
@@ -2929,12 +2936,18 @@ namespace MeritMod.Core
             //    表现为"兵进了荣军院，档案却留在玩家队里、面板上看不到"。所以这里必须先单独认一次。
             if (MeritHallGarrisonService.IsHallParty(mp))
             {
-                Settlement hallHome = mp.CurrentSettlement ?? mp.HomeSettlement;
-                if (hallHome != null)
+                // ⚠️ 【专属募兵队】同样必须先排除（理由见 `GetPartyLocationId`）：它若被归位到荣军院村庄，
+                //    就会变成**被追踪的容器**，名下那批兵一有出入就被判遣散。
+                //    募兵队不在家族带队部队口径里（无队长），落到末尾的兜底返回即可。
+                if (!SquireRecruitPartyService.HasRecruitPartyMark(mp))
                 {
-                    // 巡逻队用独立位置ID，让功勋面板能把它单列成一支部队（见 EscortLocPrefix 注释）
-                    if (MeritHallEscortService.HasEscortMark(mp)) return GetEscortLocationId(hallHome.StringId);
-                    return hallHome.StringId;
+                    Settlement hallHome = mp.CurrentSettlement ?? mp.HomeSettlement;
+                    if (hallHome != null)
+                    {
+                        // 巡逻队用独立位置ID，让功勋面板能把它单列成一支部队（见 EscortLocPrefix 注释）
+                        if (MeritHallEscortService.HasEscortMark(mp)) return GetEscortLocationId(hallHome.StringId);
+                        return hallHome.StringId;
+                    }
                 }
             }
 

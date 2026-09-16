@@ -865,6 +865,68 @@ namespace MeritMod.Core
         // ───────────────────────── 侍从「募兵」模式 ─────────────────────────
 
         /// <summary>
+        /// 【专属募兵队】正在往募兵队招募时置为那支队（其余时刻恒为 null）。
+        /// `CampaignEventDispatcher.OnTroopRecruited` 的参数里**没有队伍**，而
+        /// `MeritCampaignBehavior.OnTroopRecruited` 是按 `recruiterHero`（发起侍从）算档案位置的
+        /// ⇒ 会把兵记到 `clanparty:squire_xxx`，与兵实际所在的募兵队不符：
+        /// 对账时侍从队就成了「档案多于名册」，照样被误判成遣散。
+        /// 所以招募期间用本字段把位置改成**收兵那支队**的实际位置（募兵队 = `other_party`，不参与对账）。
+        /// ⚠️ 招募是**同步**调用（事件在同一调用栈里触发），静态字段足够；
+        ///    写入方必须在 `finally` 里清空，否则会污染后续别的队伍的招募记账。
+        /// </summary>
+        internal static MobileParty ActiveRecruitDestParty;
+
+        /// <summary>
+        /// 某支募兵队的**发起侍从**（不是队长 —— 募兵队无队长）。给速度补丁用：
+        /// 它要靠发起侍从找到「要跟的那支队」才能算目标速度。
+        /// </summary>
+        public static Hero GetOwnerSquire(MobileParty mp)
+        {
+            try
+            {
+                if (mp == null) return null;
+                Job j = FindJobByParty(mp);
+                return j != null ? FindHero(j.SquireHeroId) : null;
+            }
+            catch { return null; }
+        }
+
+        /// <summary>
+        /// 该侍从名下**正在招募**的那支募兵队（没有 / 不在地图上则 null）。
+        /// 给 `SquirePartyBrain.TryAutoRecruit` 用：Recruit 模式下招募的兵**直接进这支队伍**，
+        /// 侍从队一格都不动 —— 这样既没有搬兵、也没有减员，自然不会触发档案对账的遣散误判。
+        /// </summary>
+        public static MobileParty GetRecruitingParty(string squireHeroId)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(squireHeroId)) return null;
+                Job j = FindJobBySquire(squireHeroId);
+                if (j == null || j.State != StateRecruiting) return null;
+                MobileParty p = j.Party();
+                return (p != null && p.IsActive) ? p : null;
+            }
+            catch { return null; }
+        }
+
+        /// <summary>
+        /// 该侍从名下**正在招募**的募兵队还差多少人（没有任务返回 0）。
+        /// 直接当 `RecruitFromSettlement` 的 `maxCount` 用。
+        /// </summary>
+        public static int GetRecruitingLeft(string squireHeroId)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(squireHeroId)) return 0;
+                Job j = FindJobBySquire(squireHeroId);
+                if (j == null || j.State != StateRecruiting) return 0;
+                int left = j.Need - j.Got;
+                return left > 0 ? left : 0;
+            }
+            catch { return 0; }
+        }
+
+        /// <summary>
         /// 该侍从名下**正在招募**的募兵队要的兵种树 id（没有则 null）。
         /// 给 `SquirePartyBrain.TryAutoRecruit` 用：Recruit 模式下本次招募目标以它为准，
         /// 而不是玩家在面板里设的常规偏好。

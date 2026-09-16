@@ -836,18 +836,50 @@ namespace MeritMod.Core
             // 巡逻模式：自动招募只限「当前大型定居点 + 其附属村庄」，不跑出领地找兵
             HashSet<string> recruitScope = GetPatrolRecruitScope(info);
 
+            // 【专属募兵队】本次任务的兵**直接招进募兵队**：侍从队一格都不动 ⇒ 没有搬兵、没有减员，
+            // 也就不会触发档案对账的遣散误判（募兵队本身落在 other_party，不参与对账口径）。
+            // 拿不到募兵队（还没建出来 / 已被销毁）时退回原行为：招进侍从自己的队。
+            MobileParty destParty = mp;
+            int destMaxCount = target - current;
+            Hero destBuyer = buyer;
+            if (jobDriven)
+            {
+                MobileParty rp = SquireRecruitPartyService.GetRecruitingParty(info.HeroStringId);
+                if (rp != null)
+                {
+                    destParty = rp;
+                    destMaxCount = SquireRecruitPartyService.GetRecruitingLeft(info.HeroStringId);
+                    // 募兵队无队长 ⇒ 「出钱的人」与「可招募档位的买方」都必须由调用方给
+                    // （只按队长的那个重载会拿到 null 直接返回 0）。
+                    destBuyer = leader;
+                }
+            }
+
             // 已在定居点内 → 执行招募
             Settlement here = mp.CurrentSettlement;
             if (here != null && here.Notables != null)
             {
                 // 巡逻模式下若当前据点不在领地范围内，不招募（继续巡逻，不脱离路线）
                 if (recruitScope != null && !recruitScope.Contains(here.StringId)) return false;
-                int recruited = RecruitFromSettlement(mp, info, here, target - current, recruitPrefs, buyer);
+                int recruited;
+                // 招募期间置上下文：`OnTroopRecruited` 事件参数里**没有队伍**，
+                // 只能靠它把档案位置记到收兵的那支队（募兵队）而不是发起侍从的队。
+                // 招募是同步的（事件在同一调用栈触发），所以静态字段足够，但必须在 finally 里清掉。
+                SquireRecruitPartyService.ActiveRecruitDestParty = (destParty != mp) ? destParty : null;
+                try
+                {
+                    recruited = RecruitFromSettlement(destParty, info, here, destMaxCount, recruitPrefs, destBuyer);
+                }
+                finally
+                {
+                    SquireRecruitPartyService.ActiveRecruitDestParty = null;
+                }
                 if (recruited > 0)
                 {
                     _consecutiveEmptyCount = 0;
-                    MeritDebug.Log("募兵", string.Format("{0} 在 {1} 招募{2}人",
-                        leader.Name?.ToString() ?? "?", here.Name?.ToString() ?? "?", recruited));
+                    MeritDebug.Log("募兵", string.Format("{0} 在 {1} 招募{2}人{3}",
+                        leader.Name?.ToString() ?? "?", here.Name?.ToString() ?? "?", recruited,
+                        (destParty != mp) ? "（直接进募兵队）" : ""));
                 }
                 else
                 {

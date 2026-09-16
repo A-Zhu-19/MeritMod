@@ -1,4 +1,5 @@
-﻿using System.Reflection;
+﻿using System;
+using System.Reflection;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.GameComponents;
@@ -34,7 +35,15 @@ namespace MeritMod.Core
         {
             if (_recursing || __instance == null) return;
             Hero leader0 = __instance.LeaderHero;
-            if (leader0 == null || !SquireManager.IsSquire(leader0)) return;
+            // 【专属募兵队】它**无队长**，所以下面那条侍从判据一句话就把它挡回去了；
+            // 而它跟随用的 `SetMoveEscortParty` 只是原生护送指令、**本身不带任何速度**
+            // ⇒ 必然被要跟的队伍甩开。单独走一条分支（判据是它身上的募兵队标记，不看队长）。
+            if (leader0 == null)
+            {
+                PostfixForRecruitParty(__instance, ref __result);
+                return;
+            }
+            if (!SquireManager.IsSquire(leader0)) return;
             MobileParty main = MobileParty.MainParty;
             if (main == null || main == __instance) return;
 
@@ -111,6 +120,54 @@ namespace MeritMod.Core
             {
                 _recursing = false;
                 MeritModSubModule.LogError("SquireFollowSpeedPatch异常", ex);
+            }
+        }
+
+        /// <summary>【专属募兵队】目标速度 = 被跟随队伍速度 × 本倍率（略快一点，用来追上而不是勉强并列）</summary>
+        private const float RecruitPartySpeedMult = 1.05f;
+
+        /// <summary>
+        /// 【专属募兵队】的速度修正（`SquireRecruitPartyService` 派出去的那支**无队长**小队）。
+        ///
+        /// <para>**为什么必须单独做**：募兵队是 `CustomPartyComponent` 建的、`LeaderHero` 恒为 null，
+        /// 上面那条 `SquireManager.IsSquire(LeaderHero)` 的判据一句话就把它挡回去；
+        /// 而它跟随用的 `SetMoveEscortParty` 只是原生护送指令、**本身不带任何速度**
+        /// ⇒ 它必然被要跟的侍从队（有 ×1.2 独立倍率）甩在身后，表现为「一直掉队、招不到人」。</para>
+        ///
+        /// <para>**目标速度**：取「要跟的那支队」的当前速度 × 1.05。
+        /// 招募阶段它跟侍从队、返航阶段跟玩家主力 —— 两者取**较大值**即可覆盖，不必分辨当前在跟谁，
+        /// 差出来的那一点正好当追上的余量。</para>
+        /// </summary>
+        private static void PostfixForRecruitParty(MobileParty mp, ref float __result)
+        {
+            try
+            {
+                if (!SquireRecruitPartyService.HasRecruitPartyMark(mp)) return;
+                Hero squire = SquireRecruitPartyService.GetOwnerSquire(mp);
+                if (squire == null) return;
+
+                // ⚠️ 读别的队的速度会**重入本补丁**（`MobileParty.Speed` → `CalculateSpeed`）：
+                //    用 `_recursing` 把它挡住，拿到的是未经修正的原始速度 —— 正是要的基准。
+                _recursing = true;
+                MobileParty squireParty = squire.PartyBelongedTo;
+                float baseSpeed = (squireParty != null && squireParty.IsActive && squireParty != mp)
+                    ? squireParty.Speed : 0f;
+                MobileParty main = MobileParty.MainParty;
+                if (main != null && main != mp)
+                {
+                    float mainSpeed = main.Speed;
+                    if (mainSpeed > baseSpeed) baseSpeed = mainSpeed;
+                }
+                _recursing = false;
+
+                if (baseSpeed <= 0.01f) return;
+                float want = baseSpeed * RecruitPartySpeedMult;
+                if (want > __result) __result = want;
+            }
+            catch (Exception ex)
+            {
+                _recursing = false;   // 卡住的话整条侍从速度链都会失灵，异常时务必复位
+                MeritModSubModule.LogError("SquireFollowSpeedPatch.募兵队异常", ex);
             }
         }
     }
