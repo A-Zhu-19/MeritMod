@@ -39,10 +39,18 @@ namespace MeritMod.Core
     /// </summary>
     internal static class MeritHallEscortService
     {
-        /// <summary>玩家可见名字（同时是判定标记①，改字要两处一起改）</summary>
-        public const string EscortDisplayName = "荣军院巡逻队";
+        /// <summary>玩家可见名字（同时是判定标记①）</summary>
+        public const string EscortDisplayName = "荣军院护民队";
 
-        /// <summary>标记②：巡逻队的 baseSpeed。驻军用原生默认 0，两者不会撞</summary>
+        /// <summary>
+        /// 改名前的老显示名（2026-09-16 维护者要求把「巡逻队」改名为「护民队」）。
+        /// ⚠️ **老存档里已经建成的部队，`CustomPartyComponent._name` 存的是旧名** ⇒
+        ///   标记①必须新旧两个名字都认，否则改名当天老档里的护民队会"查无此队"。
+        ///   （标记② baseSpeed 也能兜住，但双保险更稳。）
+        /// </summary>
+        private const string EscortLegacyNameMarker = "荣军院巡逻队";
+
+        /// <summary>标记②：护民队的 baseSpeed。驻军用原生默认 0，两者不会撞</summary>
         private const float EscortBaseSpeedTag = 0.0001f;
         private const float SpeedEpsilon = 0.000001f;
 
@@ -53,11 +61,15 @@ namespace MeritMod.Core
         {
             if (mp == null) return false;
 
-            // ① 名称标记
+            // ① 名称标记（**新旧名都认**：老档里已建成的部队名字还是旧名「荣军院巡逻队」）
             try
             {
                 TextObject n = mp.Name;
-                if (n != null && n.ToString() == EscortDisplayName) return true;
+                if (n != null)
+                {
+                    string nm = n.ToString();
+                    if (nm == EscortDisplayName || nm == EscortLegacyNameMarker) return true;
+                }
             }
             catch { }
 

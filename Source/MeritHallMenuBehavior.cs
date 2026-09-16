@@ -107,12 +107,12 @@ namespace MeritMod.Core
                 starter.AddGameMenuOption(MenuId, "merit_hall_garrison", "管理荣军院驻军",
                     MeritHallGarrisonCondition, MeritHallGarrisonConsequence);
 
-                // ②-4 荣军院巡逻队（2026-09-16，维护者要求放在驻军**下面**）
+                // ②-4 荣军院护民队（2026-09-16，维护者要求放在驻军**下面**；原名「巡逻队」，同日改名）
                 //      与驻军同款的第二支自定义部队，专门用来「村民队伍出村时把兵拨过去护航，回村收回」。
                 //      ⚠️ 与驻军的区分靠 `MeritHallEscortService` 的双标记（名称 + baseSpeed），
-                //         `IsHallGarrison` 已排除巡逻队 ⇒ 粮草/军饷/拆队/场景巡逻都不会串味。
-                //      ⚠️ 巡逻队**不吃粮也不发饷**（详见 MeritHallEscortService 类注释）。
-                starter.AddGameMenuOption(MenuId, "merit_hall_escort", "管理荣军院巡逻队",
+                //         `IsHallGarrison` 已排除护民队 ⇒ 粮草/军饷/拆队/场景巡逻都不会串味。
+                //      ⚠️ 护民队**不吃粮也不发饷**（详见 MeritHallEscortService 类注释）。
+                starter.AddGameMenuOption(MenuId, "merit_hall_escort", "管理荣军院护民队",
                     MeritHallEscortCondition, MeritHallEscortConsequence);
 
                 // ③ 扩建荣军院（模块 D：升级体系）

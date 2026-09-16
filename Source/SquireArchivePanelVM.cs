@@ -357,10 +357,10 @@ namespace MeritMod.UI
                 try
                 {
                     var ev = Settlement.FindAll(x => x != null && x.StringId == escortVid).FirstOrDefault();
-                    if (ev != null) return string.Format("{0}（荣军院巡逻队）", ev.Name?.ToString() ?? escortVid);
+                    if (ev != null) return string.Format("{0}（荣军院护民队）", ev.Name?.ToString() ?? escortVid);
                 }
                 catch { }
-                return "荣军院巡逻队";
+                return "荣军院护民队";
             }
 
             if (loc.StartsWith(MeritDataManager.ClanPartyLocPrefix))

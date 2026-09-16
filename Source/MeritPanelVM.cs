@@ -234,7 +234,7 @@ namespace MeritMod.UI
                             {
                                 int escortCount = escortParty.MemberRoster?.TotalManCount ?? 0;
                                 _forceLocationIds.Add(MeritDataManager.GetEscortLocationId(settlement.StringId));
-                                forceNames.Add(string.Format("{0}（荣军院巡逻队{1}）",
+                                forceNames.Add(string.Format("{0}（荣军院护民队{1}）",
                                     settlement.Name?.ToString() ?? settlement.StringId, escortCount));
                             }
                         }

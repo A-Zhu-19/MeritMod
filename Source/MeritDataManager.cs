@@ -2028,6 +2028,55 @@ namespace MeritMod.Core
                 // rDelta==0 而 lDelta!=0：发生在玩家不关心的左侧内部，不动玩家档案
             }
 
+            // ── 3.5) 左侧被跟踪容器的「位置自愈同步」──
+            // （2026-09-16 修「护民队里明明有兵，功勋面板那个条目却一条档案都没有」）
+            //
+            // ⚠️ 上面整个第 3 步都以**玩家侧净变化 rDelta** 为准。一旦玩家侧本来就没有该兵种的可追踪兵
+            //   （典型：兵早就放进左侧容器了），rDelta 恒为 0 ⇒ 全部 continue，档案永远留在旧位置。
+            //   实况日志：`左loc=meritescort:village_V3_4(跟踪=True), 左7种/右0种最终`
+            //   —— 右侧 0 种兵，rDelta 全为 0，护民队里 33 个兵一条档案都搬不过去。
+            //
+            // 更早的成因：护民队的位置ID从「村庄id」改成「meritescort:村庄id」（为了让面板能单列一支）之后，
+            //   老档里的档案停在「村庄id」⇒ 取出时去 meritescort: 找不到、放回时去 player_party 也找不到，
+            //   永久卡死。这里按「左侧容器**实际有多少兵**」补差额，来源优先级：
+            //     ① 玩家部队（正常转移路径）
+            //     ② 同一座村庄的定居点位置（老口径遗留）—— 仅当左侧确实是护民队位置时才启用
+            //   两个来源都**绝不新建档案**（宁可归类不准，也不制造幽灵档案）。
+            if (leftIsTracked && leftFinal.Count > 0)
+            {
+                string legacyVillageLoc = EscortLocationToSettlementId(leftLoc);   // 非护民队位置时为 null
+
+                foreach (var kvLeft in leftFinal)
+                {
+                    string tid = kvLeft.Key;
+                    int need = kvLeft.Value - GetAliveTroopCount(tid, leftLoc);
+                    if (need <= 0) continue;   // 该位置档案已齐（第 3 步搬过的也算），不动
+
+                    int moved = 0;
+
+                    int fromPlayer = Math.Min(need, GetAliveTroopCount(tid, rightLoc));
+                    if (fromPlayer > 0)
+                    {
+                        TransferBatchesBetweenLocations(tid, fromPlayer, rightLoc, leftLoc);
+                        moved += fromPlayer;
+                    }
+
+                    if (moved < need && legacyVillageLoc != null)
+                    {
+                        int fromVillage = Math.Min(need - moved, GetAliveTroopCount(tid, legacyVillageLoc));
+                        if (fromVillage > 0)
+                        {
+                            TransferBatchesBetweenLocations(tid, fromVillage, legacyVillageLoc, leftLoc);
+                            moved += fromVillage;
+                        }
+                    }
+
+                    if (moved > 0)
+                        MeritDebug.Log("精确转移", string.Format(
+                            "位置自愈：{0} x{1} 补入 {2}（该容器实际 {3} 人）", tid, moved, leftLoc, kvLeft.Value));
+                }
+            }
+
             ConsolidateBatches();
             MeritDebug.Log("精确转移", string.Format(
                 "完成：批次{0}个，老兵{1}人（存活{2}人）", Batches.Count, Veterans.Count, Veterans.Count(v => v.IsAlive)));
@@ -2799,7 +2848,7 @@ namespace MeritMod.Core
                     if (v != null) vname = v.Name?.ToString();
                 }
                 catch { }
-                return string.IsNullOrEmpty(vname) ? "荣军院巡逻队" : (vname + "（荣军院巡逻队）");
+                return string.IsNullOrEmpty(vname) ? "荣军院护民队" : (vname + "（荣军院护民队）");
             }
 
             try
