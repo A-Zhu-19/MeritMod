@@ -1,4 +1,5 @@
 using System;
+using MeritMod.Core;
 using TaleWorlds.Engine.GauntletUI;
 using TaleWorlds.InputSystem;
 using TaleWorlds.Library;
@@ -36,9 +37,15 @@ namespace MeritMod.UI
 
                 _vm = new MeritPanelVM();
                 _layer = new GauntletLayer("MeritPanelLayer", 100, false);
-                MeritModSubModule.LogInfo("[调试][面板加载] 调用LoadMovie(\"MeritPanel\")...");
+                if (MeritDebug.MasterEnabled)
+                {
+                    MeritModSubModule.LogInfo("[调试][面板加载] 调用LoadMovie(\"MeritPanel\")...");
+                }
                 _layer.LoadMovie("MeritPanel", _vm);
-                MeritModSubModule.LogInfo("[调试][面板加载] LoadMovie完成，Layer已创建");
+                if (MeritDebug.MasterEnabled)
+                {
+                    MeritModSubModule.LogInfo("[调试][面板加载] LoadMovie完成，Layer已创建");
+                }
                 _layer.IsFocusLayer = true;
                 _layer.InputRestrictions.SetInputRestrictions(true, InputUsageMask.All);
 

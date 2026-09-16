@@ -4,47 +4,87 @@ using System.Linq;
 namespace MeritMod.Core
 {
     /// <summary>
-    /// 荣誉MOD调试日志系统
-    /// 编译期开关：修改 DebugLogEnabled 后重新编译即可控制是否输出调试日志
+    /// 荣誉MOD调试日志系统（统一日志门面）。
+    ///
+    /// 总开关：MCM「开发者选项 → 调试日志总开关」（MeritModSettings.DebugLogMaster，默认关闭）。
+    /// 本门面**只管"开不开"**，不影响任何游戏功能。
+    ///
+    /// 【分级约定】（照抄 SmithMod 的 DebugLog / ProwessMod 的 ProwessDebugLog 范式，三 Mod 统一）
+    /// - 错误  ：`MeritModSubModule.LogError` —— **永远输出**，不受本开关影响。
+    /// - 摘要  ：`MeritModSubModule.LogInfo` —— 生命周期 / 存读档 / 自愈等状态级日志，**永远输出**。
+    /// - 调试  ：本门面 `Log` / `DumpState` —— **受总开关控制**，关掉后一行也不产生。
+    ///
+    /// 【性能】开关判定必须发生在**字符串拼接之前**。热路径请这么写：
+    ///   `if (MeritDebug.MasterEnabled) MeritDebug.Log("标签", string.Format(...));`
+    /// 直接 `MeritDebug.Log("标签", string.Format(...))` 虽然也不会输出，
+    /// 但参数字符串在调用前就已经拼好了 —— 那是浪费，热路径禁止。
+    ///
+    /// 【安全】读取设置包在 try/catch 里，读不到按"关闭"处理且不缓存，绝不因日志本身抛异常影响主流程。
     /// </summary>
     public static class MeritDebug
     {
-        /// <summary>
-        /// 调试日志总开关（编译期）
-        /// true = 输出详细调试日志
-        /// false = 仅输出重要信息（错误/警告/关键事件）
-        /// 修改后需重新编译
-        /// </summary>
-        public const bool DebugLogEnabled = true;
+        // ---------- 总开关读取（带缓存，避免热路径反复取值） ----------
+
+        private static bool _cacheValid;
+        private static bool _master;
+
+        private static void Resolve()
+        {
+            if (_cacheValid) return;
+            try
+            {
+                MeritModSettings s = MeritModSettings.Instance;
+                if (s == null) return;   // 尚未就绪，下次再试（不缓存）
+                _master = s.DebugLogMaster;
+                _cacheValid = true;
+            }
+            catch
+            {
+                // 读取失败：保持默认（关闭），不缓存，下次调用再试
+            }
+        }
+
+        /// <summary>设置变更后调用，让下次判定重新取值（MCM 改开关即时生效）。</summary>
+        public static void InvalidateCache()
+        {
+            _cacheValid = false;
+        }
+
+        // ---------- 门控（供调用方在拼接字符串前短路） ----------
 
         /// <summary>
-        /// 输出调试日志（受 DebugLogEnabled 控制）
+        /// 调试日志总开关（MCM 开发者选项 →「调试日志总开关」）。
+        /// 开启后本门面的所有调试输出才产生；关闭时零输出、零拼接。
+        /// </summary>
+        public static bool MasterEnabled
+        {
+            get { Resolve(); return _master; }
+        }
+
+        /// <summary>
+        /// 输出调试日志（受总开关控制）
         /// </summary>
         public static void Log(string message)
         {
-            if (DebugLogEnabled)
-            {
-                MeritModSubModule.LogInfo("[调试] " + message);
-            }
+            if (!MasterEnabled) return;
+            MeritModSubModule.LogInfo("[调试] " + message);
         }
 
         /// <summary>
-        /// 输出带标签的调试日志（受 DebugLogEnabled 控制）
+        /// 输出带标签的调试日志（受总开关控制）
         /// </summary>
         public static void Log(string tag, string message)
         {
-            if (DebugLogEnabled)
-            {
-                MeritModSubModule.LogInfo("[调试][" + tag + "] " + message);
-            }
+            if (!MasterEnabled) return;
+            MeritModSubModule.LogInfo("[调试][" + tag + "] " + message);
         }
 
         /// <summary>
-        /// 输出当前数据状态快照（受 DebugLogEnabled 控制）
+        /// 输出当前数据状态快照（受总开关控制）
         /// </summary>
         public static void DumpState(string context)
         {
-            if (DebugLogEnabled)
+            if (MasterEnabled)
             {
                 try
                 {

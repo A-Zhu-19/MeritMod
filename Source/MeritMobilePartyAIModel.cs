@@ -210,9 +210,9 @@ namespace MeritMod.Core
             }
             catch (Exception ex) { MeritModSubModule.LogError("领地清剿异常", ex); }
 
-            // 热路径纪律：编译期开关判定与部队过滤，一律放在任何字符串拼接之前。
-            // DebugLogEnabled 是 const，为 false 时编译器会整段裁剪，零开销。
-            if (!MeritDebug.DebugLogEnabled || mobileParty == null) return;
+            // 热路径纪律：开关判定与部队过滤，一律放在任何字符串拼接之前。
+            // MasterEnabled 背后是 MCM「开发者选项 → 调试日志总开关」，默认关闭时这里直接返回，零拼接。
+            if (!MeritDebug.MasterEnabled || mobileParty == null) return;
 
             bool isSquire;
             try { isSquire = SquirePartyBrain.IsSquireParty(mobileParty); }

@@ -32,6 +32,16 @@ namespace MeritMod
             }
         }
 
+        /// <summary>
+        /// 加载期诊断日志（列 sprite / ResourceDepot 命中情况，排错用）。
+        /// 受 MCM「开发者选项 → 调试日志总开关」控制，关闭时一行也不产生。
+        /// </summary>
+        private static void SpriteDiag(string message)
+        {
+            if (!Core.MeritDebug.MasterEnabled) return;
+            MeritModSubModule.LogInfo(message);
+        }
+
         /// <summary>确保自定义sprite和brush层已注册（只执行一次）</summary>
         public static void EnsureSprites()
         {
@@ -47,14 +57,14 @@ namespace MeritMod
                     var allSprites = CapturedUIContext.SpriteData.Sprites.Keys
                         .Where(k => k.IndexOf("merit", StringComparison.OrdinalIgnoreCase) >= 0)
                         .ToList();
-                    MeritModSubModule.LogInfo($"[SpriteLoader] SpriteData中含merit的sprite({allSprites.Count}个): " +
+                    SpriteDiag($"[SpriteLoader] SpriteData中含merit的sprite({allSprites.Count}个): " +
                         (allSprites.Count > 0 ? string.Join(", ", allSprites) : "无"));
 
                     // 也列出所有以M开头的sprite（前20个），帮助确认命名格式
                     var mSprites = CapturedUIContext.SpriteData.Sprites.Keys
                         .Where(k => k.StartsWith("M", StringComparison.OrdinalIgnoreCase))
                         .Take(20).ToList();
-                    MeritModSubModule.LogInfo("[SpriteLoader] 以M开头的sprite(前20): " + string.Join(", ", mSprites));
+                    SpriteDiag("[SpriteLoader] 以M开头的sprite(前20): " + string.Join(", ", mSprites));
 
                     string dllPath = Assembly.GetExecutingAssembly().Location;
                     string modRoot = Directory.GetParent(
@@ -69,16 +79,16 @@ namespace MeritMod
                         string spritesDir = Path.Combine(modRoot, "GUI", "Sprites");
                         rd.AddLocation(modRoot + "\\", "GUI\\Sprites");
                         rd.CollectResources();
-                        MeritModSubModule.LogInfo($"[SpriteLoader] 已注册ResourceDepot路径: {spritesDir}");
+                        SpriteDiag($"[SpriteLoader] 已注册ResourceDepot路径: {spritesDir}");
                         // 列出ResourceDepot能找到的png
                         var found = rd.GetFiles("", "png", false);
                         var meritPngs = found.Where(f => f.IndexOf("merit", StringComparison.OrdinalIgnoreCase) >= 0).ToList();
-                        MeritModSubModule.LogInfo($"[SpriteLoader] ResourceDepot中merit相关png({meritPngs.Count}个): " +
+                        SpriteDiag($"[SpriteLoader] ResourceDepot中merit相关png({meritPngs.Count}个): " +
                             (meritPngs.Count > 0 ? string.Join(", ", meritPngs) : "无"));
                     }
                     catch (Exception ex)
                     {
-                        MeritModSubModule.LogInfo($"[SpriteLoader] ResourceDepot注册失败: {ex.Message}");
+                        SpriteDiag($"[SpriteLoader] ResourceDepot注册失败: {ex.Message}");
                     }
 
                     // 1. 优先用游戏自动加载的sprite，手动加载仅作后备
@@ -94,7 +104,7 @@ namespace MeritMod
                     AddLayerToBrush(CapturedUIContext, "MapBar.Left.Icons", "merit", sprite);
 
                     _initialized = true;
-                    MeritModSubModule.LogInfo("[SpriteLoader] 自定义sprite和brush层注册完成");
+                    SpriteDiag("[SpriteLoader] 自定义sprite和brush层注册完成");
                 }
                 catch (Exception ex)
                 {
@@ -109,7 +119,7 @@ namespace MeritMod
             // 尝试1：反斜杠命名（游戏自动加载的sprite通常用这个格式）
             if (context.SpriteData.SpriteExists(spriteName))
             {
-                MeritModSubModule.LogInfo($"[SpriteLoader] 使用自动加载的sprite: {spriteName}");
+                SpriteDiag($"[SpriteLoader] 使用自动加载的sprite: {spriteName}");
                 return context.SpriteData.GetSprite(spriteName);
             }
 
@@ -117,12 +127,12 @@ namespace MeritMod
             string altName = spriteName.Replace('\\', '/');
             if (context.SpriteData.SpriteExists(altName))
             {
-                MeritModSubModule.LogInfo($"[SpriteLoader] 使用自动加载的sprite(正斜杠): {altName}");
+                SpriteDiag($"[SpriteLoader] 使用自动加载的sprite(正斜杠): {altName}");
                 return context.SpriteData.GetSprite(altName);
             }
 
             // 自动加载未找到，后备：手动加载（注意：手动OpenGLTexture可能渲染为黑色）
-            MeritModSubModule.LogInfo($"[SpriteLoader] 自动加载未找到，尝试手动加载: {spriteName}");
+            SpriteDiag($"[SpriteLoader] 自动加载未找到，尝试手动加载: {spriteName}");
 
             if (!File.Exists(pngPath))
             {
@@ -142,24 +152,24 @@ namespace MeritMod
             {
                 try
                 {
-                    MeritModSubModule.LogInfo($"[SpriteLoader] 尝试ResourceDepot加载: {resName}");
+                    SpriteDiag($"[SpriteLoader] 尝试ResourceDepot加载: {resName}");
                     glTex = OpenGLTexture.FromFile(context.ResourceDepot, resName);
                     if (glTex != null && glTex.IsLoaded())
                     {
-                        MeritModSubModule.LogInfo($"[SpriteLoader] ResourceDepot加载成功: {resName}");
+                        SpriteDiag($"[SpriteLoader] ResourceDepot加载成功: {resName}");
                         break;
                     }
                 }
                 catch (Exception ex)
                 {
-                    MeritModSubModule.LogInfo($"[SpriteLoader] ResourceDepot加载失败({resName}): {ex.Message}");
+                    SpriteDiag($"[SpriteLoader] ResourceDepot加载失败({resName}): {ex.Message}");
                 }
             }
 
             // 后备：直接文件路径加载（可能缺mipmap导致黑色）
             if (glTex == null || !glTex.IsLoaded())
             {
-                MeritModSubModule.LogInfo($"[SpriteLoader] 后备: 直接文件路径加载");
+                SpriteDiag($"[SpriteLoader] 后备: 直接文件路径加载");
                 glTex = OpenGLTexture.FromFile(pngPath);
             }
 
@@ -172,7 +182,7 @@ namespace MeritMod
             Texture texture = new Texture(glTex);
             int width = texture.Width;
             int height = texture.Height;
-            MeritModSubModule.LogInfo($"[SpriteLoader] 手动纹理尺寸: {width}x{height}");
+            SpriteDiag($"[SpriteLoader] 手动纹理尺寸: {width}x{height}");
 
             // 创建SpriteCategory
             SpriteCategory category = new SpriteCategory("MeritMod", 1, true);
@@ -196,7 +206,7 @@ namespace MeritMod
 
             // 注册到SpriteData
             context.SpriteData.Sprites[spriteName] = sprite;
-            MeritModSubModule.LogInfo($"[SpriteLoader] 手动Sprite注册成功: {spriteName}（可能渲染为黑色）");
+            SpriteDiag($"[SpriteLoader] 手动Sprite注册成功: {spriteName}（可能渲染为黑色）");
             return sprite;
         }
 
@@ -217,7 +227,7 @@ namespace MeritMod
                 BrushLayer existing = brush.GetLayer(layerName);
                 if (existing != null)
                 {
-                    MeritModSubModule.LogInfo($"[SpriteLoader] 层已存在，更新sprite: {brushName}/{layerName}");
+                    SpriteDiag($"[SpriteLoader] 层已存在，更新sprite: {brushName}/{layerName}");
                     existing.Sprite = sprite;
                     existing.Color = new TaleWorlds.Library.Color(1f, 1f, 1f, 1f);
                     existing.ColorFactor = 1f;
@@ -239,7 +249,7 @@ namespace MeritMod
                 layer.ImageFitHorizontalAlignment = ImageFit.ImageHorizontalAlignments.Center;
                 layer.ImageFitVerticalAlignment = ImageFit.ImageVerticalAlignments.Center;
                 brush.AddLayer(layer);
-                MeritModSubModule.LogInfo($"[SpriteLoader] 已添加层: {brushName}/{layerName}");
+                SpriteDiag($"[SpriteLoader] 已添加层: {brushName}/{layerName}");
             }
             catch (Exception ex)
             {

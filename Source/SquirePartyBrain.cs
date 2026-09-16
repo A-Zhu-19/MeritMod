@@ -1098,6 +1098,8 @@ namespace MeritMod.Core
             if (mp == null) return;
             string key = mp.StringId;
             if (!_aiTrace.TryGetValue(key, out string tr) || string.IsNullOrEmpty(tr)) return;
+            // 门控前置：这是每帧 AI 决策路径，调试日志关闭时直接返回，连 sig 字符串都不拼
+            if (!MeritDebug.MasterEnabled) return;
             string sig = tr + " => " + (dir != null ? dir.Behavior.ToString() : "null(放行原生)");
             if (_lastTraceSig.TryGetValue(key, out string last) && last == sig) return;
             _lastTraceSig[key] = sig;

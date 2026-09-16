@@ -2,6 +2,7 @@ using System;
 using MCM.Abstractions.Attributes;
 using MCM.Abstractions.Attributes.v2;
 using MCM.Abstractions.Base.Global;
+using MeritMod.Core;
 using TaleWorlds.Library;
 
 namespace MeritMod
@@ -207,5 +208,29 @@ namespace MeritMod
             HintText = "取一名已晋升侍从做快照捕获+JSON往返+逐字段比对，结果打在运行日志与屏幕消息上；不改动任何英雄，可反复点")]
         [SettingPropertyGroup("英灵殿")]
         public Action RunValhallaSelfTest { get; set; }
+
+        // ===== 开发者选项 =====
+        // 说明：本组只控制「日志/诊断输出」，不影响任何游戏功能。
+        // 错误日志（LogError）与生命周期/存读档摘要（LogInfo）**永远输出**，不受本组任何开关影响 —— 保证出问题时有据可查。
+
+        private bool _debugLogMaster = false;
+
+        [SettingPropertyBool(
+            "调试日志总开关",
+            RequireRestart = false,
+            HintText = "开启后才会输出各功能模块的详细调试日志（TaleWorlds Debug.Print 运行日志）；关闭时只保留错误日志与生命周期摘要。默认关闭")]
+        [SettingPropertyGroup("开发者选项")]
+        public bool DebugLogMaster
+        {
+            get => _debugLogMaster;
+            set
+            {
+                if (_debugLogMaster == value) return;
+                _debugLogMaster = value;
+                // 让日志门面下次判定重新取值，改开关即时生效
+                MeritDebug.InvalidateCache();
+                OnPropertyChanged(nameof(DebugLogMaster));
+            }
+        }
     }
 }
