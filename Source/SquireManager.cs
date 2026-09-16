@@ -15,7 +15,7 @@ namespace MeritMod.Core
     /// <summary>
     /// 侍从额外信息（不存储Hero对象本身，原生存档已管理Hero）
     /// </summary>
-    /// <summary>侍从独立带队部队的行为模式（状态机）。Idle=空闲待命(默认), Follow=跟随玩家；后续扩展 Garrison驻守/Patrol巡逻</summary>
+    /// <summary>侍从独立带队部队的行为模式（状态机）。Idle=空闲待命(默认), Follow=跟随玩家；后续扩展 Garrison驻守/Patrol巡逻；ReturnHome=任务回撤返航（避敌、不汇报）</summary>
     public enum SquirePartyMode
     {
         Idle = 0,      // 空闲：自行前往最近非敌对城镇/城堡周边巡逻
@@ -26,13 +26,18 @@ namespace MeritMod.Core
         Harass = 5,    // 袭扰：在敌方定居点附近巡逻，主动攻击敌方部队，不烧村
         Assassinate = 6, // 斩首：追杀指定敌方领主，击溃并俘虏后带回玩家身边交付
         Returning = 7, // 击溃重建后返航：逢敌必避、点到点返回玩家身边，到身边先汇报损失再自动转Follow
+        // ⚠️ Returning 是「击溃重建」专用（带损失汇报）；「任务回撤」请用 ReturnHome(9)
 
         // ── 荣军院驻留（模块2）──
-        // ⚠️ 上面 0~7 **全部**是"侍从带着自己的队伍"的状态（Follow 也只是他的队在跟着玩家跑），
+        // ⚠️ 上面 0~7 与 9 **全部**是"侍从带着自己的队伍"的状态（Follow 也只是他的队在跟着玩家跑），
         //    一律**不允许**驻留；唯一允许驻留的前提是"侍从本人进了玩家队伍"（没有自己的部队）。
         // 驻留期间他是荣军院的"私人头人"（Occupation.Headman），不带队、不计入原生头人数量统计。
         // 落库时用本值表示"已驻留"，具体哪座荣军院见 SquireInfo.StationedHallId。
-        Stationed = 8
+        Stationed = 8,
+
+        /// <summary>任务回撤返航（劫掠中断/烧完、斩首收工）：复用 Returning 的逢敌必避寻路，
+        /// 【不带】损失汇报流程；进入玩家参战半径后由 CheckReturnHomeArrivals 自动转 Follow。</summary>
+        ReturnHome = 9
     }
 
     /// <summary>

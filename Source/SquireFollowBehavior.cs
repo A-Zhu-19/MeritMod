@@ -104,6 +104,7 @@ namespace MeritMod.Core
                 CheckRebuilds();
                 CheckRaidReports();
                 CheckLossReports();
+                CheckReturnHomeArrivals();
                 CheckAssassinateReports();
                 CheckPromotionThanks();
                 MaintainRaidParties();
@@ -331,12 +332,48 @@ namespace MeritMod.Core
                     {
                         info.NeedLossReport = false; // 对话成功开启时立即清除，不依赖consequence
                         // 返航到此完成：先汇报损失，随后自动回到跟随，再由玩家对话改令
-                        if (info.PartyMode == SquirePartyMode.Returning && mp.LeaderHero != null)
+                        if ((info.PartyMode == SquirePartyMode.Returning || info.PartyMode == SquirePartyMode.ReturnHome)
+                            && mp.LeaderHero != null)
                             SquirePartyBrain.SetMode(mp.LeaderHero, SquirePartyMode.Follow);
                     }
                 }
             }
             catch (Exception ex) { MeritModSubModule.LogError("CheckLossReports异常", ex); }
+        }
+
+        /// <summary>返航（ReturnHome）到位收尾：不带任何汇报，进入玩家参战半径即切回 Follow。
+        /// ⚠️ 不能复用 CheckLossReports —— 那里被 NeedLossReport 门控，而返航携带的是
+        /// NeedRaidReport / NeedAssassinateReport，根本进不去。</summary>
+        private void CheckReturnHomeArrivals()
+        {
+            try
+            {
+                MobileParty main = MobileParty.MainParty;
+                if (main == null) return;
+                float joinR = Campaign.Current.Models.EncounterModel.GetEncounterJoiningRadius;
+                float rSq = joinR * joinR;
+                foreach (SquireInfo info in SquireManager.Squires)
+                {
+                    if (info == null || info.PartyMode != SquirePartyMode.ReturnHome) continue;
+                    Hero hero = info.GetHero();
+                    if (hero == null || !hero.IsAlive) continue;
+
+                    MobileParty mp = GetIndependentParty(info);
+                    if (mp == null)
+                    {
+                        // 没有独立部队却停在返航态（如荣军院召回把他并进了玩家队伍）：
+                        // 且不在「待重建」「坐牢」两种正当无队状态时，自愈为 Follow，避免永久卡「返回中」。
+                        if (!info.PendingRebuild && !hero.IsPrisoner
+                            && hero.PartyBelongedTo == MobileParty.MainParty)
+                            SquirePartyBrain.SetMode(hero, SquirePartyMode.Follow);
+                        continue;
+                    }
+                    if (mp.MapEvent != null) continue;   // 战斗中先不切，打完再收尾
+                    if (mp.Position.DistanceSquared(main.Position) <= rSq)
+                        SquirePartyBrain.SetMode(hero, SquirePartyMode.Follow);
+                }
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("CheckReturnHomeArrivals异常", ex); }
         }
 
 

@@ -269,6 +269,10 @@ namespace MeritMod.Core
                         // 返航初始定向到玩家；逐帧避敌由 DirectIndependentParty->DirectReturning 接管
                         mp.SetMoveGoToPoint(MobileParty.MainParty.Position, MobileParty.NavigationType.All);
                         break;
+                    case SquirePartyMode.ReturnHome:
+                        // 返航初始定向到玩家；逐帧避敌由 DirectIndependentParty->DirectReturning(Returning/ReturnHome 共用) 接管
+                        mp.SetMoveGoToPoint(MobileParty.MainParty.Position, MobileParty.NavigationType.All);
+                        break;
                     case SquirePartyMode.Patrol:
                     {
                         // 指定领地为主城/城堡；实际巡逻锚点在其与附属村庄之间轮换，
@@ -549,9 +553,9 @@ namespace MeritMod.Core
             info.RaidAbortedTargets?.Clear();
             info.NeedRaidReport = true;
             info.RaidReportFortName = fortName;
-            info.PartyMode = SquirePartyMode.Follow;
+            info.PartyMode = SquirePartyMode.ReturnHome;
             ResetRaidFleeState(mp);
-            ApplyModeOrder(mp, SquirePartyMode.Follow, info);
+            ApplyModeOrder(mp, SquirePartyMode.ReturnHome, info);
             InformationManager.DisplayMessage(new InformationMessage(
                 string.Format("{0}因{1}，已停止劫掠并带残部返回您身边。",
                     mp.LeaderHero?.Name?.ToString() ?? "侍从", reason)));
@@ -566,8 +570,8 @@ namespace MeritMod.Core
             info.RaidAbortedTargets?.Clear();
             info.NeedRaidReport = true;
             info.RaidReportFortName = fortName;
-            info.PartyMode = SquirePartyMode.Follow;
-            ApplyModeOrder(mp, SquirePartyMode.Follow, info);
+            info.PartyMode = SquirePartyMode.ReturnHome;
+            ApplyModeOrder(mp, SquirePartyMode.ReturnHome, info);
             InformationManager.DisplayMessage(new InformationMessage(
                 string.Format("{0}已完成对{1}周边的劫掠，正在返回您身边。", mp.LeaderHero?.Name?.ToString() ?? "侍从", fortName)));
         }
@@ -686,7 +690,8 @@ namespace MeritMod.Core
         public static bool TryAutoRecruit(MobileParty mp, SquireInfo info)
         {
             if (mp == null || info == null || !info.AutoRecruit) return false;
-            if (info.PartyMode == SquirePartyMode.Follow || info.PartyMode == SquirePartyMode.Raid) return false;
+            if (info.PartyMode == SquirePartyMode.Follow || info.PartyMode == SquirePartyMode.Raid
+                || info.PartyMode == SquirePartyMode.ReturnHome) return false;
             if (mp.MapEvent != null || mp.SiegeEvent != null) return false;
 
             // 募兵暂停中（连续空跑后暂停一段时间）
@@ -902,7 +907,8 @@ namespace MeritMod.Core
             var list = new List<MobileParty>();
             foreach (SquireInfo info in SquireManager.Squires)
             {
-                if (info == null || info.PartyMode != SquirePartyMode.Follow) continue;
+                if (info == null) continue;
+                if (info.PartyMode != SquirePartyMode.Follow && info.PartyMode != SquirePartyMode.ReturnHome) continue;
                 MobileParty mp = SquireFollowBehavior.GetIndependentParty(info);
                 if (mp != null && mp.IsActive) list.Add(mp);
             }
@@ -1113,7 +1119,7 @@ namespace MeritMod.Core
             }
 
             // 击溃重建后返航：优先级高于募兵/龟缩/卖俘，逢敌必避、点到点回玩家身边，绝不主动接战
-            if (mode == SquirePartyMode.Returning)
+            if (mode == SquirePartyMode.Returning || mode == SquirePartyMode.ReturnHome)
                 return DirectReturning(mp);
 
             // 自动募兵优先：需要募兵时由其下发前往定居点指令，本帧放行原生执行该指令
@@ -1255,7 +1261,8 @@ namespace MeritMod.Core
 
         // —— 击溃重建后返航（Returning）：残队逢敌必避，无敌点到点回玩家身边 ——
         /// <summary>返航逐帧决策：警戒圈内任一可交战敌队(不分强弱)即背向撤离(FleeToPoint)，否则朝玩家 GoToPoint。
-        /// 到玩家参战半径由 SquireFollowBehavior.CheckLossReports 开汇报对话并把模式切回 Follow。</summary>
+        /// Returning 到玩家参战半径由 SquireFollowBehavior.CheckLossReports 开汇报对话并把模式切回 Follow；
+        /// ReturnHome（任务回撤返航）共用本方法，但【不带】汇报，到位收尾走 CheckReturnHomeArrivals。</summary>
         private static AiDirective DirectReturning(MobileParty mp)
         {
             MobileParty main = MobileParty.MainParty;
@@ -1357,7 +1364,7 @@ namespace MeritMod.Core
             if (info.NeedAssassinateReport) return;
             info.NeedAssassinateReport = true;
             info.AssassinateTargetName = target.Name?.ToString() ?? info.AssassinateTargetName;
-            info.PartyMode = SquirePartyMode.Follow;
+            info.PartyMode = SquirePartyMode.ReturnHome;
             MeritDebug.Log("侍从斩首", string.Format("已生擒{0}，切跟随返程交付玩家", info.AssassinateTargetName));
         }
 
@@ -1366,7 +1373,7 @@ namespace MeritMod.Core
         {
             info.TargetHeroId = null;
             info.NeedAssassinateReport = false;
-            info.PartyMode = SquirePartyMode.Follow;
+            info.PartyMode = SquirePartyMode.ReturnHome;
         }
 
         /// <summary>斩首返程到玩家身边、开汇报对话前：把目标领主从侍从俘虏栏转到玩家俘虏栏</summary>
@@ -1930,6 +1937,8 @@ namespace MeritMod.Core
             {
                 case SquirePartyMode.Follow:
                     return "跟随玩家部队";
+                case SquirePartyMode.ReturnHome:
+                    return "返回玩家身边";
                 case SquirePartyMode.Patrol:
                 {
                     Settlement t = info.TargetSettlement;
@@ -1975,6 +1984,7 @@ namespace MeritMod.Core
             switch (info.PartyMode)
             {
                 case SquirePartyMode.Follow: return "跟随玩家";
+                case SquirePartyMode.ReturnHome: return "返回中";
                 case SquirePartyMode.Patrol: return "巡逻";
                 case SquirePartyMode.Garrison: return "驻守";
                 case SquirePartyMode.Raid: return "劫掠";

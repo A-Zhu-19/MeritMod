@@ -17,7 +17,7 @@ namespace MeritMod.Core
     ///   · **不计入原生头人数量**（原生统计读 `CharacterObject.Occupation`，侍从那个仍是 Lord）⇒ 天然是"额外头人"
     ///
     /// 【唯一允许驻留的前提】侍从**本人进了玩家队伍**（`PartyBelongedTo == MainParty`）。
-    ///   ⚠️ `SquirePartyMode` 的 0~7 **全部**是"侍从带着自己的队伍"的状态（`Follow` 也只是他的队在跟着玩家跑），
+    ///   ⚠️ `SquirePartyMode` 的 0~7 与 9 **全部**是"侍从带着自己的队伍"的状态（`Follow` 也只是他的队在跟着玩家跑），
     ///      这些状态一律**不允许**驻留 ⇒ 因此驻留全程**不涉及销毁部队**（他本来就没有自己的部队）。
     ///
     /// 【驻留动作顺序（不能错）】见 Station()：

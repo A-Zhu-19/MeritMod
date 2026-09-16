@@ -60,7 +60,8 @@ namespace MeritMod.Core
                 }
 
                 float target;
-                bool isFollow = speedInfo.PartyMode == SquirePartyMode.Follow;
+                bool isFollow = speedInfo.PartyMode == SquirePartyMode.Follow
+                    || speedInfo.PartyMode == SquirePartyMode.ReturnHome;
                 if (isFollow)
                 {
                     // 判断是否脱离参战范围
@@ -209,7 +210,8 @@ namespace MeritMod.Core
             {
                 SquireInfo di = SquireManager.GetSquireByHero(mp.LeaderHero);
                 SquirePartyMode dm = di?.PartyMode ?? SquirePartyMode.Idle;
-                if (dm == SquirePartyMode.Harass || dm == SquirePartyMode.Assassinate)
+                if (dm == SquirePartyMode.Harass || dm == SquirePartyMode.Assassinate
+                    || dm == SquirePartyMode.ReturnHome)
                 {
                     SquirePartyBrain.AiDirective dir = SquirePartyBrain.DirectIndependentParty(mp, di);
                     SquirePartyBrain.TraceIfChanged(mp, dir);
@@ -270,7 +272,8 @@ namespace MeritMod.Core
                         // Patrol/Idle 已交还原生（阶段二/三）：原生巡逻自带锁点、不需要每帧重算，
                         // 故不再拨门控时间，它们按原生 AiCheckInterval(0.25h) 思考。
                         || SquirePartyBrain.GetMode(mp.LeaderHero) == SquirePartyMode.Harass
-                        || SquirePartyBrain.GetMode(mp.LeaderHero) == SquirePartyMode.Assassinate))
+                        || SquirePartyBrain.GetMode(mp.LeaderHero) == SquirePartyMode.Assassinate
+                        || SquirePartyBrain.GetMode(mp.LeaderHero) == SquirePartyMode.ReturnHome))
                 {
                     SquireAiFieldCache.SetNextCheckNow(__instance);
                 }
