@@ -57,8 +57,8 @@ namespace MeritMod.Core
                     result.Add(income, new TextObject(string.Format("{0}的荣军院酒馆收入", name)));
 
                     MeritDebug.Log("酒馆", string.Format(
-                        "[酒馆] {0} 日收入 {1}（户数 {2} × 1 + 工作人员 {3} 人 ×10%）",
-                        s.StringId, income, hearths, workers));
+                        "[酒馆] {0} 日收入 {1}（户数 {2} × 1 + 工作人员 {3} 人 ×10%）| 带说明={4} | 本家族日收入合计={5}",
+                        s.StringId, income, hearths, workers, includeDescriptions, result.ResultNumber));
                 }
             }
             catch (Exception ex)
