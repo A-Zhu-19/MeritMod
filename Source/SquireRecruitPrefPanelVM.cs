@@ -36,6 +36,16 @@ namespace MeritMod.Core
         /// <summary>面板存活期间的权威数据（每次改动都同步回 Store）</summary>
         private List<KeyValuePair<string, int>> _prefs = new List<KeyValuePair<string, int>>();
 
+        /// <summary>
+        /// 右栏**已展开**的文化组（存文化 StringId）。文化列表本身是动态取的（见 SquireRecruitTroopPool），
+        /// 这里只记状态：**不在集合里 = 折叠** ⇒ 首次打开时只把「该侍从所属文化」那一组放进去，
+        /// 其余全默认折叠，免得一进面板就被几百行淹没。**不接档**（面板每次打开重建 VM，状态随之重置）。
+        /// </summary>
+        private readonly HashSet<string> _expandedGroups = new HashSet<string>(StringComparer.Ordinal);
+
+        /// <summary>默认展开状态是否已定过一次（只在首次 Refresh 决定「默认展开哪一组」）</summary>
+        private bool _defaultExpandApplied;
+
         private MBBindingList<SquireRecruitPrefItemVM> _configuredRows = new MBBindingList<SquireRecruitPrefItemVM>();
         private MBBindingList<SquireRecruitPrefItemVM> _availableRows = new MBBindingList<SquireRecruitPrefItemVM>();
         private string _summaryText = "";
@@ -88,7 +98,7 @@ namespace MeritMod.Core
 
                 SummaryText = string.Format("已设置 {0} 种 · 权重合计 {1}", _prefs.Count, totalWeight);
                 SquireNameText = BuildSquireLine();
-                HintText = "点右栏的兵种即可加入；选中左栏一行后可调整权重或移除。权重是相对值，不必凑成 100。";
+                HintText = "点右栏的文化组头可展开或折叠；点兵种即加入左栏；选中左栏一行后可调整权重或移除。权重是相对值，不必凑成 100。";
 
                 _configuredRows.Clear();
                 _availableRows.Clear();
@@ -104,13 +114,50 @@ namespace MeritMod.Core
                         string.Format("权重 {0}", _prefs[i].Value), null, false));
                 }
 
-                // ── 右栏：可加入（= 该侍从所属文化的**正规军**，见 SquireRecruitTroopPool 的说明） ──
-                List<SquireRecruitTroopPool.Candidate> pool = SquireRecruitTroopPool.GetCultureTroops(_info);
-                for (int i = 0; i < pool.Count; i++)
+                // ── 右栏：可加入（= **全大陆**正规军，**按文化分组 + 组头可折叠**；见 SquireRecruitTroopPool 说明） ──
+                SquireRecruitTroopPool.Pool candidatePool = SquireRecruitTroopPool.BuildPool(_info);
+
+                // 默认展开状态只在首次定一次：优先「该侍从所属文化」；它一个正规军都没有时退而展开第一组
+                if (!_defaultExpandApplied && candidatePool.Groups.Count > 0)
                 {
-                    SquireRecruitTroopPool.Candidate c = pool[i];
-                    if (c == null || chosen.Contains(c.Id)) continue;
-                    _availableRows.Add(new SquireRecruitPrefItemVM(this, c.Id, c.Name, null, c.Detail, true));
+                    _defaultExpandApplied = true;
+                    string target = candidatePool.OwnCultureId;
+                    bool found = false;
+                    for (int i = 0; i < candidatePool.Groups.Count; i++)
+                        if (candidatePool.Groups[i].CultureId == target) { found = true; break; }
+                    if (!found) target = candidatePool.Groups[0].CultureId;
+                    if (!string.IsNullOrEmpty(target)) _expandedGroups.Add(target);
+                }
+
+                for (int gi = 0; gi < candidatePool.Groups.Count; gi++)
+                {
+                    SquireRecruitTroopPool.TroopGroup g = candidatePool.Groups[gi];
+                    if (g == null || string.IsNullOrEmpty(g.CultureId)) continue;
+                    bool expanded = _expandedGroups.Contains(g.CultureId);
+
+                    // 组头只数「还没被加进左栏」的兵种 —— 与展开后真正看到的行数一致，不会对不上
+                    int visible = 0;
+                    for (int i = 0; i < g.Troops.Count; i++)
+                    {
+                        SquireRecruitTroopPool.Candidate c = g.Troops[i];
+                        if (c != null && !chosen.Contains(c.Id)) visible++;
+                    }
+                    if (visible <= 0) continue;         // 该组兵种已全在左栏：整组（含组头）不再占位
+
+                    // 组头行：**复用兵种行同一个 ItemTemplate**（ButtonWidget + Popup.SelectionElement.Tuple），
+                    // 所以 Prefab 一行都不用改；`[-]/[+]` 用纯 ASCII，不赌字体有没有几何箭头字形。
+                    _availableRows.Add(new SquireRecruitPrefItemVM(this, g.CultureId,
+                        string.Format("{0} {1}（{2}）", expanded ? "[-]" : "[+]", g.CultureName, visible),
+                        null, expanded ? "点此折叠该组" : "点此展开该组", true, true));
+
+                    if (!expanded) continue;            // ← 折叠 = 该组兵种行**根本不进列表**（不是隐藏）
+
+                    for (int i = 0; i < g.Troops.Count; i++)
+                    {
+                        SquireRecruitTroopPool.Candidate c = g.Troops[i];
+                        if (c == null || chosen.Contains(c.Id)) continue;
+                        _availableRows.Add(new SquireRecruitPrefItemVM(this, c.Id, c.Name, null, c.Detail, true));
+                    }
                 }
 
                 OnPropertyChanged("ConfiguredRows");
@@ -171,6 +218,28 @@ namespace MeritMod.Core
             catch (Exception ex)
             {
                 MeritModSubModule.LogError("SquireRecruitPrefPanelVM.AddTroop异常", ex);
+            }
+        }
+
+        /// <summary>
+        /// 右栏组头行被点了：折叠 / 展开该文化组，然后重建右栏。
+        /// **刻意不打日志**（这是高频交互，打了会刷屏）；候选池的汇总日志只在 BuildPool 里打一次。
+        /// 重建前记下左栏选中项并恢复，免得玩家折一下组就把选中弄丢了。
+        /// </summary>
+        public void ToggleGroup(SquireRecruitPrefItemVM header)
+        {
+            try
+            {
+                if (header == null || string.IsNullOrEmpty(header.Key)) return;
+
+                string keepSelected = _selectedConfigured != null ? _selectedConfigured.Key : null;
+                if (!_expandedGroups.Remove(header.Key)) _expandedGroups.Add(header.Key);   // 有则折叠、无则展开
+                Refresh();
+                if (!string.IsNullOrEmpty(keepSelected)) SelectByKey(keepSelected);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquireRecruitPrefPanelVM.ToggleGroup异常", ex);
             }
         }
 
@@ -279,12 +348,12 @@ namespace MeritMod.Core
             catch (Exception ex) { MeritModSubModule.LogError("SquireRecruitPrefPanelVM.ExecuteClose异常", ex); }
         }
 
-        /// <summary>顶部第三行：侍从名 + 候选兵种来源（来源要写给玩家看，免得他以为右栏是全大陆）</summary>
+        /// <summary>顶部第三行：侍从名 + 候选兵种来源（来源要写给玩家看，免得他以为右栏只有本文化）</summary>
         private string BuildSquireLine()
         {
             string culture = SquireRecruitTroopPool.GetCultureName(_info);
             if (string.IsNullOrEmpty(culture)) return string.Format("侍从：{0}", _heroName);
-            return string.Format("侍从：{0} · 候选兵种：其文化的正规军（{1}）", _heroName, culture);
+            return string.Format("侍从：{0} · 候选兵种：全大陆正规军，按文化分组（默认展开 {1}）", _heroName, culture);
         }
 
         private static string ResolveHeroName(SquireInfo info)
@@ -330,13 +399,15 @@ namespace MeritMod.Core
     {
         private bool _isSelected;
         private readonly bool _isAvailableRow;
+        private readonly bool _isGroupHeader;
         private readonly SquireRecruitPrefPanelVM _owner;
 
         public SquireRecruitPrefItemVM(SquireRecruitPrefPanelVM owner, string key, string name,
-            string weightText, string detailText, bool isAvailableRow)
+            string weightText, string detailText, bool isAvailableRow, bool isGroupHeader = false)
         {
             _owner = owner;
             _isAvailableRow = isAvailableRow;
+            _isGroupHeader = isGroupHeader;
             Key = key ?? "";
             NameText = string.IsNullOrEmpty(name) ? "?" : name;
             WeightText = weightText;
@@ -350,7 +421,8 @@ namespace MeritMod.Core
         public void ExecuteSelect()
         {
             if (_owner == null) return;
-            if (_isAvailableRow) _owner.AddTroop(this);
+            if (_isGroupHeader) _owner.ToggleGroup(this);          // 组头行 → 折叠 / 展开该文化组
+            else if (_isAvailableRow) _owner.AddTroop(this);
             else _owner.SelectItem(this);
         }
 
@@ -367,9 +439,12 @@ namespace MeritMod.Core
         [DataSourceProperty]
         public string DetailText { get; private set; }
 
-        /// <summary>两种行都是统一白色；留这个绑定是为了 Prefab 与荣军院面板保持同一套写法</summary>
+        /// <summary>
+        /// 兵种行统一白色；**文化组头行给金色**（与顶部 SummaryText 同色），一眼能分出组头与兵种 ——
+        /// 且**不需要改 Prefab**（`@NameColor` 这个绑定本来就在 ItemTemplate 里）。
+        /// </summary>
         [DataSourceProperty]
-        public string NameColor { get { return "#FFFFFFFF"; } }
+        public string NameColor { get { return _isGroupHeader ? "#FFF0C060" : "#FFFFFFFF"; } }
 
         [DataSourceProperty]
         public bool IsSelected
@@ -396,11 +471,21 @@ namespace MeritMod.Core
     ///      同时排掉 Bandit / Gangster / CaravanGuard / 村民。
     ///   ③ 仍走项目统一入口 `MeritDataManager.IsTrackableTroop()`（排除英雄 / 不可转移单位 / 剧情临时兵）。
     ///
-    /// **为什么仍是「该侍从所属文化」而不是全大陆**：招募的物理渠道就是文化绑定的 ——
-    ///   定居点权贵志愿兵池的本源是 `VolunteerModel.GetBasicVolunteer` 返回的
-    ///   `Culture.BasicTroop` / `Culture.EliteBasicTroop`（反编译 `DefaultVolunteerModel.cs:111-118`），
-    ///   非本文化的正规军实际上招不到；且全大陆正规军有 150+ 种，右栏会长到没法用。
-    ///   ⚠️ 若日后要改成全大陆口径：删掉本方法里的 `tc != culture` 一行即可，其余不用动。
+    /// **第四版（2026-09-16）= 全大陆 + 按文化分组 + 组头可折叠**：
+    ///   维护者的追加要求是「加个排序折叠头，按文化分类，不要硬编码」⇒ 候选池**放开到全大陆**（不再限本文化），
+    ///   由 UI 层按文化分组呈现：只默认展开「该侍从所属文化」那一组，其余折叠成一行组头
+    ///   ⇒ 列表既完整（想招别国兵种也找得到）又不会一进面板就被近三百行淹没。
+    ///   ⚠️ 文化列表**零硬编码**：文化集合是**从兵种数据本身归并**出来的（取每个 `CharacterObject.Culture`），
+    ///      代码里不出现任何文化 id / 名字字面量；组间排序也只用运行时的 `CultureObject.Name`（本地化名，
+    ///      取不到才回退 StringId），并加 CultureId 作 tie-breaker 保证顺序稳定。
+    ///      之所以不直接拿 `ObjectManager.GetObjectTypeList&lt;CultureObject&gt;()`（`Campaign.cs:1216` 有先例）
+    ///      当文化列表：那会把匪帮 / neutral 之类**一个正规军都没有的文化**也列成空组头；
+    ///      「兵种驱动」天然只会出现有货的组。
+    ///      ⚠️ 注：**原生没有 `CultureObject.All`**（反编译核实过），别照 `CharacterObject.All` 类推。
+    ///   代价（如实记录）：非本文化的正规军实际招不到（权贵志愿兵池本源是
+    ///      `VolunteerModel.GetBasicVolunteer` → `Culture.BasicTroop`/`EliteBasicTroop`，
+    ///      反编译 `DefaultVolunteerModel.cs:111-118`），列出来是**给玩家当参考/规划用**的；
+    ///      若日后要收回去，改 `BuildPool` 的遍历条件加一句文化判断即可。
     ///
     /// **不依赖侍从此刻有没有独立部队、在地图哪里** —— 用「当前部队里已有的兵种」的话，
     ///   新晋升、部队被打散、或正在城里时右栏会是空的，设置面板就废了。兵种列表取自
@@ -412,13 +497,35 @@ namespace MeritMod.Core
     /// </summary>
     internal static class SquireRecruitTroopPool
     {
-        /// <summary>右栏一行</summary>
+        /// <summary>右栏的一行兵种</summary>
         public sealed class Candidate
         {
             public string Id;
             public string Name;
             public int Tier;
-            public string Detail;    // 「档位 3 · 帝国」
+            public string Detail;    // 「档位 3」（文化已移到组头，行里不再重复）
+        }
+
+        /// <summary>
+        /// 右栏的一个文化组。**文化来自兵种自身**（每个 `CharacterObject.Culture`），不是硬编码表 ——
+        /// 手上真有正规军兵种的文化才会出现在结果里。
+        /// </summary>
+        public sealed class TroopGroup
+        {
+            public string CultureId;                            // CultureObject.StringId：只作标识 / 排序 tie-breaker
+            public string CultureName;                          // CultureObject.Name（本地化名），取不到回退 StringId
+            public List<Candidate> Troops = new List<Candidate>();
+        }
+
+        /// <summary>一次候选池构建的全部结果（分组 + 本文化 id + 各类排除计数，供那一行汇总日志用）</summary>
+        public sealed class Pool
+        {
+            public List<TroopGroup> Groups = new List<TroopGroup>();
+            public string OwnCultureId = "";
+            public int Total;
+            public int SkippedMercenary;
+            public int SkippedNonRegular;
+            public int SkippedNotTrackable;
         }
 
         /// <summary>该侍从所属文化的中文名（取不到返回空串，调用方负责兜底）</summary>
@@ -434,28 +541,29 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// 取「该侍从所属文化的**正规军**兵种」
-        /// （= 百科 · 部队页口径 ∩ `Occupation.Soldier`，口径来源见类文档）。
-        /// **排序**：先按档位升序、再按名字 —— 玩家一般先看最低阶的志愿兵，符合招募直觉。
+        /// 构建右栏候选池：**全大陆正规军，按文化分组**
+        /// （口径 = 与百科「部队」页一致的判定 ∩ `Occupation.Soldier`，见类文档）。
+        /// **组内排序**：档位升序 → 名字。
+        /// **组间顺序**：该侍从所属文化排第一，其余按文化本地化名（CompareOrdinal），同名再用 CultureId 兜底
+        ///   ⇒ 顺序稳定可复现，不依赖字典 / 集合的偶然遍历顺序。
         /// </summary>
-        public static List<Candidate> GetCultureTroops(SquireInfo info)
+        public static Pool BuildPool(SquireInfo info)
         {
-            var result = new List<Candidate>();
-            int skippedMercenary = 0, skippedNonRegular = 0, skippedNotTrackable = 0;
+            var pool = new Pool();
             try
             {
-                CultureObject culture = GetSquireCulture(info);
-                if (culture == null) return result;
+                CultureObject own = GetSquireCulture(info);
+                pool.OwnCultureId = (own != null && own.StringId != null) ? own.StringId : "";
 
                 var all = Campaign.Current?.ObjectManager?.GetObjectTypeList<CharacterObject>();
-                if (all == null) return result;
+                if (all == null) return pool;
 
                 // 百科「部队」页实例：**只用来复用它的 IsValidEncyclopediaItem**。
                 // 每次取池构造一次（构造函数只建过滤器组、不遍历兵种），**不跨存档缓存**（避免残留旧 Culture 引用）。
                 DefaultEncyclopediaUnitPage encyclopediaPage = CreateEncyclopediaUnitPage();
 
-                string cultureName = culture.Name != null ? culture.Name.ToString() : "";
                 var seen = new HashSet<string>(StringComparer.Ordinal);
+                var groupsById = new Dictionary<string, TroopGroup>(StringComparer.Ordinal);
 
                 foreach (CharacterObject t in all)
                 {
@@ -465,7 +573,7 @@ namespace MeritMod.Core
 
                     CultureObject tc = null;
                     try { tc = t.Culture; } catch { }
-                    if (tc == null || tc != culture) continue;              // ← 要改全大陆口径就删这一行
+                    if (tc == null || string.IsNullOrEmpty(tc.StringId)) continue;   // ← 已放开为全大陆
 
                     // ① 与游戏内百科「部队」页同一个判定（挡掉模板兵 / 百科隐藏兵 / 英雄 / 非部队职业）
                     if (!PassesEncyclopediaRule(encyclopediaPage, t)) continue;
@@ -473,42 +581,78 @@ namespace MeritMod.Core
                     // ② 只要正规军：Occupation.Soldier。**雇佣兵在这里被明确排除**（维护者的要求）
                     if (!IsRegularArmyTroop(t, out bool isMercenary))
                     {
-                        if (isMercenary) skippedMercenary++;
-                        else skippedNonRegular++;
+                        if (isMercenary) pool.SkippedMercenary++;
+                        else pool.SkippedNonRegular++;
                         continue;
                     }
 
                     // ③ 排除原生任务临时兵 / 剧情兵 / 部队面板不可转移的（复用项目统一入口，零新 API）
-                    if (!MeritDataManager.IsTrackableTroop(t)) { skippedNotTrackable++; continue; }
+                    if (!MeritDataManager.IsTrackableTroop(t)) { pool.SkippedNotTrackable++; continue; }
 
                     int tier = 1;
                     try { tier = t.Tier; } catch { }
 
-                    result.Add(new Candidate
+                    // 文化组「用到才建」⇒ 文化列表 100% 由兵种数据驱动，代码里零文化 id / 名字字面量
+                    TroopGroup group;
+                    if (!groupsById.TryGetValue(tc.StringId, out group))
+                    {
+                        group = new TroopGroup { CultureId = tc.StringId, CultureName = SafeCultureName(tc) };
+                        groupsById.Add(tc.StringId, group);
+                    }
+
+                    group.Troops.Add(new Candidate
                     {
                         Id = t.StringId,
                         Name = string.IsNullOrEmpty(SafeName(t)) ? t.StringId : SafeName(t),
                         Tier = tier,
-                        Detail = string.Format("档位 {0} · {1}", tier, cultureName)
+                        Detail = string.Format("档位 {0}", tier)            // 文化已移到组头，行里不再重复
                     });
                 }
 
-                result.Sort(delegate (Candidate a, Candidate b)
+                pool.Groups.AddRange(groupsById.Values);
+
+                // 组内：档位升序 → 名字 → Id（末位兜底，保证顺序稳定可复现）
+                for (int i = 0; i < pool.Groups.Count; i++)
                 {
-                    if (a.Tier != b.Tier) return a.Tier.CompareTo(b.Tier);
-                    return string.CompareOrdinal(a.Name, b.Name);
+                    List<Candidate> troops = pool.Groups[i].Troops;
+                    troops.Sort(delegate (Candidate a, Candidate b)
+                    {
+                        if (a.Tier != b.Tier) return a.Tier.CompareTo(b.Tier);
+                        int byName = string.CompareOrdinal(a.Name, b.Name);
+                        if (byName != 0) return byName;
+                        return string.CompareOrdinal(a.Id, b.Id);
+                    });
+                    pool.Total += troops.Count;
+                }
+
+                // 组间：本文化第一 → 其余按文化本地化名 → CultureId 兜底（不依赖字典的偶然遍历顺序）
+                pool.Groups.Sort(delegate (TroopGroup a, TroopGroup b)
+                {
+                    bool aOwn = a.CultureId == pool.OwnCultureId;
+                    bool bOwn = b.CultureId == pool.OwnCultureId;
+                    if (aOwn != bOwn) return aOwn ? -1 : 1;
+                    int byName = string.CompareOrdinal(a.CultureName, b.CultureName);
+                    if (byName != 0) return byName;
+                    return string.CompareOrdinal(a.CultureId, b.CultureId);
                 });
 
-                // 开面板才跑一次，打一行汇总即可（**不逐兵种打日志**）
+                // 开面板才跑一次，打一行汇总即可（**不逐兵种打日志**；折叠 / 展开也刻意不打，那是高频交互）
+                var summary = new System.Text.StringBuilder();
+                for (int i = 0; i < pool.Groups.Count; i++)
+                {
+                    if (i > 0) summary.Append('/');
+                    summary.Append(pool.Groups[i].CultureName).Append(pool.Groups[i].Troops.Count);
+                }
                 MeritDebug.Log("募兵", string.Format(
-                    "[募兵] 候选兵种池：按百科正规军口径取得 {0} 种（已排除雇佣兵 {1} 种、非正规军 {2} 种、非可追踪 {3} 种 · 文化 {4}）",
-                    result.Count, skippedMercenary, skippedNonRegular, skippedNotTrackable, cultureName));
+                    "[募兵] 候选兵种池：{0} 个文化共 {1} 种（{2}）；已排除雇佣兵 {3} 种、非正规军 {4} 种、非可追踪 {5} 种",
+                    pool.Groups.Count, pool.Total, summary.ToString(),
+                    pool.SkippedMercenary, pool.SkippedNonRegular, pool.SkippedNotTrackable));
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("SquireRecruitTroopPool.GetCultureTroops异常", ex);
+                MeritModSubModule.LogError("SquireRecruitTroopPool.BuildPool异常", ex);
             }
-            return result;
+            return pool;
         }
 
         /// <summary>
@@ -575,6 +719,25 @@ namespace MeritMod.Core
                 return o == Occupation.Soldier;
             }
             catch { return false; }
+        }
+
+        /// <summary>
+        /// 文化的显示名：**优先 `CultureObject.Name`（游戏已本地化的那个）**，取不到才回退 `StringId`。
+        /// 绝不硬编码任何文化 id / 名字 —— 文化集合本身就是从兵种数据归并出来的（见类文档）。
+        /// </summary>
+        private static string SafeCultureName(CultureObject c)
+        {
+            try
+            {
+                if (c != null && c.Name != null)
+                {
+                    string n = c.Name.ToString();
+                    if (!string.IsNullOrEmpty(n)) return n;
+                }
+            }
+            catch { }
+            try { return c != null ? (c.StringId ?? "") : ""; }
+            catch { return ""; }
         }
 
         private static CultureObject GetSquireCulture(SquireInfo info)
