@@ -87,14 +87,18 @@ namespace MeritMod.Core
                     string recruit = (info != null && info.AutoRecruit) ? "开" : "关";
                     bag.Visible = true;
                     bag.Text = string.Format("状态：{0}    自动募兵：{1}", state, recruit);
+                    // “召回部队”按钮只在真的有一支独立部队可召回时显示
+                    bag.RecallVisible = SquireFollowBehavior.GetIndependentParty(info) != null;
                 }
                 else
                 {
                     bag.Visible = false;
                     bag.Text = "";
+                    bag.RecallVisible = false;
                 }
                 __instance.OnPropertyChanged("SquireStateVisible");
                 __instance.OnPropertyChanged("SquireStateText");
+                __instance.OnPropertyChanged("RecallButtonVisible");
             }
             catch (Exception ex) { MeritDebug.Log("家族部队界面", "ItemRefreshValuesPostfix异常: " + ex.Message); }
         }

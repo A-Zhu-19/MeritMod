@@ -372,6 +372,7 @@
     <Compile Include="..\Source\ClanPartiesSquireMixin.cs" />
     <Compile Include="..\Source\ClanPartiesVMPatch.cs" />
     <Compile Include="..\Source\ClanPartiesSquirePrefabExtensions.cs" />
+    <Compile Include="..\Source\ClanPartiesRecallButtonPrefabExtension.cs" />
     <Compile Include="..\Source\SquireTitleInputVM.cs" />
     <Compile Include="..\Source\SquireTitleInputManager.cs" />
     <Compile Include="..\Source\HeroDeveloperPatch.cs" />

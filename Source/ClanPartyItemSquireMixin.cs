@@ -1,6 +1,9 @@
-﻿using System.Runtime.CompilerServices;
+﻿using System;
+using System.Runtime.CompilerServices;
 using Bannerlord.UIExtenderEx.Attributes;
 using Bannerlord.UIExtenderEx.ViewModels;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.ViewModelCollection.ClanManagement;
 using TaleWorlds.Library;
 
@@ -21,6 +24,7 @@ namespace MeritMod.Core
         {
             public bool Visible;
             public string Text = "";
+            public bool RecallVisible;
         }
 
         public ClanPartyItemSquireMixin(ClanPartyItemVM vm) : base(vm) { }
@@ -30,5 +34,39 @@ namespace MeritMod.Core
 
         [DataSourceProperty]
         public string SquireStateText => Bags.GetOrCreateValue(ViewModel).Text;
+
+        /// <summary>选中项是“带独立部队的侍从”时才显示“召回部队”按钮（判定与状态文本同源，由 Postfix 填充）</summary>
+        [DataSourceProperty]
+        public bool RecallButtonVisible => Bags.GetOrCreateValue(ViewModel).RecallVisible;
+
+        /// <summary>
+        /// 召回部队：把选中侍从的独立部队切到 ReturnHome（安全返航，逢敌必避，到位后由 CheckReturnHomeArrivals 自动转 Follow）。
+        /// ⚠️ 不要改用 Follow —— Follow 是直线冲向玩家、遇敌不躲，拿它当召回会把部队送掉。
+        /// </summary>
+        [DataSourceMethod]
+        public void ExecuteRecallSquireParty()
+        {
+            try
+            {
+                MobileParty mp = ViewModel?.Party?.MobileParty;
+                Hero leader = mp?.LeaderHero;
+                SquireInfo info = leader == null ? null : SquireManager.GetSquireByHero(leader);
+                if (info == null)
+                {
+                    InformationManager.DisplayMessage(new InformationMessage("未选中侍从部队，无法召回。"));
+                    return;
+                }
+                if (SquireFollowBehavior.GetIndependentParty(info) == null)
+                {
+                    InformationManager.DisplayMessage(new InformationMessage("该侍从当前没有独立部队，无法召回。"));
+                    return;
+                }
+                string name = leader.Name != null ? leader.Name.ToString() : leader.StringId;
+                SquirePartyMode applied = SquirePartyBrain.SetMode(leader, SquirePartyMode.ReturnHome);
+                MeritDebug.Log("侍从AI", string.Format("家族界面召回：{0} → {1}（避敌返航）", name, applied));
+                InformationManager.DisplayMessage(new InformationMessage(string.Format("已召回 {0} 的部队，正在避敌返回你身边。", name)));
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("召回侍从部队异常", ex); }
+        }
     }
 }
