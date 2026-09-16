@@ -358,6 +358,7 @@
     <Compile Include="..\Source\MeritHideoutManager.cs" />
     <Compile Include="..\Source\MeritHideoutHotkeyBehavior.cs" />
     <Compile Include="..\Source\MeritHideoutHotkeyPatch.cs" />
+    <Compile Include="..\Source\MeritHallTroopTraining.cs" />
     <Compile Include="..\Source\MeritHallVillageOutputCopy.cs" />
     <Compile Include="..\Source\MeritHallStationService.cs" />
     <Compile Include="..\Source\MeritHallIssueBlocker.cs" />

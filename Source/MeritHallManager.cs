@@ -139,7 +139,12 @@ namespace MeritMod.Core
         /// <summary>各等级的贵族栏位数：一级/二级 0 个，三级 3 个（维护者 2026-09-15 定）</summary>
         public static int GetNobleSlots(int level)
         {
-            return level >= 3 ? 3 : 0;
+            // 2026-09-16 维护者定案：贵族栏位**每级一个**（原为「三级才有 3 个」）。
+            // 影响面：只有「调整头人身份」用它校验栏位是否已满，改完自动生效；
+            // 老存档里 1-2 级本来就不可能有贵族头人 ⇒ 无兼容问题。
+            if (level <= 0) return 0;
+            if (level > 3) level = 3;
+            return level;   // 1级1个 / 2级2个 / 3级3个
         }
 
         /// <summary>该荣军院的驻留头人（走 SquireManager，不依赖 SquireIds 是否被维护）</summary>

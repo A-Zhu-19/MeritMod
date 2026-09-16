@@ -429,6 +429,8 @@ namespace MeritMod.Core
                 MeritHallGarrisonService.UpkeepDaily();
                 // 模块H：荣军院驻军的每日军饷（原生不给村庄驻军结算工资，本 mod 从家族金库扣；不够只告警）
                 MeritHallGarrisonService.PayWagesDaily();
+                // 贵族头人给驻军 / 护民队带练兵（每人每天 500 经验，满了自动升级，档案跟着走）
+                MeritHallTroopTraining.DailyTick();
                 // 运行日志：荣军院状态快照（数量/等级/田地/驻留/库房/升级等待）
                 MeritHallManager.DumpHallStatus();
             }
