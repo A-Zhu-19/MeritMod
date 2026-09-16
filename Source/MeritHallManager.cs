@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -663,6 +663,11 @@ namespace MeritMod.Core
             //（不做"把人退回玩家队里"的处理 —— 撤销是彻底收回，避免玩家用撤销当免费兵源；
             //  搬迁也走这条路：荣军院换个村庄，旧村的驻军一并解散）
             MeritHallGarrisonService.RemoveGarrison(s, "荣军院离开该村庄");
+
+            // 2026-09-16：巡逻队同理 —— 荣军院没了，它作为"驻扎在村里的部队"也一并解散。
+            // ⚠️ 必须先拆外派登记（`MeritHallEscortDispatchBehavior`），否则村民队伍里那些兵的
+            //    登记会悬空；该行为自己会在每日巡检里清理失效村庄的登记。
+            MeritHallEscortService.RemoveEscort(s, "荣军院离开该村庄");
 
             if (rec != null) Halls.Remove(rec);
             MeritDebug.Log("荣军院", string.Format("{0} 已撤销荣军院，恢复原名{1}",

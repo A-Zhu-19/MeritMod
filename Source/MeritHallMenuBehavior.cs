@@ -107,6 +107,14 @@ namespace MeritMod.Core
                 starter.AddGameMenuOption(MenuId, "merit_hall_garrison", "管理荣军院驻军",
                     MeritHallGarrisonCondition, MeritHallGarrisonConsequence);
 
+                // ②-4 荣军院巡逻队（2026-09-16，维护者要求放在驻军**下面**）
+                //      与驻军同款的第二支自定义部队，专门用来「村民队伍出村时把兵拨过去护航，回村收回」。
+                //      ⚠️ 与驻军的区分靠 `MeritHallEscortService` 的双标记（名称 + baseSpeed），
+                //         `IsHallGarrison` 已排除巡逻队 ⇒ 粮草/军饷/拆队/场景巡逻都不会串味。
+                //      ⚠️ 巡逻队**不吃粮也不发饷**（详见 MeritHallEscortService 类注释）。
+                starter.AddGameMenuOption(MenuId, "merit_hall_escort", "管理荣军院巡逻队",
+                    MeritHallEscortCondition, MeritHallEscortConsequence);
+
                 // ③ 扩建荣军院（模块 D：升级体系）
                 //    口径：1→2 级 20 天·5w，2→3 级 30 天·20w；栏位 5 → 10 → 15。
                 //    未满级时**始终显示**（不置灰），悬停给出"还差多少天/多少钱"；点不动时屏幕提示原因。
@@ -663,6 +671,44 @@ namespace MeritMod.Core
             catch (Exception ex)
             {
                 MeritModSubModule.LogError("MeritHallGarrisonConsequence异常", ex);
+            }
+        }
+
+        /// <summary>条件：当前是荣军院 → 显示「管理荣军院巡逻队」（紧跟在驻军那一项下面）</summary>
+        private bool MeritHallEscortCondition(MenuCallbackArgs args)
+        {
+            try
+            {
+                Settlement s = Settlement.CurrentSettlement;
+                if (!IsCurrentHall(s)) return false;
+                if (s.Village == null) return false;   // 巡逻队只挂在村庄上
+
+                args.optionLeaveType = GameMenuOption.LeaveType.ManageGarrison;   // 与驻军同款图标
+                return true;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHallEscortCondition异常", ex);
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 打开巡逻队管理界面（首次进入会顺手把巡逻队建起来，之后就是纯管理）。
+        /// ⚠️ 巡逻队与驻军是**两支独立部队**，但位置池相同（都在本村庄），
+        ///    所以士兵在主队 ↔ 驻军 ↔ 巡逻队之间调动时档案位置不必变动，交给面板对账即可。
+        /// </summary>
+        private void MeritHallEscortConsequence(MenuCallbackArgs args)
+        {
+            try
+            {
+                Settlement s = Settlement.CurrentSettlement;
+                if (!IsCurrentHall(s) || s.Village == null) return;
+                MeritHallEscortService.OpenManageScreen(s);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHallEscortConsequence异常", ex);
             }
         }
 

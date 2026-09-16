@@ -2679,6 +2679,16 @@ namespace MeritMod.Core
                     return cpLoc;
                 }
             }
+            // 【荣军院自建部队】驻军 / 巡逻队都是 CustomPartyComponent（`IsGarrison` 恒为 false），
+            // 下面那条原生 `mp.IsGarrison` 分支接不住它们 ⇒ 必须在这里单独归位到**所在村庄**。
+            // 与原生驻军共用同一个位置池（= 定居点 StringId）：士兵在主队 ↔ 驻军 ↔ 巡逻队之间调动时
+            // 档案位置**不必变动**，直接交给面板对账即可（`ResolvePartyLocationId` 有同款分支）。
+            if (mp != null && MeritHallGarrisonService.IsHallParty(mp))
+            {
+                Settlement hallHome = mp.CurrentSettlement ?? mp.HomeSettlement;
+                if (hallHome != null) return hallHome.StringId;
+            }
+
             if (mp != null && mp.IsGarrison && mp.CurrentSettlement != null)
                 return mp.CurrentSettlement.StringId;
             if (party.Settlement != null && party.IsSettlement)
@@ -2781,6 +2791,16 @@ namespace MeritMod.Core
                 Hero clanLeader = ResolveClanPartyLeader(mp);
                 string clanLoc = GetClanPartyLocationId(clanLeader);
                 if (!string.IsNullOrEmpty(clanLoc)) return clanLoc;
+            }
+
+            // 【荣军院自建部队】驻军 / 巡逻队 = CustomPartyComponent（`IsGarrison` 恒为 false）。
+            // ⚠️ 下面那段"模块H：荣军院驻军挂在村庄上"的代码写在 `if (mp.IsGarrison)` **里面**，
+            //    而我们的队伍永远进不去那个分支 ⇒ 实际会一路掉到末尾 `return null`，
+            //    表现为"兵进了荣军院，档案却留在玩家队里、面板上看不到"。所以这里必须先单独认一次。
+            if (MeritHallGarrisonService.IsHallParty(mp))
+            {
+                Settlement hallHome = mp.CurrentSettlement ?? mp.HomeSettlement;
+                if (hallHome != null) return hallHome.StringId;
             }
 
             // 玩家封地驻军：优先CurrentSettlement，兜底遍历玩家城/堡/村庄比对驻军部队

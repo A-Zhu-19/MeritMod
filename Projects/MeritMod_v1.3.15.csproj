@@ -353,6 +353,8 @@
     <Compile Include="..\Source\MeritHallGarrisonService.cs" />
     <Compile Include="..\Source\MeritGarrisonPatch.cs" />
     <Compile Include="..\Source\MeritHallMenuBehavior.cs" />
+    <Compile Include="..\Source\MeritHallEscortService.cs" />
+    <Compile Include="..\Source\MeritHallEscortDispatchBehavior.cs" />
     <Compile Include="..\Source\MeritHallVillageOutputCopy.cs" />
     <Compile Include="..\Source\MeritHallStationService.cs" />
     <Compile Include="..\Source\MeritHallIssueBlocker.cs" />

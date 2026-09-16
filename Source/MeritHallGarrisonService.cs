@@ -89,6 +89,28 @@ namespace MeritMod.Core
         // ───────────────────────────── 查询 ─────────────────────────────
 
         /// <summary>
+        /// 这支部队是不是**本 mod 在荣军院村庄自建的部队**（驻军或巡逻队，**不区分是哪一支**）。
+        ///
+        /// ⚠️ 与 `IsHallGarrison` 的区别：本方法**不需要传入 Settlement**，只回答"是不是荣军院的部队"，
+        ///    专供档案系统的位置解析（`MeritDataManager.GetPartyLocationId` / `ResolvePartyLocationId`）调用。
+        ///
+        /// ⚠️ 为什么必须单独认一次：我们的队伍是 `CustomPartyComponent`，`MobileParty.IsGarrison` **恒为 false**，
+        ///    所以档案系统里所有 `if (mp.IsGarrison)` 的分支都接不住它们（会掉到 `other_party` / `null`）。
+        /// 锚点用 `HomeSettlement`（耐久，部队进出聚落也不会跟丢）。
+        /// </summary>
+        public static bool IsHallParty(MobileParty mp)
+        {
+            if (mp == null) return false;
+            try
+            {
+                if (!mp.IsActive || !mp.IsCustomParty) return false;
+                Settlement home = mp.HomeSettlement;
+                return home != null && MeritHallManager.IsMeritHall(home);
+            }
+            catch { return false; }
+        }
+
+        /// <summary>
         /// 该部队是不是**本 mod 的荣军院驻军**。
         /// ⚠️ 不能用 StringId 判定（`CustomPartyComponent` 的 StringId 被原生写死成 `quest_party_template_N`，
         ///   我们拿不到自定义值）⇒ 用「是 custom party + 老家就是这座村庄」来认。
@@ -99,7 +121,11 @@ namespace MeritMod.Core
             try
             {
                 if (!mp.IsActive || !mp.IsCustomParty) return false;
-                return mp.HomeSettlement == s;
+                if (mp.HomeSettlement != s) return false;
+                // ⚠️ 2026-09-16：同一座荣军院现在还有一支**同型**部队「巡逻队」，它同样是
+                //    custom party + 同一个老家。若不排除，粮草 / 军饷 / 拆队 / 面板 / 场景巡逻 /
+                //    人数上限模型等全部调用点都会把它当成驻军（串味）。巡逻队归 MeritHallEscortService 管。
+                return !MeritHallEscortService.HasEscortMark(mp);
             }
             catch { return false; }
         }
@@ -144,6 +170,10 @@ namespace MeritMod.Core
             try
             {
                 if (mp == null || !mp.IsCustomParty) return 0;
+                // ⚠️ 2026-09-16：同村庄的「巡逻队」判定条件与本方法完全重合，必须排除，
+                //    否则巡逻队会拿到**驻军**的满额上限（巡逻队走 GetEscortPartySizeLimit，是一半）。
+                if (MeritHallEscortService.HasEscortMark(mp)) return 0;
+
                 Settlement home = mp.HomeSettlement;
                 if (home == null || home.Village == null) return 0;
 

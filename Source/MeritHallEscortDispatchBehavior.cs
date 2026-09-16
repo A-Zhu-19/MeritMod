@@ -1,0 +1,405 @@
+using System;
+using System.Collections.Generic;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.CampaignSystem.Roster;
+using TaleWorlds.CampaignSystem.Settlements;
+using TaleWorlds.Library;
+using TaleWorlds.ObjectSystem;
+
+namespace MeritMod.Core
+{
+    /// <summary>
+    /// 荣军院巡逻队 · **拨兵 / 回收**（2026-09-16，维护者需求）。
+    ///
+    /// 【需求】村民队伍出村时，把巡逻队的兵**拨给**它护航；村民队伍回村时**收回**巡逻队。
+    ///
+    /// 【为什么用「状态机轮询」而不是事件】
+    ///   ⚠️ 反编译实证：`CampaignEvents` 里**没有**"离开定居点"事件（只有 `SettlementEntered` 系列），
+    ///   所以"村民出村"这件事无法用事件捕获，必须靠每小时巡检队伍状态
+    ///   （挂 `HourlyTickPartyEvent`，原生 `VillagerCampaignBehavior` 用的也是它）。
+    ///
+    /// 【状态机】只看**本荣军院村庄的村民队伍**（`IsVillager && HomeSettlement == 荣军院村`）：
+    ///   · `CurrentSettlement != 本村`（在路上 / 在贸易城镇）且尚未拨过 → **拨兵 + 登记**
+    ///   · `CurrentSettlement == 本村`（回来了）且已拨过          → **回收 + 销登记**
+    ///   ⚠️ 村民队伍回村后**不会被销毁**，停在村里等下次派遣复用（原生行为），
+    ///     所以"在本村"就是可靠的"已回村"判据。
+    ///
+    /// 【不丢档案 —— 三道保险】档案是**按位置分仓**的，而巡逻队的位置 id 与驻军同池
+    ///   （= `settlement.StringId`，见 `MeritDataManager.GetPartyLocationId` 的荣军院分支）。
+    ///   ⇒ 兵从巡逻队挪到村民队伍身上时，**档案位置完全不动**，因此：
+    ///     ① 正常往返：只动 `MemberRoster` 实体，档案原地不动，一个都不会丢；
+    ///     ② 途中战损：回收时按「登记数 vs 村民队伍里实际数」的差额调
+    ///        `RemoveTroopsFromBatches(..., dismissReason:"巡逻队阵亡")` **销账留档**（是阵亡记录，不是凭空消失）；
+    ///     ③ 队伍被摧毁：`MobilePartyDestroyed` 时把该村剩余登记全部销账。
+    ///
+    /// ⚠️ 村民队伍**不消耗食物**（`DefaultMobilePartyFoodConsumptionModel:93` 直接 `return !IsVillager`），
+    ///   所以往里塞多少兵都不会把它饿死；速度也是固定值，不受兵力影响。
+    /// </summary>
+    internal sealed class MeritHallEscortDispatchBehavior : CampaignBehaviorBase
+    {
+        private const string SaveKey = "MeritEscortLent";
+
+        /// <summary>
+        /// 外派登记，每项一个元素：`"村庄id|兵种id|数量"`。
+        /// ⚠️ 刻意用**扁平 List&lt;string&gt;** 而不是嵌套字典：项目铁律第 8 条 ——
+        ///   原生存档器容不下复杂对象图，内嵌只放 `List&lt;string&gt;`（元素都远小于 32KB）。
+        /// </summary>
+        private static List<string> _lent = new List<string>();
+
+        public override void RegisterEvents()
+        {
+            CampaignEvents.HourlyTickPartyEvent.AddNonSerializedListener(this, OnHourlyTickParty);
+            CampaignEvents.MobilePartyDestroyed.AddNonSerializedListener(this, OnPartyDestroyed);
+            CampaignEvents.DailyTickEvent.AddNonSerializedListener(this, OnDailySweep);
+        }
+
+        public override void SyncData(IDataStore dataStore)
+        {
+            try
+            {
+                dataStore.SyncData(SaveKey, ref _lent);
+                if (_lent == null) _lent = new List<string>();
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("巡逻队外派登记存档异常", ex);
+            }
+        }
+
+        // ───────────────────────── 登记表 ─────────────────────────
+
+        private static string MakeKey(string villageId, string troopId)
+        {
+            return villageId + "|" + troopId;
+        }
+
+        private static void AddLent(string villageId, string troopId, int count)
+        {
+            if (count <= 0) return;
+            string prefix = villageId + "|" + troopId + "|";
+            for (int i = 0; i < _lent.Count; i++)
+            {
+                if (!_lent[i].StartsWith(prefix, StringComparison.Ordinal)) continue;
+                int old = 0;
+                try { int.TryParse(_lent[i].Substring(prefix.Length), out old); } catch { }
+                _lent[i] = prefix + (old + count);
+                return;
+            }
+            _lent.Add(prefix + count);
+        }
+
+        private static bool HasLent(string villageId)
+        {
+            string prefix = villageId + "|";
+            for (int i = 0; i < _lent.Count; i++)
+                if (_lent[i].StartsWith(prefix, StringComparison.Ordinal)) return true;
+            return false;
+        }
+
+        /// <summary>取某村的全部登记（返回 "兵种id" → 数量）</summary>
+        private static List<KeyValuePair<string, int>> GetLentOf(string villageId)
+        {
+            var list = new List<KeyValuePair<string, int>>();
+            string prefix = villageId + "|";
+            for (int i = 0; i < _lent.Count; i++)
+            {
+                if (!_lent[i].StartsWith(prefix, StringComparison.Ordinal)) continue;
+                string rest = _lent[i].Substring(prefix.Length);
+                int bar = rest.LastIndexOf('|');
+                if (bar <= 0) continue;
+                string troopId = rest.Substring(0, bar);
+                int n = 0;
+                try { int.TryParse(rest.Substring(bar + 1), out n); } catch { }
+                if (n > 0) list.Add(new KeyValuePair<string, int>(troopId, n));
+            }
+            return list;
+        }
+
+        private static void ClearLent(string villageId)
+        {
+            string prefix = villageId + "|";
+            _lent.RemoveAll(x => x != null && x.StartsWith(prefix, StringComparison.Ordinal));
+        }
+
+        private static CharacterObject FindTroop(string troopId)
+        {
+            if (string.IsNullOrEmpty(troopId)) return null;
+            try { return MBObjectManager.Instance.GetObject<CharacterObject>(troopId); }
+            catch { return null; }
+        }
+
+        private static int CountInRoster(TroopRoster roster, CharacterObject c)
+        {
+            if (roster == null || c == null) return 0;
+            try
+            {
+                int total = 0;
+                for (int i = 0; i < roster.Count; i++)
+                {
+                    var el = roster.GetElementCopyAtIndex(i);
+                    if (el.Character != null && el.Character.StringId == c.StringId) total += el.Number;
+                }
+                return total;
+            }
+            catch { return 0; }
+        }
+
+        // ───────────────────────── 状态机 ─────────────────────────
+
+        private void OnHourlyTickParty(MobileParty mp)
+        {
+            try
+            {
+                if (mp == null || !mp.IsActive || !mp.IsVillager) return;
+
+                Settlement home = null;
+                try { home = mp.HomeSettlement; } catch { }
+                if (home == null) return;
+
+                // 只认**本荣军院的**村民队伍；其余村庄（含所有原生村子）一律不碰
+                if (!MeritHallManager.IsMeritHall(home)) return;
+
+                string villageId = home.StringId;
+                bool inHomeVillage;
+                try { inHomeVillage = (mp.CurrentSettlement == home); } catch { inHomeVillage = false; }
+
+                if (inHomeVillage) Reclaim(mp, home, villageId);
+                else Dispatch(mp, home, villageId);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("巡逻队拨兵状态机异常", ex);
+            }
+        }
+
+        /// <summary>把巡逻队的兵拨给正在外出的村民队伍</summary>
+        private void Dispatch(MobileParty villager, Settlement home, string villageId)
+        {
+            if (HasLent(villageId)) return;   // 这一趟已经拨过了（防重复）
+
+            MobileParty escort = MeritHallEscortService.GetEscort(home);
+            if (escort == null || !escort.IsActive) return;
+
+            TroopRoster src;
+            try { src = escort.MemberRoster; } catch { src = null; }
+            if (src == null || src.TotalManCount <= 0) return;
+
+            // ⚠️ 先**快照**再改：绝不能边遍历 roster 边 AddToCounts（会改到正在遍历的集合）
+            var snapshot = new List<KeyValuePair<CharacterObject, int>>();
+            try
+            {
+                for (int i = 0; i < src.Count; i++)
+                {
+                    var el = src.GetElementCopyAtIndex(i);
+                    if (el.Character == null || el.Number <= 0) continue;
+                    // 只拨**健康**的兵；伤员留在巡逻队养着（它们本来也打不了仗）
+                    int healthy = el.Number - el.WoundedNumber;
+                    if (healthy <= 0) continue;
+                    snapshot.Add(new KeyValuePair<CharacterObject, int>(el.Character, healthy));
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("巡逻队拨兵：读取巡逻队失败", ex);
+                return;
+            }
+
+            if (snapshot.Count == 0) return;
+
+            int moved = 0;
+            for (int i = 0; i < snapshot.Count; i++)
+            {
+                CharacterObject c = snapshot[i].Key;
+                int n = snapshot[i].Value;
+                try
+                {
+                    villager.MemberRoster.AddToCounts(c, n);
+                    src.AddToCounts(c, -n);
+                    AddLent(villageId, c.StringId, n);
+                    moved += n;
+                }
+                catch (Exception ex)
+                {
+                    MeritModSubModule.LogError(string.Format(
+                        "巡逻队拨兵失败：{0} x{1}", c != null ? c.StringId : "?", n), ex);
+                }
+            }
+
+            if (moved > 0)
+            {
+                MeritDebug.Log("荣军院", string.Format(
+                    "[巡逻队] {0} 村民队伍外出，已拨 {1} 人护航（巡逻队剩余 {2}，登记 {3} 项）",
+                    villageId, moved, SafeCount(src), GetLentOf(villageId).Count));
+            }
+        }
+
+        /// <summary>村民队伍回村后，把兵收回巡逻队；不足的部分按阵亡销账留档</summary>
+        private void Reclaim(MobileParty villager, Settlement home, string villageId)
+        {
+            if (!HasLent(villageId)) return;   // 这一趟没拨过
+
+            MobileParty escort = MeritHallEscortService.GetEscort(home);
+            if (escort == null || !escort.IsActive)
+            {
+                // 巡逻队暂时不在（被拆/未建）：**保留登记**，等它重建后再收。
+                // 村民队伍里的兵此刻仍挂着档案（位置是本村），不会丢。
+                return;
+            }
+
+            TroopRoster dst;
+            try { dst = escort.MemberRoster; } catch { dst = null; }
+            if (dst == null) return;
+
+            List<KeyValuePair<string, int>> lent = GetLentOf(villageId);
+            int back = 0, lost = 0, day = MeritDataManager.GetCurrentDay();
+
+            for (int i = 0; i < lent.Count; i++)
+            {
+                string troopId = lent[i].Key;
+                int want = lent[i].Value;
+                CharacterObject c = FindTroop(troopId);
+                if (c == null) continue;
+
+                int actual = CountInRoster(villager.MemberRoster, c);
+                int give = Math.Min(want, actual);
+
+                try
+                {
+                    if (give > 0)
+                    {
+                        villager.MemberRoster.AddToCounts(c, -give);
+                        dst.AddToCounts(c, give);
+                        back += give;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    MeritModSubModule.LogError(string.Format("巡逻队回收失败：{0} x{1}", troopId, give), ex);
+                    continue;
+                }
+
+                int missing = want - give;
+                if (missing > 0)
+                {
+                    // 差额 = 这一趟折损掉了 ⇒ **销账留档**（记为阵亡），而不是放任档案挂着
+                    lost += missing;
+                    try
+                    {
+                        MeritDataManager.RemoveTroopsFromBatches(
+                            troopId, missing, villageId,
+                            includeVeterans: true, currentDay: day, dismissReason: "巡逻队阵亡");
+                    }
+                    catch (Exception ex)
+                    {
+                        MeritModSubModule.LogError(string.Format("巡逻队阵亡销账失败：{0} x{1}", troopId, missing), ex);
+                    }
+                }
+            }
+
+            ClearLent(villageId);
+            MeritDebug.Log("荣军院", string.Format(
+                "[巡逻队] {0} 村民队伍回村，已收回 {1} 人（阵亡销账 {2} 人，巡逻队现有 {3}）",
+                villageId, back, lost, SafeCount(dst)));
+        }
+
+        /// <summary>村民队伍在途中被击溃/解散 ⇒ 该村剩余登记全部销账留档</summary>
+        private void OnPartyDestroyed(MobileParty mp, PartyBase destroyer)
+        {
+            try
+            {
+                if (mp == null || !mp.IsVillager) return;
+
+                Settlement home = null;
+                try { home = mp.HomeSettlement; } catch { }
+                if (home == null) return;
+
+                string villageId = home.StringId;
+                if (!HasLent(villageId)) return;
+
+                int lost = 0, day = MeritDataManager.GetCurrentDay();
+                List<KeyValuePair<string, int>> lent = GetLentOf(villageId);
+                for (int i = 0; i < lent.Count; i++)
+                {
+                    lost += lent[i].Value;
+                    try
+                    {
+                        MeritDataManager.RemoveTroopsFromBatches(
+                            lent[i].Key, lent[i].Value, villageId,
+                            includeVeterans: true, currentDay: day, dismissReason: "巡逻队随村民队伍覆灭");
+                    }
+                    catch (Exception ex)
+                    {
+                        MeritModSubModule.LogError("巡逻队覆灭销账失败", ex);
+                    }
+                }
+                ClearLent(villageId);
+
+                MeritDebug.Log("荣军院", string.Format(
+                    "[巡逻队] {0} 村民队伍在途中覆灭，外派 {1} 人全部销账（已留阵亡记录）", villageId, lost));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("巡逻队覆灭处理异常", ex);
+            }
+        }
+
+        /// <summary>
+        /// 每日巡检兜底：村庄已经不再是荣军院（被撤销/搬迁）时，把悬空的登记清掉并销账。
+        /// ⚠️ 没有这一步，玩家撤销荣军院后登记会永远留在存档里。
+        /// </summary>
+        private void OnDailySweep()
+        {
+            try
+            {
+                if (_lent.Count == 0) return;
+
+                var villages = new List<string>();
+                for (int i = 0; i < _lent.Count; i++)
+                {
+                    string item = _lent[i];
+                    if (string.IsNullOrEmpty(item)) continue;
+                    int bar = item.IndexOf('|');
+                    if (bar <= 0) continue;
+                    string vid = item.Substring(0, bar);
+                    if (!villages.Contains(vid)) villages.Add(vid);
+                }
+
+                for (int i = 0; i < villages.Count; i++)
+                {
+                    string vid = villages[i];
+                    Settlement s = null;
+                    try { s = Settlement.Find(vid); } catch { }
+                    if (s != null && MeritHallManager.IsMeritHall(s)) continue;
+
+                    int lost = 0, day = MeritDataManager.GetCurrentDay();
+                    List<KeyValuePair<string, int>> lent = GetLentOf(vid);
+                    for (int k = 0; k < lent.Count; k++)
+                    {
+                        lost += lent[k].Value;
+                        try
+                        {
+                            MeritDataManager.RemoveTroopsFromBatches(
+                                lent[k].Key, lent[k].Value, vid,
+                                includeVeterans: true, currentDay: day, dismissReason: "荣军院已撤销");
+                        }
+                        catch { }
+                    }
+                    ClearLent(vid);
+                    MeritDebug.Log("荣军院", string.Format(
+                        "[巡逻队] {0} 已不是荣军院，清理悬空外派登记 {1} 人", vid, lost));
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("巡逻队每日巡检异常", ex);
+            }
+        }
+
+        private static int SafeCount(TroopRoster roster)
+        {
+            try { return roster != null ? roster.TotalManCount : 0; }
+            catch { return 0; }
+        }
+    }
+}

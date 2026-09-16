@@ -170,6 +170,11 @@ namespace MeritMod.Core
                 // 模块H：荣军院驻军用的是 CustomPartyComponent（普通部队，不是 garrison），
                 // 原生普通部队上限只有基础 20 上下，根本装不下驻军
                 // ⇒ 命中荣军院驻军时直接返回荣军院等级对应的规格。
+                // ⚠️ 2026-09-16：同村庄还有一支同型的「巡逻队」，其判定条件与驻军重合，
+                //    两个服务内部已用双标记互相排除，这里先问巡逻队（它是驻军上限的一半）。
+                int escortCap = MeritHallEscortService.GetEscortPartySizeLimit(party.MobileParty);
+                if (escortCap > 0) return new ExplainedNumber(escortCap);
+
                 int hallCap = MeritHallGarrisonService.GetGarrisonPartySizeLimit(party.MobileParty);
                 if (hallCap > 0) return new ExplainedNumber(hallCap);
 

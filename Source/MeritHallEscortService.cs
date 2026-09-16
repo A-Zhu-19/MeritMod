@@ -1,0 +1,255 @@
+using System;
+using Helpers;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Actions;
+using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.CampaignSystem.Party.PartyComponents;
+using TaleWorlds.CampaignSystem.Roster;
+using TaleWorlds.CampaignSystem.Settlements;
+using TaleWorlds.Library;
+using TaleWorlds.Localization;
+
+namespace MeritMod.Core
+{
+    /// <summary>
+    /// 荣军院**巡逻队**（2026-09-16）：一支专门用来「把兵拨给村民队伍」的驻军式部队。
+    ///
+    /// 【它是什么】与荣军院驻军（`MeritHallGarrisonService`）**同款**的自定义部队
+    ///   （`CustomPartyComponent` + 原生「管理部队」界面），驻扎在同一个荣军院村庄里。
+    ///   士兵在村庄菜单里存进巡逻队 → 村民队伍出村时把兵拨过去护航 → 回村时收回。
+    ///
+    /// 【为什么必须能和驻军区分开】
+    ///   ⚠️ 驻军与巡逻队都是 `IsCustomParty + HomeSettlement == 同一座村庄`，
+    ///     原判定 `IsHallGarrison(mp, s)` **分不开这两支**（会把巡逻队当成驻军）。
+    ///     所以本类用**双标记**：
+    ///       ① 创建时写死的名称「荣军院巡逻队」（`CustomPartyComponent._name`，SaveableField(10)）
+    ///       ② `CustomPartyBaseSpeed` 特殊值（`_customPartyBaseSpeed`，SaveableField(40)）
+    ///     两个字段都进存档、都由创建参数写死、玩家没有任何 UI 能改 ⇒ 读档后依然可判。
+    ///   ⇒ `IsHallGarrison` 里已加「排除巡逻队」，于是粮草 / 军饷 / 拆队 / 面板 / 场景巡逻 /
+    ///     人数上限模型等**全部 8 个调用点自动正确**。
+    ///
+    /// 【不吃粮、不发饷】`MeritMobilePartyFoodConsumptionModel` 的原生排除名单里**没有**
+    ///   `IsCustomParty`，不拦就会被判 `IsStarving` 每天饿伤减员；而它的判定是
+    ///   「custom party + 老家是荣军院村庄」，**天然覆盖巡逻队** ⇒ 巡逻队不会被饿死。
+    ///   而扣粮（`UpkeepDaily`）与军饷（`PayWagesDaily`）都走 `GetGarrison(s)`，已被排除
+    ///   ⇒ 巡逻队既不从贮藏处吃粮、也不从家族金库领饷。
+    ///
+    /// ⚠️ 命名：本类内部叫 Escort（护航队），**避免**与 `MeritHallPatrolService` 撞名 ——
+    ///   那个是「村庄场景里巡逻的 NPC 角色」，与本兵员池完全两回事。玩家可见文字仍叫「巡逻队」。
+    /// </summary>
+    internal static class MeritHallEscortService
+    {
+        /// <summary>玩家可见名字（同时是判定标记①，改字要两处一起改）</summary>
+        public const string EscortDisplayName = "荣军院巡逻队";
+
+        /// <summary>标记②：巡逻队的 baseSpeed。驻军用原生默认 0，两者不会撞</summary>
+        private const float EscortBaseSpeedTag = 0.0001f;
+        private const float SpeedEpsilon = 0.000001f;
+
+        // ───────────────────────────── 识别 ─────────────────────────────
+
+        /// <summary>带没带「巡逻队」标记（**不限定村庄**）。双标记命中任一即可。</summary>
+        public static bool HasEscortMark(MobileParty mp)
+        {
+            if (mp == null) return false;
+
+            // ① 名称标记
+            try
+            {
+                TextObject n = mp.Name;
+                if (n != null && n.ToString() == EscortDisplayName) return true;
+            }
+            catch { }
+
+            // ② baseSpeed 标记（兜底：万一名子被改/本地化折腾，这一条仍认得出）
+            try
+            {
+                CustomPartyComponent cc = mp.PartyComponent as CustomPartyComponent;
+                if (cc != null && Math.Abs(cc.CustomPartyBaseSpeed - EscortBaseSpeedTag) < SpeedEpsilon)
+                    return true;
+            }
+            catch { }
+
+            return false;
+        }
+
+        /// <summary>这支队伍是不是**该村庄的**巡逻队（驻军用 `IsHallGarrison`，两者互斥）</summary>
+        public static bool IsHallEscort(MobileParty mp, Settlement s)
+        {
+            if (mp == null || s == null) return false;
+            try
+            {
+                if (!mp.IsActive || !mp.IsCustomParty) return false;
+                if (mp.HomeSettlement != s) return false;
+                return HasEscortMark(mp);
+            }
+            catch { return false; }
+        }
+
+        // ───────────────────────────── 查询 ─────────────────────────────
+
+        /// <summary>取该村庄的巡逻队（没有返回 null）。
+        /// ⚠️ 与 `GetGarrison` 同理：扫 `MobileParty.All` 而不是 `Settlement.Parties`，
+        ///    `HomeSettlement` 才是锚点，部队进出聚落也不会跟丢。</summary>
+        public static MobileParty GetEscort(Settlement s)
+        {
+            try
+            {
+                if (s == null || s.Village == null) return null;
+                foreach (MobileParty mp in MobileParty.All)
+                {
+                    if (IsHallEscort(mp, s)) return mp;
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHallEscortService.GetEscort异常", ex);
+            }
+            return null;
+        }
+
+        /// <summary>巡逻队总人数（含伤员；没有巡逻队返回 0）</summary>
+        public static int CountEscort(Settlement s)
+        {
+            MobileParty p = GetEscort(s);
+            if (p == null) return 0;
+            try { return p.MemberRoster.TotalManCount; }
+            catch { return 0; }
+        }
+
+        /// <summary>
+        /// 巡逻队的人数上限。取驻军上限的**一半**（下限 20）——
+        /// 因为驻军 + 巡逻队是两支独立部队，各给满额会让荣军院总兵力直接翻倍。
+        /// 供 `MeritPartySizeLimitModel` 调用（普通部队上限只有 20 上下，装不下巡逻队）。
+        /// </summary>
+        public static int GetEscortPartySizeLimit(MobileParty mp)
+        {
+            try
+            {
+                if (mp == null || !mp.IsCustomParty) return 0;
+                // ⚠️ 必须先认标记：判定条件（custom party + 荣军院老家）与驻军**完全重合**，
+                //    不加这一行，驻军也会被算成"巡逻队"而拿到一半的上限。
+                if (!HasEscortMark(mp)) return 0;
+
+                Settlement home = mp.HomeSettlement;
+                if (home == null || home.Village == null) return 0;
+
+                MeritHallRecord rec = MeritHallManager.FindHall(home);
+                if (rec == null) return 0;
+
+                int full = MeritHallGarrisonService.GetPartySizeLimit(rec.Level, MeritHallManager.CountNobleHeadmen(home));
+                int half = full / 2;
+                return half < 20 ? 20 : half;
+            }
+            catch { return 0; }
+        }
+
+        // ───────────────────────────── 创建 / 拆除 ─────────────────────────────
+
+        /// <summary>确保该村庄有巡逻队（已有直接返回）。失败返回 null 并给屏幕提示。</summary>
+        public static MobileParty EnsureEscort(Settlement s)
+        {
+            try
+            {
+                if (s == null || s.Village == null) return null;
+
+                MobileParty exist = GetEscort(s);
+                if (exist != null) return exist;
+
+                if (s.OwnerClan == null || s.OwnerClan.Leader == null)
+                {
+                    InformationManager.DisplayMessage(new InformationMessage("这座村庄还没有归属，立不起巡逻队。"));
+                    MeritDebug.Log("荣军院", string.Format("{0} 无法建巡逻队：OwnerClan 为空", s.StringId));
+                    return null;
+                }
+
+                // ⚠️ 与驻军同款：CustomPartyComponent（**不是** GarrisonPartyComponent，后者会裸访问
+                //    `CurrentSettlement.Town` 导致原生访问违例）。spawnRadius 0 = 先在门口落点再进村。
+                //    ⚠️ 第 11 个参数 customPartyBaseSpeed 就是**巡逻队标记②**，驻军那里用的是默认 0。
+                MobileParty party = CustomPartyComponent.CreateCustomPartyWithTroopRoster(
+                    s.GatePosition,
+                    0f,
+                    s,
+                    new TextObject(EscortDisplayName),
+                    Clan.PlayerClan,
+                    TroopRoster.CreateDummyTroopRoster(),
+                    TroopRoster.CreateDummyTroopRoster(),
+                    Hero.MainHero,
+                    "",
+                    "",
+                    EscortBaseSpeedTag);
+
+                if (party == null)
+                {
+                    InformationManager.DisplayMessage(new InformationMessage("建立巡逻队失败，详见运行日志。"));
+                    MeritModSubModule.LogError("MeritHallEscortService.EnsureEscort：CreateCustomParty 返回 null",
+                        new InvalidOperationException("CustomPartyComponent.CreateCustomPartyWithTroopRoster returned null"));
+                    return null;
+                }
+
+                // 逐项独立 try：任何一项失败都不该让部队半死不活（与驻军完全一致）
+                try { party.Ai.DisableAi(); } catch (Exception e) { MeritDebug.Log("荣军院", "巡逻队禁用AI失败：" + e.Message); }
+                try { party.Aggressiveness = 0f; } catch { }
+                try { party.DesiredAiNavigationType = MobileParty.NavigationType.None; } catch { }
+                try { EnterSettlementAction.ApplyForParty(party, s); } catch (Exception e) { MeritDebug.Log("荣军院", "巡逻队进村失败：" + e.Message); }
+
+                MeritDebug.Log("荣军院", string.Format("{0} 已建立荣军院巡逻队（{1}，人数上限 {2}）",
+                    s.StringId, party.StringId, GetEscortPartySizeLimit(party)));
+                return party;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHallEscortService.EnsureEscort异常", ex);
+                InformationManager.DisplayMessage(new InformationMessage("建立巡逻队失败，详见运行日志。"));
+                return null;
+            }
+        }
+
+        /// <summary>打开原生部队管理界面（与城镇「管理驻军」、荣军院驻军同一套入口）</summary>
+        public static bool OpenManageScreen(Settlement s)
+        {
+            try
+            {
+                MobileParty party = EnsureEscort(s);
+                if (party == null) return false;
+                PartyScreenHelper.OpenScreenAsManageTroops(party);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHallEscortService.OpenManageScreen异常", ex);
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 拆除该村庄的巡逻队（撤销荣军院 / 搬迁荣军院时调用）。人不会回到玩家队里。
+        /// ⚠️ 外派到村民队伍里的兵由 `MeritHallEscortDispatchBehavior` 负责销账（见那里的注释）。
+        /// </summary>
+        public static void RemoveEscort(Settlement s, string reason)
+        {
+            try
+            {
+                MobileParty p = GetEscort(s);
+                if (p == null) return;
+
+                int count = 0;
+                try { count = p.MemberRoster.TotalManCount; } catch { }
+
+                if (!p.IsActive)
+                {
+                    MeritDebug.Log("荣军院", string.Format("{0} 巡逻队已不活跃，无需拆除", s != null ? s.StringId : "?"));
+                    return;
+                }
+
+                DestroyPartyAction.Apply(null, p);
+                MeritDebug.Log("荣军院", string.Format("{0} 已拆除巡逻队（{1} 人，原因：{2}）",
+                    s != null ? s.StringId : "?", count, reason ?? "-"));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHallEscortService.RemoveEscort异常", ex);
+            }
+        }
+    }
+}
