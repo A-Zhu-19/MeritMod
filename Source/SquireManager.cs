@@ -143,6 +143,11 @@ namespace MeritMod.Core
         /// <summary>自动募兵开关：非跟随状态下就近前往定居点招募，招满即走</summary>
         public bool AutoRecruit { get; set; }
 
+        /// <summary>自动募兵的偏好兵种与权重（元素格式 "troopId|weight"）。与 PlayerTitle 同层级、同生命周期：
+        /// 按侍从一份 = 按他的部队一份，在对话的设置面板里改，随档保存。
+        /// ⚠️ 扁平 List&lt;string&gt;：原生内嵌存档不能放复杂对象图（历史踩过崩溃），且单元素有 32KB 上限。</summary>
+        public List<string> RecruitPrefs { get; set; } = new List<string>();
+
         /// <summary>刚晋升待感谢（对话后清除）</summary>
         public bool JustPromoted { get; set; }
 
@@ -254,6 +259,8 @@ namespace MeritMod.Core
             }
             if (TargetSettlementId == null) TargetSettlementId = "";
             if (RaidQueueIds == null) RaidQueueIds = new List<string>();
+            // 老档（JSON 里没这个键，或键值为 null）反序列化后为 null ⇒ 不补这里，面板一打开就 NRE
+            if (RecruitPrefs == null) RecruitPrefs = new List<string>();
         }
     }
 

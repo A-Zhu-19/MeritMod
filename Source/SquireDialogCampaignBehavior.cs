@@ -176,6 +176,8 @@ namespace MeritMod.Core
                 "防守指令。", null, null);
             starter.AddPlayerLine("squire_orders_recruit_in", "squire_orders", "squire_recruit_soon",
                 "募兵指令。", null, null);
+            starter.AddPlayerLine("squire_orders_recruit_pref", "squire_orders", "close_window",
+                "设置自动募兵兵种。", IsIndependentLeader, DoOrderRecruitPref);
             starter.AddPlayerLine("squire_orders_back", "squire_orders", "squire_root",
                 "没事了。", null, null);
 
@@ -786,6 +788,17 @@ namespace MeritMod.Core
             Hero h = Hero.OneToOneConversationHero;
             OnSquireConversationLeave();
             if (h != null) SquireOrderPicker.OpenGarrisonPicker(h);
+        }
+
+        /// <summary>自动募兵兵种比例：关闭对话后弹【全局层】设置面板。
+        /// 面板挂在 ScreenManager 上、不属于任何 Screen，所以**不需要**像「退对话再弹 Screen 层」
+        /// 那样延后到下一次 Tick（这正是当初选全局层的收益，详见方案文档 G-3）。
+        /// 条件与 DoOrderXxx 同源：只有带队侍从（有独立部队）才出现这条。</summary>
+        private void DoOrderRecruitPref()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            OnSquireConversationLeave();
+            if (h != null) SquireRecruitPrefPanelManager.OpenByHero(h);
         }
 
         private void OpenTitleInput()
