@@ -25,7 +25,11 @@ namespace MeritMod.Core
         public override void RegisterEvents()
         {
             CampaignEvents.TickEvent.AddNonSerializedListener(this, OnTick);
+            // 诊断：确认 behavior 真的注册上了（否则日志里连一行都不会有）
+            MeritModSubModule.LogInfo("[藏兵洞] 热键 behavior 已注册：监听 TickEvent，键位 Alt+H / Alt+P");
         }
+
+        private float _diagTimer;
 
         public override void SyncData(IDataStore dataStore)
         {
@@ -43,6 +47,21 @@ namespace MeritMod.Core
         {
             try
             {
+                // ── 诊断心跳（每 15 秒一行，刻意放在门控**之前**）──
+                // 用途：把三种"没反应"分开 ——
+                //   ① 日志里没有心跳       → TickEvent 没触发 / behavior 没注册
+                //   ② 有心跳但 开关=关     → MCM 开关没读到（设置没保存 / 没生效）
+                //   ③ 有心跳且 开关=开，但按键无反应 → 按键检测或界面时序问题
+                _diagTimer += dt;
+                if (_diagTimer >= 15f)
+                {
+                    _diagTimer = 0f;
+                    bool sw = MeritModSettings.Instance != null && MeritModSettings.Instance.EnableHideout;
+                    MeritModSubModule.LogInfo(string.Format(
+                        "[藏兵洞] 心跳：tick 运行中，MCM开关={0}，部队界面开着={1}",
+                        sw ? "开" : "关", PartyScreenSession.IsOpen));
+                }
+
                 // ① 关界面落盘 / 清标志 —— 不受 MCM 开关影响，先做
                 MeritHideoutManager.Tick();
 
