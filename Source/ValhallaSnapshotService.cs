@@ -281,13 +281,34 @@ namespace MeritMod.Core
                 record.TotalLordKills = snap.TotalLordKills;
                 MeritDataManager.Veterans.Add(record);
 
+                // 【英灵召唤 · 方案 A】找**原件**当模板源（维护者 2026-09-17 拍板）
+                //   入殿**不消耗原件**（`DepositSquireToValhalla` 的说明 + 实测日志都证实：他一直在队伍里活着），
+                //   原件身上带着性格 / 特质 / 三套装备 / 性别 / 血量 / 技能底子等**全套真实特征**。
+                //   用它当模板，快照没覆盖到的项也会自动与原人一致 —— 这才是"正确再生"的正解。
+                //   原件不在（阵亡 / 被遣散 / 找不到）时自动退回兵种模板 + 文化兜底链。
+                Hero sourceHero = null;
+                try
+                {
+                    if (!string.IsNullOrEmpty(snap.SourceHeroStringId))
+                    {
+                        sourceHero = Hero.Find(snap.SourceHeroStringId);
+                        if (sourceHero != null && (!sourceHero.IsAlive || sourceHero.CharacterObject == null))
+                            sourceHero = null;
+                    }
+                }
+                catch (Exception shex) { MeritDebug.Log("英灵", "查找原件异常: " + shex.Message); }
+
+                MeritDebug.Log("英灵", sourceHero != null
+                    ? "召唤模板源：原件英雄（" + snap.SourceHeroStringId + "）"
+                    : "召唤模板源：兵种模板（原件已不在）");
+
                 // ② 建 Hero 骨架（复用晋升的创建序列，保证原生事件顺序安全）
                 SquireManager.PromoteIdentity identity = SquireManager.PromoteIdentity.Squire;
                 try { identity = (SquireManager.PromoteIdentity)snap.IdentityRaw; }
                 catch { identity = SquireManager.PromoteIdentity.Squire; }
 
                 Hero hero = SquirePromotionService.PromoteVeteran(
-                    record, record.CustomName, record.GivenName, null, null, identity);
+                    record, record.CustomName, record.GivenName, null, null, identity, null, sourceHero);
                 if (hero == null)
                 {
                     // ⚠️ 失败必须回滚：上面的档案已经 Add 进名录了，不回滚就会留下一条

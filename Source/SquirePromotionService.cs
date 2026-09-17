@@ -33,7 +33,8 @@ namespace MeritMod.Core
         public static Hero PromoteVeteran(VeteranRecord veteran, string prefix, string suffix,
             Dictionary<string, int> skillAllocations = null, string equipmentCode = null,
             SquireManager.PromoteIdentity identity = SquireManager.PromoteIdentity.Squire,
-            Dictionary<string, int> randomBase = null)
+            Dictionary<string, int> randomBase = null,
+            Hero sourceHero = null)
         {
             if (veteran == null || veteran.IsPromoted || !veteran.IsAlive)
             {
@@ -48,14 +49,35 @@ namespace MeritMod.Core
                     "开始晋升: {0} (击杀:{1}, 服役:{2}天, 来源:{3})",
                     veteran.TroopId, veteran.TotalKills, veteran.ServiceDays, veteran.OriginText));
 
-                // Step 1: 获取兵种CharacterObject模板
-                CharacterObject troopTemplate = FindCharacterObject(veteran.TroopId);
+                // Step 1: 获取**骨架模板**
+                // 【英灵召唤 · 方案 A】（维护者 2026-09-17 拍板）优先用**原件英雄**当模板：
+                //   英雄是按兵种模板造出来的，`Hero.SetInitialValuesFromCharacter` + `CharacterObject.CreateFrom`
+                //   会从模板抄一大批字段（性格 persona / 特质 / 三套装备 / 性别 / 血量 / 体型范围 / 技能底子…）。
+                //   用**兵种模板**时，快照没覆盖到的项就变成"兵种默认值" —— 实测症状：所有召唤出的英灵性格
+                //   都成了 `PersonaSoftspoken`、身上多出没配过的装备。
+                //   而**入殿不消耗原件**（他会一直留在队伍里活着），原件身上带着全套真实特征 ⇒ 拿它当模板，
+                //   快照漏掉的项也会自动与原人一致。
+                //   ⚠️ 原件不在（阵亡 / 被遣散 / 找不到）时**自动退回**兵种模板 + 既有的文化兜底链。
+                CharacterObject troopTemplate = null;
+                bool templateFromSource = false;
+                if (sourceHero != null && sourceHero.IsAlive && sourceHero.CharacterObject != null)
+                {
+                    troopTemplate = sourceHero.CharacterObject;
+                    templateFromSource = true;
+                    MeritDebug.Log("晋升", string.Format(
+                        "模板源：原件英雄 {0}（快照未覆盖的项会自动与原人一致）", sourceHero.StringId));
+                }
+                if (troopTemplate == null)
+                {
+                    troopTemplate = FindCharacterObject(veteran.TroopId);
+                }
                 if (troopTemplate == null)
                 {
                     MeritDebug.Log("晋升", string.Format("失败：找不到兵种模板 {0}", veteran.TroopId));
                     return null;
                 }
-                MeritDebug.Log("晋升", string.Format("找到兵种模板: {0}", troopTemplate.StringId));
+                MeritDebug.Log("晋升", string.Format("找到骨架模板: {0}（来源：{1}）",
+                    troopTemplate.StringId, templateFromSource ? "原件" : "兵种"));
 
                 // Step 1b: 创建独立CharacterObject副本（关键！否则共享模板导致可堆叠）
                 string heroStringId = SquireManager.GetIdentityPrefix(identity) + Guid.NewGuid().ToString("N").Substring(0, 12);
@@ -67,6 +89,42 @@ namespace MeritMod.Core
                 }
                 // 设置副本的唯一StringId（Hero.StringId == CharacterObject.StringId）
                 try { independentChar.StringId = heroStringId; } catch { }
+
+                // ⚠️ 模板是**英雄的 CharacterObject** 时，`CreateFrom` 会把副本的 `_originCharacter` 指向
+                //    **那个英雄**（`_originCharacter = character._originCharacter ?? character`，CharacterObject.cs:417）
+                //    ⇒ 我们"取原始兵种 id"的判据（`OriginalCharacter.StringId`）会拿到**英雄 id**，
+                //    那位英灵下次再入殿时就会把一个永远查不到的 id 写进快照（正是 2.0-n 那个坑）。
+                //    这里主动把 origin 纠正成**真正的兵种**。
+                if (templateFromSource)
+                {
+                    try
+                    {
+                        CharacterObject realOrigin = troopTemplate.OriginalCharacter;
+                        if (realOrigin == null || realOrigin.IsHero)
+                        {
+                            realOrigin = FindCharacterObject(veteran.TroopId);
+                        }
+                        if (realOrigin != null && !realOrigin.IsHero)
+                        {
+                            var originField = typeof(CharacterObject).GetField("_originCharacter",
+                                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                            if (originField != null)
+                            {
+                                originField.SetValue(independentChar, realOrigin);
+                                MeritDebug.Log("晋升", string.Format(
+                                    "骨架 origin 已纠正为兵种：{0}", realOrigin.StringId));
+                            }
+                            else
+                            {
+                                MeritDebug.Log("晋升", "origin 纠正：找不到 _originCharacter 字段（跳过）");
+                            }
+                        }
+                    }
+                    catch (Exception oex)
+                    {
+                        MeritDebug.Log("晋升", "origin 纠正异常（不影响建人，但下次入殿可能取不到兵种 id）: " + oex.Message);
+                    }
+                }
                 MeritDebug.Log("晋升", string.Format(
                     "创建独立CharacterObject: StringId={0}, IsOriginal={1}, HeroObject={2}, HashCode={3}",
                     independentChar.StringId, independentChar.IsOriginalCharacter,
