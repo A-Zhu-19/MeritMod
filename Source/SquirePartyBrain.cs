@@ -1076,6 +1076,21 @@ namespace MeritMod.Core
             Settlement targetSettlement = FindNearestRecruitableSettlement(mp, null, buyer ?? leader, recruitScope, recruitPrefs);
             if (targetSettlement == null) { LogNoRecruitTargetOnce(mp, recruitPrefs); return false; }
 
+            // ⚠️⚠️ 【走到村口就要**显式进村**】这是「侍从一直待在村庄旁边、却一个兵都不招」的真正原因：
+            //    AI 部队光靠 `GoToSettlement` 只会走到村边，`mp.CurrentSettlement` **始终是 null**，
+            //    而下面那条「在定居点里招」的分支要求 `CurrentSettlement != null` ⇒ 永远进不去。
+            //    项目里早就有同一招：`Garrison` 驻守进城、以及 `EnsureFollowEnterSettlement`（跟随玩家进城）
+            //    都用的是 `EnterSettlementAction.ApplyForParty`。这里照抄同一套路。
+            if (mp.CurrentSettlement == null && IsAtSettlementGate(mp, targetSettlement))
+            {
+                Hero rl = mp.LeaderHero;
+                MeritDebug.Log("募兵", string.Format("[募兵] {0} 已到 {1} 村口，显式进村准备招募",
+                    rl != null && rl.Name != null ? rl.Name.ToString() : mp.StringId,
+                    targetSettlement.Name != null ? targetSettlement.Name.ToString() : targetSettlement.StringId));
+                EnterSettlementAction.ApplyForParty(mp, targetSettlement);
+                return true;   // 本帧不动移动；下一帧就会走「村内招募」分支
+            }
+
             RecruitDiag(mp, "赶路", "目标=" + (targetSettlement.Name != null ? targetSettlement.Name.ToString() : targetSettlement.StringId));
             MoveToRecruitSettlement(mp, targetSettlement);
             return true;
@@ -1107,6 +1122,19 @@ namespace MeritMod.Core
         ///    （这正是核心记忆里那条铁律：心跳/节流必须用真实毫秒，不能用游戏时间。）
         /// </summary>
         private const int RecruitMoveRepublishMs = 10000;
+
+        /// <summary>部队是否已经贴到定居点门口（供「显式进村」用）。
+        /// 阈值取原生遭遇参战半径（3 格）—— 与 `SquireReportOpener` 判「到位」同一口径。</summary>
+        private static bool IsAtSettlementGate(MobileParty mp, Settlement s)
+        {
+            try
+            {
+                if (mp == null || s == null) return false;
+                float r = Campaign.Current.Models.EncounterModel.GetEncounterJoiningRadius;
+                return mp.Position.DistanceSquared(s.Party.Position) <= r * r;
+            }
+            catch { return false; }
+        }
 
         /// <summary>
         /// 下达「去这个定居点募兵」的移动指令。
@@ -1222,18 +1250,30 @@ namespace MeritMod.Core
                 }
                 catch { posText = "?"; }
 
+                // 「到了村旁却进不去」时，真正挡路的往往不是距离，而是这些状态之一 —— 一次全打出来
+                string extra;
+                try
+                {
+                    extra = string.Format("mapEvent={0} siege={1} sea={2} army={3} 短行为={4} 可动={5}",
+                        mp.MapEvent != null ? "有" : "无",
+                        mp.SiegeEvent != null ? "有" : "无",
+                        mp.IsCurrentlyAtSea ? "是" : "否",
+                        mp.Army != null ? "在军团" : "无",
+                        mp.ShortTermBehavior,
+                        mp.IsActive ? "是" : "否");
+                }
+                catch { extra = "?"; }
+
                 MeritDebug.Log("募兵诊断", string.Format(
-                    "[募兵诊断] {0} | 阶段={1} | {2} | 模式={8} | 兵员{3}/{4} | 默认行为={5} | 目标村={6} | 坐标={9} | {7}",
+                    "[募兵诊断] {0} | 阶段={1} | {2} | 模式={3} | 兵员{4}/{5} | 默认行为={6} | 目标村={7} | {8} | {9} | {10}",
                     leader.Name != null ? leader.Name.ToString() : mp.StringId,
-                    stage, where,
+                    stage, where, GetMode(leader),
                     mp.Party.NumberOfAllMembers, mp.Party.PartySizeLimit,
                     mp.DefaultBehavior,
                     mp.TargetSettlement != null
                         ? (mp.TargetSettlement.Name != null ? mp.TargetSettlement.Name.ToString() : "?")
                         : "无",
-                    detail,
-                    GetMode(leader),
-                    posText));
+                    posText, extra, detail));
             }
             catch { }
         }
