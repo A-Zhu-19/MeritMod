@@ -318,6 +318,29 @@ namespace MeritMod.Core
             if (info == null) return SquirePartyMode.Idle;
             MobileParty mp = SquireFollowBehavior.GetIndependentParty(info);
             ResetTaskRuntime(mp, info); // 玩家下达新指令：清战损龟缩/卖俘虏/巡逻遍历态
+
+            // 【募兵诊断】模式变更留痕（带调用栈）。
+            // ⚠️ 为什么必须记：募兵期间只要**任何一条路径**把模式改走，白名单就不再命中、
+            //    `TryAutoRecruit` 也不再被调用，而症状只是「侍从不动、一个兵都不招」——极难反查
+            //    （2026-09-17 实测就是这样卡了好几轮）。这里把调用栈压成**单行**再记。
+            SquirePartyMode was = info.PartyMode;
+            if (was != mode)
+            {
+                try
+                {
+                    if (SquireRecruitPartyService.HasActiveJob(leader))
+                    {
+                        string stack = new System.Diagnostics.StackTrace(1, false).ToString();
+                        stack = stack.Replace("\r", " ").Replace("\n", " | ");
+                        if (stack.Length > 400) stack = stack.Substring(0, 400);
+                        MeritDebug.Log("募兵诊断", string.Format(
+                            "[募兵诊断] 模式变更：{0} {1} → {2}｜调用栈={3}",
+                            leader.Name != null ? leader.Name.ToString() : leader.StringId, was, mode, stack));
+                    }
+                }
+                catch { }
+            }
+
             info.PartyMode = mode;
             if (mp != null) ApplyModeOrder(mp, mode, info);
             return mode;
@@ -1149,14 +1172,19 @@ namespace MeritMod.Core
         /// ⚠️ 一律用真实毫秒，不用游戏时间 —— 大地图时间流速可快到「一天 8 秒」，按游戏时间节流等于没节流。</summary>
         private static bool DiagThrottle(Dictionary<string, int> table, MobileParty mp, int ms)
         {
+            return DiagThrottleEx(table, !string.IsNullOrEmpty(mp?.StringId) ? mp.StringId : "?", ms);
+        }
+
+        /// <summary>同上，但直接给节流 key —— 带**阶段名**用，避免同一时刻的多个埋点互相吞掉。</summary>
+        private static bool DiagThrottleEx(Dictionary<string, int> table, string key, int ms)
+        {
             try
             {
-                string id = !string.IsNullOrEmpty(mp.StringId) ? mp.StringId : "?";
                 int now = Environment.TickCount;
                 int last;
-                if (table.TryGetValue(id, out last) && unchecked(now - last) < ms) return false;
+                if (table.TryGetValue(key, out last) && unchecked(now - last) < ms) return false;
                 if (table.Count > 512) table.Clear();
-                table[id] = now;
+                table[key] = now;
                 return true;
             }
             catch { return false; }
@@ -1176,13 +1204,17 @@ namespace MeritMod.Core
                 Hero leader = mp.LeaderHero;
                 if (leader == null || !SquireManager.IsSquire(leader)) return;
                 if (!SquireRecruitPartyService.HasActiveJob(leader)) return;
-                if (!DiagThrottle(_recruitDiagTick, mp, 3000)) return;
+                // ⚠️ 节流 key 必须带**阶段**：否则同一次 `GetBehaviors` 里先打的「进入」会把紧随其后的
+                //    「被跟随分支拦截 / 已接管」全吞掉 —— 实测日志里就只剩「进入」，
+                //    把最关键的「到底走了哪条分支」藏了起来（2026-09-17 踩过这个坑）。
+                string diagKey = (!string.IsNullOrEmpty(mp.StringId) ? mp.StringId : "?") + "|" + stage;
+                if (!DiagThrottleEx(_recruitDiagTick, diagKey, 3000)) return;
 
                 string where = mp.CurrentSettlement != null
                     ? "村内:" + (mp.CurrentSettlement.Name != null ? mp.CurrentSettlement.Name.ToString() : "?")
                     : "野外";
                 MeritDebug.Log("募兵诊断", string.Format(
-                    "[募兵诊断] {0} | 阶段={1} | {2} | 兵员{3}/{4} | 默认行为={5} | 目标村={6} | {7}",
+                    "[募兵诊断] {0} | 阶段={1} | {2} | 模式={8} | 兵员{3}/{4} | 默认行为={5} | 目标村={6} | {7}",
                     leader.Name != null ? leader.Name.ToString() : mp.StringId,
                     stage, where,
                     mp.Party.NumberOfAllMembers, mp.Party.PartySizeLimit,
@@ -1190,7 +1222,8 @@ namespace MeritMod.Core
                     mp.TargetSettlement != null
                         ? (mp.TargetSettlement.Name != null ? mp.TargetSettlement.Name.ToString() : "?")
                         : "无",
-                    detail));
+                    detail,
+                    GetMode(leader)));
             }
             catch { }
         }

@@ -854,6 +854,8 @@ namespace MeritMod.Core
                 // ⚠️ **无任务时也必须扫**：任务可能因读档丢失、或募兵队被外部销毁，
                 //    此时侍从会卡在「募兵」模式里出不来 —— 这一扫是唯一的出口。
                 RestoreFinishedModes();
+                // 反向纠偏：任务还在招募中、模式却被别处改走的，切回来（详见该方法注释）
+                EnsureRecruitModes();
             }
             catch (Exception ex)
             {
@@ -1656,6 +1658,45 @@ namespace MeritMod.Core
             catch (Exception ex)
             {
                 MeritModSubModule.LogError("SquireRecruitPartyService.RestoreFinishedModes异常", ex);
+            }
+        }
+
+        /// <summary>
+        /// **反向纠偏**：任务还在招募中（`StateRecruiting`）、但侍从的模式不是 `Recruit` 时，强制纠回 `Recruit`。
+        /// ⚠️ 为什么需要：任务行与模式是**两份独立落档的数据**，只要任何一条路径顺手改了模式，
+        ///    侍从就会「任务在、对话是募兵状态，却不走募兵 AI」⇒ 表现为「只在村边打转、一个兵都不招」
+        ///    （2026-09-17 实测正是如此：`[募兵诊断] 进入` 之后什么都不发生，因为模式已不是 Recruit）。
+        ///    这道每小时跑一次，既兜底、也在日志里留痕（配合 `SetMode` 的调用栈日志可定位真凶）。
+        /// ⚠️ **只纠 `StateRecruiting`**：返航 / 交付阶段模式本来就该是 `ReturnHome`，纠回来反而会打断返航。
+        /// </summary>
+        public static void EnsureRecruitModes()
+        {
+            try
+            {
+                if (!_jobsLoaded || _jobs.Count == 0) return;
+                for (int i = 0; i < _jobs.Count; i++)
+                {
+                    Job j = _jobs[i];
+                    if (j == null || j.IsLegacy) continue;
+                    if (j.State != StateRecruiting) continue;
+
+                    Hero h = FindHero(j.SquireHeroId);
+                    if (h == null || !h.IsAlive) continue;
+                    SquireInfo info = SquireManager.GetSquireByHero(h);
+                    if (info == null) continue;
+                    if (info.PartyMode == SquirePartyMode.Recruit) continue;
+
+                    if (info.RecruitPrevMode < 0) info.RecruitPrevMode = (int)SquirePartyMode.Follow;
+                    SquirePartyMode was = info.PartyMode;
+                    SquirePartyBrain.SetMode(h, SquirePartyMode.Recruit);
+                    MeritDebug.Log("募兵诊断", string.Format(
+                        "[募兵诊断] 纠偏：{0} 正在募兵但模式是「{1}」，已强制切回 Recruit",
+                        h.Name != null ? h.Name.ToString() : j.SquireHeroId, was));
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquireRecruitPartyService.EnsureRecruitModes异常", ex);
             }
         }
 

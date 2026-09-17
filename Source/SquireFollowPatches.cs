@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Reflection;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem;
@@ -259,13 +259,15 @@ namespace MeritMod.Core
                     return false;
                 }
             }
-            // Harass/Assassinate/ReturnHome/Recruit：走自建决策（遇敌进攻、强敌龟缩/拉开、俘虏上交、
+            // Harass/Assassinate/ReturnHome/Returning/Recruit：走自建决策（遇敌进攻、强敌龟缩/拉开、俘虏上交、
             // 战损龟缩、返航避敌、**募兵**）。
             // ⚠️ `Recruit` 是 2026-09-17 补进来的：`TryAutoRecruit` 的**每帧**入口只在这里
             // （另一处是每小时 `RefreshAll → ApplyModeOrder`）。之前漏掉它的实测后果有两条：
             //   ① 募兵期间侍从的移动基本交给原生 AI，与我们每小时下的指令交替 ⇒「走两步回一次头」；
             //   ② 「在定居点里招」那个分支要求 `mp.CurrentSettlement != null`，而 AI 部队进村是**路过式**的，
             //      每小时恰好逮到那一刻的概率极低 ⇒ 侍从只在村口进进出出、一个兵都招不到。
+            // ⚠️ `Returning`（击溃重建返航）是同一批补的：`DirectIndependentParty` 内部明明处理了
+            //    `Returning`/`ReturnHome` 两种返航，白名单却只放行了后者 ⇒ 那条分支**永远进不去**。
             // Patrol/Idle（阶段二/三改造）：不再接管，放行原生 —— 原生 case AiBehavior.PatrolAroundPoint
             // （MobilePartyAi.cs:542）会自行选择陆地/海上巡逻算法，自带锁点（离目标点还远就不换点）、
             // 朝向偏置、概率门控、海军安全区避让；巡逻半径由 MeritMobilePartyAIModel.GetPatrolRadius
@@ -277,7 +279,8 @@ namespace MeritMod.Core
                 SquireInfo di = SquireManager.GetSquireByHero(mp.LeaderHero);
                 SquirePartyMode dm = di?.PartyMode ?? SquirePartyMode.Idle;
                 if (dm == SquirePartyMode.Harass || dm == SquirePartyMode.Assassinate
-                    || dm == SquirePartyMode.ReturnHome || dm == SquirePartyMode.Recruit)
+                    || dm == SquirePartyMode.ReturnHome || dm == SquirePartyMode.Recruit
+                    || dm == SquirePartyMode.Returning)
                 {
                     SquirePartyBrain.AiDirective dir = SquirePartyBrain.DirectIndependentParty(mp, di);
                     SquirePartyBrain.TraceIfChanged(mp, dir);
