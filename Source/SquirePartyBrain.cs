@@ -995,6 +995,10 @@ namespace MeritMod.Core
             {
                 // 巡逻模式下若当前据点不在领地范围内，不招募（继续巡逻，不脱离路线）
                 if (recruitScope != null && !recruitScope.Contains(here.StringId)) return NoTakeover(mp, "当前定居点不在巡逻领地内");
+                RecruitDiag(mp, "村内招募", string.Format("定居点={0} 还要招={1} 偏好={2} 种",
+                    here.Name != null ? here.Name.ToString() : here.StringId, destMaxCount,
+                    recruitPrefs != null ? recruitPrefs.Count : 0));
+
                 int recruited;
                 // 招募期间置上下文：`OnTroopRecruited` 事件参数里**没有队伍**，
                 // 只能靠它把档案位置记到收兵的那支队（募兵队）而不是发起侍从的队。
@@ -1040,6 +1044,7 @@ namespace MeritMod.Core
                 // 没招满 → 前往下一个最近的有兵员定居点（排除当前+冷却列表）
                 Settlement next = FindNearestRecruitableSettlement(mp, here, buyer ?? leader, recruitScope, recruitPrefs);
                 if (next == null) { LogNoRecruitTargetOnce(mp, recruitPrefs); return false; }
+                RecruitDiag(mp, "换村", "下一个=" + (next.Name != null ? next.Name.ToString() : next.StringId));
                 MoveToRecruitSettlement(mp, next);
                 return true;
             }
@@ -1048,6 +1053,7 @@ namespace MeritMod.Core
             Settlement targetSettlement = FindNearestRecruitableSettlement(mp, null, buyer ?? leader, recruitScope, recruitPrefs);
             if (targetSettlement == null) { LogNoRecruitTargetOnce(mp, recruitPrefs); return false; }
 
+            RecruitDiag(mp, "赶路", "目标=" + (targetSettlement.Name != null ? targetSettlement.Name.ToString() : targetSettlement.StringId));
             MoveToRecruitSettlement(mp, targetSettlement);
             return true;
         }
@@ -1066,11 +1072,18 @@ namespace MeritMod.Core
         private static readonly Dictionary<string, string> _recruitMoveTarget =
             new Dictionary<string, string>(StringComparer.Ordinal);
 
-        /// <summary>节流：队伍 StringId → 最后一次下达募兵移动指令的游戏小时</summary>
-        private static readonly Dictionary<string, long> _recruitMoveHour = new Dictionary<string, long>();
+        /// <summary>节流：队伍 StringId → 最后一次下达募兵移动指令的**真实毫秒**（`Environment.TickCount`）</summary>
+        private static readonly Dictionary<string, int> _recruitMoveTick = new Dictionary<string, int>();
 
-        /// <summary>同一个招募目标至少隔这么多**游戏小时**才重下一次移动指令（防 initiative 覆盖）</summary>
-        private const int RecruitMoveRepublishHours = 1;
+        /// <summary>
+        /// 同一个招募目标至少隔这么多**真实毫秒**才重下一次移动指令（防 initiative 覆盖）。
+        /// ⚠️⚠️ 必须是**真实毫秒**（`Environment.TickCount`），绝不能用游戏时间：
+        ///    实测大地图时间流速可以快到「一天 8 秒」（1 游戏小时 ≈ 0.33 秒），
+        ///    按游戏小时节流**等于没节流** —— 日志里「前往…募兵」每 0.8 秒重下一次，
+        ///    把「进村」流程反复打断，侍从永远走不进村、招募分支永远进不去。
+        ///    （这正是核心记忆里那条铁律：心跳/节流必须用真实毫秒，不能用游戏时间。）
+        /// </summary>
+        private const int RecruitMoveRepublishMs = 10000;
 
         /// <summary>
         /// 下达「去这个定居点募兵」的移动指令。
@@ -1078,7 +1091,7 @@ namespace MeritMod.Core
         ///    原生会在队伍**到达**后把 `DefaultBehavior` 重置回 `Hold`，于是那个判据**永远为假**，
         ///    实测每 14 秒重下 838 次，把「进村」流程反复打断：侍从卡在村口进不去，
         ///    而招募分支要求 `CurrentSettlement != null` ⇒ 一个兵都招不到（2026-09-17 实测就是这个）。
-        /// 所以改成**自己记账**：同一个目标只在「离上次下达满 `RecruitMoveRepublishHours` 小时」时才重下一次，
+        /// 所以改成**自己记账**：同一个目标只在「离上次下达满 `RecruitMoveRepublishMs` **真实毫秒**」时才重下一次，
         /// 其余帧一律不下；换目标时立即下（并先离城 —— 在村里 `GoToSettlement` 不生效）。
         /// </summary>
         private static void MoveToRecruitSettlement(MobileParty mp, Settlement target)
@@ -1091,20 +1104,21 @@ namespace MeritMod.Core
                 _recruitMoveGoal = target;
 
                 string id = !string.IsNullOrEmpty(mp.StringId) ? mp.StringId : "?";
-                long nowHour = (long)CampaignTime.Now.ToHours;
+                int nowTick = Environment.TickCount;
 
                 string lastTarget;
-                long lastHour = long.MinValue;
                 bool known = _recruitMoveTarget.TryGetValue(id, out lastTarget);
-                if (known) _recruitMoveHour.TryGetValue(id, out lastHour);
+                if (known && lastTarget == target.StringId)
+                {
+                    int lastTick;
+                    if (_recruitMoveTick.TryGetValue(id, out lastTick)
+                        && unchecked(nowTick - lastTick) < RecruitMoveRepublishMs)
+                        return;
+                }
 
-                if (known && lastTarget == target.StringId
-                    && nowHour - lastHour < RecruitMoveRepublishHours)
-                    return;
-
-                if (_recruitMoveTarget.Count > 256) { _recruitMoveTarget.Clear(); _recruitMoveHour.Clear(); }
+                if (_recruitMoveTarget.Count > 256) { _recruitMoveTarget.Clear(); _recruitMoveTick.Clear(); }
                 _recruitMoveTarget[id] = target.StringId;
-                _recruitMoveHour[id] = nowHour;
+                _recruitMoveTick[id] = nowTick;
 
                 // 队伍已经在村里、且要去的是**别的**定居点：必须先离城，否则 `GoToSettlement` 在村内不生效
                 //（实测表现就是「卡在村庄里面不动」）。
@@ -1125,11 +1139,64 @@ namespace MeritMod.Core
             }
         }
 
-        /// <summary>节流：队伍 StringId → 最后一次报「本次未接管募兵」的游戏小时（每队每小时最多一行）</summary>
-        private static readonly Dictionary<string, long> _loggedRecruitSkip = new Dictionary<string, long>();
+        /// <summary>节流：队伍 StringId → 最后一次输出的**真实毫秒**（`Environment.TickCount`）</summary>
+        private static readonly Dictionary<string, int> _loggedRecruitSkip = new Dictionary<string, int>();
+
+        /// <summary>节流：队伍 StringId → 最后一次打募兵诊断心跳的真实毫秒</summary>
+        private static readonly Dictionary<string, int> _recruitDiagTick = new Dictionary<string, int>();
+
+        /// <summary>通用节流：同一支队在 `ms` **真实毫秒**内只放行一次（返回 true = 这次该输出）。
+        /// ⚠️ 一律用真实毫秒，不用游戏时间 —— 大地图时间流速可快到「一天 8 秒」，按游戏时间节流等于没节流。</summary>
+        private static bool DiagThrottle(Dictionary<string, int> table, MobileParty mp, int ms)
+        {
+            try
+            {
+                string id = !string.IsNullOrEmpty(mp.StringId) ? mp.StringId : "?";
+                int now = Environment.TickCount;
+                int last;
+                if (table.TryGetValue(id, out last) && unchecked(now - last) < ms) return false;
+                if (table.Count > 512) table.Clear();
+                table[id] = now;
+                return true;
+            }
+            catch { return false; }
+        }
 
         /// <summary>
-        /// 「本次没接管募兵」的**节流日志出口**（每队每游戏小时最多一行）。
+        /// 【募兵诊断】一条综合状态行（每队每 3 秒**真实时间**最多一行）。
+        /// 目的：让「到底卡在哪一步」在日志里一眼可见 —— 之前只有一个静止的「前往 X 募兵」，
+        /// 分不清是**还在赶路**、**到了村口进不去**、还是**压根没进招募分支**（维护者 2026-09-17 要求细化）。
+        /// 只对**正在跑募兵任务**的侍从输出，其他队伍一条都不打（否则日志会被刷爆）。
+        /// </summary>
+        public static void RecruitDiag(MobileParty mp, string stage, string detail)
+        {
+            try
+            {
+                if (mp == null || !MeritDebug.MasterEnabled) return;
+                Hero leader = mp.LeaderHero;
+                if (leader == null || !SquireManager.IsSquire(leader)) return;
+                if (!SquireRecruitPartyService.HasActiveJob(leader)) return;
+                if (!DiagThrottle(_recruitDiagTick, mp, 3000)) return;
+
+                string where = mp.CurrentSettlement != null
+                    ? "村内:" + (mp.CurrentSettlement.Name != null ? mp.CurrentSettlement.Name.ToString() : "?")
+                    : "野外";
+                MeritDebug.Log("募兵诊断", string.Format(
+                    "[募兵诊断] {0} | 阶段={1} | {2} | 兵员{3}/{4} | 默认行为={5} | 目标村={6} | {7}",
+                    leader.Name != null ? leader.Name.ToString() : mp.StringId,
+                    stage, where,
+                    mp.Party.NumberOfAllMembers, mp.Party.PartySizeLimit,
+                    mp.DefaultBehavior,
+                    mp.TargetSettlement != null
+                        ? (mp.TargetSettlement.Name != null ? mp.TargetSettlement.Name.ToString() : "?")
+                        : "无",
+                    detail));
+            }
+            catch { }
+        }
+
+        /// <summary>
+        /// 「本次没接管募兵」的**节流日志出口**（每队每 5 秒真实时间最多一行）。
         /// ⚠️ 存在的理由：`TryAutoRecruit` 跑在每帧路径上，原先十几个 `return false` 全是静默的 ——
         ///    2026-09-17 查「侍从在村里却不招募」时日志里一条线索都没有，只能靠反推代码，代价太大。
         /// </summary>
@@ -1137,19 +1204,11 @@ namespace MeritMod.Core
         {
             try
             {
-                if (mp != null && MeritDebug.MasterEnabled)
+                if (mp != null && MeritDebug.MasterEnabled && DiagThrottle(_loggedRecruitSkip, mp, 5000))
                 {
-                    long nowHour = (long)CampaignTime.Now.ToHours;
-                    string id = !string.IsNullOrEmpty(mp.StringId) ? mp.StringId : "?";
-                    long last;
-                    if (!_loggedRecruitSkip.TryGetValue(id, out last) || last != nowHour)
-                    {
-                        if (_loggedRecruitSkip.Count > 512) _loggedRecruitSkip.Clear();
-                        _loggedRecruitSkip[id] = nowHour;
-                        Hero lh = mp.LeaderHero;
-                        MeritDebug.Log("募兵", string.Format("[募兵] {0} 未接管招募：{1}",
-                            lh != null && lh.Name != null ? lh.Name.ToString() : id, reason));
-                    }
+                    Hero lh = mp.LeaderHero;
+                    MeritDebug.Log("募兵", string.Format("[募兵] {0} 未接管招募：{1}",
+                        lh != null && lh.Name != null ? lh.Name.ToString() : mp.StringId, reason));
                 }
             }
             catch { }
