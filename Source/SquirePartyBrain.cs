@@ -1269,6 +1269,18 @@ namespace MeritMod.Core
                         SquireRank.GetLeaderCap(leader),
                         SquireRecruitPartyService.GetJobBaseCount(leader.StringId),
                         SquireRecruitPartyService.GetJobNeed(leader.StringId));
+                    // 【上限缓存实验】读一次 → 推一次名册版本号 → 再读一次 → 再直调 model 一次。
+                    // 三个值一比就能立刻分清：是「model 算错」还是「PartySizeLimit 缓存没失效」。
+                    try
+                    {
+                        int beforePush = mp.Party.PartySizeLimit;
+                        try { mp.MemberRoster.UpdateVersion(); } catch { }
+                        int afterPush = mp.Party.PartySizeLimit;
+                        int modelDirect = (int)Campaign.Current.Models.PartySizeLimitModel
+                            .GetPartyMemberSizeLimit(mp.Party).ResultNumber;
+                        extra += string.Format(" ｜读前={0} 推版本后={1} model直调={2}", beforePush, afterPush, modelDirect);
+                    }
+                    catch { }
                 }
                 catch { extra = "?"; }
 
