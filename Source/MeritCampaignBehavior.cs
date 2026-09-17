@@ -858,6 +858,7 @@ namespace MeritMod.Core
             // ⚠️ Clear 只清内存、**不动全局档案** —— 英灵是跨存档通用一份，新战役照样继承；
             //    跟档的召唤状态从零开始（新战役不该有任何"英灵已在外面"）
             ValhallaManager.LoadAll(null, null);
+            ValhallaSnapshotService.ClearRebuildCache();   // 按配方重建的锻造武器属于上一个战役，必须一起清
 
                 // ── 其余「静态存档态」的统一清理（2026-09-17 补）──
                 // 【为什么必须补】「开新档」是在**同一个游戏进程**里做的（主菜单 → 新战役），

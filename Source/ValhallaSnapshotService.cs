@@ -6,6 +6,7 @@ using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.CharacterDevelopment;
 using TaleWorlds.Core;
 using TaleWorlds.Localization;
+using TaleWorlds.ObjectSystem;
 
 namespace MeritMod.Core
 {
@@ -205,6 +206,8 @@ namespace MeritMod.Core
         {
             record = null;
             note = null;
+            LastEquipmentMissing = 0;
+            LastEquipmentRebuilt = 0;
             if (snap == null) return null;
 
             // ⚠️ 兵种 id 是召唤的命门：没有它 `PromoteVeteran` 必然找不到模板 ⇒ 必然建不出英雄。
@@ -298,6 +301,14 @@ namespace MeritMod.Core
 
                 // ③ 用快照逐项覆盖
                 ApplySnapshot(hero, snap);
+
+                // 装备还原结果并进 note —— 召唤流程会把它作为局内提示显示给玩家
+                if (LastEquipmentRebuilt > 0 || LastEquipmentMissing > 0)
+                {
+                    string eqNote = string.Format("装备：{0} 件按配方重建、{1} 件缺失已空置",
+                        LastEquipmentRebuilt, LastEquipmentMissing);
+                    note = string.IsNullOrEmpty(note) ? eqNote : (note + "；" + eqNote);
+                }
 
                 // 【一次一召唤】登记"这位英灵正在外面"，并给侍从档案打上来历快照。
                 // 直到玩家通过「回到英灵殿吧」收回、或这位英灵阵亡/被遣散，才会解锁。
@@ -794,11 +805,179 @@ namespace MeritMod.Core
                         ModifierId = el.ItemModifier != null ? el.ItemModifier.StringId : null,
                         // ⚠️ 外观覆盖必须一起存，否则头盔等会丢外观
                         CosmeticItemId = el.CosmeticItem != null ? el.CosmeticItem.StringId : null,
+                        // 【玩家锻造物】必须连配方一起存 —— 否则换个存档这件武器就没了
+                        // （锻造物的 StringId 是运行期生成的、只属于生成它的那个存档）
+                        Recipe = el.Item.IsCraftedByPlayer ? CaptureRecipe(el.Item) : null,
                     });
                 }
                 catch { /* 个别槽位不可读，跳过 */ }
             }
             return list;
+        }
+
+        /// <summary>
+        /// 采集玩家锻造武器的配方（= 这把武器的**属性来源**：伤害/速度/长度/重量都由配件+尺寸决定）。
+        /// 非锻造物、或读不到配方时返回 null。
+        /// </summary>
+        private static CraftedWeaponRecipe CaptureRecipe(ItemObject item)
+        {
+            try
+            {
+                if (item == null) return null;
+                WeaponDesign design = item.WeaponDesign;
+                if (design == null || design.Template == null) return null;
+
+                WeaponDesignElement[] pieces = design.UsedPieces;
+                if (pieces == null || pieces.Length == 0) return null;
+
+                var r = new CraftedWeaponRecipe
+                {
+                    TemplateId = design.Template.StringId,
+                    ItemName = item.Name != null ? item.Name.ToString() : null,
+                    CultureId = item.Culture != null ? item.Culture.StringId : null,
+                    PieceIds = new List<string>(pieces.Length),
+                    Scales = new List<int>(pieces.Length),
+                };
+
+                for (int i = 0; i < pieces.Length; i++)
+                {
+                    WeaponDesignElement el = pieces[i];
+                    bool valid = el != null && el.IsValid && el.CraftingPiece != null;
+                    r.PieceIds.Add(valid ? el.CraftingPiece.StringId : null);
+                    r.Scales.Add(el != null ? el.ScalePercentage : 100);
+                }
+                return r;
+            }
+            catch (Exception ex)
+            {
+                MeritDebug.Log("英灵", "采集锻造配方异常（该武器将无法跨存档重建）: " + ex.Message);
+                return null;
+            }
+        }
+
+        // ───────── 锻造武器跨存档重建（2026-09-17） ─────────
+
+        /// <summary>最近一次还原的装备统计（供召唤流程给玩家一条局内提示）。每次 `Restore` 开头清零。</summary>
+        public static int LastEquipmentMissing { get; private set; }
+        public static int LastEquipmentRebuilt { get; private set; }
+
+        /// <summary>重建缓存：同配方只造一把，避免反复召唤累积垃圾物品（key = 配方指纹）</summary>
+        private static readonly Dictionary<string, ItemObject> _rebuildCache = new Dictionary<string, ItemObject>();
+
+        /// <summary>清空重建缓存（新战役必须调 —— 缓存里的物品属于上一个战役）</summary>
+        public static void ClearRebuildCache()
+        {
+            try { _rebuildCache.Clear(); } catch { }
+        }
+
+        private static string RecipeKey(CraftedWeaponRecipe r)
+        {
+            var sb = new StringBuilder();
+            sb.Append(r.TemplateId).Append('|');
+            int n = r.PieceIds != null ? r.PieceIds.Count : 0;
+            for (int i = 0; i < n; i++)
+            {
+                sb.Append(r.PieceIds[i]).Append(':')
+                  .Append(r.Scales != null && i < r.Scales.Count ? r.Scales[i] : 100).Append(';');
+            }
+            sb.Append('|').Append(r.CultureId).Append('|').Append(r.ItemName);
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// 按配方**重造**一把玩家锻造武器（跨存档的唯一可行还原方式）。
+        /// 装备属性由三部分共同保证：
+        ///   ① 配件 id + 尺寸百分比 ⇒ 伤害 / 速度 / 长度 / 重量（与原件同一套公式）；
+        ///   ② `ItemName` ⇒ 玩家取的名字原样还原；
+        ///   ③ 调用方随后再套上 `ModifierId`（品质修饰符）与 `CosmeticItemId`（外观覆盖）。
+        ///
+        /// ⚠️ 物品**必须**用 `CreateObject&lt;ItemObject&gt;(id)` 创建（= new + 设 StringId + **注册进 ObjectManager**）：
+        ///    `Crafting.GenerateItem` 内部只是 `new ItemObject()`，**不注册**；未注册的对象存档系统不认，
+        ///    读档后这件武器就会消失。原生锻造物靠 `CraftingCampaignBehavior._craftedItemDictionary` 兜底，
+        ///    我们这条路没有那本字典，所以必须自己注册。
+        /// </summary>
+        private static ItemObject RebuildCraftedWeapon(CraftedWeaponRecipe r, out string note)
+        {
+            note = null;
+            if (r == null) return null;
+
+            try
+            {
+                string key = RecipeKey(r);
+                ItemObject cached;
+                if (_rebuildCache.TryGetValue(key, out cached) && cached != null)
+                {
+                    note = "（复用本次会话已重建的那把）";
+                    return cached;
+                }
+
+                MBObjectManager om = MBObjectManager.Instance;
+                if (om == null) return null;
+
+                CraftingTemplate template = om.GetObject<CraftingTemplate>(r.TemplateId);
+                if (template == null)
+                {
+                    MeritDebug.Log("英灵", string.Format(
+                        "锻造配方还原失败：找不到锻造模板 {0}（提供它的 mod 可能已卸载）", r.TemplateId));
+                    return null;
+                }
+
+                int n = r.PieceIds != null ? r.PieceIds.Count : 0;
+                if (n <= 0) return null;
+
+                var elements = new WeaponDesignElement[n];
+                for (int i = 0; i < n; i++)
+                {
+                    string pid = r.PieceIds[i];
+                    int scale = (r.Scales != null && i < r.Scales.Count) ? r.Scales[i] : 100;
+                    if (string.IsNullOrEmpty(pid))
+                    {
+                        // 无效槽（例如没有护手/配重）—— 用原生占位符
+                        elements[i] = WeaponDesignElement.GetInvalidPieceForType((CraftingPiece.PieceTypes)i);
+                        continue;
+                    }
+
+                    CraftingPiece piece = om.GetObject<CraftingPiece>(pid);
+                    if (piece == null)
+                    {
+                        MeritDebug.Log("英灵", string.Format(
+                            "锻造配方还原失败：找不到配件 {0}（槽 {1}，提供它的 mod 可能已卸载）", pid, i));
+                        return null;
+                    }
+                    elements[i] = WeaponDesignElement.CreateUsablePiece(piece, scale);
+                }
+
+                string itemName = !string.IsNullOrEmpty(r.ItemName)
+                    ? r.ItemName
+                    : (template.TemplateName != null ? template.TemplateName.ToString() : template.StringId);
+                var nameObj = new TextObject(itemName, null);
+
+                // ⚠️ 唯一 id：注册表按 StringId 建索引，撞名会覆盖别人的物品
+                string newId = "merit_valhalla_crafted_" + Guid.NewGuid().ToString("N");
+                ItemObject item = om.CreateObject<ItemObject>(newId);
+
+                BasicCultureObject culture = null;
+                if (!string.IsNullOrEmpty(r.CultureId))
+                {
+                    culture = om.GetObject<CultureObject>(r.CultureId);
+                }
+                if (culture == null && Campaign.Current != null && Hero.MainHero != null)
+                {
+                    culture = Hero.MainHero.Culture;   // 文化丢了也不至于造不出来
+                }
+
+                var design = new WeaponDesign(template, nameObj, elements, newId);
+                Crafting.GenerateItem(design, nameObj, culture, template.ItemModifierGroup, ref item, newId);
+
+                if (item != null) _rebuildCache[key] = item;
+                note = "（配件与尺寸均按快照还原）";
+                return item;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("英灵锻造武器重建异常", ex);
+                return null;
+            }
         }
 
         private static void RestoreEquipment(Equipment equipment, List<EquipSlotSnapshot> snap)
@@ -808,7 +987,7 @@ namespace MeritMod.Core
             var om = Game.Current != null ? Game.Current.ObjectManager : null;
             if (om == null) return;
 
-            int okCount = 0, missing = 0;
+            int okCount = 0, missing = 0, rebuilt = 0;
             foreach (EquipSlotSnapshot s in snap)
             {
                 if (s == null) continue;
@@ -825,13 +1004,32 @@ namespace MeritMod.Core
                     }
 
                     ItemObject item = om.GetObject<ItemObject>(s.ItemId);
+                    if (item == null && s.Recipe != null)
+                    {
+                        // 【跨档重建】原物品在当前游戏里不存在 —— 典型就是**玩家锻造武器**
+                        // （它的 StringId 是运行期生成的，只属于生成它的那个存档）。
+                        // 有配方就按配方现场重造一把，属性由「配件 + 尺寸」决定，与原件一致。
+                        string rebuildNote;
+                        item = RebuildCraftedWeapon(s.Recipe, out rebuildNote);
+                        if (item != null)
+                        {
+                            rebuilt++;
+                            MeritDebug.Log("英灵", string.Format(
+                                "锻造武器已按配方重建：槽 {0} 的 {1} → {2}（{3}）{4}",
+                                s.Slot, s.ItemId, item.Name, item.StringId, rebuildNote));
+                        }
+                    }
                     if (item == null)
                     {
-                        // ⭐ 装备在当前环境不存在（典型场景：卸载了提供该装备的 mod）
-                        //    ⇒ 直接跳过这一槽，英雄就"光着这一件"，绝不因为缺件而崩。
+                        // ⚠️ **必须显式清空这一槽**！不清的话，留着的是英雄"按兵种出生"时由
+                        //    `Hero.SetInitialValuesFromCharacter` 从**兵种模板**抄来的默认装备
+                        //    ⇒ 玩家会看到「我的杖变成了一把剑」（2026-09-17 实测就是这个现象）。
+                        //    正确语义：要么是快照里那件，要么明确空着。
+                        try { equipment[(EquipmentIndex)s.Slot] = default(EquipmentElement); } catch { }
                         missing++;
                         MeritDebug.Log("英灵", string.Format(
-                            "装备缺失，已跳过：槽 {0} 的 {1}（当前环境找不到这个物品）", s.Slot, s.ItemId));
+                            "装备缺失，该槽已清空：槽 {0} 的 {1}（当前环境找不到这个物品，且没有可用的重建配方）",
+                            s.Slot, s.ItemId));
                         continue;
                     }
 
@@ -852,11 +1050,21 @@ namespace MeritMod.Core
                 }
             }
 
+            LastEquipmentMissing += missing;
+            LastEquipmentRebuilt += rebuilt;
+
+            if (rebuilt > 0)
+            {
+                MeritDebug.Log("英灵", string.Format(
+                    "本次还原装备：成功 {0} 件、按配方重建 {1} 件、缺失并已清空 {2} 件",
+                    okCount, rebuilt, missing));
+            }
             if (missing > 0)
             {
                 MeritModSubModule.LogError("英灵装备缺失", new Exception(string.Format(
-                    "本次还原装备：成功 {0} 件、缺失或跳过 {1} 件（多为卸载了装备来源 mod）—— 缺失槽位保持空置，英雄会光着那几件",
-                    okCount, missing)));
+                    "本次还原装备：成功 {0} 件、按配方重建 {1} 件、缺失并已清空 {2} 件"
+                    + "（缺失多因：该装备是别的存档里的玩家锻造物、或提供它的 mod 已卸载）",
+                    okCount, rebuilt, missing)));
             }
         }
 
@@ -869,6 +1077,33 @@ namespace MeritMod.Core
                 try { if (equipment[idx].Item != null) n++; } catch { }
             }
             return n;
+        }
+
+        /// <summary>统计一组装备槽里带锻造配方的件数（自检用）</summary>
+        private static int CountRecipes(List<EquipSlotSnapshot> list)
+        {
+            int n = 0;
+            if (list == null) return 0;
+            foreach (EquipSlotSnapshot s in list)
+            {
+                if (s != null && s.Recipe != null) n++;
+            }
+            return n;
+        }
+
+        /// <summary>一组装备槽的配方指纹（自检用：JSON 往返后应完全一致）</summary>
+        private static string RecipeSignature(List<EquipSlotSnapshot> list)
+        {
+            if (list == null) return "";
+            var sb = new StringBuilder();
+            foreach (EquipSlotSnapshot s in list)
+            {
+                if (s == null) continue;
+                sb.Append(s.Slot).Append('=');
+                sb.Append(s.Recipe == null ? "-" : RecipeKey(s.Recipe));
+                sb.Append('|');
+            }
+            return sb.ToString();
         }
 
         private static ulong[] ParseStaticKeys(string text)
@@ -949,11 +1184,12 @@ namespace MeritMod.Core
                 if (back == null) return "英灵自检：反序列化失败";
 
                 string cmp = CompareSnapshots(snap, back);
+                int recipeCount = CountRecipes(snap.BattleEquipment) + CountRecipes(snap.CivilianEquipment);
                 string summary = string.Format(
-                    "英灵自检：{0}｜等级{1} 属性{2} 技能{3} 特质{4} 装备{5}+{6}｜JSON {7} 字节｜往返比对：{8}",
+                    "英灵自检：{0}｜等级{1} 属性{2} 技能{3} 特质{4} 装备{5}+{6}｜锻造配方 {7} 件｜JSON {8} 字节｜往返比对：{9}",
                     snap.DisplayName, snap.Level, snap.Attributes.Count, snap.Skills.Count,
                     snap.Traits.Count, snap.BattleEquipment.Count, snap.CivilianEquipment.Count,
-                    json.Length, cmp);
+                    recipeCount, json.Length, cmp);
                 MeritDebug.Log("英灵", summary);
                 return summary;
             }
@@ -989,6 +1225,11 @@ namespace MeritMod.Core
 
             if (a.BattleEquipment.Count != b.BattleEquipment.Count) { sb.Append("战斗装备件数; "); diffs++; }
             if (a.CivilianEquipment.Count != b.CivilianEquipment.Count) { sb.Append("民用装备件数; "); diffs++; }
+            // 锻造配方（跨存档重建那把武器全靠它，往返必须一致）
+            if (RecipeSignature(a.BattleEquipment) != RecipeSignature(b.BattleEquipment))
+            { sb.Append("战斗装备锻造配方; "); diffs++; }
+            if (RecipeSignature(a.CivilianEquipment) != RecipeSignature(b.CivilianEquipment))
+            { sb.Append("便装锻造配方; "); diffs++; }
 
             if (diffs == 0) return "全部一致 ✅";
             return string.Format("{0} 处不一致：{1}", diffs, sb.ToString().TrimEnd(' ', ';'));

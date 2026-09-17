@@ -3,6 +3,40 @@ using System.Collections.Generic;
 
 namespace MeritMod.Core
 {
+    /// <summary>
+    /// 【玩家锻造武器配方】—— 锻造物跨存档还原的**唯一可行方式**。
+    ///
+    /// 【为什么必须存配方】玩家锻造武器的 StringId 是运行期生成的（形如 `crafted_item_874`），
+    /// 物品本身是**那个存档里的对象**，不在任何 mod 的 XML 里 ⇒ 换一个档，`ObjectManager` 里
+    /// 根本没有这个物品，`GetObject&lt;ItemObject&gt;` 必然返回 null。
+    /// 实测（2026-09-17）：锻造的杖入殿后换档召唤，那一槽恢复不出来、留着的是**兵种模板给的剑**。
+    /// ⇒ 存下配方，换档时用 `Crafting.GenerateItem` **现场重造一把**：伤害/速度/长度/重量等
+    /// 属性都由「配件 + 尺寸」决定，因此与原件完全一致。
+    ///
+    /// 这套做法**照抄原生**：`CraftingCampaignBehavior._craftedItemDictionary` 里存的就是
+    /// `CraftedItemInitializationData(WeaponDesign, ItemName, Culture)`，读档时按配方重建。
+    /// </summary>
+    public class CraftedWeaponRecipe
+    {
+        /// <summary>`CraftingTemplate.StringId`（决定武器类型与可装配件）</summary>
+        public string TemplateId { get; set; }
+
+        /// <summary>
+        /// 各槽配件 id，索引与 `WeaponDesign.UsedPieces` 一致
+        /// （= `CraftingPiece.PieceTypes`：0 Blade / 1 Guard / 2 Handle / 3 Pommel）；无效槽为 null。
+        /// </summary>
+        public List<string> PieceIds { get; set; }
+
+        /// <summary>各槽尺寸百分比（**绝对值**，100 = 默认大小），索引同 PieceIds</summary>
+        public List<int> Scales { get; set; }
+
+        /// <summary>物品名（玩家自己取的，还原时直接用它，不走本地化）</summary>
+        public string ItemName { get; set; }
+
+        /// <summary>生成时的文化 id（影响材质/外观）</summary>
+        public string CultureId { get; set; }
+    }
+
     /// <summary>装备槽快照（逐槽存物品 id + 修饰符 id，还原时可精确复原）</summary>
     public class EquipSlotSnapshot
     {
@@ -13,6 +47,12 @@ namespace MeritMod.Core
         /// <summary>外观覆盖物品（`EquipmentElement.CosmeticItem`）。
         /// ⚠️ 漏掉它会导致头盔等装备**丢外观**（2026-09-14 踩过：召唤出的英灵光着头）。</summary>
         public string CosmeticItemId { get; set; }
+
+        /// <summary>
+        /// 【玩家锻造物】配方（非锻造物为 null）。旧快照没有这个字段 ⇒ 为 null ⇒ 自动退回旧行为。
+        /// 有了它，换档时才能把那把锻造武器**重造出来**（见 `CraftedWeaponRecipe` 的说明）。
+        /// </summary>
+        public CraftedWeaponRecipe Recipe { get; set; }
     }
 
     /// <summary>
