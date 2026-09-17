@@ -1038,6 +1038,8 @@ namespace MeritMod.Core
                 if (recruited > 0)
                 {
                     _consecutiveEmptyCount = 0;
+                    // 【村庄轮转】记下「这个村这次招到兵了」⇒ 下一轮选址把它的优先级降下来
+                    MarkRecruitVisit(mp, here);
                     // 【募兵任务】回报计数：新口径靠它判「招满了没有」（比人数差稳，战斗减员不会冲掉计数）
                     SquireRecruitPartyService.ReportRecruited(info.HeroStringId, recruited);
                     MeritDebug.Log("募兵", string.Format("{0} 在 {1} 招募{2}人{3}",
@@ -1296,6 +1298,22 @@ namespace MeritMod.Core
                             beforePush, afterPush, modelDirect,
                             verBefore, verAfter, capBefore, capAfter, mp.MemberRoster.VersionNo,
                             (fVer != null && fCap != null));
+                        // 【为什么加这几个】上一轮出现「字段里明明是 56，`PartySizeLimit` 却返回 25」的自相矛盾，
+                        // 所以这里把「对象身份」和「绕过缓存的 Explainer」一起打出来，一次定论到底卡在哪：
+                        //   · PartyType / PartyStringId ⇒ 我们读的到底是不是那支队的 PartyBase；
+                        //   · Explainer ⇒ 原生**绕过缓存**的那条路（`PartyBase.cs:372`）返回多少；
+                        //     它 56 而 PartySizeLimit 25 ⇒ 纯缓存；它也是 25 ⇒ model 在那个时刻返回 25（时机问题）。
+                        string explainerText = "?";
+                        try
+                        {
+                            explainerText = Campaign.Current.Models.PartySizeLimitModel
+                                .GetPartyMemberSizeLimit(mp.Party, true).ResultNumber.ToString("F0");
+                        }
+                        catch { }
+                        extra += string.Format(" ｜PartyType={0} Party.MobileParty非空={1} Explainer={2}",
+                            mp.Party.GetType().Name,
+                            mp.Party.MobileParty != null,
+                            explainerText);
                     }
                     catch { }
                 }
@@ -2039,11 +2057,58 @@ namespace MeritMod.Core
             return set.Count > 0 ? set : null;
         }
 
+        /// <summary>
+        /// 【村庄轮转】队伍 StringId + "@" + 定居点 StringId → 最后一次**成功招到兵**的游戏天。
+        /// 【为什么需要】原先只有 `MarkNoRecruitCooldown`（**无兵员**的村冷却一天），
+        /// 而**招到兵的村一条记录都不留** ⇒ 选址永远是「最近的那个」⇒ 实测全程只跑了 2 个村
+        /// （雷姆托伊尔 51 次、克莱格·班 12 次），其它有兵源的村一次都没去过。
+        /// 维护者 2026-09-17 要求：给村庄排队，招完就把优先级降下来，尽量跑遍所有目标村庄。
+        /// </summary>
+        private static readonly Dictionary<string, int> _recruitVisitDay =
+            new Dictionary<string, int>(StringComparer.Ordinal);
+
+        private static string RecruitVisitKey(MobileParty mp, Settlement s)
+        {
+            if (mp == null || s == null) return null;
+            string pid = !string.IsNullOrEmpty(mp.StringId) ? mp.StringId : "?";
+            return pid + "@" + (s.StringId ?? "?");
+        }
+
+        /// <summary>该村上一次「成功招到兵」的游戏天；从没招到过返回 -1</summary>
+        private static int GetLastRecruitDay(MobileParty mp, Settlement s)
+        {
+            try
+            {
+                string k = RecruitVisitKey(mp, s);
+                if (k == null) return -1;
+                int day;
+                return _recruitVisitDay.TryGetValue(k, out day) ? day : -1;
+            }
+            catch { return -1; }
+        }
+
+        /// <summary>记下「这个村这次招到兵了」⇒ 下一轮选址把它的优先级降下来</summary>
+        private static void MarkRecruitVisit(MobileParty mp, Settlement s)
+        {
+            try
+            {
+                string k = RecruitVisitKey(mp, s);
+                if (k == null) return;
+                if (_recruitVisitDay.Count > 512) _recruitVisitDay.Clear();
+                _recruitVisitDay[k] = (int)CampaignTime.Now.ToDays;
+            }
+            catch { }
+        }
+
         private static Settlement FindNearestRecruitableSettlement(MobileParty mp, Settlement exclude, Hero leader,
             HashSet<string> scope = null, List<KeyValuePair<string, int>> prefs = null)
         {
             Settlement best = null;
             float bestSq = float.MaxValue;
+            int bestLastDay = -1;
+            bool bestVisited = false;
+            bool hasBest = false;
+            int nowDay = (int)CampaignTime.Now.ToDays;
             Vec2 pos = mp.Position.ToVec2();
             IFaction mf = mp.MapFaction;
 
@@ -2072,7 +2137,24 @@ namespace MeritMod.Core
                 if (!HasRecruitableVolunteers(s, leader, prefs)) continue;
 
                 float dSq = pos.DistanceSquared(s.Position.ToVec2());
-                if (dSq < bestSq) { bestSq = dSq; best = s; }
+
+                // 【村庄轮转·选址打分】三级比较，保证「尽量跑遍所有有兵源的村」：
+                //   ① **没招到过兵的村优先**（从没去 / 去了一无所获但已过冷却）；
+                //   ② 同为「没招到过」⇒ 比距离（近的优先，少跑路）；
+                //   ③ 都招到过了 ⇒ 比「多久没去」⇒ **越久没去越优先**，自然形成轮转，
+                //      不会像以前那样死守最近的那个村（实测全程只跑 2 个村就是这么来的）。
+                int lastDay = GetLastRecruitDay(mp, s);
+                bool visited = lastDay >= 0;
+                bool better;
+                if (!hasBest) better = true;
+                else if (visited != bestVisited) better = !visited;
+                else if (!visited) better = dSq < bestSq;
+                else better = (nowDay - lastDay) > (nowDay - bestLastDay);
+
+                if (better)
+                {
+                    best = s; bestSq = dSq; bestVisited = visited; bestLastDay = lastDay; hasBest = true;
+                }
             }
             return best;
         }
