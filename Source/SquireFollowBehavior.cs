@@ -82,9 +82,13 @@ namespace MeritMod.Core
 
         private void OnSessionLaunched(CampaignGameStarter starter)
         {
-            RefreshAll();
-            // 读档后重建「专属募兵队」的内存任务表（任务行存在各侍从档案里，随档恢复）
+            // ⚠️⚠️ **顺序要紧：必须先恢复募兵任务，再跑 `RefreshAll`**（2026-09-17 实测踩到）。
+            //   `RefreshAll → TickHourly → RestoreFinishedModes` 是按「有 RecruitPrevMode 但没有任务」
+            //   判定「任务已结束」并把侍从切回原模式的。若此时任务表还没加载（`_jobs` 是空的），
+            //   读档就会把**正在跑的募兵任务**误判成已完成 ⇒ 侍从切回 Follow 跟着玩家跑，
+            //   而任务行还在 ⇒ 对话仍显示募兵状态 —— 任务与行为对不上，实测就是这么来的。
             SquireRecruitPartyService.LoadJobs();
+            RefreshAll();
             _lastReportCheck = CampaignTime.Now;
         }
 

@@ -178,6 +178,15 @@ namespace MeritMod.Core
 
         private static readonly List<Job> _jobs = new List<Job>();
 
+        /// <summary>
+        /// 本会话**是否已经从存档恢复过任务表**。
+        /// ⚠️ `RestoreFinishedModes` 必须靠它兜住：`_jobs` 为空既可能是「真的没有任务」，
+        ///    也可能是「任务表还没加载」—— 后者一旦被当成前者，就会把**正在跑的募兵任务**
+        ///    误判成「已结束」并把侍从的模式切走（2026-09-17 实测：读档后侍从变成跟随，
+        ///    但任务行还在、对话仍是募兵状态，任务与行为对不上）。
+        /// </summary>
+        private static bool _jobsLoaded;
+
         private const char Sep = '|';
 
         /// <summary>「选兵种 → 填数量」两步之间的上下文（同一次对话流程内有效，跨帧不需要）</summary>
@@ -1609,6 +1618,10 @@ namespace MeritMod.Core
         {
             try
             {
+                // ⚠️ 任务表还没从存档恢复时（`LoadJobs` 未跑完），**绝不能**判「任务结束了没有」——
+                //    这时 `_jobs` 恒为空，会把所有在跑的募兵任务误判成已完成、把侍从的模式切走。
+                if (!_jobsLoaded) return;
+
                 List<SquireInfo> all = SquireManager.Squires;
                 if (all == null || all.Count == 0) return;
                 for (int i = 0; i < all.Count; i++)
@@ -1755,13 +1768,60 @@ namespace MeritMod.Core
 
                 if (meaningful > 0)
                 {
-                    MeritDebug.Log("募兵", string.Format("[募兵] 读档恢复专属募兵任务：{0} 支", meaningful));
+                    MeritDebug.Log("募兵", string.Format("[募兵] 读档恢复募兵任务：{0} 支", meaningful));
+                    // 任务行与模式是**两份独立落档的数据**，读档后必须对齐一次：
+                    // 有任务就该在 Recruit 模式（否则侍从会像 Follow 那样跟着玩家跑，而对话仍是募兵状态）。
+                    ReAlignModesForRestoredJobs();
                     TickHourly();   // 立刻对齐一次状态（重下跟随指令）
                 }
             }
             catch (Exception ex)
             {
                 MeritModSubModule.LogError("SquireRecruitPartyService.LoadJobs异常", ex);
+            }
+            finally
+            {
+                // 无论解析成功与否都放行 `RestoreFinishedModes` —— 否则一次异常会让那条兜底整个会话失效
+                _jobsLoaded = true;
+            }
+        }
+
+        /// <summary>
+        /// 读档恢复任务后，把「有任务但模式不是 `Recruit`」的侍从**对齐回募兵模式**。
+        /// ⚠️ 为什么需要：`SquireInfo.PartyMode` 与任务行是两份独立落档的数据，
+        ///    只要历史上出现过一次「任务已清、模式没切」或「模式被别的路径改掉」，读档后就会错位 ——
+        ///    表现为「任务在、对话是募兵状态，但人却像跟随时一样跟着玩家跑」。
+        /// 顺带补 `RecruitPrevMode`：它若丢了（-1），任务结束时就没法切回原模式。
+        /// </summary>
+        private static void ReAlignModesForRestoredJobs()
+        {
+            try
+            {
+                for (int i = 0; i < _jobs.Count; i++)
+                {
+                    Job j = _jobs[i];
+                    // 旧口径：兵进的是那支独立募兵队，侍从本人不需要切模式
+                    if (j == null || j.IsLegacy) continue;
+
+                    Hero h = FindHero(j.SquireHeroId);
+                    if (h == null || !h.IsAlive) continue;
+                    SquireInfo info = SquireManager.GetSquireByHero(h);
+                    if (info == null) continue;
+
+                    if (info.RecruitPrevMode < 0) info.RecruitPrevMode = (int)SquirePartyMode.Follow;
+
+                    if (info.PartyMode == SquirePartyMode.Recruit) continue;
+
+                    SquirePartyMode was = info.PartyMode;
+                    SquirePartyBrain.SetMode(h, SquirePartyMode.Recruit);
+                    MeritDebug.Log("募兵", string.Format(
+                        "[募兵] 读档对齐：{0} 有募兵任务但模式是「{1}」，已切回募兵模式",
+                        h.Name != null ? h.Name.ToString() : j.SquireHeroId, was));
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquireRecruitPartyService.ReAlignModesForRestoredJobs异常", ex);
             }
         }
 
