@@ -1051,24 +1051,55 @@ namespace MeritMod.Core
             return true;
         }
 
+        /// <summary>节流：队伍 StringId → 最后一次下达的募兵目标定居点 StringId</summary>
+        private static readonly Dictionary<string, string> _recruitMoveTarget =
+            new Dictionary<string, string>(StringComparer.Ordinal);
+
+        /// <summary>节流：队伍 StringId → 最后一次下达募兵移动指令的游戏小时</summary>
+        private static readonly Dictionary<string, long> _recruitMoveHour = new Dictionary<string, long>();
+
+        /// <summary>同一个招募目标至少隔这么多**游戏小时**才重下一次移动指令（防 initiative 覆盖）</summary>
+        private const int RecruitMoveRepublishHours = 1;
+
         /// <summary>
         /// 下达「去这个定居点募兵」的移动指令。
-        /// ⚠️ **已经在去同一个定居点就不重下**：本方法跑在**每帧**路径上
-        /// （`DirectIndependentParty → TryAutoRecruit`），无条件重下会每帧重建原生 AI 行为、
-        /// 反复重置队伍的速度与朝向 ⇒ 表现成「走两步回一次头」，而且「到达定居点」的判定迟迟不成立。
+        /// ⚠️⚠️ **不能靠 `DefaultBehavior` / `TargetSettlement` 判「是不是已经在去了」** ——
+        ///    原生会在队伍**到达**后把 `DefaultBehavior` 重置回 `Hold`，于是那个判据**永远为假**，
+        ///    实测每 14 秒重下 838 次，把「进村」流程反复打断：侍从卡在村口进不去，
+        ///    而招募分支要求 `CurrentSettlement != null` ⇒ 一个兵都招不到（2026-09-17 实测就是这个）。
+        /// 所以改成**自己记账**：同一个目标只在「离上次下达满 `RecruitMoveRepublishHours` 小时」时才重下一次，
+        /// 其余帧一律不下；换目标时立即下（并先离城 —— 在村里 `GoToSettlement` 不生效）。
         /// </summary>
         private static void MoveToRecruitSettlement(MobileParty mp, Settlement target)
         {
             try
             {
                 if (mp == null || target == null) return;
-                if (mp.DefaultBehavior == AiBehavior.GoToSettlement && mp.TargetSettlement == target) return;
 
+                string id = !string.IsNullOrEmpty(mp.StringId) ? mp.StringId : "?";
+                long nowHour = (long)CampaignTime.Now.ToHours;
+
+                string lastTarget;
+                long lastHour = long.MinValue;
+                bool known = _recruitMoveTarget.TryGetValue(id, out lastTarget);
+                if (known) _recruitMoveHour.TryGetValue(id, out lastHour);
+
+                if (known && lastTarget == target.StringId
+                    && nowHour - lastHour < RecruitMoveRepublishHours)
+                    return;
+
+                if (_recruitMoveTarget.Count > 256) { _recruitMoveTarget.Clear(); _recruitMoveHour.Clear(); }
+                _recruitMoveTarget[id] = target.StringId;
+                _recruitMoveHour[id] = nowHour;
+
+                // 队伍已经在村里要去**别的**定居点：必须先离城，否则 GoToSettlement 在村内不生效
+                EnsureLeaveSettlementForMove(mp, AiBehavior.GoToSettlement);
                 mp.SetMoveGoToSettlement(target, MobileParty.NavigationType.All, false);
-                // 只在**目标真的变了**时才走到这里 ⇒ 这条日志天然节流（不会每帧刷）
+
+                // 只在目标变化 / 满一小时重下时走到这里 ⇒ 这条日志天然节流
                 Hero lh = mp.LeaderHero;
                 MeritDebug.Log("募兵", string.Format("[募兵] {0} 前往 {1} 募兵",
-                    lh != null && lh.Name != null ? lh.Name.ToString() : mp.StringId,
+                    lh != null && lh.Name != null ? lh.Name.ToString() : id,
                     target.Name != null ? target.Name.ToString() : target.StringId));
             }
             catch (Exception ex)
@@ -1916,7 +1947,10 @@ namespace MeritMod.Core
         {
             if (mp == null || mp.CurrentSettlement == null) return;
             if (mp.MapEvent != null || mp.SiegeEvent != null) return;
-            if (beh != AiBehavior.GoToPoint && beh != AiBehavior.FleeToPoint && beh != AiBehavior.EngageParty) return;
+            // ⚠️ `GoToSettlement` 必须放行（2026-09-17 补）：募兵让侍从「从这个村去下一个村」时用的就是它，
+            //    而队伍**已经在村里**时 `SetMoveGoToSettlement` 不生效 ⇒ 实测表现就是「卡在村庄里面不动」。
+            if (beh != AiBehavior.GoToPoint && beh != AiBehavior.FleeToPoint
+                && beh != AiBehavior.EngageParty && beh != AiBehavior.GoToSettlement) return;
             try
             {
                 // ⚠️ 防护：LeaveSettlementAction.ApplyForParty 内部有一段

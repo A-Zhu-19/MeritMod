@@ -1486,9 +1486,24 @@ namespace MeritMod.Core
 
                     string name = squire.Name != null ? squire.Name.ToString() : squire.StringId;
                     MeritDebug.Log("募兵", string.Format(
-                        "[募兵] {0} 的募兵任务已中止（{1}）；临时上限随之取消，模式切回原任务", name, reason ?? "-"));
+                        "[募兵] {0} 的募兵任务已中止（{1}）；临时上限随之取消", name, reason ?? "-"));
+
                     // 立刻切回原模式，不等下一个整点（`RestoreFinishedModes` 本身是每小时兜底）
                     RestoreFinishedModes();
+
+                    // ⚠️ 兜底②：实测「中止之后侍从仍停在 Recruit 模式里继续下募兵移动指令」
+                    //    （日志：14 秒 838 次 `前往…募兵`，且**没有** `模式切回` 那一行 ⇒ 上面那条兜底没吃到）。
+                    //    中止是玩家主动操作，必须自己收干净 —— 这里再用**模式本身**判一次。
+                    SquireInfo si = SquireManager.GetSquireByHero(squire);
+                    if (si != null && si.PartyMode == SquirePartyMode.Recruit)
+                    {
+                        int prevRec = si.RecruitPrevMode;
+                        si.RecruitPrevMode = -1;
+                        SquirePartyBrain.SetMode(squire, SquirePartyMode.Follow);
+                        MeritDebug.Log("募兵", string.Format(
+                            "[募兵] {0} 中止后仍停在募兵模式（RecruitPrevMode={1}），已强制切回跟随",
+                            name, prevRec));
+                    }
                     return true;
                 }
                 return false;

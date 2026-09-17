@@ -99,8 +99,10 @@ namespace MeritMod.Core
                 "{=!}是收队回来，还是有别的吩咐？", IsRecruitMissionActive, null);
             starter.AddPlayerLine("squire_recruit_abort", "squire_recruit_root", "close_window",
                 "中止募兵任务。", null, DoAbortRecruit);
+            // ⚠️ consequence 必须是 `OnSquireConversationLeave`：所有走 `close_window` 的选项都要收尾遭遇，
+            //    否则 `PlayerEncounter` 残留 → 原生把会面菜单切成**敌对遭遇菜单**（见 `DoAbortRecruit` 的注释）。
             starter.AddPlayerLine("squire_recruit_nothing", "squire_recruit_root", "close_window",
-                "没事了。", null, null);
+                "没事了。", null, OnSquireConversationLeave);
 
             // ④ 主菜单玩家选项
             // 让在玩家主力中的侍从独立带队（含家族等级×2支数检测，打开原生分兵界面）
@@ -791,6 +793,13 @@ namespace MeritMod.Core
             if (h == null) return;
             string name = h.Name != null ? h.Name.ToString() : "侍从";
             bool ok = SquireRecruitPartyService.AbortJob(h, "玩家中止");
+            // ⚠️⚠️ **必须收尾遭遇**！这是本项目踩过的老坑（详见 `OnSquireConversationLeave` 的注释）：
+            //   玩家点侍从对话时原生建了 `PlayerEncounter`（`encounter_meeting`），不收尾就残留 ⇒
+            //   原生 `game_menu_encounter_meeting_on_init` 会因为 MeetingDone 走
+            //   `GameMenu.SwitchToMenu("encounter")`，把会面菜单切成**敌对遭遇菜单**，
+            //   玩家就能对自家侍从选「攻击」（实测会打起来）。
+            //   实测日志：`[GAME MENU] encounter_meeting` → 对话结束 → `[GAME MENU] encounter` ——正是这个现象。
+            OnSquireConversationLeave();
             InformationManager.DisplayMessage(new InformationMessage(ok
                 ? string.Format("{0} 的募兵任务已中止，队伍回去听他原来的差遣。", name)
                 : string.Format("{0} 当前没有在跑的募兵任务。", name)));
