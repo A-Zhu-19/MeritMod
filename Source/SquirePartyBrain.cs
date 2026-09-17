@@ -1578,7 +1578,13 @@ namespace MeritMod.Core
                 {
                     if (notable == null || !notable.IsAlive) continue;
                     if (notable.VolunteerTypes == null) continue;
-                    int maxIndex = Campaign.Current.Models.VolunteerModel.MaximumIndexHeroCanRecruitFromHero(leader, notable);
+                    // 【无视关系】原生 `MaximumIndexHeroCanRecruitFromHero` 按「招募者与该权贵的关系」限制可招档位
+                    //（关系差 ⇒ 只能招最低档，甚至一个都招不了）。侍从不是玩家、跟权贵没有关系积累，
+                    // 实测「无兵员」频发、招到的也大多是低级兵，而贵族线（如费奥纳冠军）恰恰卡在高档位志愿兵上。
+                    // 维护者 2026-09-17 要求：侍从执行招募时**忽略这层限制**，直接放开到全部档位。
+                    // ⚠️ 这里（预筛）与 `RecruitFromSettlement` 里那处**必须同时放开**，
+                    //    否则预筛会判「村里没有目标兵源」而直接跳过，队伍连去都不去。
+                    int maxIndex = notable.VolunteerTypes.Length;
                     for (int i = 0; i < maxIndex && i < notable.VolunteerTypes.Length; i++)
                     {
                         CharacterObject troop = notable.VolunteerTypes[i];
@@ -1719,7 +1725,8 @@ namespace MeritMod.Core
                     if (notable == null || !notable.IsAlive) continue;
                     if (notable.VolunteerTypes == null) continue;
 
-                    int maxIndex = Campaign.Current.Models.VolunteerModel.MaximumIndexHeroCanRecruitFromHero(leader, notable);
+                    // 【无视关系】同上：招募也一并放开到全部档位（两处必须同时放开，理由见 `HasRecruitableVolunteersCore`）
+                    int maxIndex = notable.VolunteerTypes.Length;
                     for (int i = 0; i < maxIndex && i < notable.VolunteerTypes.Length; i++)
                     {
                         if (recruited >= maxCount) break;
