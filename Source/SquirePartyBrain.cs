@@ -46,6 +46,45 @@ namespace MeritMod.Core
         // 巡逻/空闲/袭扰通用避战锁定：一旦判定强敌开始规避就锁定，直到拉远到安全距离才解除（锁定期间只避不打）
         private static readonly Dictionary<MobileParty, bool> _avoiding = new Dictionary<MobileParty, bool>();
 
+        /// <summary>
+        /// 【新开战役必须清】把本类所有**跟战役绑定的静态运行时状态**清空。
+        /// ⚠️ 为什么必须清：`_raidFleeing` / `_raidFleeGoal` / `_avoiding` / `_returnFlee` 这四个字典
+        ///    是**以 `MobileParty` 实例为 key** 的 —— 换档后旧实例已失效，不清会同时造成
+        ///    「残留避敌/逃离状态」和「旧实例无法回收」；其余按 `settlementId` 的状态字典
+        ///    则会带着旧档的村 id 污染新档（无招募冷却、村庄轮转记录等）。
+        /// ⚠️ 这些都是**缓存/滞回状态**，清空没有副作用 —— 顶多让新档第一帧重新算一次。
+        /// 由 `MeritCampaignBehavior.OnNewGame` 调用（与 `SquireManager.Clear` / `ValhallaManager.Clear` 同批）。
+        /// </summary>
+        public static void ClearRuntimeState()
+        {
+            try
+            {
+                _raidFleeing.Clear();
+                _raidFleeGoal.Clear();
+                _avoiding.Clear();
+                _returnFlee.Clear();
+                _wanderPoint.Clear();
+                _wanderLockDay.Clear();
+                _idleHome.Clear();
+                _noRecruitCooldown.Clear();
+                _volunteerCheckCache.Clear();
+                _volunteerCheckHour.Clear();
+                _recruitVisitDay.Clear();
+                _recruitMoveTarget.Clear();
+                _recruitMoveTick.Clear();
+                _loggedRecruitTree.Clear();
+                _loggedNoRecruitTarget.Clear();
+                _loggedRecruitSkip.Clear();
+                _recruitDiagTick.Clear();
+                _aiTrace.Clear();
+                _lastTraceSig.Clear();
+                _recruitPauseUntilDay = -1;
+                _consecutiveEmptyCount = 0;
+                MeritDebug.Log("侍从AI", "[新战役] 已清空侍从AI的运行时状态（避敌/招募冷却/诊断节流等）");
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("SquirePartyBrain.ClearRuntimeState异常", ex); }
+        }
+
         // —— 返航避敌滞回状态（直击"贴近玩家来回抽动"：每帧翻面、净位移≈0）——
         // ⚠️ 2026-09-16 维护者调参：原为「12 格进 / 18 格出」，嫌警戒圈太远（队伍离玩家还老远就绕开），
         //    改为「5 格进 / 10 格出」。

@@ -46,6 +46,17 @@ namespace MeritMod.Core
         /// </summary>
         private static readonly Dictionary<string, int> PendingCopies = new Dictionary<string, int>();
 
+        /// <summary>
+        /// 【新开战役必须清】静态累计字典，键里带**旧档的 settlementId**，
+        /// 同进程换档不清会污染新档的日志汇总（虽不影响产量，但会打出莫名其妙的村名）。
+        /// 由 `MeritCampaignBehavior.OnNewGame` 调用。正常跑时每天也会自己清一次。
+        /// </summary>
+        public static void Clear()
+        {
+            try { PendingCopies.Clear(); }
+            catch (Exception ex) { MeritModSubModule.LogError("MeritHallVillageOutputCopy.Clear异常", ex); }
+        }
+
         public override void RegisterEvents()
         {
             CampaignEvents.OnItemProducedEvent.AddNonSerializedListener(this, OnItemProduced);

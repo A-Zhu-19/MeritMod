@@ -70,6 +70,25 @@ namespace MeritMod.Core
         /// <summary>全部荣军院记录</summary>
         public static List<MeritHallRecord> Halls = new List<MeritHallRecord>();
 
+        /// <summary>
+        /// 【新开战役必须清】`Halls` 是**静态**列表，而「开新档」是在**同一个游戏进程**里做的
+        /// （主菜单 → 新战役），静态字段不会自动清 ⇒ 新档会**直接继承旧档的荣军院**，
+        /// 于是 `MeritClanFinanceModel.CalculateClanIncome` 照旧档的荣军院算出**虚空的酒馆收入**。
+        /// （读档路径没这个问题：`LoadFromStrings` 第一行就是 `Halls = new List&lt;&gt;()` 先清后填。）
+        /// 由 `MeritCampaignBehavior.OnNewGame` 调用 —— 与 `SquireManager.Clear` / `ValhallaManager.Clear` 同批。
+        /// </summary>
+        public static void Clear()
+        {
+            try
+            {
+                int n = Halls != null ? Halls.Count : 0;
+                Halls = new List<MeritHallRecord>();
+                if (n > 0)
+                    MeritDebug.Log("荣军院", string.Format("[新战役] 已清空残留的荣军院 {0} 座（防跨战役串档）", n));
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("MeritHallManager.Clear异常", ex); }
+        }
+
         // ───────────────────────── 查询 ─────────────────────────
 
         /// <summary>按据点查荣军院记录（身份以数据为准，不看名字）</summary>

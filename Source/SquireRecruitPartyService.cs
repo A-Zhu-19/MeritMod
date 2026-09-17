@@ -187,6 +187,26 @@ namespace MeritMod.Core
         /// </summary>
         private static bool _jobsLoaded;
 
+        /// <summary>
+        /// 【新开战役必须清】`_jobs` 是**静态**任务表，而「开新档」在**同一游戏进程**里做：
+        /// 不清的话，旧档的募兵任务会带着**旧档的侍从 id / 队伍 id** 留到新档，
+        /// 新档里既找不到对应部队、又会误判状态。`_jobsLoaded` 也一并复位，
+        /// 让下一次 `LoadJobs`（新档没有任务行 ⇒ 空表）重新建立基线。
+        /// 由 `MeritCampaignBehavior.OnNewGame` 调用。
+        /// </summary>
+        public static void Clear()
+        {
+            try
+            {
+                int n = _jobs.Count;
+                _jobs.Clear();
+                _jobsLoaded = false;
+                if (n > 0)
+                    MeritDebug.Log("募兵", string.Format("[新战役] 已清空残留的募兵任务 {0} 条（防跨战役串档）", n));
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("SquireRecruitPartyService.Clear异常", ex); }
+        }
+
         private const char Sep = '|';
 
         /// <summary>「选兵种 → 填数量」两步之间的上下文（同一次对话流程内有效，跨帧不需要）</summary>

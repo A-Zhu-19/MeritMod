@@ -47,6 +47,17 @@ namespace MeritMod.Core
         /// </summary>
         private static List<string> _lent = new List<string>();
 
+        /// <summary>
+        /// 【新开战役必须清】`_lent` 是**静态**外派登记，而「开新档」在**同一游戏进程**里做：
+        /// 不清的话旧档「借给护民队的兵」会算进新档的账。由 `MeritCampaignBehavior.OnNewGame` 调用。
+        /// （读档路径没这问题：`SyncData` 后会 `if (_lent == null) _lent = new List&lt;string&gt;();` 重建。）
+        /// </summary>
+        public static void Clear()
+        {
+            try { _lent = new List<string>(); }
+            catch (Exception ex) { MeritModSubModule.LogError("MeritHallEscortDispatchBehavior.Clear异常", ex); }
+        }
+
         public override void RegisterEvents()
         {
             CampaignEvents.HourlyTickPartyEvent.AddNonSerializedListener(this, OnHourlyTickParty);

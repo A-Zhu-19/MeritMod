@@ -850,6 +850,21 @@ namespace MeritMod.Core
             ValhallaManager.Clear();     // 同理：英灵名录也是静态列表，新战役必须显式清空，否则会跨战役串档
             // ⚠️ Clear 只清内存、**不动外部档案** —— 英灵是跨存档收藏，新战役照样继承
             ValhallaManager.MergeArchive();
+
+                // ── 其余「静态存档态」的统一清理（2026-09-17 补）──
+                // 【为什么必须补】「开新档」是在**同一个游戏进程**里做的（主菜单 → 新战役），
+                // **静态字段不会自动清**。上面四处只覆盖了士兵档案/侍从/英灵，漏掉的静态列表
+                // 会把旧档数据带进新档 —— 实测就是「旧档存档后开新档，新档凭空多出酒馆收入」：
+                // `MeritHallManager.Halls`（静态）留着旧档荣军院，而
+                // `MeritClanFinanceModel.CalculateClanIncome` 正是照它算酒馆收入的。
+                // ⚠️ 这几个类的 `Clear()` 内部都各自 try-catch + 打日志，单个失败不影响其余。
+                MeritHallManager.Clear();                        // 荣军院（本次问题根因）
+                MeritHideoutManager.Clear();                     // 藏兵洞名册
+                SquireRecruitPartyService.Clear();               // 募兵任务表（含 _jobsLoaded 复位）
+                MeritHallEscortDispatchBehavior.Clear();         // 护民队外派登记
+                MeritHallVillageOutputCopyBehavior.Clear();      // 村庄产出汇总（键含旧档村 id）
+                SquirePartyBrain.ClearRuntimeState();            // 侍从AI：以 MobileParty 为 key 的避敌滞回 + 各冷却/节流字典
+
                 MeritModSubModule.LogInfo("新游戏，荣誉MOD数据已初始化");
             }
             catch (Exception ex)

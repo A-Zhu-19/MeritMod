@@ -50,6 +50,20 @@ namespace MeritMod.Core
         private static TroopRoster _roster;
         private static List<string> _saved = new List<string>();
 
+        /// <summary>
+        /// 【新开战役必须清】`_saved` 与 `_roster` 都是**静态**的，而「开新档」在**同一游戏进程**里做，
+        /// 静态字段不会自动清 ⇒ 旧档的藏兵洞名册会被带进新档。由 `MeritCampaignBehavior.OnNewGame` 调用。
+        /// </summary>
+        public static void Clear()
+        {
+            try
+            {
+                _saved = new List<string>();
+                _roster = null;
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("MeritHideoutManager.Clear异常", ex); }
+        }
+
         /// <summary>藏兵洞界面是否正开着（仅供档案位置特判使用）</summary>
         public static bool IsOpening { get; private set; }
 
