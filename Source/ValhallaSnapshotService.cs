@@ -159,6 +159,14 @@ namespace MeritMod.Core
                 // ── 装备 ──
                 snap.BattleEquipment = CaptureEquipment(hero.BattleEquipment);
                 snap.CivilianEquipment = CaptureEquipment(hero.CivilianEquipment);
+                // 第三套（潜行）：⚠️ 之前漏了它 ⇒ 召唤后潜行装备一律是兵种模板给的
+                snap.StealthEquipment = CaptureEquipment(hero.StealthEquipment);
+
+                // 【士兵模板影响专项】这些字段原生会从**兵种模板**抄（见 `SetInitialValuesFromCharacter`），
+                // 快照必须自己存一份，否则跨档召唤后会被模板值顶掉
+                snap.PersonaId = ResolvePersonaId(hero);
+                snap.IsFemale = hero.IsFemale;
+                snap.HitPoints = hero.HitPoints;
 
                 // ── 背景 ──
                 snap.EncyclopediaText = hero.EncyclopediaText != null ? hero.EncyclopediaText.ToString() : null;
@@ -481,6 +489,59 @@ namespace MeritMod.Core
             }
         }
 
+        // ───────── 性格（persona）：模板影响里最隐蔽的一项 ─────────
+
+        /// <summary>反射写 `CharacterObject._persona`（原生只有 `GetPersona()` 可读，**没有公开 setter**）</summary>
+        private static System.Reflection.FieldInfo _personaField;
+        private static bool _personaFieldResolved;
+
+        private static bool SetCharacterPersona(Hero hero, TraitObject persona)
+        {
+            try
+            {
+                if (hero == null || hero.CharacterObject == null || persona == null) return false;
+
+                if (!_personaFieldResolved)
+                {
+                    _personaFieldResolved = true;
+                    _personaField = typeof(CharacterObject).GetField("_persona",
+                        System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                    if (_personaField == null)
+                        MeritDebug.Log("英灵", "写性格：找不到 CharacterObject._persona 字段（原生结构可能变了）");
+                }
+                if (_personaField == null) return false;
+
+                _personaField.SetValue(hero.CharacterObject, persona);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                MeritDebug.Log("英灵", "写性格异常: " + ex.Message);
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 取英雄的性格 id（如 `softspoken` / `curt` / `ironic` / `earnest`）。
+        /// ⚠️ `GetPersona()` 在 `_persona == null` 时**返回默认的 `PersonaSoftspoken`**
+        /// （CharacterObject.cs:801-807），所以"取到 softspoken"未必代表他原本就温和 —— 这也正是
+        /// 维护者看到"所有召唤出来的英灵性格都一样"的原因。
+        /// </summary>
+        private static string ResolvePersonaId(Hero hero)
+        {
+            try
+            {
+                if (hero == null || hero.CharacterObject == null) return null;
+                TraitObject p = hero.CharacterObject.GetPersona();
+                return p != null ? p.StringId : null;
+            }
+            catch (Exception ex)
+            {
+                MeritDebug.Log("英灵", "取性格异常: " + ex.Message);
+                return null;
+            }
+        }
+
         /// <summary>取英雄的文化 id（拿不到返回 null）</summary>
         private static string ResolveCultureId(Hero hero)
         {
@@ -667,11 +728,43 @@ namespace MeritMod.Core
             try { hero.Level = snap.Level; }
             catch (Exception ex) { MeritDebug.Log("英灵", "还原等级异常: " + ex.Message); }
 
+            // 【性格】persona 只存在 `CharacterObject._persona`（私有字段），而 `CreateFrom` 会把它从
+            // **兵种模板**拷过来 ⇒ 不写回的话，跨档召唤后性格就变成模板的性格（实测日志全是 PersonaSoftspoken）
+            try
+            {
+                if (!string.IsNullOrEmpty(snap.PersonaId))
+                {
+                    TraitObject persona = Game.Current != null && Game.Current.ObjectManager != null
+                        ? Game.Current.ObjectManager.GetObject<TraitObject>(snap.PersonaId)
+                        : null;
+                    if (persona != null && SetCharacterPersona(hero, persona))
+                        MeritDebug.Log("英灵", "还原性格：" + snap.PersonaId);
+                    else
+                        MeritDebug.Log("英灵", "性格还原失败（找不到 persona 特质或写入被拒）：" + snap.PersonaId);
+                }
+            }
+            catch (Exception ex) { MeritDebug.Log("英灵", "还原性格异常: " + ex.Message); }
+
+            // 性别 / 血量（同样来自兵种模板；可空字段 ⇒ 旧档跳过）
+            try { if (snap.IsFemale.HasValue) hero.IsFemale = snap.IsFemale.Value; }
+            catch (Exception ex) { MeritDebug.Log("英灵", "还原性别异常: " + ex.Message); }
+            try
+            {
+                if (snap.HitPoints.HasValue)
+                {
+                    int hp = snap.HitPoints.Value;
+                    if (hp > 0) hero.HitPoints = hp;
+                }
+            }
+            catch (Exception ex) { MeritDebug.Log("英灵", "还原血量异常: " + ex.Message); }
+
             // 装备
             try
             {
                 RestoreEquipment(hero.BattleEquipment, snap.BattleEquipment);
                 RestoreEquipment(hero.CivilianEquipment, snap.CivilianEquipment);
+                // 第三套（潜行）：旧快照为 null ⇒ 该方法内部直接返回、保持原样
+                RestoreEquipment(hero.StealthEquipment, snap.StealthEquipment);
             }
             catch (Exception ex) { MeritDebug.Log("英灵", "还原装备异常: " + ex.Message); }
 
@@ -982,12 +1075,23 @@ namespace MeritMod.Core
 
         private static void RestoreEquipment(Equipment equipment, List<EquipSlotSnapshot> snap)
         {
-            if (equipment == null || snap == null) return;
+            if (equipment == null) return;
+            // ⚠️ 旧快照没有这一套（如 stealth 是后加的字段）⇒ **保持原样**，不拿模板值去清。
+            if (snap == null) return;
 
             var om = Game.Current != null ? Game.Current.ObjectManager : null;
             if (om == null) return;
 
             int okCount = 0, missing = 0, rebuilt = 0;
+
+            // ⚠️⚠️ **先把 11 个真实槽位全部清空**（2026-09-17 修「侍从装备与保存时有出入」）：
+            //    快照只记「有物品的槽」，旧做法只遍历快照 ⇒ **快照里没有的槽会保留英雄"出生"时
+            //    由兵种模板给的装备** ⇒ 玩家看到的是"我明明没给他盾，召唤出来却带着盾"。
+            //    正确语义：这一套装备**完全由快照决定**（要么是快照那件、要么明确空着）。
+            foreach (EquipmentIndex idx in RealEquipmentSlots)
+            {
+                try { equipment[idx] = default(EquipmentElement); } catch { }
+            }
             foreach (EquipSlotSnapshot s in snap)
             {
                 if (s == null) continue;
@@ -1212,6 +1316,10 @@ namespace MeritMod.Core
             if (a.RoleName != b.RoleName) { sb.Append("RoleName; "); diffs++; }
             if (a.TroopId != b.TroopId) { sb.Append("TroopId; "); diffs++; }
             if (a.CultureId != b.CultureId) { sb.Append("CultureId; "); diffs++; }
+            // 「士兵模板影响」专项字段（跨档召唤是否会被模板顶掉，全看这几个）
+            if (a.PersonaId != b.PersonaId) { sb.Append("性格; "); diffs++; }
+            if (a.IsFemale != b.IsFemale) { sb.Append("性别; "); diffs++; }
+            if (a.HitPoints != b.HitPoints) { sb.Append("血量; "); diffs++; }
             if (Math.Abs(a.Age - b.Age) > 0.01f) { sb.Append("Age; "); diffs++; }
             if (Math.Abs(a.Weight - b.Weight) > 0.001f) { sb.Append("Weight; "); diffs++; }
             if (Math.Abs(a.Build - b.Build) > 0.001f) { sb.Append("Build; "); diffs++; }

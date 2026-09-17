@@ -93,6 +93,25 @@ namespace MeritMod.Core
         /// <summary>身份：Squire / Knight / Companion（SquireManager.PromoteIdentity 的整数值）</summary>
         public int IdentityRaw { get; set; }
 
+        // ───────── ⚠️「士兵模板影响」专项（2026-09-17） ─────────
+        // 【背景】英雄是 `HeroCreator` 按**兵种模板**建出来的，`Hero.SetInitialValuesFromCharacter`（Hero.cs:2238）
+        //   与 `CharacterObject.CreateFrom` 会把一批字段**直接抄模板**。凡是快照没存的，召唤出来就是模板值
+        //   ⇒ 玩家看到的"和保存时不一样"（性格 / 性别 / 血量 / 多出来的装备）全出自这里。
+        //   维护者 2026-09-17 实测：跨档召唤后**性格变了**（原生对话日志里全是 `persona:PersonaSoftspoken`）。
+
+        /// <summary>
+        /// 性格（`CharacterObject._persona`，值形如 `softspoken` / `curt` / `ironic` / `earnest`）。
+        /// ⚠️ 原生对话系统每次开对话都会打 `persona:XXX`（`Conversation Start` 那几行），对照日志即可验证。
+        ///   旧档为 null ⇒ 跳过（退回旧行为）。
+        /// </summary>
+        public string PersonaId { get; set; }
+
+        /// <summary>性别（同样源自 `characterObject.IsFemale`）。用可空以区分「旧数据没存」与「真的是 false」</summary>
+        public bool? IsFemale { get; set; }
+
+        /// <summary>当前血量（模板给的是 `characterObject.MaxHitPoints()`，未必等于本人当时的血量）</summary>
+        public int? HitPoints { get; set; }
+
         // ───────── 名字 ─────────
         // 侍从的名字 = 称号 + 角色名（角色名即维护者说的"后缀名"位置的显示名）
 
@@ -126,6 +145,8 @@ namespace MeritMod.Core
 
         public List<EquipSlotSnapshot> BattleEquipment { get; set; }
         public List<EquipSlotSnapshot> CivilianEquipment { get; set; }
+        /// <summary>第三套装备（潜行）。⚠️ 旧档为 null ⇒ 恢复时**不动**（保持原样，不拿模板值去清）</summary>
+        public List<EquipSlotSnapshot> StealthEquipment { get; set; }
 
         // ───────── 背景 ─────────
 
@@ -145,6 +166,7 @@ namespace MeritMod.Core
             Traits = new Dictionary<string, int>();
             BattleEquipment = new List<EquipSlotSnapshot>();
             CivilianEquipment = new List<EquipSlotSnapshot>();
+            StealthEquipment = new List<EquipSlotSnapshot>();
         }
 
         /// <summary>英灵名录上显示的名字（称号 + 角色名）</summary>
