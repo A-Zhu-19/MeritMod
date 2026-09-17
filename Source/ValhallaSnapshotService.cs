@@ -871,7 +871,27 @@ namespace MeritMod.Core
                         n++;
                     }
                 }
-                if (n > 0) MeritDebug.Log("英灵", "还原已解锁特长：" + n + " 个");
+                if (n > 0)
+                {
+                    // 验证用：打完"新增几个"还要打"现在一共几个"，才能确认真的还原齐了
+                    // （`GetPerkValue` 为 true 的会被跳过不计入 n，光看 n 会以为少还原了）
+                    int totalPerks = 0;
+                    try
+                    {
+                        var allp = PerkObject.All;
+                        if (allp != null)
+                        {
+                            foreach (PerkObject p in allp)
+                            {
+                                if (p != null && hero.GetPerkValue(p)) totalPerks++;
+                            }
+                        }
+                    }
+                    catch { }
+                    MeritDebug.Log("英灵", string.Format(
+                        "还原已解锁特长：新增 {0} 个（当前共 {1} 个，快照记录 {2} 个）",
+                        n, totalPerks, g.PerkIds != null ? g.PerkIds.Count : 0));
+                }
             }
             catch (Exception ex) { MeritDebug.Log("英灵", "还原特长异常: " + ex.Message); }
         }
@@ -1044,26 +1064,30 @@ namespace MeritMod.Core
             try
             {
                 if (target == null || string.IsNullOrEmpty(name)) return 0;
-                Type ty = target.GetType();
 
-                // ① 属性（含非公开 setter）
-                System.Reflection.PropertyInfo pi = ty.GetProperty(name,
-                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public
-                    | System.Reflection.BindingFlags.NonPublic);
-                if (pi != null && pi.CanWrite)
-                {
-                    pi.SetValue(target, value, null);
-                    return 1;
-                }
+                const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public
+                    | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
 
-                // ② 字段（含 backing field 之类）
-                System.Reflection.FieldInfo fi = ty.GetField(name,
-                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public
-                    | System.Reflection.BindingFlags.NonPublic);
-                if (fi != null)
+                // ⚠️ **必须沿继承链逐级找**（`DeclaredOnly` + 基类循环）—— 2026-09-17 实测踩过：
+                //    `KnockbackResistance` / `KnockdownResistance` / `DismountResistance` 定义在**基类**
+                //    `BasicCharacterObject` 上、且 setter 是 private，而 `BindingFlags.NonPublic`
+                //    **只对当前类型自己的私有成员有效**（`FlattenHierarchy` 也只管 static 成员）
+                //    ⇒ 从派生类型 `CharacterObject` 上直接查会"找不到可写成员"。
+                for (Type t = target.GetType(); t != null; t = t.BaseType)
                 {
-                    fi.SetValue(target, value);
-                    return 1;
+                    PropertyInfo pi = t.GetProperty(name, flags);
+                    if (pi != null && pi.CanWrite)
+                    {
+                        pi.SetValue(target, value, null);
+                        return 1;
+                    }
+
+                    FieldInfo fi = t.GetField(name, flags);
+                    if (fi != null)
+                    {
+                        fi.SetValue(target, value);
+                        return 1;
+                    }
                 }
 
                 MeritDebug.Log("英灵", string.Format("模板层写入跳过：找不到可写成员 {0}", name));
