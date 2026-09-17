@@ -220,12 +220,21 @@ namespace MeritMod.Core
             out CampaignVec2 bestTargetPoint)
         {
             MobileParty mp = SquireAiFieldCache.GetParty(__instance);
-            // 【募兵诊断】每帧路过这里的证据 + 后面走的是哪条分支（只对正在跑募兵任务的侍从输出，3 秒一行）
-            SquirePartyBrain.RecruitDiag(mp, "GetBehaviors", "进入");
+            // 【募兵诊断】每帧路过这里的证据，并**当场把后面分流要用的判据全打出来**
+            //（只对正在跑募兵任务的侍从输出；节流按阶段独立，不会被后续分支日志吞掉）
+            if (mp != null)
+            {
+                SquireInfo enterInfo = SquireManager.GetSquireByHero(mp.LeaderHero);
+                SquirePartyBrain.RecruitDiag(mp, "GB-进入",
+                    "IsSquireParty=" + SquirePartyBrain.IsSquireParty(mp)
+                    + " di=" + (enterInfo != null ? "有" : "null")
+                    + " dm=" + (enterInfo != null ? enterInfo.PartyMode.ToString() : "?")
+                    + " IsFollow=" + SquireFollowBehavior.IsFollowingParty(mp));
+            }
             // 跟随：完全接管，直奔玩家正后方扇形编队点
             if (SquireFollowBehavior.IsFollowingParty(mp))
             {
-                SquirePartyBrain.RecruitDiag(mp, "GetBehaviors", "被跟随分支拦截（募兵模式下不该发生）");
+                SquirePartyBrain.RecruitDiag(mp, "GB-跟随拦截", "被跟随分支拦截（募兵模式下不该发生）");
                 // 玩家在定居点内 → 侍从一并进城。补回原生 GetFollowBehavior 自带的进城分支
                 // （MobilePartyAi.cs:674-680）——它被本补丁的接管绕过了，导致侍从对着城内编队点
                 // 却进不去，只能在城门口原地打转。城内不驱动移动，保持 Hold 即可。
@@ -284,7 +293,7 @@ namespace MeritMod.Core
                 {
                     SquirePartyBrain.AiDirective dir = SquirePartyBrain.DirectIndependentParty(mp, di);
                     SquirePartyBrain.TraceIfChanged(mp, dir);
-                    SquirePartyBrain.RecruitDiag(mp, "GetBehaviors",
+                    SquirePartyBrain.RecruitDiag(mp, "GB-决策",
                         dir != null ? ("已接管 → " + dir.Behavior) : "DirectIndependentParty 返回 null（没出 directive）");
                     if (dir != null)
                     {
@@ -297,12 +306,17 @@ namespace MeritMod.Core
                     }
                 }
             }
-            // 【募兵诊断】模式是 Recruit 却没进白名单（不该发生，一旦出现就是回归）
+            // 【募兵诊断】走到尾路（放行原生）—— 把**所有**关键判据一并打出来，免得再靠推理：
+            // `IsSquireParty` / `GetSquireByHero` 是否为 null / `dm` 到底是什么值 / `IsFollowingParty`。
             if (mp != null)
             {
-                SquireInfo diag = SquireManager.GetSquireByHero(mp.LeaderHero);
-                if (diag != null && diag.PartyMode == SquirePartyMode.Recruit)
-                    SquirePartyBrain.RecruitDiag(mp, "GetBehaviors", "模式=Recruit 但未进白名单！");
+                SquireInfo diagInfo = SquireManager.GetSquireByHero(mp.LeaderHero);
+                SquirePartyBrain.RecruitDiag(mp, "GB-放行原生",
+                    "IsSquireParty=" + SquirePartyBrain.IsSquireParty(mp)
+                    + " di=" + (diagInfo != null ? "有" : "null")
+                    + " dm=" + (diagInfo != null ? diagInfo.PartyMode.ToString() : "?")
+                    + " IsFollow=" + SquireFollowBehavior.IsFollowingParty(mp)
+                    + " Leader=" + (mp.LeaderHero != null ? mp.LeaderHero.StringId : "null"));
             }
             // Garrison/Raid无威胁 及非侍从：赋默认out后放行原生
             bestAiBehavior = AiBehavior.Hold;

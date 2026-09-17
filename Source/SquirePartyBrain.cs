@@ -1213,8 +1213,17 @@ namespace MeritMod.Core
                 string where = mp.CurrentSettlement != null
                     ? "村内:" + (mp.CurrentSettlement.Name != null ? mp.CurrentSettlement.Name.ToString() : "?")
                     : "野外";
+                string posText;
+                try
+                {
+                    posText = string.Format("({0:F0},{1:F0})", mp.Position.X, mp.Position.Y);
+                    if (mp.TargetSettlement != null)
+                        posText += string.Format(" 距目标还要 {0:F0}", mp.Position.Distance(mp.TargetSettlement.Position));
+                }
+                catch { posText = "?"; }
+
                 MeritDebug.Log("募兵诊断", string.Format(
-                    "[募兵诊断] {0} | 阶段={1} | {2} | 模式={8} | 兵员{3}/{4} | 默认行为={5} | 目标村={6} | {7}",
+                    "[募兵诊断] {0} | 阶段={1} | {2} | 模式={8} | 兵员{3}/{4} | 默认行为={5} | 目标村={6} | 坐标={9} | {7}",
                     leader.Name != null ? leader.Name.ToString() : mp.StringId,
                     stage, where,
                     mp.Party.NumberOfAllMembers, mp.Party.PartySizeLimit,
@@ -1223,7 +1232,8 @@ namespace MeritMod.Core
                         ? (mp.TargetSettlement.Name != null ? mp.TargetSettlement.Name.ToString() : "?")
                         : "无",
                     detail,
-                    GetMode(leader)));
+                    GetMode(leader),
+                    posText));
             }
             catch { }
         }
