@@ -1805,6 +1805,51 @@ namespace MeritMod.Core
         }
 
         /// <summary>
+        /// 【募兵交付·即时收尾】原生部队界面关闭时由补丁 `SquireRecruitDeliverClosePatch` 调用。
+        /// 把「已经开过交付界面、正等玩家关界面」的任务**当场**清掉，省掉 `TickJob` 那一拍轮询延迟
+        /// （不然玩家取完兵再对话，他还会让你「接收部队」——因为任务还没清、`HasActiveJob` 仍为 true，
+        /// 模式也还没切回 `Follow`；维护者 2026-09-17 报的就是这个）。
+        /// ⚠️ 两种口径分开处理：
+        ///   · **新口径**（容器 = 侍从自己的队）⇒ 直接 `RemoveJobAt`：任务一清，临时上限立刻归零，无任何销毁动作；
+        ///   · **旧口径**（兵在那支无队长募兵队）⇒ 只置 `StateDelivered`，**交给每小时 `TickJob` 去销毁部队** ——
+        ///     不在界面关闭的同一调用栈里动部队，那是危险时机。
+        /// 最后 `RestoreFinishedModes()` 立刻把侍从模式切回原任务（通常是 Follow）。
+        /// </summary>
+        public static void OnPartyScreenClosed()
+        {
+            try
+            {
+                if (_jobs.Count == 0) return;
+                bool touched = false;
+                for (int i = _jobs.Count - 1; i >= 0; i--)
+                {
+                    Job j = _jobs[i];
+                    if (j == null) continue;
+                    if (!j.ScreenOpened) continue;                 // 界面没开过 ⇒ 与我们无关
+                    if (j.State != StateDelivering) continue;
+
+                    if (j.IsLegacy)
+                    {
+                        j.State = StateDelivered;
+                        SaveJobs(SquireManager.GetSquireByStringId(j.SquireHeroId));
+                    }
+                    else
+                    {
+                        RemoveJobAt(i, "交付完毕");
+                    }
+                    touched = true;
+                    MeritDebug.Log("募兵", string.Format("[募兵] 交付界面已关闭（即时收尾）：{0}",
+                        j.SquireHeroId));
+                }
+                if (touched) RestoreFinishedModes();
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquireRecruitPartyService.OnPartyScreenClosed异常", ex);
+            }
+        }
+
+        /// <summary>
         /// **反向纠偏**：任务还在招募中（`StateRecruiting`）、但侍从的模式不是 `Recruit` 时，强制纠回 `Recruit`。
         /// ⚠️ 为什么需要：任务行与模式是**两份独立落档的数据**，只要任何一条路径顺手改了模式，
         ///    侍从就会「任务在、对话是募兵状态，却不走募兵 AI」⇒ 表现为「只在村边打转、一个兵都不招」

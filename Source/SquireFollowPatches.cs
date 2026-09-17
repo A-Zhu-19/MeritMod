@@ -423,6 +423,25 @@ namespace MeritMod.Core
         }
     }
 
+    /// <summary>
+    /// 【募兵交付·即时收尾】原生部队界面关闭的**同一个调用栈**里，把「已开过交付界面的募兵任务」当场收尾。
+    /// 【为什么需要】原先只靠 `SquireRecruitPartyService.TickJob` **每小时**轮询 `IsPartyScreenOpen()`
+    /// 来判「玩家关掉界面了没有」，所以关界面到状态刷新之间有一拍延迟 —— 实测表现是：
+    /// 「取完兵再跟侍从对话，他**还让玩家接收部队**」（任务没清 ⇒ `HasActiveJob` 仍为 true ⇒
+    /// 对话仍走募兵分支；模式也还没切回 `Follow`）。维护者 2026-09-17 报的就是这个。
+    /// 这里挂原生关闭入口（与 `GarrisonAndRescuePatches.PartyScreenClosePatch` 挂同一个方法，
+    /// Harmony 允许多个补丁共存），**当场**收尾；`TickJob` 那条轮询保留作兜底。
+    /// </summary>
+    [HarmonyPatch(typeof(PartyScreenHelper), "ClosePartyPresentation")]
+    public static class SquireRecruitDeliverClosePatch
+    {
+        public static void Postfix()
+        {
+            try { SquireRecruitPartyService.OnPartyScreenClosed(); }
+            catch (Exception ex) { MeritModSubModule.LogError("SquireRecruitDeliverClosePatch异常", ex); }
+        }
+    }
+
     /// <summary>家族界面部队列表：侍从部队行在"当前/上限"后追加等级头衔与战功升级进度</summary>
     [HarmonyPatch(typeof(ClanPartyItemVM), "UpdateProperties")]
     public static class SquireClanPartyRankTextPatch
