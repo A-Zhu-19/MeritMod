@@ -411,6 +411,14 @@ namespace MeritMod.Core
             Hero leader = __instance.MobileParty?.LeaderHero;
             if (leader == null || !SquireManager.IsSquire(leader)) return;
             int cap = SquireRank.GetLeaderCap(leader);
+            // ⚠️⚠️【必须在这里也加临时上限】本补丁是 `PartyBase.get_PartySizeLimit` 的 **Postfix**，
+            // 它**直接覆盖 `__result`** ⇒ 会把 `MeritPartySizeLimitModel` 算出来的值整个盖掉。
+            // 也就是说「只改 model」在这条路上**永远不会生效** —— 2026-09-17 为此绕了好几轮：
+            // 诊断里 `缓存值=56`、`Explainer=56`、`model直调=56`，唯独 `PartySizeLimit` 坚定返回 25，
+            // 就是这里盖的（维护者一句「侍从部队有自己的上限修正」点破了）。
+            // 口径与 `MeritPartySizeLimitModel` 保持一致：任务在跑时 = 下令那刻人数 + 本次需求。
+            int grant = SquireRecruitPartyService.GetCapGrant(leader);
+            if (grant > cap) cap = grant;
             if (cap > 0) __result = cap;
         }
     }
