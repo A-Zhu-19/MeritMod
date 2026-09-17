@@ -158,6 +158,8 @@ namespace MeritMod.Core
                         continue;
                     }
                     SquireNavalHelper.EnsureShipsForParty(mp); // 每小时兜底：扩员后运力不足自动补船（未装战帆内部跳过）
+                    // 【编制自检清退】白名单外的杂兵（战斗收编、救出的村民等）每小时清一次，档案记「非编制兵员清退」
+                    SquirePartyBrain.PurgeNonStandardTroops(mp, info);
                     if (info.PartyMode == SquirePartyMode.Raid)
                         SquirePartyBrain.RaidHourlyTick(mp, info);
                     else if (!SquirePartyBrain.TryAutoRecruit(mp, info))

@@ -619,6 +619,8 @@ namespace MeritMod.Core
                 };
                 _jobs.Add(job);
                 SaveJobs(SquireManager.GetSquireByHero(squire));
+                // 临时上限刚生效 ⇒ 立刻让 PartySizeLimit 缓存失效，否则它会一直停在旧上限（详见该方法注释）
+                InvalidateSizeLimitCache(squire);
 
                 string name = squire.Name != null ? squire.Name.ToString() : squire.StringId;
                 MeritDebug.Log("募兵", string.Format(
@@ -869,6 +871,10 @@ namespace MeritMod.Core
             Hero squire = FindHero(job.SquireHeroId);
             MobileParty party = ResolveTargetParty(job, squire);
             bool partyGone = party == null || !party.IsActive;
+
+            // 临时上限兜底刷新：名册版本号一变缓存就会按 model 重算，这里每小时主动推一次，
+            // 免得被别处的名册变动带回过期值（详见 `InvalidateSizeLimitCache`）
+            if (squire != null && !job.IsLegacy) InvalidateSizeLimitCache(squire);
 
             if (job.State == StateDelivered)
             {
@@ -1439,6 +1445,33 @@ namespace MeritMod.Core
             catch { return 0; }
         }
 
+        /// <summary>
+        /// 让该侍从队的「部队人数上限」缓存**立刻失效**、按最新的临时上限重算。
+        /// 【为什么必须做】原生 `PartyBase.PartySizeLimit` 是**带缓存**的（反编译 `PartyBase.cs:349`）：
+        /// ```csharp
+        /// int versionNo = MemberRoster.VersionNo;
+        /// if (_partyMemberSizeLastCheckVersion != versionNo || _cachedPartyMemberSizeLimit == 0)
+        ///     _cachedPartyMemberSizeLimit = ...GetPartyMemberSizeLimit(this)...;
+        /// ```
+        /// 也就是说**只在名册版本号变化时才重算**。而我们给的临时上限（`GetCapGrant`）**一个兵都不改名册**，
+        /// ⇒ 缓存会一直停在旧值（25/50/100）⇒ 招募时 `NumberOfAllMembers >= PartySizeLimit` 一到旧上限就
+        /// `break`，表现成「招到旧上限就再也招不动」（2026-09-17 实测：9→19 就卡住，然后 96 小时无进展）。
+        /// `TroopRoster.UpdateVersion()` 是 public（`TroopRoster.cs:731`），直接调它即可。
+        /// </summary>
+        public static void InvalidateSizeLimitCache(Hero squire)
+        {
+            try
+            {
+                if (squire == null) return;
+                MobileParty mp = squire.PartyBelongedTo;
+                if (mp != null && mp.IsActive) mp.MemberRoster.UpdateVersion();
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquireRecruitPartyService.InvalidateSizeLimitCache异常", ex);
+            }
+        }
+
         /// <summary>本次任务要招的人数（`Need`）；没有任务返回 0。</summary>
         public static int GetJobNeed(string squireHeroId)
         {
@@ -1537,6 +1570,28 @@ namespace MeritMod.Core
                 return left > 0 ? left : 0;
             }
             catch { return 0; }
+        }
+
+        /// <summary>
+        /// 该侍从名下**未结束**的募兵任务的目标兵种树 id（招募 / 返航 / 交付都算；没有则 null）。
+        /// 给「编制自检清退」用：任务期间目标树必须留在白名单里，否则刚招进来的兵会被自己清掉。
+        /// （`GetRecruitingTreeId` 只在 `StateRecruiting` 返回，那条是给**招募口径**用的，别混用。）
+        /// </summary>
+        public static string GetJobTreeId(string squireHeroId)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(squireHeroId) || _jobs.Count == 0) return null;
+                for (int i = 0; i < _jobs.Count; i++)
+                {
+                    Job j = _jobs[i];
+                    if (j == null || j.SquireHeroId != squireHeroId) continue;
+                    if (j.State == StateDelivered) continue;
+                    if (!string.IsNullOrEmpty(j.TreeId)) return j.TreeId;
+                }
+            }
+            catch { }
+            return null;
         }
 
         /// <summary>
@@ -1727,6 +1782,8 @@ namespace MeritMod.Core
                 _jobs.RemoveAt(index);
                 SquireInfo info = SquireManager.GetSquireByStringId(job.SquireHeroId);
                 SaveJobs(info);
+                // 任务结束 ⇒ 临时上限随之取消，**立刻**让上限缓存失效，队伍上限即时回落到 25/50/100
+                if (!job.IsLegacy) InvalidateSizeLimitCache(FindHero(job.SquireHeroId));
                 MeritDebug.Log("募兵", string.Format("[募兵] 募兵任务结束：{0}（{1}/{2}）",
                     reason ?? "-", job.Got, job.Need));
             }
