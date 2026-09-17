@@ -152,10 +152,30 @@ namespace MeritMod.Core
                 {
                     if (s != null) snap.Skills[s.StringId] = hero.GetSkillValue(s);
                 }
-                foreach (TraitObject t in TraitList)
+                // 特质：⚠️ **必须遍历 `TraitObject.All`，不能只存那 5 个人格特质**（2026-09-17 修）
+                //   原因：`Hero.SetInitialValuesFromCharacter` 里是
+                //   `foreach (TraitObject item in TraitObject.All) SetTraitLevel(item, characterObject.GetTraitLevel(item));`
+                //   —— 它对**每一个**特质都设模板值。而 `TraitObject.All`（= `Campaign.Current.AllTraits`）里
+                //   除了 Mercy/Valor/Honor/Generosity/Calculating，还有：
+                //     · **政治倾向** Egalitarian / Oligarchic / Authoritarian
+                //     · **Persona 特质** curt / ironic / earnest / softspoken
+                //     · 其它 mod 注册的特质
+                //   只覆盖 5 个 ⇒ 其余**全留在兵种模板的值上**（实测症状：跨档召唤后"性格对不上"）。
+                //   ⚠️ 只存**非 0** 的项，省快照体积。
+                try
                 {
-                    if (t != null) snap.Traits[t.StringId] = hero.GetTraitLevel(t);
+                    var allTraits = TraitObject.All;
+                    if (allTraits != null)
+                    {
+                        foreach (TraitObject t in allTraits)
+                        {
+                            if (t == null || string.IsNullOrEmpty(t.StringId)) continue;
+                            int lv = hero.GetTraitLevel(t);
+                            if (lv != 0) snap.Traits[t.StringId] = lv;
+                        }
+                    }
                 }
+                catch (Exception tex) { MeritDebug.Log("英灵", "采集全部特质异常: " + tex.Message); }
 
                 // ── 装备 ──
                 snap.BattleEquipment = CaptureEquipment(hero.BattleEquipment);
@@ -194,6 +214,18 @@ namespace MeritMod.Core
                     string.IsNullOrEmpty(snap.PersonaId) ? "(空)" : snap.PersonaId,
                     snap.IsFemale.HasValue ? (snap.IsFemale.Value ? "女" : "男") : "(空)",
                     snap.HitPoints.HasValue ? snap.HitPoints.Value.ToString() : "(空)"));
+
+                // 【诊断】把采集到的特质**逐个打出来**（含政治倾向/Persona），便于与召唤后对照
+                try
+                {
+                    var tsb = new StringBuilder();
+                    foreach (KeyValuePair<string, int> kv in snap.Traits)
+                    {
+                        tsb.Append(kv.Key).Append('=').Append(kv.Value).Append(' ');
+                    }
+                    MeritDebug.Log("英灵", "采集特质明细：" + (tsb.Length > 0 ? tsb.ToString().Trim() : "(全为 0)"));
+                }
+                catch { }
                 return snap;
             }
             catch (Exception ex)
@@ -382,6 +414,24 @@ namespace MeritMod.Core
                 MeritDebug.Log("英灵", string.Format("还原完成 名字={0} 等级={1} 装备{2}+{3}件",
                     snap.DisplayName, hero.Level,
                     snap.BattleEquipment.Count, snap.CivilianEquipment.Count));
+
+                // 【诊断】还原后的特质**逐个打出来**，与「采集特质明细」逐项对照（跨档是否真的带齐看这里）
+                try
+                {
+                    var tsb = new StringBuilder();
+                    var allTraits = TraitObject.All;
+                    if (allTraits != null)
+                    {
+                        foreach (TraitObject t in allTraits)
+                        {
+                            if (t == null || string.IsNullOrEmpty(t.StringId)) continue;
+                            int lv = hero.GetTraitLevel(t);
+                            if (lv != 0) tsb.Append(t.StringId).Append('=').Append(lv).Append(' ');
+                        }
+                    }
+                    MeritDebug.Log("英灵", "召唤后特质明细：" + (tsb.Length > 0 ? tsb.ToString().Trim() : "(全为 0)"));
+                }
+                catch { }
 
                 // 【诊断】列出所有侍从的实时状态 —— 用于排查"召唤后原件变成停留/不可用"这类问题。
                 // 每条会打出：队伍归属 + StayingInSettlement（"停留"状态的直接来源）+ 带队模式。
@@ -1166,14 +1216,19 @@ namespace MeritMod.Core
             }
             catch (Exception ex) { MeritDebug.Log("英灵", "还原技能异常: " + ex.Message); }
 
-            // 特质
+            // 特质（⚠️ 用 `FindAnyTrait` 走 `TraitObject.All`：含政治倾向 / Persona / 其它 mod 特质，
+            //   不能只用那 5 个人格特质的 `FindTrait`，否则采集到的那批会被静默丢掉）
             try
             {
+                int ok = 0, miss = 0;
                 foreach (KeyValuePair<string, int> kv in snap.Traits)
                 {
-                    TraitObject trait = FindTrait(kv.Key);
-                    if (trait != null) hero.SetTraitLevel(trait, kv.Value);
+                    TraitObject trait = FindAnyTrait(kv.Key);
+                    if (trait != null) { hero.SetTraitLevel(trait, kv.Value); ok++; }
+                    else miss++;
                 }
+                if (miss > 0)
+                    MeritDebug.Log("英灵", string.Format("还原特质：成功 {0} 项、{1} 项在本环境找不到该特质", ok, miss));
             }
             catch (Exception ex) { MeritDebug.Log("英灵", "还原特质异常: " + ex.Message); }
 
@@ -1701,6 +1756,36 @@ namespace MeritMod.Core
             {
                 if (s != null && string.Equals(s.StringId, id, StringComparison.OrdinalIgnoreCase)) return s;
             }
+            return null;
+        }
+
+        /// <summary>
+        /// 按 id 找**任意**特质（走 `TraitObject.All`，含政治倾向 Egalitarian/Oligarchic/Authoritarian、
+        /// Persona（curt/ironic/earnest/softspoken）以及其它 mod 注册的特质）。
+        /// ⚠️ 不要用只认 5 个人格特质的 `FindTrait` —— 那会把采集到的其余特质静默丢掉。
+        /// </summary>
+        private static TraitObject FindAnyTrait(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return null;
+            try
+            {
+                TraitObject t = Game.Current != null && Game.Current.ObjectManager != null
+                    ? Game.Current.ObjectManager.GetObject<TraitObject>(id) : null;
+                if (t != null) return t;
+            }
+            catch { }
+            try
+            {
+                var all = TraitObject.All;
+                if (all != null)
+                {
+                    foreach (TraitObject t in all)
+                    {
+                        if (t != null && string.Equals(t.StringId, id, StringComparison.OrdinalIgnoreCase)) return t;
+                    }
+                }
+            }
+            catch { }
             return null;
         }
 
