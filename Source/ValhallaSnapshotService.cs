@@ -180,9 +180,13 @@ namespace MeritMod.Core
                 }
 
                 MeritDebug.Log("英灵", string.Format(
-                    "捕获完成 名字={0} 等级={1} 技能{2}项 特质{3}项 装备{4}+{5}件",
+                    "捕获完成 名字={0} 等级={1} 技能{2}项 特质{3}项 装备{4}+{5}+{6}(潜行)件｜性格={7} 性别={8} 血量={9}",
                     snap.DisplayName, snap.Level, snap.Skills.Count, snap.Traits.Count,
-                    snap.BattleEquipment.Count, snap.CivilianEquipment.Count));
+                    snap.BattleEquipment.Count, snap.CivilianEquipment.Count,
+                    snap.StealthEquipment != null ? snap.StealthEquipment.Count : 0,
+                    string.IsNullOrEmpty(snap.PersonaId) ? "(空)" : snap.PersonaId,
+                    snap.IsFemale.HasValue ? (snap.IsFemale.Value ? "女" : "男") : "(空)",
+                    snap.HitPoints.HasValue ? snap.HitPoints.Value.ToString() : "(空)"));
                 return snap;
             }
             catch (Exception ex)
@@ -300,7 +304,19 @@ namespace MeritMod.Core
 
                 MeritDebug.Log("英灵", sourceHero != null
                     ? "召唤模板源：原件英雄（" + snap.SourceHeroStringId + "）"
-                    : "召唤模板源：兵种模板（原件已不在）");
+                    : "召唤模板源：兵种模板（原件已不在｜记录的源英雄 id = " +
+                      (string.IsNullOrEmpty(snap.SourceHeroStringId) ? "(空)" : snap.SourceHeroStringId) +
+                      "｜跨档时原件必然不存在，属正常）");
+
+                // 【诊断】把快照里记的"模板影响专项字段"打出来，方便与入殿时那行「捕获完成」逐项对照
+                MeritDebug.Log("英灵", string.Format(
+                    "快照记录：性格={0} 性别={1} 血量={2}｜装备{3}+{4}+{5}(潜行)件",
+                    string.IsNullOrEmpty(snap.PersonaId) ? "(空·旧快照)" : snap.PersonaId,
+                    snap.IsFemale.HasValue ? (snap.IsFemale.Value ? "女" : "男") : "(空·旧快照)",
+                    snap.HitPoints.HasValue ? snap.HitPoints.Value.ToString() : "(空·旧快照)",
+                    snap.BattleEquipment != null ? snap.BattleEquipment.Count : 0,
+                    snap.CivilianEquipment != null ? snap.CivilianEquipment.Count : 0,
+                    snap.StealthEquipment != null ? snap.StealthEquipment.Count : 0));
 
                 // ② 建 Hero 骨架（复用晋升的创建序列，保证原生事件顺序安全）
                 SquireManager.PromoteIdentity identity = SquireManager.PromoteIdentity.Squire;
