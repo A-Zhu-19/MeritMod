@@ -197,6 +197,12 @@ namespace MeritMod.Core
                 Hero leader = party.MobileParty?.LeaderHero;
                 if (leader == null || !SquireManager.IsSquire(leader)) return result;
                 int cap = SquireRank.GetLeaderCap(leader);
+                // 【募兵任务的临时上限】任务在跑时放宽到「下令那一刻的队伍人数 + 本次需求」，
+                // 让侍从队装得下要招的人（他招的兵现在直接进自己的队，不再另建募兵队）。
+                // ⚠️ 上限**完全由任务行推导**：任务行一消失（交付完 / 中止 / 超时 / 读档丢失）这里立刻归零
+                //    ⇒ 维护者要的「交付完立即撤掉」天然成立，不需要任何额外的回收状态或读档自愈。
+                int grant = SquireRecruitPartyService.GetCapGrant(leader);
+                if (grant > cap) cap = grant;
                 if (cap > 0) return new ExplainedNumber(cap);
             }
             catch (Exception ex) { MeritModSubModule.LogError("MeritPartySizeLimitModel异常", ex); }

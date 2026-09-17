@@ -897,18 +897,43 @@ namespace MeritMod.Core
 
             float targetRatio = MeritModSettings.Instance?.SquireRecruitTargetRatio ?? 0.8f;
             int limit = mp.Party.PartySizeLimit;
-            // 双保险：募兵目标绝不超过该侍从等阶带队上限(25/50/100)，防止任何时刻取到原生容量而补超
+            // 双保险：募兵目标绝不超过该侍从等阶带队上限(25/50/100)，防止任何时刻取到原生容量而补超。
+            // ⚠️ 【募兵任务】期间必须**跳过这个压缩** —— 任务给的临时上限（`GetCapGrant`）本来就高于
+            //    `GetLeaderCap`，压回去侍从就永远招不满玩家要的数量。
             Hero recruitLeader = mp.LeaderHero;
-            if (recruitLeader != null && SquireManager.IsSquire(recruitLeader))
+            if (!jobDriven && recruitLeader != null && SquireManager.IsSquire(recruitLeader))
             {
                 int rankCap = SquireRank.GetLeaderCap(recruitLeader);
                 if (rankCap > 0 && rankCap < limit) limit = rankCap;
             }
-            // 【专属募兵队】本侍从名下的无队长募兵队由他出去招，目标人数就是**玩家指定的需求**
-            // （它的名额不占本队的 `PartySizeLimit`，见 `SquireRecruitPartyService.GetRecruitPartySizeLimit`）
+            // 【旧口径专属募兵队】那支无队长队由他出去招，它的名额不占本队 ⇒ 需求要另算一遍。
+            // 新口径没有这支队，`GetSubordinateDemand` 恒为 0。
             int subDemand = SquireRecruitPartyService.GetSubordinateDemand(mp);
             int current = mp.Party.NumberOfAllMembers;
-            int target = (int)(limit * targetRatio) + subDemand;
+
+            // 目标人数：
+            // · 新口径 = **下令那一刻的队伍人数 + 本次需求**（玩家点的是确数，不走 0.8 比例）
+            // · 其余情况 = 沿用原行为（上限 × 比例 + 旧口径募兵队需求）
+            int target;
+            if (jobDriven)
+            {
+                int baseCount = SquireRecruitPartyService.GetJobBaseCount(info.HeroStringId);
+                int need = SquireRecruitPartyService.GetJobNeed(info.HeroStringId);
+                if (baseCount <= 0 || need <= 0) return false;   // 任务行异常（基准/需求没落上），等 TickHourly 清理
+                // ⚠️ 这里是 `BaseCount + Need`（**绝对目标人数**），不是 `BaseCount + subDemand`：
+                //    新口径的 `subDemand` 恒为 0，写成那样就等价于「目标 = 当前人数」，会立刻判定招满而一趟都不去招。
+                target = baseCount + need;
+                // 已经招够 ⇒ 不接管，交给 `TickJob` 判返航
+                if (SquireRecruitPartyService.GetRecruitingLeft(info.HeroStringId) <= 0)
+                {
+                    _consecutiveEmptyCount = 0;
+                    return false;
+                }
+            }
+            else
+            {
+                target = (int)(limit * targetRatio) + subDemand;
+            }
             if (current >= target) { _consecutiveEmptyCount = 0; return false; }
 
             Hero leader = mp.LeaderHero;
@@ -942,19 +967,21 @@ namespace MeritMod.Core
             // 巡逻模式：自动招募只限「当前大型定居点 + 其附属村庄」，不跑出领地找兵
             HashSet<string> recruitScope = GetPatrolRecruitScope(info);
 
-            // 【专属募兵队】本次任务的兵**直接招进募兵队**：侍从队一格都不动 ⇒ 没有搬兵、没有减员，
-            // 也就不会触发档案对账的遣散误判（募兵队本身落在 other_party，不参与对账口径）。
-            // 拿不到募兵队（还没建出来 / 已被销毁）时退回原行为：招进侍从自己的队。
+            // 目标容器：
+            // · **新口径** —— 就是侍从自己的队（兵直接进队，招满后玩家在交接界面里拿走）
+            // · **旧口径** —— 那支无队长募兵队（只为兼容旧存档里正在跑的任务）
             MobileParty destParty = mp;
             int destMaxCount = target - current;
             Hero destBuyer = buyer;
             if (jobDriven)
             {
+                // 「还要招几个」两种口径都按任务计数算（新口径 = `Need - 累计招到`）
+                destMaxCount = SquireRecruitPartyService.GetRecruitingLeft(info.HeroStringId);
                 MobileParty rp = SquireRecruitPartyService.GetRecruitingParty(info.HeroStringId);
                 if (rp != null)
                 {
+                    // 旧口径：拿得到那支募兵队才改容器
                     destParty = rp;
-                    destMaxCount = SquireRecruitPartyService.GetRecruitingLeft(info.HeroStringId);
                     // 募兵队无队长 ⇒ 「出钱的人」与「可招募档位的买方」都必须由调用方给
                     // （只按队长的那个重载会拿到 null 直接返回 0）。
                     destBuyer = leader;
@@ -983,9 +1010,11 @@ namespace MeritMod.Core
                 if (recruited > 0)
                 {
                     _consecutiveEmptyCount = 0;
+                    // 【募兵任务】回报计数：新口径靠它判「招满了没有」（比人数差稳，战斗减员不会冲掉计数）
+                    SquireRecruitPartyService.ReportRecruited(info.HeroStringId, recruited);
                     MeritDebug.Log("募兵", string.Format("{0} 在 {1} 招募{2}人{3}",
                         leader.Name?.ToString() ?? "?", here.Name?.ToString() ?? "?", recruited,
-                        (destParty != mp) ? "（直接进募兵队）" : ""));
+                        (destParty != mp) ? "（直接进募兵队）" : "（进本队）"));
                 }
                 else
                 {
@@ -1003,7 +1032,8 @@ namespace MeritMod.Core
                         return false;
                     }
                 }
-                // 招满了 → 不接管，恢复原模式
+                // 招满了 → 不接管，交给 `TickJob` 判返航
+                if (jobDriven && SquireRecruitPartyService.GetRecruitingLeft(info.HeroStringId) <= 0) return false;
                 int after = mp.Party.NumberOfAllMembers;
                 if (after >= target) return false;
                 // 没招满 → 前往下一个最近的有兵员定居点（排除当前+冷却列表）

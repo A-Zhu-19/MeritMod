@@ -122,9 +122,22 @@ namespace MeritMod.Core
             public string PartyStringId;
             public string TreeId;
             public int Need;
-            public int Got;
             public int StartDay;
             public int State;
+
+            /// <summary>**累计招到的数量**（不是人数快照）。
+            /// ⚠️ 必须用累计计数：侍从队中途打仗减员会把人数据冲掉，用人数差判「招满了没有」会误判。
+            /// 由 `ReportRecruited` 每次招募成功后累加。</summary>
+            public int Got;
+
+            /// <summary>【新口径】下令那一刻侍从队的人数。临时上限与招募目标都以它为准
+            /// （目标人数 = `BaseCount + Need`），保证侍从队装得下要招的人。旧口径恒为 0。</summary>
+            public int BaseCount;
+
+            /// <summary>是不是**旧口径**任务（兵进那支无队长募兵队）。
+            /// 只为兼容旧存档里正在跑的任务 —— 它们照旧口径收尾（返航 → 交付 → 销毁募兵队 + 剩余兵记遣散）；
+            /// 新下达的任务一律 `false`，兵直接进侍从自己的队。</summary>
+            public bool IsLegacy { get { return !string.IsNullOrEmpty(PartyStringId); } }
 
             /// <summary>运行时：连续多少次整点检查没有进展 / 没有出过定居点（不序列化，读档后从零开始）</summary>
             public int StallChecks;
@@ -249,6 +262,9 @@ namespace MeritMod.Core
                 for (int i = 0; i < _jobs.Count; i++)
                 {
                     Job j = _jobs[i];
+                    // ⚠️ 只算**旧口径**（兵进那支无队长募兵队、不占本队名额）的需求。
+                    //    新口径的兵本来就招进本队，名额已由临时上限体现，再加一遍会招过头。
+                    if (!j.IsLegacy) continue;
                     if (j.State != StateRecruiting) continue;      // 已经在返航/交付的不再算需求
                     if (j.SquireHeroId != leader.StringId) continue;
                     int left = j.Need - j.Got;
@@ -278,7 +294,7 @@ namespace MeritMod.Core
                 if (FindJobBySquire(info.HeroStringId) != null)
                 {
                     InformationManager.DisplayMessage(new InformationMessage(
-                        string.Format("{0} 手下的募兵队还在外头，等他回来再说吧。", squireHero.Name)));
+                        string.Format("{0} 手上的募兵任务还没结束，等他回来再说吧。", squireHero.Name)));
                     return;
                 }
 
@@ -441,10 +457,15 @@ namespace MeritMod.Core
                     return;
                 }
 
-                MobileParty created = CreateRecruitParty(squire, treeId, need);
-                // ⚠️ 只在**建队真的成功**后才把侍从切进募兵模式：建队失败还切模式的话，
-                //    他会带着「募兵」状态空跑一趟，且没有任何任务能把他切回来。
-                if (created != null) EnterRecruitMode(squire);
+                // 【新口径】不再建那支无队长募兵队 —— 兵直接招进**侍从自己的队**，
+                // 名额由 `GetCapGrant` 给的临时上限撑开（见 `MeritPartySizeLimitModel`）。
+                if (!CreateJob(squire, treeId, need))
+                {
+                    InformationManager.DisplayMessage(new InformationMessage("这次募兵没能下达，稍后再试。"));
+                    ClearPick();
+                    return;
+                }
+                EnterRecruitMode(squire);
                 ClearPick();
             }
             catch (Exception ex)
@@ -546,10 +567,71 @@ namespace MeritMod.Core
             return false;
         }
 
-        // ───────────────────────── 建队 ─────────────────────────
+        // ───────────────────────── 下达任务 ─────────────────────────
 
         /// <summary>
-        /// 建无队长募兵队并让它开始跟随该侍从。
+        /// 下达一条募兵任务（**新口径**：不建队，兵直接招进**侍从自己的队**）。
+        /// `BaseCount` 记下令那一刻他队里的人数 —— 临时上限与招募目标都由它推出：
+        /// 侍从队届时能装到 `BaseCount + Need`，累计招满 `Need` 人就返航交付。
+        /// ⚠️ 不建任何新部队：这样档案落在**被跟踪的容器**（`clanparty:`）里、参与对账，
+        ///    也就没有「无队长队怎么配船 / 海上速度 / other_party 记账」那三摊事。
+        /// </summary>
+        private static bool CreateJob(Hero squire, string treeId, int need)
+        {
+            try
+            {
+                if (squire == null || !squire.IsAlive) return false;
+
+                // ⚠️ 必须他**本人在独立带队**：兵要招进他自己的队，人在玩家主力里就没处招。
+                MobileParty sp = squire.PartyBelongedTo;
+                if (sp == null || !sp.IsActive || sp.LeaderHero != squire)
+                {
+                    MeritDebug.Log("募兵", string.Format("[募兵] 下令失败：{0} 当前没有自己的独立部队",
+                        squire.Name != null ? squire.Name.ToString() : squire.StringId));
+                    return false;
+                }
+
+                // 同一个侍从只允许一条在跑的任务（重复下令先收掉旧的，免得临时上限叠加）
+                AbortJob(squire, "下达新指令");
+
+                int baseCount = 0;
+                try { baseCount = sp.MemberRoster.TotalManCount; } catch { }
+
+                Job job = new Job
+                {
+                    SquireHeroId = squire.StringId,
+                    PartyStringId = null,          // 新口径：目标容器 = 侍从自己的队
+                    TreeId = treeId,
+                    Need = need,
+                    Got = 0,
+                    BaseCount = baseCount,
+                    StartDay = SafeDay(),
+                    State = StateRecruiting
+                };
+                _jobs.Add(job);
+                SaveJobs(SquireManager.GetSquireByHero(squire));
+
+                string name = squire.Name != null ? squire.Name.ToString() : squire.StringId;
+                MeritDebug.Log("募兵", string.Format(
+                    "[募兵] 新募兵任务已下达：{0} 招 {1} 人（树 {2}）；队内现 {3} 人 ⇒ 临时上限 {4}",
+                    name, need, treeId, baseCount, baseCount + need));
+                InformationManager.DisplayMessage(new InformationMessage(string.Format(
+                    "{0} 已领命，带 {1} 人去找兵源，招满就回来。", name, need)));
+                return true;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquireRecruitPartyService.CreateJob异常", ex);
+                return false;
+            }
+        }
+
+        // ───────────────────────── 建队（旧口径遗留，新任务不再走这里） ─────────────────────────
+
+        /// <summary>
+        /// 【旧口径遗留，已被 `CreateJob` 取代、**不再被调用**】建无队长募兵队并让它开始跟随该侍从。
+        /// 保留下来的原因：旧存档里可能还有正在跑这种任务的募兵队（维护者定：让它照旧口径跑完），
+        /// 而它一旦存在就不需要重建；这里只留个可查的来龙去脉，稳定后整体归档进 `内部归档`。
         /// ⚠️ 逐项独立 try：任何一项失败都不该让部队半死不活（照荣军院两支队伍的写法）。
         /// ⚠️ **不调 `Ai.DisableAi()`** —— 小募兵队需要原生避战/逃跑兜底（方案 E-3 路线甲）。
         /// </summary>
@@ -693,6 +775,55 @@ namespace MeritMod.Core
         // ───────────────────────── 每小时驱动 ─────────────────────────
 
         /// <summary>
+        /// 本次任务的**目标容器**（兵最终要交到玩家手上的那支队）。
+        /// · 新口径（`PartyStringId` 为空）= **侍从自己的独立部队** —— 兵从招募起就在里面，交付时也是它。
+        /// · 旧口径 = 那支无队长募兵队（按 StringId 重解析），仅为兼容旧存档里正在跑的任务。
+        /// </summary>
+        private static MobileParty ResolveTargetParty(Job job, Hero squire)
+        {
+            try
+            {
+                if (job == null) return null;
+                if (job.IsLegacy) return job.Party();
+                return squire != null ? squire.PartyBelongedTo : null;
+            }
+            catch { return null; }
+        }
+
+        /// <summary>
+        /// 进入返航段。
+        /// · 新口径：让**侍从本人避敌返航**（`ReturnHome` + `DirectReturning` 逐帧避战，到位自动转 Follow），
+        ///   他就是那支队，回来就等于兵回来了。
+        /// · 旧口径：募兵队跟玩家主力；侍从本人由 `SquirePartyBrain` 的 Recruit 分支每帧带回
+        ///   （`ShouldSquireReturnForDelivery`），因为汇报对话只能由他发起。
+        /// </summary>
+        private static void EnterReturning(Job job, MobileParty party, Hero squire, int nowDay)
+        {
+            job.State = StateReturning;
+            job.StallChecks = 0;
+            job.ReturnStartDay = nowDay;
+            job.NoticeDay = -1;
+            SaveJobs(SquireManager.GetSquireByStringId(job.SquireHeroId));
+
+            if (job.IsLegacy) FollowMain(party);
+            else OrderSquireReturnHome(squire);
+        }
+
+        /// <summary>让侍从本人避敌返航（`ReturnHome`：逐帧避战，进参战半径由 `CheckReturnHomeArrivals` 自动转 Follow）</summary>
+        private static void OrderSquireReturnHome(Hero squire)
+        {
+            try
+            {
+                if (squire == null || !squire.IsAlive) return;
+                SquirePartyBrain.SetMode(squire, SquirePartyMode.ReturnHome);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquireRecruitPartyService.OrderSquireReturnHome异常", ex);
+            }
+        }
+
+        /// <summary>
         /// 每小时驱动（由 `SquireFollowBehavior.RefreshAll` 调用，与侍从队同一节流）。
         /// 做四件事：① 清无效任务 ② 重下跟随指令（防 `DefaultBehavior` 被 initiative 覆盖）
         /// ③ 判定招满 → 侍从与募兵队一起返航 ④ 判定到位 → 等侍从开汇报对话 / 点「接收部队」后开界面 /
@@ -723,14 +854,16 @@ namespace MeritMod.Core
 
         private static void TickJob(Job job, int index)
         {
-            // ① 无效任务：队没了 / 侍从没了 ⇒ 直接清（**绝不清侍从的 AutoRecruit**，那是玩家自己的设置）
-            MobileParty party = job.Party();
+            // ① 解析侍从与目标容器：队没了 / 侍从没了 ⇒ 直接清（**绝不清侍从的 AutoRecruit**，那是玩家自己的设置）
             Hero squire = FindHero(job.SquireHeroId);
+            MobileParty party = ResolveTargetParty(job, squire);
             bool partyGone = party == null || !party.IsActive;
 
             if (job.State == StateDelivered)
             {
-                if (!partyGone) DestroyRecruitParty(party, "交付完毕");
+                // ⚠️ 只有**旧口径**才销毁容器 —— 新口径的容器就是侍从自己的队，销毁它等于把人和兵全抹掉。
+                //    新口径在这里无需任何收尾：临时上限是从任务行推出来的，任务行一消失它就自动归零。
+                if (job.IsLegacy && !partyGone) DestroyRecruitParty(party, "交付完毕");
                 RemoveJobAt(index, "交付完毕");
                 return;
             }
@@ -744,13 +877,14 @@ namespace MeritMod.Core
 
             if (partyGone)
             {
-                MeritDebug.Log("募兵", string.Format("[募兵] 募兵队已不在地图上，清掉任务（侍从 {0}，已招 {1}/{2}）",
+                MeritDebug.Log("募兵", string.Format("[募兵] 目标部队已不在地图上，清掉任务（侍从 {0}，已招 {1}/{2}）",
                     squire.Name != null ? squire.Name.ToString() : "?", job.Got, job.Need));
-                RemoveJobAt(index, "募兵队已不存在");
+                RemoveJobAt(index, "目标部队已不存在");
                 return;
             }
 
-            int now = CountRecruitParty(party);
+            // 进度口径：新口径用**累计招募计数**（战斗减员不会把它冲掉）；旧口径仍看募兵队实际人数。
+            int now = job.IsLegacy ? CountRecruitParty(party) : job.Got;
 
             // ④ 已到位：先由募兵侍从本人开「汇报对话」（里面只有「接收部队」一个选项），
             //    玩家点了才打开交付界面；界面关掉后（不论还剩没剩兵）销毁募兵队并给剩余兵记遣散。
@@ -809,14 +943,10 @@ namespace MeritMod.Core
             if (job.State == StateRecruiting && now >= job.Need)
             {
                 job.Got = now;
-                job.State = StateReturning;
-                job.StallChecks = 0;
-                job.ReturnStartDay = nowDay;
-                SaveJobs(SquireManager.GetSquireByStringId(job.SquireHeroId));
-                FollowMain(party);
-                MeritDebug.Log("募兵", string.Format("[募兵] 募兵队招满 {0}/{1}，开始返航", now, job.Need));
+                EnterReturning(job, party, squire, nowDay);
+                MeritDebug.Log("募兵", string.Format("[募兵] 已招满 {0}/{1}，开始返航交付", now, job.Need));
                 InformationManager.DisplayMessage(new InformationMessage(string.Format(
-                    "募兵队已招满 {0} 人，正在返航交付。", now)));
+                    "兵已招满 {0} 人，正在返航向您复命。", now)));
                 return;
             }
 
@@ -824,15 +954,11 @@ namespace MeritMod.Core
             if (job.State == StateRecruiting && nowDay - job.StartDay >= TimeoutDays)
             {
                 job.Got = now;
-                job.State = StateReturning;
-                job.StallChecks = 0;
-                job.ReturnStartDay = nowDay;
-                SaveJobs(SquireManager.GetSquireByStringId(job.SquireHeroId));
-                FollowMain(party);
-                MeritDebug.Log("募兵", string.Format("[募兵] 募兵队超时（{0} 天）仍未招满，现在带 {1}/{2} 返航",
+                EnterReturning(job, party, squire, nowDay);
+                MeritDebug.Log("募兵", string.Format("[募兵] 超时（{0} 天）仍未招满，现在带 {1}/{2} 返航",
                     TimeoutDays, now, job.Need));
                 InformationManager.DisplayMessage(new InformationMessage(string.Format(
-                    "募兵队出去 {0} 天了只招到 {1} 人，先让他们返航。", TimeoutDays, now)));
+                    "出去 {0} 天了只招到 {1} 人，先让他回来。", TimeoutDays, now)));
                 return;
             }
 
@@ -859,15 +985,11 @@ namespace MeritMod.Core
 
                 if (job.StallChecks >= MaxStallChecks)
                 {
-                    job.State = StateReturning;
-                    job.StallChecks = 0;
-                    job.ReturnStartDay = nowDay;
-                    SaveJobs(SquireManager.GetSquireByStringId(job.SquireHeroId));
-                    FollowMain(party);
-                    MeritDebug.Log("募兵", string.Format("[募兵] 募兵队连续 {0} 小时没有进展，带 {1}/{2} 返航",
+                    EnterReturning(job, party, squire, nowDay);
+                    MeritDebug.Log("募兵", string.Format("[募兵] 连续 {0} 小时没有进展，带 {1}/{2} 返航",
                         MaxStallChecks, now, job.Need));
                     InformationManager.DisplayMessage(new InformationMessage(string.Format(
-                        "募兵队招不到更多人了（现在 {0} 人），先让他们返航。", now)));
+                        "招不到更多人了（现在 {0} 人），先让他回来。", now)));
                     return;
                 }
 
@@ -897,7 +1019,9 @@ namespace MeritMod.Core
                     //    `SquireReportOpener.TryOpenConversation` 里那条「队长非空」的校验它永远过不了。
                     //    所以他本人在返航期间必须一起回玩家身边（移动由 `SquirePartyBrain` 的 Recruit
                     //    分支每帧接管，见 `ShouldSquireReturnForDelivery`）。
-                    bool squireHere = IsSquirePartyNear(squire, main);
+                    // 旧口径：容器无队长，「接收部队」的汇报只能由侍从本人发起 ⇒ 他也得回到玩家身边。
+                    // 新口径：容器就是侍从自己的队，他到位即代表一切到位，不需要再等谁。
+                    bool squireHere = !job.IsLegacy || IsSquirePartyNear(squire, main);
                     bool waitedEnough = job.ReturnStartDay >= 0 && nowDay - job.ReturnStartDay >= ReturnWaitDays;
 
                     if (squireHere || waitedEnough)
@@ -909,26 +1033,28 @@ namespace MeritMod.Core
                         job.NoticeDay = -1;
                         SaveJobs(SquireManager.GetSquireByStringId(job.SquireHeroId));
                         MeritDebug.Log("募兵", string.Format(
-                            "[募兵] 募兵队已返航到位（{0}/{1}），等待 {2} 发起汇报对话交付（侍从{3}）",
+                            "[募兵] 已返航到位（{0}/{1}），等待 {2} 发起汇报对话交付（{3}）",
                             now, job.Need,
                             squire.Name != null ? squire.Name.ToString() : job.SquireHeroId,
-                            squireHere ? "已到位" : "未到位，返航超时放行"));
+                            job.IsLegacy
+                                ? (squireHere ? "侍从已到位" : "侍从未到位，返航超时放行")
+                                : "侍从带回自己的队"));
                         InformationManager.DisplayMessage(new InformationMessage(string.Format(
-                            "募兵队回来了，带回来 {0} 人，{1}这就来向您复命。", now,
+                            "兵带回来了，共 {0} 人，{1}这就来向您复命。", now,
                             squire.Name != null ? squire.Name.ToString() + " " : "带队侍从")));
                         // 当场试一次，别让玩家白等半小时的报告节流
                         CheckDeliverReports();
                         return;
                     }
 
-                    // 募兵队到了、侍从还在路上：原地等（提示一次，不刷屏）
+                    // 旧口径：部队到了、侍从还在路上 ⇒ 原地等（提示一次，不刷屏）
                     if (job.NoticeDay < 0)
                     {
                         job.NoticeDay = nowDay;
-                        MeritDebug.Log("募兵", string.Format("[募兵] 募兵队已到位，但侍从 {0} 还没回来，等他到位再交付",
+                        MeritDebug.Log("募兵", string.Format("[募兵] 部队已到位，但侍从 {0} 还没回来，等他到位再交付",
                             squire.Name != null ? squire.Name.ToString() : job.SquireHeroId));
                         InformationManager.DisplayMessage(new InformationMessage(
-                            "募兵队已经到了，正等带队侍从赶过来复命。"));
+                            "部队已经到了，正等带队侍从赶过来复命。"));
                     }
                     party.SetMoveModeHold();
                     return;
@@ -940,16 +1066,18 @@ namespace MeritMod.Core
                     if (job.NoticeDay < 0)
                     {
                         job.NoticeDay = nowDay;
-                        MeritDebug.Log("募兵", string.Format("[募兵] 募兵队已到玩家身边，但玩家在定居点内，等他出城再交付（{0}/{1}）", now, job.Need));
+                        MeritDebug.Log("募兵", string.Format("[募兵] 部队已到玩家身边，但玩家在定居点内，等他出城再交付（{0}/{1}）", now, job.Need));
                         InformationManager.DisplayMessage(new InformationMessage(
-                            "募兵队已在大地图上等您交付，出城后会自动打开界面。"));
+                            "部队已在大地图上等您交付，出城后会自动打开界面。"));
                     }
                     party.SetMoveModeHold();
                     return;
                 }
 
-                // 未到位：每小时重下「跟玩家」（防 `DefaultBehavior` 被 initiative 覆盖）
-                FollowMain(party);
+                // 未到位：**旧口径**每小时重下「跟玩家」（防 `DefaultBehavior` 被 initiative 覆盖）。
+                // ⚠️ 新口径**不能**在这里下 EscortParty —— 那会覆盖 `ReturnHome` 的逐帧避敌，
+                //    变成直线冲向玩家、遇敌不躲（召回按钮的注释警告过同一件事）。
+                if (job.IsLegacy) FollowMain(party);
             }
         }
 
@@ -1093,6 +1221,19 @@ namespace MeritMod.Core
             catch { return false; }
         }
 
+        /// <summary>募兵进度文本「（已招/需求）」（没有任务返回空串）—— 给对话台词与部队状态行用。</summary>
+        public static string DescribeProgress(Hero squireHero)
+        {
+            try
+            {
+                if (squireHero == null) return string.Empty;
+                Job j = FindJobBySquire(squireHero.StringId);
+                if (j == null) return string.Empty;
+                return string.Format("（{0}/{1}）", j.Got, j.Need);
+            }
+            catch { return string.Empty; }
+        }
+
         /// <summary>汇报对话里给玩家看的一句话（「20 人」/「8/20 人」这种），拿不到就返回空串。</summary>
         public static string DescribePendingDelivery(Hero squireHero)
         {
@@ -1101,15 +1242,15 @@ namespace MeritMod.Core
                 if (squireHero == null) return string.Empty;
                 Job j = FindJobBySquire(squireHero.StringId);
                 if (j == null) return string.Empty;
-                MobileParty p = j.Party();
-                int now = CountRecruitParty(p);
+                // 新口径看**累计招募计数**；旧口径仍看募兵队实际人数
+                int now = j.IsLegacy ? CountRecruitParty(j.Party()) : j.Got;
                 return string.Format("{0} 人", now);
             }
             catch { return string.Empty; }
         }
 
         /// <summary>
-        /// 打开交接界面（左 = 募兵队、右 = 玩家主力）。由「接收部队」对话选项的 consequence 调用
+        /// 打开交接界面（左 = 目标部队、右 = 玩家主力）。由「接收部队」对话选项的 consequence 调用
         /// （由部署这个动作的同一次对话流程调用，在关对话之后立即打开），或由交付超时兜底直接调用。
         /// ⚠️ `OpenScreenAsManageTroops` 内部走 `CreateBasicInitDataWithMainPartyAndOther`，
         ///    天然就是「左 = 传入队、右 = 玩家」，不需要额外指定两侧。
@@ -1125,15 +1266,19 @@ namespace MeritMod.Core
                     MeritDebug.Log("募兵", "[募兵] 打开交付界面失败：该侍从名下没有募兵任务");
                     return false;
                 }
-                MobileParty p = j.Party();
+                MobileParty p = ResolveTargetParty(j, squireHero);
                 if (p == null || !p.IsActive)
                 {
-                    MeritDebug.Log("募兵", "[募兵] 打开交付界面失败：募兵队已不存在");
+                    MeritDebug.Log("募兵", "[募兵] 打开交付界面失败：目标部队已不存在");
                     return false;
                 }
                 j.ScreenOpened = true;
-                MeritDebug.Log("募兵", string.Format("[募兵] 打开交接界面（{0}）——左=募兵队、右=玩家主力，关闭后销毁募兵队",
-                    fromDialog ? "对话「接收部队」" : "交付超时兜底"));
+                MeritDebug.Log("募兵", string.Format(
+                    "[募兵] 打开交接界面（{0}）——左=目标部队、右=玩家主力；关掉之后：{1}",
+                    fromDialog ? "对话「接收部队」" : "交付超时兜底",
+                    j.IsLegacy
+                        ? "销毁募兵队，未接走的兵记遣散"
+                        : "不做任何销毁（兵留在侍从队里），临时上限立刻取消"));
                 PartyScreenHelper.OpenScreenAsManageTroops(p);
                 return true;
             }
@@ -1177,7 +1322,8 @@ namespace MeritMod.Core
                     {
                         j.LastReportHour = hour;
                         MeritDebug.Log("募兵", string.Format("[募兵] {0} 发起返航交付汇报对话（{1}/{2}）",
-                            squire.Name != null ? squire.Name.ToString() : j.SquireHeroId, CountRecruitParty(j.Party()), j.Need));
+                            squire.Name != null ? squire.Name.ToString() : j.SquireHeroId,
+                            j.IsLegacy ? CountRecruitParty(j.Party()) : j.Got, j.Need));
                     }
                 }
             }
@@ -1238,6 +1384,122 @@ namespace MeritMod.Core
         /// 该侍从名下**正在招募**的募兵队还差多少人（没有任务返回 0）。
         /// 直接当 `RecruitFromSettlement` 的 `maxCount` 用。
         /// </summary>
+        /// <summary>
+        /// 【给 `SquirePartyBrain.TryAutoRecruit` 用】本次招募成功后回报计数。
+        /// 只在**新口径**累加 —— 新口径用累计计数判「招满没有」，这样侍从队中途打仗减员也不会把计数冲掉。
+        /// 旧口径仍以募兵队实际人数为准（`TickJob` 每小时取快照），直接忽略。
+        /// </summary>
+        public static void ReportRecruited(string squireHeroId, int count)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(squireHeroId) || count <= 0) return;
+                Job j = FindJobBySquire(squireHeroId);
+                if (j == null || j.IsLegacy || j.State != StateRecruiting) return;
+
+                j.Got += count;
+                SaveJobs(SquireManager.GetSquireByStringId(squireHeroId));
+                MeritDebug.Log("募兵", string.Format("[募兵] 招募计数 +{0} ⇒ {1}/{2}", count, j.Got, j.Need));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquireRecruitPartyService.ReportRecruited异常", ex);
+            }
+        }
+
+        /// <summary>
+        /// 该侍从因**在跑的募兵任务**获得的临时带队上限（没有任务返回 0）。
+        /// 公式：`下令那一刻队伍人数 + 本次需求` —— 保证侍从队一定装得下要招的人。
+        /// ⚠️ 上限**完全由任务行推导**、不落任何独立状态：任务行一消失（交付完 / 中止 / 超时 / 读档丢失），
+        ///    这里立刻归零 ⇒ 维护者要的「交付完立即撤掉」天然成立，也省掉一处读档自愈逻辑。
+        /// ⚠️ 旧口径（兵进那支无队长募兵队）不占侍从队名额，一律返回 0。
+        /// </summary>
+        public static int GetCapGrant(Hero squire)
+        {
+            try
+            {
+                if (squire == null) return 0;
+                Job j = FindJobBySquire(squire.StringId);
+                if (j == null || j.IsLegacy) return 0;
+                if (j.State != StateRecruiting && j.State != StateReturning && j.State != StateDelivering) return 0;
+                int grant = j.BaseCount + j.Need;
+                return grant > 0 ? grant : 0;
+            }
+            catch { return 0; }
+        }
+
+        /// <summary>本次任务要招的人数（`Need`）；没有任务返回 0。</summary>
+        public static int GetJobNeed(string squireHeroId)
+        {
+            try
+            {
+                Job j = FindJobBySquire(squireHeroId);
+                return j != null ? j.Need : 0;
+            }
+            catch { return 0; }
+        }
+
+        /// <summary>本次任务的**基准人数**（下令那一刻侍从队的人数）；没有任务返回 0。
+        /// `SquirePartyBrain.TryAutoRecruit` 用它算「招到多少算够」= `BaseCount + Need`。</summary>
+        public static int GetJobBaseCount(string squireHeroId)
+        {
+            try
+            {
+                Job j = FindJobBySquire(squireHeroId);
+                return j != null ? j.BaseCount : 0;
+            }
+            catch { return 0; }
+        }
+
+        /// <summary>该侍从名下有没有**未结束**的募兵任务（招募中 / 返航中 / 待交付）。
+        /// 「募兵状态」的各种判定一律用它，而不用 `PartyMode == Recruit` —— 返航段模式已经切走了
+        /// （见 `RestoreFinishedModes` 的注释）。</summary>
+        public static bool HasActiveJob(Hero squire)
+        {
+            try
+            {
+                if (squire == null) return false;
+                Job j = FindJobBySquire(squire.StringId);
+                return j != null && j.State != StateDelivered;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>
+        /// 中止该侍从名下的募兵任务（家族界面「召回部队」按钮与对话「中止任务」两个入口共用）。
+        /// 做三件事：旧口径销毁那支募兵队 → 清掉任务行（⇒ 临时上限立刻归零）→ 立即把模式切回原任务。
+        /// ⚠️ 新口径**绝不碰侍从的队**：兵留在他队里，玩家照样能通过「管理士兵」拿走，一个都不会丢。
+        /// </summary>
+        public static bool AbortJob(Hero squire, string reason)
+        {
+            try
+            {
+                if (squire == null) return false;
+                for (int i = _jobs.Count - 1; i >= 0; i--)
+                {
+                    Job j = _jobs[i];
+                    if (j == null || j.SquireHeroId != squire.StringId) continue;
+
+                    MobileParty p = j.Party();
+                    if (j.IsLegacy && p != null && p.IsActive) DestroyRecruitParty(p, reason ?? "任务中止");
+                    RemoveJobAt(i, reason ?? "任务中止");
+
+                    string name = squire.Name != null ? squire.Name.ToString() : squire.StringId;
+                    MeritDebug.Log("募兵", string.Format(
+                        "[募兵] {0} 的募兵任务已中止（{1}）；临时上限随之取消，模式切回原任务", name, reason ?? "-"));
+                    // 立刻切回原模式，不等下一个整点（`RestoreFinishedModes` 本身是每小时兜底）
+                    RestoreFinishedModes();
+                    return true;
+                }
+                return false;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquireRecruitPartyService.AbortJob异常", ex);
+                return false;
+            }
+        }
+
         public static int GetRecruitingLeft(string squireHeroId)
         {
             try
@@ -1288,8 +1550,8 @@ namespace MeritMod.Core
                         string troop = ResolveTroopName(j.TreeId);
                         if (j.State == StateRecruiting)
                             return string.Format("募兵中 {0}/{1}（{2}）", j.Got, j.Need, troop);
-                        if (j.State == StateReturning) return string.Format("募兵队返航中 {0}/{1}", j.Got, j.Need);
-                        return string.Format("募兵队交付中 {0}/{1}", j.Got, j.Need);
+                        if (j.State == StateReturning) return string.Format("募兵返航中 {0}/{1}", j.Got, j.Need);
+                        return string.Format("募兵待交付 {0}/{1}", j.Got, j.Need);
                     }
                 }
             }
@@ -1298,8 +1560,8 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// 派队成功后把发起侍从切进 `SquirePartyMode.Recruit`，并记下原模式以备恢复。
-        /// ⚠️ 只在**建队真的成功**后调用（见 `OnQuantityConfirmed`）；已经在募兵模式时不覆盖记录。
+        /// 下达任务成功后把发起侍从切进 `SquirePartyMode.Recruit`，并记下原模式以备恢复。
+        /// ⚠️ 只在**任务真的建好之后**调用（见 `OnQuantityConfirmed`）；已经在募兵模式时不覆盖记录。
         /// </summary>
         private static void EnterRecruitMode(Hero squire)
         {
@@ -1337,7 +1599,11 @@ namespace MeritMod.Core
                 for (int i = 0; i < all.Count; i++)
                 {
                     SquireInfo info = all[i];
-                    if (info == null || info.PartyMode != SquirePartyMode.Recruit) continue;
+                    // ⚠️ 判据用 `RecruitPrevMode` 而**不是** `PartyMode == Recruit`：
+                    //    新口径达标后会把模式切成 `ReturnHome` 避敌返航，到位后 `CheckReturnHomeArrivals`
+                    //    又切成 `Follow` —— 那时 `PartyMode` 早就不是 Recruit 了。若按 PartyMode 判，
+                    //    任务结束后就永远切不回原模式，侍从会平白丢掉原来的巡逻 / 驻守任务。
+                    if (info == null || info.RecruitPrevMode < 0) continue;
                     if (FindJobBySquire(info.HeroStringId) != null) continue;   // 还有任务在跑，别动
 
                     int prev = info.RecruitPrevMode;
@@ -1423,7 +1689,8 @@ namespace MeritMod.Core
                         j.Need.ToString(CultureInfo.InvariantCulture),
                         j.Got.ToString(CultureInfo.InvariantCulture),
                         j.StartDay.ToString(CultureInfo.InvariantCulture),
-                        j.State.ToString(CultureInfo.InvariantCulture)
+                        j.State.ToString(CultureInfo.InvariantCulture),
+                        j.BaseCount.ToString(CultureInfo.InvariantCulture)   // 第 8 项：新口径的基准人数
                     }));
                 }
                 info.RecruitPartyLines = lines;
@@ -1455,6 +1722,13 @@ namespace MeritMod.Core
 
                         // 「交付中」是跨不了档的瞬时态：读档后回到「返航」，等下次到位再弹界面
                         if (j.State == StateDelivering || j.State == StateDelivered) j.State = StateReturning;
+                        // 旧口径（兵进那支无队长募兵队）：`Got` 存的是队内人数快照，读回来按实际人数对齐，
+                        // 免得进度在「存档里的旧读数」与「实时人数」之间来回跳。
+                        if (j.IsLegacy)
+                        {
+                            MobileParty legacyParty = j.Party();
+                            if (legacyParty != null) j.Got = CountRecruitParty(legacyParty);
+                        }
                         // 「招募中」的队伍若读档后已不在（极少数），下面 TickHourly 会清
                         _jobs.Add(j);
                     }
@@ -1476,7 +1750,9 @@ namespace MeritMod.Core
             }
         }
 
-        /// <summary>解析一行 `squireHeroId|partyStringId|treeId|need|got|startDay|state`。格式非法返回 null（跳过并打日志）。</summary>
+        /// <summary>解析一行 `squireHeroId|partyStringId|treeId|need|got|startDay|state[|baseCount]`。
+        /// ⚠️ 第 8 项 `baseCount` 是**新口径**才有的：旧存档的行只有 7 项，缺它就说明那是一条旧口径任务
+        ///    （`PartyStringId` 非空），由 `LoadJobs` 按募兵队实际人数对齐。格式非法返回 null（跳过）。</summary>
         private static Job ParseLine(string line, string fallbackSquireId)
         {
             try
@@ -1495,13 +1771,15 @@ namespace MeritMod.Core
                 if (need > MaxNeed) need = MaxNeed;
                 j.Need = need;
 
-                int got = 0, startDay = 0, state = StateRecruiting;
+                int got = 0, startDay = 0, state = StateRecruiting, baseCount = 0;
                 if (p.Length > 4) int.TryParse(p[4], NumberStyles.Integer, CultureInfo.InvariantCulture, out got);
                 if (p.Length > 5) int.TryParse(p[5], NumberStyles.Integer, CultureInfo.InvariantCulture, out startDay);
                 if (p.Length > 6) int.TryParse(p[6], NumberStyles.Integer, CultureInfo.InvariantCulture, out state);
+                if (p.Length > 7) int.TryParse(p[7], NumberStyles.Integer, CultureInfo.InvariantCulture, out baseCount);
                 j.Got = got;
                 j.StartDay = startDay;
                 j.State = state;
+                j.BaseCount = baseCount;
                 j.DeliverWaitDay = -1;
                 return j;
             }

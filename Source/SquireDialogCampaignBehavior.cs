@@ -86,6 +86,22 @@ namespace MeritMod.Core
                 "{=!}{PLAYER_TITLE}，听候您的差遣。",
                 IsSquireConversation, null);
 
+            // ④-0【募兵状态】任务在跑时，这个侍从的对话**只给两个选项**：「中止任务」和「没事了」
+            //（维护者 2026-09-17 指定）。做法是截获到独立节点，而**不是**给下面二十来个选项逐个加条件 ——
+            // 那样漏一个就会把选项漏进募兵状态。
+            // 优先级 205：低于各类汇报（210~220，先让汇报说完），高于普通入口（200）。
+            var recruitRoot = starter.AddDialogLine(
+                "squire_recruit_root_line", "start", "squire_recruit_root",
+                "{=!}回{PLAYER_TITLE}，我正带着弟兄们募兵{RECRUIT_PROGRESS}，随时听您吩咐。",
+                IsRecruitMissionActive, null);
+            Traverse.Create(recruitRoot).Property("Priority").SetValue(205);
+            starter.AddDialogLine("squire_recruit_root_prompt", "squire_recruit_root", "squire_recruit_root",
+                "{=!}是收队回来，还是有别的吩咐？", IsRecruitMissionActive, null);
+            starter.AddPlayerLine("squire_recruit_abort", "squire_recruit_root", "close_window",
+                "中止募兵任务。", null, DoAbortRecruit);
+            starter.AddPlayerLine("squire_recruit_nothing", "squire_recruit_root", "close_window",
+                "没事了。", null, null);
+
             // ④ 主菜单玩家选项
             // 让在玩家主力中的侍从独立带队（含家族等级×2支数检测，打开原生分兵界面）
             starter.AddPlayerLine("squire_menu_create_party", "squire_root", "close_window",
@@ -751,6 +767,33 @@ namespace MeritMod.Core
             MobileParty mp = GetConversationParty();
             OnSquireConversationLeave();
             if (mp != null) PartyScreenHelper.OpenScreenAsManageTroops(mp);
+        }
+
+        /// <summary>【募兵状态】该侍从正在跑募兵任务（招募中 / 返航中 / 待交付）⇒ 他的对话只给
+        /// 「中止任务」和「没事了」两个选项（维护者 2026-09-17 指定）。
+        /// ⚠️ 判据用 `HasActiveJob` 而**不是** `PartyMode == Recruit`：新口径招满后模式会切成 `ReturnHome`
+        ///    避敌返航，到位后又被切成 `Follow`，那时候 PartyMode 早就不是 Recruit 了。</summary>
+        private bool IsRecruitMissionActive()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            if (h == null || !SquireManager.IsSquire(h)) return false;
+            if (!SquireRecruitPartyService.HasActiveJob(h)) return false;
+            GameTexts.SetVariable("PLAYER_TITLE", GetSquireTitle(h));
+            GameTexts.SetVariable("RECRUIT_PROGRESS", SquireRecruitPartyService.DescribeProgress(h));
+            return true;
+        }
+
+        /// <summary>【募兵状态】「中止募兵任务」：清任务（⇒ 临时上限立刻取消）、旧口径销毁募兵队、
+        /// 模式立即切回原任务。与家族界面「召回部队」按钮共用 `AbortJob` 一条实现。</summary>
+        private void DoAbortRecruit()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            if (h == null) return;
+            string name = h.Name != null ? h.Name.ToString() : "侍从";
+            bool ok = SquireRecruitPartyService.AbortJob(h, "玩家中止");
+            InformationManager.DisplayMessage(new InformationMessage(ok
+                ? string.Format("{0} 的募兵任务已中止，队伍回去听他原来的差遣。", name)
+                : string.Format("{0} 当前没有在跑的募兵任务。", name)));
         }
 
         /// <summary>【专属募兵队】汇报对话里点「接收部队」：关对话，并在**同一调用栈**里打开交接界面

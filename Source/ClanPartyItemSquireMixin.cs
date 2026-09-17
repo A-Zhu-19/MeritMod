@@ -62,9 +62,17 @@ namespace MeritMod.Core
                     return;
                 }
                 string name = leader.Name != null ? leader.Name.ToString() : leader.StringId;
+
+                // 【募兵任务】召回**兼作「中止募兵」**（维护者 2026-09-17 指定这个按钮当中止入口）：
+                // 先收掉任务 ⇒ 临时带队上限立刻取消、模式切回原任务；再按下面原有的避敌返航把人带回来。
+                bool aborted = SquireRecruitPartyService.AbortJob(leader, "家族界面召回");
+
                 SquirePartyMode applied = SquirePartyBrain.SetMode(leader, SquirePartyMode.ReturnHome);
-                MeritDebug.Log("侍从AI", string.Format("家族界面召回：{0} → {1}（避敌返航）", name, applied));
-                InformationManager.DisplayMessage(new InformationMessage(string.Format("已召回 {0} 的部队，正在避敌返回你身边。", name)));
+                MeritDebug.Log("侍从AI", string.Format("家族界面召回：{0} → {1}（避敌返航{2}）",
+                    name, applied, aborted ? "，并已中止募兵任务" : ""));
+                InformationManager.DisplayMessage(new InformationMessage(aborted
+                    ? string.Format("已中止 {0} 的募兵任务，并召回其部队，正在避敌返回你身边。", name)
+                    : string.Format("已召回 {0} 的部队，正在避敌返回你身边。", name)));
             }
             catch (Exception ex) { MeritModSubModule.LogError("召回侍从部队异常", ex); }
         }
