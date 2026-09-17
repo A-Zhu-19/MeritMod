@@ -1468,7 +1468,9 @@ namespace MeritMod.Core
                 if (squire == null) return;
                 MobileParty mp = squire.PartyBelongedTo;
                 if (mp == null || !mp.IsActive) return;
+                // 两条路一起走：先说动原生的缓存（读档等场景下可能够用），再硬写兜底
                 InvalidateSizeLimitCacheNative(mp.Party);
+                ForceSizeLimitCacheNative(mp.Party);
             }
             catch (Exception ex)
             {
@@ -1476,9 +1478,64 @@ namespace MeritMod.Core
             }
         }
 
+        /// <summary>`PartyBase` 两个私有缓存字段的反射缓存</summary>
+        private static System.Reflection.FieldInfo _fPartySizeVer;
+        private static System.Reflection.FieldInfo _fPartySizeCap;
+        private static bool _partySizeFieldsProbed;
+
         /// <summary>`PartyBase.InitCache` 的反射缓存（找不到只报一次，不刷屏）</summary>
         private static System.Reflection.MethodInfo _partyInitCacheMethod;
         private static bool _partyInitCacheProbed;
+
+        /// <summary>
+        /// 【上限缓存·最终方案】把 `PartyBase` 的人数上限缓存**直接写成模型算出来的值**，并同步判定版本号。
+        /// 【为什么走到这一步】前面两条路都**实测无效**（诊断打出 `读前=25 失效后=25 model直调=56`）：
+        ///   · `TroopRoster.UpdateVersion()`（`VersionNo++`）—— 不触发重算；
+        ///   · 反射 `PartyBase.InitCache()`（把 `*LastCheckVersion` 置 -1）—— 也不触发重算。
+        /// 而反编译已确认 `PartySizeLimit` **只有一处实现、没有 setter**（`PartyBase.cs:344`），
+        /// 所以只能硬写这两个字段：
+        ///   · `_cachedPartyMemberSizeLimit` = 模型当前返回的值（本次立刻生效）；
+        ///   · `_partyMemberSizeLastCheckVersion` = 当前 `MemberRoster.VersionNo`（避免下一帧就被判为过期而重算回旧值）。
+        /// 之后等名册版本号真的变化触发重算时，模型仍会返回同一个正确值（`GetCapGrant`），所以**不会回退**。
+        /// </summary>
+        private static void ForceSizeLimitCacheNative(PartyBase party)
+        {
+            try
+            {
+                if (party == null) return;
+                if (!_partySizeFieldsProbed)
+                {
+                    _partySizeFieldsProbed = true;
+                    const System.Reflection.BindingFlags F =
+                        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+                    var t = typeof(PartyBase);
+                    _fPartySizeVer = t.GetField("_partyMemberSizeLastCheckVersion", F);
+                    _fPartySizeCap = t.GetField("_cachedPartyMemberSizeLimit", F);
+                    if (_fPartySizeVer == null || _fPartySizeCap == null)
+                    {
+                        MeritModSubModule.LogError("找不到 PartyBase 的人数上限缓存字段，临时上限将无法生效",
+                            new MissingFieldException("_partyMemberSizeLastCheckVersion / _cachedPartyMemberSizeLimit"));
+                    }
+                }
+                if (_fPartySizeVer == null || _fPartySizeCap == null) return;
+
+                int want = (int)Campaign.Current.Models.PartySizeLimitModel
+                    .GetPartyMemberSizeLimit(party).ResultNumber;
+                _fPartySizeCap.SetValue(party, want);
+                _fPartySizeVer.SetValue(party, party.MemberRoster.VersionNo);
+
+                int now = (int)_fPartySizeCap.GetValue(party);
+                if (now != want)
+                {
+                    MeritModSubModule.LogError("人数上限缓存写入未生效",
+                        new InvalidOperationException(string.Format("期望 {0}，实际 {1}", want, now)));
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquireRecruitPartyService.ForceSizeLimitCacheNative异常", ex);
+            }
+        }
 
         private static void InvalidateSizeLimitCacheNative(PartyBase party)
         {

@@ -1274,11 +1274,28 @@ namespace MeritMod.Core
                     try
                     {
                         int beforePush = mp.Party.PartySizeLimit;
-                        SquireRecruitPartyService.InvalidateSizeLimitCache(leader);   // 现在走反射 PartyBase.InitCache
+                        // 直接反射读 `PartyBase` 的两个私有字段：看「失效」到底有没有把它们改掉。
+                        // 判定版本号被置 -1（或名册版本号变了）才会触发重算 —— 这是唯一能证明缓存是否失效的直接证据。
+                        var pbType = typeof(PartyBase);
+                        var fVer = pbType.GetField("_partyMemberSizeLastCheckVersion",
+                            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                        var fCap = pbType.GetField("_cachedPartyMemberSizeLimit",
+                            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                        int verBefore = fVer != null ? (int)fVer.GetValue(mp.Party) : -999;
+                        int capBefore = fCap != null ? (int)fCap.GetValue(mp.Party) : -999;
+
+                        SquireRecruitPartyService.InvalidateSizeLimitCache(leader);
+
+                        int verAfter = fVer != null ? (int)fVer.GetValue(mp.Party) : -999;
+                        int capAfter = fCap != null ? (int)fCap.GetValue(mp.Party) : -999;
                         int afterPush = mp.Party.PartySizeLimit;
                         int modelDirect = (int)Campaign.Current.Models.PartySizeLimitModel
                             .GetPartyMemberSizeLimit(mp.Party).ResultNumber;
-                        extra += string.Format(" ｜读前={0} 失效后={1} model直调={2}", beforePush, afterPush, modelDirect);
+                        extra += string.Format(
+                            " ｜读前={0} 失效后={1} model直调={2}｜内部:判定版本{3}→{4} 缓存值{5}→{6} 名册版本={7} 有字段={8}",
+                            beforePush, afterPush, modelDirect,
+                            verBefore, verAfter, capBefore, capAfter, mp.MemberRoster.VersionNo,
+                            (fVer != null && fCap != null));
                     }
                     catch { }
                 }
