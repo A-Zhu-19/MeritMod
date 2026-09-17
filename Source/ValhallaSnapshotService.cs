@@ -407,6 +407,12 @@ namespace MeritMod.Core
                         summoned.ValhallaSnapshotId = snap.SnapshotId;
                         // 下一次对话优先播"归来"台词（与晋升的 JustPromoted 同一套机制）
                         summoned.JustSummoned = true;
+                        // ⚠️⚠️ **必须清掉 `JustPromoted`**（2026-09-17 修「召唤后播的是晋升台词」）：
+                        //   召唤也走 `PromoteVeteran`，而它内部会 `squireInfo.JustPromoted = true`
+                        //   （SquirePromotionService.cs:405）⇒ 两个标志位同时为真时，
+                        //   对话按 Priority 取高者：`squire_thanks_promotion`(220) 会**压过**
+                        //   `squire_summoned_greeting`(218) ⇒ 玩家听到的是"感谢提拔"而不是"我从英灵殿回来了"。
+                        summoned.JustPromoted = false;
                     }
                 }
                 catch (Exception ex) { MeritDebug.Log("英灵", "登记召唤记录异常: " + ex.Message); }
@@ -1216,10 +1222,28 @@ namespace MeritMod.Core
             }
             catch (Exception ex) { MeritDebug.Log("英灵", "还原技能异常: " + ex.Message); }
 
-            // 特质（⚠️ 用 `FindAnyTrait` 走 `TraitObject.All`：含政治倾向 / Persona / 其它 mod 特质，
-            //   不能只用那 5 个人格特质的 `FindTrait`，否则采集到的那批会被静默丢掉）
+            // 特质
             try
             {
+                // ⚠️⚠️ **先把 `TraitObject.All` 里的特质全部清零，再按快照写入**（2026-09-17 修「性格对不上」）：
+                //   只写"快照里有的项"是不够的 —— 召唤走的是晋升流程，而
+                //   `SquireBackgroundGenerator.ApplyTraits`（SquirePromotionService.cs:1324）会给新英雄
+                //   **写满 5 个人格特质**；快照里没有的项（原件该特质为 0、因而没被采集）就会**留着它写的值**。
+                //   实测：原件 `Mercy=0`，召唤后却是 `Mercy=1`（背景故事生成的）。
+                //   ⚠️ 顺带说明：清零也会把政治倾向 / Persona 特质一并归零 —— 这正是我们要的
+                //   （它们同样由快照负责还原；旧快照没有这些项时会归零，重新入殿即可带齐）。
+                int cleared = 0;
+                var allTraits = TraitObject.All;
+                if (allTraits != null)
+                {
+                    foreach (TraitObject t in allTraits)
+                    {
+                        if (t == null) continue;
+                        hero.SetTraitLevel(t, 0);
+                        cleared++;
+                    }
+                }
+
                 int ok = 0, miss = 0;
                 foreach (KeyValuePair<string, int> kv in snap.Traits)
                 {
@@ -1227,8 +1251,9 @@ namespace MeritMod.Core
                     if (trait != null) { hero.SetTraitLevel(trait, kv.Value); ok++; }
                     else miss++;
                 }
-                if (miss > 0)
-                    MeritDebug.Log("英灵", string.Format("还原特质：成功 {0} 项、{1} 项在本环境找不到该特质", ok, miss));
+                MeritDebug.Log("英灵", string.Format(
+                    "还原特质：先清零 {0} 项，再按快照写入 {1} 项（{2} 项在本环境找不到）",
+                    cleared, ok, miss));
             }
             catch (Exception ex) { MeritDebug.Log("英灵", "还原特质异常: " + ex.Message); }
 
