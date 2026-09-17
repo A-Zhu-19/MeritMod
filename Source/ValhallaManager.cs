@@ -9,13 +9,16 @@ namespace MeritMod.Core
     /// <summary>
     /// 英灵殿数据管理：英灵名录的增删查 + 存储。
     ///
-    /// 【存储两处】
-    ///   ① 游戏存档内嵌（独立键 `Merit_Valhallas`，每条一个紧凑 JSON）—— 跟档，含**召唤状态**
-    ///   ② 外部档案 `Configs\MeritMod\valhalla\英灵名录.json`（每行一条）—— **跨存档收藏**，兼作内嵌的备份
+    /// 【存储三处】（2026-09-17 改为「全局唯一真源」，语义照 SmithMod 的配方走）
+    ///   ① **全局档案** `Configs\MeritMod\valhalla\英灵名录.json`（每行一条紧凑 JSON）—— **唯一真源**，跨存档通用一份
+    ///   ② 存档内嵌 `Merit_Valhallas` —— **纯备份，不参与读取**；只用于首次迁移 + MCM 手工恢复
+    ///   ③ 存档内嵌 `Merit_ValhallaSummon` —— **跟档的召唤状态**小表（每行 `snapshotId|heroStringId|day`）
     ///
-    /// 【合并语义】（2026-09-14 外部化）
-    ///   · 读档 = 内嵌 ∪ 外部，按 `SnapshotId` 去重，**同 id 以内嵌为准**（它带当前档的召唤状态）
-    ///   · 保存 = 两处都写全量
+    /// 【读取语义】
+    ///   · 读档 = **只读全局档案**；仅当全局文件不存在时，才以内嵌备份**迁移一次**并落盘
+    ///   · 保存 = 全局写全量（纯净版）+ 内嵌写备份 + 内嵌写召唤状态
+    ///   · ⚠️ **绝不把内嵌并进名录** —— 并集正是「在 A 档删掉、一开 B 档又冒出来」的根因
+    ///     （B 档自己的内嵌里还留着那条，一并就复活）
     ///   · ⚠️ **外部档案不存召唤状态**：英灵在档1 被召唤出去了，切到档2 必须仍可召唤
     ///     ⇒ 写外部时把 `SummonedHeroStringId` 清空；从外部补进来的也一律置空
     ///
@@ -28,8 +31,19 @@ namespace MeritMod.Core
         /// —— 改动最小、不触碰既有格式校验，旧档读不到该键会回填 null，天然向后兼容（无需升 Merit_Ver）。</summary>
         public const string SaveKey = "Merit_Valhallas";
 
+        /// <summary>跟档的召唤状态键。
+        /// ⚠️ 名录本身是**跨档通用一份**，但"谁被召唤出去了"**必须跟档**：档1 召唤出去的英灵，
+        /// 在档2 里那个英雄压根不存在 —— 状态若跟着全局跑，档2 会显示"已在外面"且**永远收不回来**。</summary>
+        public const string SaveKeySummon = "Merit_ValhallaSummon";
+
         /// <summary>英灵名录</summary>
         public static List<ValhallaHero> Heroes { get; private set; } = new List<ValhallaHero>();
+
+        /// <summary>
+        /// 本档内嵌的那份名录 —— **只作迁移源与手工恢复备份，永不参与名录读取**。
+        /// 读档时留一份副本，供两件事用：① 全局档案缺失时的首次迁移；② MCM「从当前存档恢复英灵名录」。
+        /// </summary>
+        private static List<ValhallaHero> _innerBackup = new List<ValhallaHero>();
 
         /// <summary>⚠️ 读档/迁移期间挂起外部档案写入：避免"先清空再逐条补"的中间态被写进文件</summary>
         private static bool _suspendArchiveWrite;
@@ -120,8 +134,9 @@ namespace MeritMod.Core
             }
         }
 
-        /// <summary>导出为字符串列表（内嵌存档用）。顺带体检单条长度 —— 原生存档器对单个字符串用
-        /// `WriteShort((short)len)` 写入，**硬上限 32767**，超了就是保存即坏档（内部资料 铁律 9）。</summary>
+        /// <summary>导出为字符串列表（**内嵌备份**用）。顺带体检单条长度 —— 原生存档器对单个字符串用
+        /// `WriteShort((short)len)` 写入，**硬上限 32767**，超了就是保存即坏档（内部资料 铁律 9）。
+        /// ⚠️ 写出去的是**纯净版**：临时清掉召唤状态 —— 那个另走 `SaveKeySummon` 跟档小表，也存在内嵌里。</summary>
         public static List<string> SaveToStrings()
         {
             try
@@ -131,8 +146,24 @@ namespace MeritMod.Core
                 string maxName = "";
                 foreach (ValhallaHero h in Heroes)
                 {
+                    if (h == null) { list.Add(null); continue; }
+
                     string note;
-                    string json = SerializeWithBudget(h, out note);
+                    string json;
+                    // 临时清空召唤状态再序列化（写完立刻还原，内存对象不受影响）
+                    string oldSummon = h.SummonedHeroStringId;
+                    int oldDay = h.SummonedDay;
+                    try
+                    {
+                        h.SummonedHeroStringId = null;
+                        h.SummonedDay = 0;
+                        json = SerializeWithBudget(h, out note);
+                    }
+                    finally
+                    {
+                        h.SummonedHeroStringId = oldSummon;
+                        h.SummonedDay = oldDay;
+                    }
                     list.Add(json);
                     int chars = json.Length;
                     int bytes = System.Text.Encoding.UTF8.GetByteCount(json);
@@ -168,36 +199,170 @@ namespace MeritMod.Core
             }
         }
 
-        /// <summary>从内嵌字符串列表恢复（**不碰外部档案**）</summary>
-        public static void LoadFromStrings(List<string> strings)
+        /// <summary>
+        /// 【读档主入口】名录**只认全局档案**（跨存档通用一份，语义照 SmithMod 的配方）。
+        ///   ① 读 `英灵名录.json` → 名录
+        ///   ② 该文件**不存在**时（首次升级 / 全新环境）：以 `innerBackup`（本次读到的内嵌那份）
+        ///      **迁移一次**并落盘；之后永不读内嵌
+        ///   ③ 用跟档的召唤状态小表回填 `SummonedHeroStringId`（上层代码完全无需感知）
+        /// ⚠️ 内嵌那份**绝不并进名录**：并集正是「在 A 档删掉、一开 B 档又冒出来」的根因。
+        /// </summary>
+        /// <param name="innerBackup">本档内嵌的备份名录（可 null）</param>
+        /// <param name="summonStateLines">本档跟档的召唤状态行（可 null）</param>
+        public static void LoadAll(List<string> innerBackup, List<string> summonStateLines)
         {
+            bool migrated = false;
             _suspendArchiveWrite = true;
-            Heroes = new List<ValhallaHero>();
             try
             {
-                if (strings != null)
+                Heroes = new List<ValhallaHero>();
+                _innerBackup = ParseLines(innerBackup, "内嵌备份");
+
+                string path = MeritPaths.ValhallaArchivePath;
+                if (File.Exists(path))
                 {
-                    foreach (string s in strings)
-                    {
-                        if (string.IsNullOrEmpty(s)) continue;
-                        try
-                        {
-                            ValhallaHero h = JsonConvert.DeserializeObject<ValhallaHero>(s);
-                            if (h != null && !string.IsNullOrEmpty(h.SnapshotId))
-                            {
-                                Heroes.Add(h);
-                            }
-                        }
-                        catch { /* 单条坏了就跳过，不影响其余 */ }
-                    }
+                    Heroes = ParseLines(File.ReadAllLines(path), "全局档案");
                 }
-                MeritModSubModule.LogInfo(string.Format("英灵殿载入（存档内嵌）：{0} 位英灵", Heroes.Count));
+                else if (_innerBackup.Count > 0)
+                {
+                    // 首次：全局档案还不存在、本档内嵌有备份 ⇒ 以它建档（只迁这一次）
+                    Heroes = new List<ValhallaHero>(_innerBackup);
+                    migrated = true;
+                    MeritModSubModule.LogInfo(string.Format(
+                        "英灵殿全局档案不存在 → 以当前存档内嵌为准迁移 {0} 位并建档（此后名录只认全局）",
+                        Heroes.Count));
+                }
+                else
+                {
+                    // ⚠️ 全局档案不存在、本档也没有备份（典型：维护者手动删了全局文件后开新档）——
+                    //    **绝不能顺手写一个空档案出去**：那会让其他老档内嵌里的英灵再也读不回来
+                    //    （文件一旦存在，读取就只认它）。保持"文件不存在"，留给下一个有备份的档去迁移。
+                    MeritModSubModule.LogInfo(
+                        "英灵殿全局档案不存在，且本档内嵌备份为空 → 名录为空；不建空档案，留给有备份的档迁移");
+                }
+
+                ApplySummonStates(summonStateLines);
+
+                MeritModSubModule.LogInfo(string.Format(
+                    "英灵殿载入（全局档案）：{0} 位英灵｜本档内嵌备份 {1} 位", Heroes.Count, _innerBackup.Count));
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("ValhallaManager.LoadFromStrings异常", ex);
+                MeritModSubModule.LogError("ValhallaManager.LoadAll异常", ex);
             }
-            finally { _suspendArchiveWrite = false; }
+            finally
+            {
+                _suspendArchiveWrite = false;
+                if (migrated) SaveArchive();   // 迁移结果立刻落盘
+            }
+        }
+
+        /// <summary>解析每行一条紧凑 JSON 的名录（按 SnapshotId 去重 + 一律清空召唤状态）</summary>
+        private static List<ValhallaHero> ParseLines(IEnumerable<string> lines, string what)
+        {
+            var list = new List<ValhallaHero>();
+            if (lines == null) return list;
+            var known = new HashSet<string>();
+            foreach (string s in lines)
+            {
+                if (string.IsNullOrWhiteSpace(s)) continue;
+                try
+                {
+                    ValhallaHero h = JsonConvert.DeserializeObject<ValhallaHero>(s.Trim());
+                    if (h == null || string.IsNullOrEmpty(h.SnapshotId)) continue;
+                    if (!known.Add(h.SnapshotId)) continue;
+                    h.SummonedHeroStringId = null;   // 召唤状态只从跟档小表来，绝不从名录带出来
+                    h.SummonedDay = 0;
+                    list.Add(h);
+                }
+                catch { /* 单条坏了就跳过，不影响其余 */ }
+            }
+            return list;
+        }
+
+        /// <summary>导出**跟档的召唤状态**（内嵌独立键）。每行 `snapshotId|heroStringId|day`。</summary>
+        public static List<string> SaveSummonStateToStrings()
+        {
+            var list = new List<string>();
+            try
+            {
+                foreach (ValhallaHero h in Heroes)
+                {
+                    if (h == null || string.IsNullOrEmpty(h.SnapshotId)) continue;
+                    if (string.IsNullOrEmpty(h.SummonedHeroStringId)) continue;
+                    list.Add(h.SnapshotId + "|" + h.SummonedHeroStringId + "|" + h.SummonedDay);
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("ValhallaManager.SaveSummonStateToStrings异常", ex);
+            }
+            return list;
+        }
+
+        /// <summary>把跟档的召唤状态回填到刚读入的名录对象上（名录里已没有的那位，状态一并丢弃）</summary>
+        private static void ApplySummonStates(List<string> lines)
+        {
+            if (lines == null || lines.Count == 0) return;
+            var byId = new Dictionary<string, ValhallaHero>();
+            foreach (ValhallaHero h in Heroes)
+            {
+                if (h != null && !string.IsNullOrEmpty(h.SnapshotId)) byId[h.SnapshotId] = h;
+            }
+
+            int n = 0;
+            foreach (string line in lines)
+            {
+                if (string.IsNullOrWhiteSpace(line)) continue;
+                string[] parts = line.Trim().Split('|');
+                if (parts.Length < 2 || string.IsNullOrEmpty(parts[0]) || string.IsNullOrEmpty(parts[1])) continue;
+
+                ValhallaHero h;
+                if (!byId.TryGetValue(parts[0], out h)) continue;   // 名录里已被删除 ⇒ 状态丢弃
+                h.SummonedHeroStringId = parts[1];
+                int day;
+                if (parts.Length >= 3 && int.TryParse(parts[2], out day)) h.SummonedDay = day;
+                n++;
+            }
+            if (n > 0)
+            {
+                MeritDebug.Log("英灵", string.Format("召唤状态回填：本档有 {0} 位英灵在外面", n));
+            }
+        }
+
+        /// <summary>
+        /// 从**当前存档的内嵌备份**把名录补回全局（MCM「从当前存档恢复英灵名录」按钮触发）。
+        /// 语义是并集：内嵌里全局没有的补进来，同 id **以全局为准**（全局那份可能更新）。
+        /// </summary>
+        public static int RestoreFromInnerBackup()
+        {
+            int added = 0;
+            try
+            {
+                if (_innerBackup == null || _innerBackup.Count == 0)
+                {
+                    MeritModSubModule.LogInfo("英灵殿恢复：本档内嵌备份为空，无可补入");
+                    return 0;
+                }
+
+                var known = new HashSet<string>(Heroes.Where(h => h != null).Select(h => h.SnapshotId));
+                foreach (ValhallaHero h in _innerBackup)
+                {
+                    if (h == null || string.IsNullOrEmpty(h.SnapshotId)) continue;
+                    if (!known.Add(h.SnapshotId)) continue;
+                    Heroes.Add(h);
+                    added++;
+                }
+
+                if (added > 0) SaveArchive();
+                MeritDebug.Log("英灵", string.Format(
+                    "从当前存档内嵌备份恢复：补入 {0} 位（名录共 {1} 位）", added, Heroes.Count));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("ValhallaManager.RestoreFromInnerBackup异常", ex);
+            }
+            return added;
         }
 
         // ───────────────────────── 外部档案（跨存档收藏 / 备份）─────────────────────────
@@ -244,67 +409,18 @@ namespace MeritMod.Core
             }
         }
 
-        /// <summary>
-        /// 读外部档案并合并进当前名录（跨存档恢复 + 旧档迁移）。
-        /// 规则：按 `SnapshotId` 去重，**同 id 保留当前内存那份**（带当前档的召唤状态）；
-        ///       从外部补进来的视为"未召唤"。返回补入位数。
-        /// </summary>
-        public static int MergeArchive()
-        {
-            int added = 0;
-            _suspendArchiveWrite = true;
-            try
-            {
-                string path = MeritPaths.ValhallaArchivePath;
-                if (!File.Exists(path))
-                {
-                    // 首次跑（旧档升级 / 全新环境）：名录里已有的英灵直接迁移到外部档案
-                    MeritModSubModule.LogInfo("英灵殿外部档案不存在，将按当前名录初始化");
-                    return 0;
-                }
+        // ⚠️ 原 `MergeArchive()`（内嵌 ∪ 外部的**并集**）已于 2026-09-17 **删除**。
+        //    并集语义正是「在 A 档删掉的英灵，一开 B 档又冒出来」的根因 —— B 档自己的内嵌里还留着那条，
+        //    一并就复活。现在读取**只认全局档案**（见 `LoadAll`）；首次迁移与手工恢复分别走
+        //    `LoadAll` 的内嵌迁移分支与 `RestoreFromInnerBackup`。
 
-                var known = new HashSet<string>(Heroes.Where(h => h != null).Select(h => h.SnapshotId));
-                foreach (string line in File.ReadAllLines(path))
-                {
-                    if (string.IsNullOrWhiteSpace(line)) continue;
-                    try
-                    {
-                        ValhallaHero h = JsonConvert.DeserializeObject<ValhallaHero>(line.Trim());
-                        if (h == null || string.IsNullOrEmpty(h.SnapshotId)) continue;
-                        if (known.Contains(h.SnapshotId)) continue;
-                        h.SummonedHeroStringId = null;   // 召唤状态跟档，一律不跨档
-                        h.SummonedDay = 0;
-                        Heroes.Add(h);
-                        known.Add(h.SnapshotId);
-                        added++;
-                    }
-                    catch { /* 单行坏了跳过 */ }
-                }
-
-                if (added > 0)
-                {
-                    MeritModSubModule.LogInfo(string.Format(
-                        "英灵殿外部档案合并：从跨存档收藏补入 {0} 位英灵", added));
-                }
-            }
-            catch (Exception ex)
-            {
-                MeritModSubModule.LogError("ValhallaManager.MergeArchive异常", ex);
-            }
-            finally
-            {
-                _suspendArchiveWrite = false;
-                // 合并完成后立刻把全量对齐回外部档案：既落定"内嵌独有的迁移"，也保证收藏始终完整
-                SaveArchive();
-            }
-            return added;
-        }
-
-        /// <summary>只清内存，**不动外部档案** —— 跨存档收藏正是靠它活下来</summary>
+        /// <summary>只清内存，**不动全局档案** —— 跨存档通用一份正是靠它活下来。
+        /// ⚠️ 新战役必须连本档的内嵌备份一起清（否则"从当前存档恢复"会把上一个战役的名录捞进来）。</summary>
         public static void Clear()
         {
             _suspendArchiveWrite = true;
             Heroes = new List<ValhallaHero>();
+            _innerBackup = new List<ValhallaHero>();
             _suspendArchiveWrite = false;
         }
 

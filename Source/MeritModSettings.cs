@@ -31,6 +31,22 @@ namespace MeritMod
                 string result = MeritMod.Core.ValhallaSnapshotService.RunSelfTest();
                 InformationManager.DisplayMessage(new InformationMessage(result));
             };
+
+            RestoreValhallaFromSave = () =>
+            {
+                try
+                {
+                    int added = MeritMod.Core.ValhallaManager.RestoreFromInnerBackup();
+                    InformationManager.DisplayMessage(new InformationMessage(added > 0
+                        ? string.Format("已从当前存档的内嵌备份补入 {0} 位英灵（名录共 {1} 位）",
+                            added, MeritMod.Core.ValhallaManager.Heroes.Count)
+                        : "当前存档的内嵌备份里没有可补入的英灵（详见运行日志）"));
+                }
+                catch (Exception ex)
+                {
+                    InformationManager.DisplayMessage(new InformationMessage("恢复英灵名录失败：" + ex.Message));
+                }
+            };
         }
 
         // ── 晋升设置 ──
@@ -208,6 +224,13 @@ namespace MeritMod
             HintText = "取一名已晋升侍从做快照捕获+JSON往返+逐字段比对，结果打在运行日志与屏幕消息上；不改动任何英雄，可反复点")]
         [SettingPropertyGroup("英灵殿")]
         public Action RunValhallaSelfTest { get; set; }
+
+        [SettingPropertyButton(
+            "从当前存档恢复英灵名录",
+            RequireRestart = false,
+            HintText = "英灵名录是跨存档共用的全局档案（Configs\\MeritMod\\valhalla\\英灵名录.json）；万一该文件被误删或损坏，点这里用当前存档里的内嵌备份把名录补回来")]
+        [SettingPropertyGroup("英灵殿")]
+        public Action RestoreValhallaFromSave { get; set; }
 
         // ===== 开发者选项 =====
         // 说明：本组只控制「日志/诊断输出」，不影响任何游戏功能。
