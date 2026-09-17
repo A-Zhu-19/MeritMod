@@ -1314,6 +1314,16 @@ namespace MeritMod.Core
                             mp.Party.GetType().Name,
                             mp.Party.MobileParty != null,
                             explainerText);
+                        // 【对象身份核对·最后一击】写缓存用的是 `leader.PartyBelongedTo`，读的是诊断的 `mp`。
+                        // 若两者不是同一支（或同一 PartyBase），那「字段 56 / 属性 25」的自相矛盾就解释得通了。
+                        MobileParty pb = leader != null ? leader.PartyBelongedTo : null;
+                        extra += string.Format(
+                            " ｜身份:PartyBelongedTo==mp:{0} mp.StringId={1} pb.StringId={2} hash(mp.Party)={3} hash(pb.Party)={4}",
+                            (pb == mp),
+                            mp.StringId ?? "?",
+                            pb != null ? (pb.StringId ?? "?") : "null",
+                            System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(mp.Party),
+                            pb != null ? System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(pb.Party) : -1);
                     }
                     catch { }
                 }
