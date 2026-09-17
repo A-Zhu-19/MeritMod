@@ -183,6 +183,19 @@ namespace MeritMod.Core
                 "管理你的装备。", IsIndependentLeaderOutside, OpenManageEquipment);
             starter.AddPlayerLine("squire_menu_equip_intown", "squire_root", "squire_in_town",
                 "管理你的装备。", IsIndependentLeaderInTown, null);
+            // 【解散部队】（与「召回部队」并列，2026-09-17 新增）
+            //   召回 = 部队**保留**、避敌返航回来；解散 = 部队**销毁**、编制名额释放、侍从本人回队。
+            //   不可逆 ⇒ 走二次确认节点；真正执行在 `DoDisbandParty`（先开给兵界面，关界面才收尾）。
+            starter.AddPlayerLine("squire_menu_disband_party", "squire_root", "squire_disband_confirm",
+                "你的部队就地解散吧。", IsIndependentLeader, null);
+            starter.AddDialogLine("squire_disband_confirm_line", "squire_disband_confirm", "squire_disband_confirm",
+                "{=!}解散？……好吧。剩下的弟兄我这就遣散，我回您身边。",
+                IsSquireConversation, null);
+            starter.AddPlayerLine("squire_disband_confirm_yes", "squire_disband_confirm", "close_window",
+                "就这样吧，先让我把人接走。", null, DoDisbandParty);
+            starter.AddPlayerLine("squire_disband_confirm_no", "squire_disband_confirm", "squire_root",
+                "算了，当我没说。", null, null);
+
             starter.AddPlayerLine("squire_menu_orders", "squire_root", "squire_orders",
                 "我有件事派你去做。", IsIndependentLeader, null);
             // 跟随切换（互斥显示）
@@ -769,6 +782,30 @@ namespace MeritMod.Core
             MobileParty mp = GetConversationParty();
             OnSquireConversationLeave();
             if (mp != null) PartyScreenHelper.OpenScreenAsManageTroops(mp);
+        }
+
+        /// <summary>
+        /// 【解散部队】打开给兵界面让玩家先把想要的兵接走；关界面时由
+        /// `SquirePartyDisbandService.OnScreenClosed()` 收尾（剩余就地遣散 → 侍从回队 → 销毁部队）。
+        /// ⚠️ 与「召回部队」的区别见 `SquirePartyDisbandService` 的类注释。
+        /// </summary>
+        private void DoDisbandParty()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            if (h == null) return;
+
+            MobileParty mp = h.PartyBelongedTo;
+            if (mp == null || mp == MobileParty.MainParty)
+            {
+                InformationManager.DisplayMessage(new InformationMessage("该侍从当前没有独立部队，无需解散。"));
+                return;
+            }
+
+            OnSquireConversationLeave();
+            if (!SquirePartyDisbandService.Begin(h, mp))
+            {
+                InformationManager.DisplayMessage(new InformationMessage("没能打开部队界面，解散未执行。"));
+            }
         }
 
         /// <summary>【募兵状态】该侍从正在跑募兵任务（招募中 / 返航中 / 待交付）⇒ 他的对话只给

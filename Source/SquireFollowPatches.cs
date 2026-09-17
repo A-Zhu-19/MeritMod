@@ -439,6 +439,11 @@ namespace MeritMod.Core
         {
             try { SquireRecruitPartyService.OnPartyScreenClosed(); }
             catch (Exception ex) { MeritModSubModule.LogError("SquireRecruitDeliverClosePatch异常", ex); }
+
+            // 【解散部队】同一个"关界面"时机：解散流程也在这里收尾
+            // （它自带"有没有待处理解散"的判据，与募兵交付互不干扰）
+            try { SquirePartyDisbandService.OnScreenClosed(); }
+            catch (Exception ex) { MeritModSubModule.LogError("解散部队收尾异常", ex); }
         }
     }
 

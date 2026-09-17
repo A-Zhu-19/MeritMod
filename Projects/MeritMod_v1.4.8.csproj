@@ -335,6 +335,7 @@
     <Compile Include="..\Source\SquireNavalHelper.cs" />
     <Compile Include="..\Source\SquireFollowBehavior.cs" />
     <Compile Include="..\Source\SquirePartyBrain.cs" />
+    <Compile Include="..\Source\SquirePartyDisbandService.cs" />
     <Compile Include="..\Source\SquireOrderPicker.cs" />
     <Compile Include="..\Source\SquireReportOpener.cs" />
     <Compile Include="..\Source\ClanPartyItemSquireMixin.cs" />

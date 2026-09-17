@@ -69,6 +69,13 @@ namespace MeritMod.Core
         public override void RegisterEvents()
         {
             CampaignEvents.OnSessionLaunchedEvent.AddNonSerializedListener(this, OnSessionLaunched);
+            // 【清场】菜单**预初始化**（原生 init 之前）—— 每次进村庄菜单都先把标题还原成原生占位符。
+            // ⚠️ 为什么必须在这里也做一次（2026-09-17 修「进别的村庄也显示荣军院文案」）：
+            //    `GameMenu` 实例与它 `GetText()` 返回的 `_defaultText` 都是**全局共享**的，
+            //    我们写进去的荣军院文案是**永久改动**，全靠 AfterInit 还原；只要那一步有一次没跑到
+            //    （触发时机/时序差异），上一个荣军院的文案就会留在下一个普通村庄上。
+            //    放到原生 init **之前**清场 ⇒ 随后原生自己设 `SETTLEMENT_INFO`，顺序天然正确。
+            CampaignEvents.BeforeGameMenuOpenedEvent.AddNonSerializedListener(this, OnBeforeGameMenuOpened);
             // 菜单初始化完成、界面激活之前触发 —— 在这里改文案，界面一定读得到
             CampaignEvents.AfterGameMenuInitializedEvent.AddNonSerializedListener(this, OnAfterGameMenuInitialized);
         }
@@ -206,6 +213,34 @@ namespace MeritMod.Core
 
         // ==================== 文案改造 ====================
 
+        /// <summary>
+        /// 【清场】菜单预初始化阶段（原生 init **之前**）：把村庄菜单标题无条件还原成原生占位符。
+        /// ⚠️ 理由见 `RegisterEvents` 里的说明 —— `_defaultText` 全局共享、我们的改动是永久的，
+        ///    只靠 AfterInit 还原不够稳；在原生 init 前清场后，原生自己设 `SETTLEMENT_INFO`，必然正确。
+        /// </summary>
+        private void OnBeforeGameMenuOpened(MenuCallbackArgs args)
+        {
+            try
+            {
+                if (args == null) return;
+                var ctx = args.MenuContext;
+                if (ctx == null) return;
+                GameMenu menu = ctx.GameMenu;
+                if (menu == null || menu.StringId != MenuId) return;
+
+                TextObject title = menu.GetText();
+                if (title != null && title.Value != NativeVillageMenuText)
+                {
+                    title.Value = NativeVillageMenuText;
+                    MeritDebug.Log("荣军院", "[菜单] 预初始化清场：村庄标题已还原为原生占位符");
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHall 菜单预初始化清场异常", ex);
+            }
+        }
+
         private void OnAfterGameMenuInitialized(MenuCallbackArgs args)
         {
             try
@@ -223,6 +258,18 @@ namespace MeritMod.Core
                 ApplyOptionTexts(menu, isHall);
                 ApplyNativeOptionGating(menu, isHall);
                 ApplyOwnOptionTexts(menu);
+
+                // 【诊断】排查「进普通村庄却显示荣军院文案」—— 一行看清当时判定与最终标题
+                try
+                {
+                    TextObject tv = menu.GetText();
+                    string titleText = tv != null ? tv.Value : "(null)";
+                    if (!string.IsNullOrEmpty(titleText) && titleText.Length > 40)
+                        titleText = titleText.Substring(0, 40) + "…";
+                    MeritDebug.Log("荣军院", string.Format("[菜单] 村庄={0} isHall={1} 标题={2}",
+                        s != null ? s.StringId : "(null)", isHall, titleText));
+                }
+                catch { }
 
                 // 模块H-2：村庄场景巡逻队（1 位贵族头人 + 4 位优先高阶驻军，不足补民兵）。
                 // ⚠️ 必须赶在玩家「进村」之前把角色放进 village_center 的 Location ——
