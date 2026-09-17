@@ -876,6 +876,7 @@ namespace MeritMod.Core
         /// </summary>
         public static bool TryAutoRecruit(MobileParty mp, SquireInfo info, Hero buyer)
         {
+            _recruitMoveGoal = null;   // 每次重新判定：本次没接管时绝不能把上一次的目标留给调用方
             if (mp == null || info == null) return false;
             // 【专属募兵队】Recruit 模式是玩家在对话里**明确下达的任务**（还指定了兵种与数量），
             // 所以它不吃 MCM 的自动募兵开关；其余模式仍严格跟随该开关（与改动前逐行一致）。
@@ -1051,6 +1052,16 @@ namespace MeritMod.Core
             return true;
         }
 
+        /// <summary>
+        /// 本帧募兵要去的定居点（`MoveToRecruitSettlement` 每次调用都记下当前目标；`TryAutoRecruit` 开头清空）。
+        /// 【为什么需要】`DirectIndependentParty` 在 `TryAutoRecruit` 返回 true 时**必须返回一个
+        /// `GoToSettlement` directive 来强制接管本帧行为** —— 只设 `DefaultBehavior` 再放行原生是不够的：
+        /// 原生会按自己的 initiative 重算行为、把我们设的默认行为盖掉（2026-09-17 实测：
+        /// 日志里目标一直是同一个村、节流后每小时还在重下令，但队伍压根没过去，
+        /// `CurrentSettlement` 永远为 null ⇒ 招募分支永远进不去）。
+        /// </summary>
+        private static Settlement _recruitMoveGoal;
+
         /// <summary>节流：队伍 StringId → 最后一次下达的募兵目标定居点 StringId</summary>
         private static readonly Dictionary<string, string> _recruitMoveTarget =
             new Dictionary<string, string>(StringComparer.Ordinal);
@@ -1076,6 +1087,9 @@ namespace MeritMod.Core
             {
                 if (mp == null || target == null) return;
 
+                // 记下本帧目标：`DirectIndependentParty` 靠它构造「强制接管」的 directive
+                _recruitMoveGoal = target;
+
                 string id = !string.IsNullOrEmpty(mp.StringId) ? mp.StringId : "?";
                 long nowHour = (long)CampaignTime.Now.ToHours;
 
@@ -1092,8 +1106,11 @@ namespace MeritMod.Core
                 _recruitMoveTarget[id] = target.StringId;
                 _recruitMoveHour[id] = nowHour;
 
-                // 队伍已经在村里要去**别的**定居点：必须先离城，否则 GoToSettlement 在村内不生效
-                EnsureLeaveSettlementForMove(mp, AiBehavior.GoToSettlement);
+                // 队伍已经在村里、且要去的是**别的**定居点：必须先离城，否则 `GoToSettlement` 在村内不生效
+                //（实测表现就是「卡在村庄里面不动」）。
+                // ⚠️ 目标**就是当前所在的村**时绝不能离城 —— 那会变成「出去再回来」的进进出出死循环。
+                if (mp.CurrentSettlement != target)
+                    EnsureLeaveSettlementForMove(mp, AiBehavior.GoToSettlement);
                 mp.SetMoveGoToSettlement(target, MobileParty.NavigationType.All, false);
 
                 // 只在目标变化 / 满一小时重下时走到这里 ⇒ 这条日志天然节流
@@ -2029,8 +2046,22 @@ namespace MeritMod.Core
             if (mode == SquirePartyMode.Returning || mode == SquirePartyMode.ReturnHome)
                 return DirectReturning(mp);
 
-            // 自动募兵优先：需要募兵时由其下发前往定居点指令，本帧放行原生执行该指令
-            if (TryAutoRecruit(mp, info)) { SetAiTrace(mp, "自动募兵接管(放行原生)"); return null; }
+            // 自动募兵优先：由它决定本帧目标，并**直接接管为「去那个定居点」**。
+            // ⚠️ 早先这里是「设好 `DefaultBehavior` 就 `return null` 放行原生」，实测**行不通**：
+            //    原生会按自己的 initiative 重算行为、把我们设的默认行为盖掉 ⇒ 队伍压根不去招募点，
+            //    表现成「只在一个村庄边上进进出出、`CurrentSettlement` 永远为 null、一个兵都招不到」。
+            //    所以必须像 Harass/Assassinate 那样**本帧强制返回 directive**。
+            if (TryAutoRecruit(mp, info))
+            {
+                Settlement goal = _recruitMoveGoal;
+                if (goal == null)
+                {
+                    SetAiTrace(mp, "自动募兵接管(放行原生)");
+                    return null;
+                }
+                SetAiTrace(mp, "自动募兵接管 -> " + (goal.Name?.ToString() ?? "?"));
+                return new AiDirective(AiBehavior.GoToSettlement, goal.Party, CampaignVec2.Zero);
+            }
 
             // 优先级0：战损撤退龟缩（所有模式通用）
             if (info.Retreating)
