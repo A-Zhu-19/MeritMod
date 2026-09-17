@@ -1274,11 +1274,11 @@ namespace MeritMod.Core
                     try
                     {
                         int beforePush = mp.Party.PartySizeLimit;
-                        try { mp.MemberRoster.UpdateVersion(); } catch { }
+                        SquireRecruitPartyService.InvalidateSizeLimitCache(leader);   // 现在走反射 PartyBase.InitCache
                         int afterPush = mp.Party.PartySizeLimit;
                         int modelDirect = (int)Campaign.Current.Models.PartySizeLimitModel
                             .GetPartyMemberSizeLimit(mp.Party).ResultNumber;
-                        extra += string.Format(" ｜读前={0} 推版本后={1} model直调={2}", beforePush, afterPush, modelDirect);
+                        extra += string.Format(" ｜读前={0} 失效后={1} model直调={2}", beforePush, afterPush, modelDirect);
                     }
                     catch { }
                 }

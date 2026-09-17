@@ -1447,16 +1447,19 @@ namespace MeritMod.Core
 
         /// <summary>
         /// 让该侍从队的「部队人数上限」缓存**立刻失效**、按最新的临时上限重算。
-        /// 【为什么必须做】原生 `PartyBase.PartySizeLimit` 是**带缓存**的（反编译 `PartyBase.cs:349`）：
+        /// 【为什么要做】原生 `PartyBase.PartySizeLimit` **带缓存**（反编译 `PartyBase.cs:344-356`）：
         /// ```csharp
         /// int versionNo = MemberRoster.VersionNo;
-        /// if (_partyMemberSizeLastCheckVersion != versionNo || _cachedPartyMemberSizeLimit == 0)
-        ///     _cachedPartyMemberSizeLimit = ...GetPartyMemberSizeLimit(this)...;
+        /// if (_partyMemberSizeLastCheckVersion != versionNo || _cachedPartyMemberSizeLimit == 0) { ...重算... }
         /// ```
-        /// 也就是说**只在名册版本号变化时才重算**。而我们给的临时上限（`GetCapGrant`）**一个兵都不改名册**，
-        /// ⇒ 缓存会一直停在旧值（25/50/100）⇒ 招募时 `NumberOfAllMembers >= PartySizeLimit` 一到旧上限就
-        /// `break`，表现成「招到旧上限就再也招不动」（2026-09-17 实测：9→19 就卡住，然后 96 小时无进展）。
-        /// `TroopRoster.UpdateVersion()` 是 public（`TroopRoster.cs:731`），直接调它即可。
+        /// 而我们的临时上限（`GetCapGrant`）**不改名册** ⇒ 缓存停在旧值（25）⇒ 招募时
+        /// `NumberOfAllMembers >= PartySizeLimit` 一到旧上限就 break，且**批量招募会超编、被原生踢人**
+        /// （实测 `兵员=27/25 → 26/25 → 25/25`，这就是维护者看到的「士兵丢失」）。
+        /// 【为什么不用 `TroopRoster.UpdateVersion()`（修 11 的做法）】实测无效 ——
+        /// 诊断打出 `读前=25 推版本后=25 model直调=56`：model 明明算得出 56，`PartySizeLimit` 却死活不更新，
+        /// 说明「`VersionNo++`」这条路在 `PartyBase` 的缓存判定上不起作用。
+        /// 【正解】反射调 `PartyBase.InitCache()`（`internal`，`PartyBase.cs:782`）——
+        /// 那正是原生自己**读档后重置这批判定版本号**的入口（把 5 个 `*LastCheckVersion` 全置 -1）。
         /// </summary>
         public static void InvalidateSizeLimitCache(Hero squire)
         {
@@ -1464,11 +1467,39 @@ namespace MeritMod.Core
             {
                 if (squire == null) return;
                 MobileParty mp = squire.PartyBelongedTo;
-                if (mp != null && mp.IsActive) mp.MemberRoster.UpdateVersion();
+                if (mp == null || !mp.IsActive) return;
+                InvalidateSizeLimitCacheNative(mp.Party);
             }
             catch (Exception ex)
             {
                 MeritModSubModule.LogError("SquireRecruitPartyService.InvalidateSizeLimitCache异常", ex);
+            }
+        }
+
+        /// <summary>`PartyBase.InitCache` 的反射缓存（找不到只报一次，不刷屏）</summary>
+        private static System.Reflection.MethodInfo _partyInitCacheMethod;
+        private static bool _partyInitCacheProbed;
+
+        private static void InvalidateSizeLimitCacheNative(PartyBase party)
+        {
+            try
+            {
+                if (party == null) return;
+                if (!_partyInitCacheProbed)
+                {
+                    _partyInitCacheProbed = true;
+                    _partyInitCacheMethod = HarmonyLib.AccessTools.Method(typeof(PartyBase), "InitCache");
+                    if (_partyInitCacheMethod == null)
+                    {
+                        MeritModSubModule.LogError("找不到 PartyBase.InitCache，临时上限将无法主动生效",
+                            new MissingMethodException("PartyBase.InitCache"));
+                    }
+                }
+                _partyInitCacheMethod?.Invoke(party, null);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquireRecruitPartyService.InvalidateSizeLimitCacheNative异常", ex);
             }
         }
 
