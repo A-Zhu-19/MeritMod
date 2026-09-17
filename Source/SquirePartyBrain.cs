@@ -887,7 +887,7 @@ namespace MeritMod.Core
 
             // 募兵暂停中（连续空跑后暂停一段时间）
             int nowDay = (int)CampaignTime.Now.ToDays;
-            if (_recruitPauseUntilDay > nowDay) return false;
+            if (_recruitPauseUntilDay > nowDay) return NoTakeover(mp, "募兵暂停中（连续空跑后歇一天）");
             if (_recruitPauseUntilDay > 0 && _recruitPauseUntilDay <= nowDay)
             {
                 _recruitPauseUntilDay = -1;
@@ -919,7 +919,7 @@ namespace MeritMod.Core
             {
                 int baseCount = SquireRecruitPartyService.GetJobBaseCount(info.HeroStringId);
                 int need = SquireRecruitPartyService.GetJobNeed(info.HeroStringId);
-                if (baseCount <= 0 || need <= 0) return false;   // 任务行异常（基准/需求没落上），等 TickHourly 清理
+                if (baseCount <= 0 || need <= 0) return NoTakeover(mp, "任务行异常（基准人数/需求没落上）");
                 // ⚠️ 这里是 `BaseCount + Need`（**绝对目标人数**），不是 `BaseCount + subDemand`：
                 //    新口径的 `subDemand` 恒为 0，写成那样就等价于「目标 = 当前人数」，会立刻判定招满而一趟都不去招。
                 target = baseCount + need;
@@ -927,14 +927,14 @@ namespace MeritMod.Core
                 if (SquireRecruitPartyService.GetRecruitingLeft(info.HeroStringId) <= 0)
                 {
                     _consecutiveEmptyCount = 0;
-                    return false;
+                    return NoTakeover(mp, string.Format("募兵计数已达标（{0}/{1}），等状态机带回返航", baseCount + need, baseCount + need));
                 }
             }
             else
             {
                 target = (int)(limit * targetRatio) + subDemand;
             }
-            if (current >= target) { _consecutiveEmptyCount = 0; return false; }
+            if (current >= target) { _consecutiveEmptyCount = 0; return NoTakeover(mp, string.Format("队伍人数已达目标（{0}/{1}）", current, target)); }
 
             Hero leader = mp.LeaderHero;
             if (leader == null) return false;
@@ -993,7 +993,7 @@ namespace MeritMod.Core
             if (here != null && here.Notables != null)
             {
                 // 巡逻模式下若当前据点不在领地范围内，不招募（继续巡逻，不脱离路线）
-                if (recruitScope != null && !recruitScope.Contains(here.StringId)) return false;
+                if (recruitScope != null && !recruitScope.Contains(here.StringId)) return NoTakeover(mp, "当前定居点不在巡逻领地内");
                 int recruited;
                 // 招募期间置上下文：`OnTroopRecruited` 事件参数里**没有队伍**，
                 // 只能靠它把档案位置记到收兵的那支队（募兵队）而不是发起侍从的队。
@@ -1039,7 +1039,7 @@ namespace MeritMod.Core
                 // 没招满 → 前往下一个最近的有兵员定居点（排除当前+冷却列表）
                 Settlement next = FindNearestRecruitableSettlement(mp, here, buyer ?? leader, recruitScope, recruitPrefs);
                 if (next == null) { LogNoRecruitTargetOnce(mp, recruitPrefs); return false; }
-                mp.SetMoveGoToSettlement(next, MobileParty.NavigationType.All, false);
+                MoveToRecruitSettlement(mp, next);
                 return true;
             }
 
@@ -1047,8 +1047,65 @@ namespace MeritMod.Core
             Settlement targetSettlement = FindNearestRecruitableSettlement(mp, null, buyer ?? leader, recruitScope, recruitPrefs);
             if (targetSettlement == null) { LogNoRecruitTargetOnce(mp, recruitPrefs); return false; }
 
-            mp.SetMoveGoToSettlement(targetSettlement, MobileParty.NavigationType.All, false);
+            MoveToRecruitSettlement(mp, targetSettlement);
             return true;
+        }
+
+        /// <summary>
+        /// 下达「去这个定居点募兵」的移动指令。
+        /// ⚠️ **已经在去同一个定居点就不重下**：本方法跑在**每帧**路径上
+        /// （`DirectIndependentParty → TryAutoRecruit`），无条件重下会每帧重建原生 AI 行为、
+        /// 反复重置队伍的速度与朝向 ⇒ 表现成「走两步回一次头」，而且「到达定居点」的判定迟迟不成立。
+        /// </summary>
+        private static void MoveToRecruitSettlement(MobileParty mp, Settlement target)
+        {
+            try
+            {
+                if (mp == null || target == null) return;
+                if (mp.DefaultBehavior == AiBehavior.GoToSettlement && mp.TargetSettlement == target) return;
+
+                mp.SetMoveGoToSettlement(target, MobileParty.NavigationType.All, false);
+                // 只在**目标真的变了**时才走到这里 ⇒ 这条日志天然节流（不会每帧刷）
+                Hero lh = mp.LeaderHero;
+                MeritDebug.Log("募兵", string.Format("[募兵] {0} 前往 {1} 募兵",
+                    lh != null && lh.Name != null ? lh.Name.ToString() : mp.StringId,
+                    target.Name != null ? target.Name.ToString() : target.StringId));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquirePartyBrain.MoveToRecruitSettlement异常", ex);
+            }
+        }
+
+        /// <summary>节流：队伍 StringId → 最后一次报「本次未接管募兵」的游戏小时（每队每小时最多一行）</summary>
+        private static readonly Dictionary<string, long> _loggedRecruitSkip = new Dictionary<string, long>();
+
+        /// <summary>
+        /// 「本次没接管募兵」的**节流日志出口**（每队每游戏小时最多一行）。
+        /// ⚠️ 存在的理由：`TryAutoRecruit` 跑在每帧路径上，原先十几个 `return false` 全是静默的 ——
+        ///    2026-09-17 查「侍从在村里却不招募」时日志里一条线索都没有，只能靠反推代码，代价太大。
+        /// </summary>
+        private static bool NoTakeover(MobileParty mp, string reason)
+        {
+            try
+            {
+                if (mp != null && MeritDebug.MasterEnabled)
+                {
+                    long nowHour = (long)CampaignTime.Now.ToHours;
+                    string id = !string.IsNullOrEmpty(mp.StringId) ? mp.StringId : "?";
+                    long last;
+                    if (!_loggedRecruitSkip.TryGetValue(id, out last) || last != nowHour)
+                    {
+                        if (_loggedRecruitSkip.Count > 512) _loggedRecruitSkip.Clear();
+                        _loggedRecruitSkip[id] = nowHour;
+                        Hero lh = mp.LeaderHero;
+                        MeritDebug.Log("募兵", string.Format("[募兵] {0} 未接管招募：{1}",
+                            lh != null && lh.Name != null ? lh.Name.ToString() : id, reason));
+                    }
+                }
+            }
+            catch { }
+            return false;
         }
 
         /// <summary>标记定居点为近期无兵员（冷却NoRecruitCooldownHours小时）</summary>
