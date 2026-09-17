@@ -68,9 +68,26 @@ namespace MeritMod.Core
                 snap.SnapshotId = Guid.NewGuid().ToString("N");
                 snap.SavedDay = MeritDataManager.GetCurrentDay();
                 snap.SourceHeroStringId = hero.StringId;
-                snap.TroopId = srcRecord != null && !string.IsNullOrEmpty(srcRecord.TroopId)
+                //
+                // ⚠️⚠️ 【兵种 id 绝不能取 `hero.CharacterObject.StringId`】（2026-09-17 修）
+                //   晋升时会给英雄**新建一个独立 `CharacterObject` 副本**，那个副本的 `StringId`
+                //   就是**英雄自己的 id**（`squire_` / `knight_` / `companion_` + 12 位 GUID），
+                //   **不是兵种 id**。旧代码在 `srcRecord` 拿不到时直接用了它 ⇒ 快照里存进一个英雄 id
+                //   ⇒ 召唤时 `FindCharacterObject(TroopId)` 必然查不到 ⇒ `PromoteVeteran` 返回 null
+                //   ⇒ 报「找不到兵种模板 squire_xxxx」，该英灵**永远召唤不出来**（实测两条全中）。
+                //   正解：取**原始兵种** `OriginalCharacter`；取不到就宁可留空（`Restore` 会明确报错），
+                //   也绝不写一个看似有值、实则永远查不到的英雄 id 进快照。
+                string troopId = (srcRecord != null && !string.IsNullOrEmpty(srcRecord.TroopId))
                     ? srcRecord.TroopId
-                    : (hero.CharacterObject != null ? hero.CharacterObject.StringId : null);
+                    : ResolveOriginalTroopId(hero);
+                if (!IsValidTroopId(troopId))
+                {
+                    MeritDebug.Log("英灵", string.Format(
+                        "警告：采不到有效的兵种 id（英雄 {0}），快照 TroopId 留空；该英灵将无法被召唤",
+                        hero.StringId));
+                    troopId = null;
+                }
+                snap.TroopId = troopId;
                 snap.IdentityRaw = identityRaw;
 
                 // ── 名字 ──
@@ -175,7 +192,25 @@ namespace MeritMod.Core
         public static Hero Restore(ValhallaHero snap, out VeteranRecord record)
         {
             record = null;
-            if (snap == null || string.IsNullOrEmpty(snap.TroopId)) return null;
+            if (snap == null) return null;
+
+            // ⚠️ 兵种 id 是召唤的命门：没有它 `PromoteVeteran` 必然找不到模板 ⇒ 必然建不出英雄。
+            //    这里**绝不静默 return null** —— 玩家必须能在运行日志里看到"是哪一条英灵、为什么召唤不出来"。
+            if (!IsValidTroopId(snap.TroopId))
+            {
+                // 先试一次脏数据修补（旧版本曾把"英雄 id"当兵种 id 写进快照，可自愈）
+                if (!TryHealTroopId(snap))
+                {
+                    MeritDebug.Log("英灵", string.Format(
+                        "召唤失败：英灵「{0}」没有有效的兵种 id（当前值={1}｜快照={2}｜源英雄={3}）⇒ 建不出英雄。"
+                        + "请删除该英灵后重新采集",
+                        snap.DisplayName,
+                        string.IsNullOrEmpty(snap.TroopId) ? "(空)" : snap.TroopId,
+                        snap.SnapshotId,
+                        string.IsNullOrEmpty(snap.SourceHeroStringId) ? "(空)" : snap.SourceHeroStringId));
+                    return null;
+                }
+            }
 
             // 【一次一召唤】该英灵已在外面时禁止再召唤：必须先「收回」
             if (!string.IsNullOrEmpty(snap.SummonedHeroStringId))
@@ -216,7 +251,20 @@ namespace MeritMod.Core
                     record, record.CustomName, record.GivenName, null, null, identity);
                 if (hero == null)
                 {
-                    MeritDebug.Log("英灵", "还原失败：PromoteVeteran 返回 null");
+                    // ⚠️ 失败必须回滚：上面的档案已经 Add 进名录了，不回滚就会留下一条
+                    //    「已晋升但英雄不存在」的幽灵记录（面板里看得到、点不动）。
+                    try
+                    {
+                        MeritDataManager.Veterans.Remove(record);
+                        MeritDebug.Log("英灵", string.Format(
+                            "召唤失败回滚：已移除未能成形的档案（兵种={0} 角色名={1}）",
+                            record.TroopId, record.GivenName));
+                    }
+                    catch (Exception rex) { MeritDebug.Log("英灵", "召唤失败回滚异常: " + rex.Message); }
+
+                    MeritDebug.Log("英灵", string.Format(
+                        "还原失败：PromoteVeteran 返回 null（英灵「{0}」｜兵种={1}｜快照={2}）—— 通常紧邻的上一条『找不到兵种模板』就是真因",
+                        snap.DisplayName, snap.TroopId, snap.SnapshotId));
                     return null;
                 }
 
@@ -306,6 +354,92 @@ namespace MeritMod.Core
             }
             catch { }
             return fallback;
+        }
+
+        // ───────── 兵种 id 的取得与校验（英灵召唤能否成功全看这个字段） ─────────
+
+        /// <summary>英雄 id 的三个前缀（`SquireManager.GetIdentityPrefix` 用的就是它们）</summary>
+        private static readonly string[] HeroIdPrefixes = { "squire_", "knight_", "companion_" };
+
+        /// <summary>
+        /// 判断一个 id 是否"看起来是英雄 id"而不是兵种 id。
+        /// 晋升时 `SquirePromotionService` 会 `CreateFrom(兵种)` 造副本并把副本 StringId 改成
+        /// `squire_/knight_/companion_ + 12 位 GUID` ⇒ 拿 `hero.CharacterObject.StringId` 当兵种 id
+        /// 是错的（曾把两条英灵写坏）。
+        /// </summary>
+        public static bool LooksLikeHeroId(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return false;
+            for (int i = 0; i < HeroIdPrefixes.Length; i++)
+            {
+                if (id.StartsWith(HeroIdPrefixes[i], StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// 兵种 id 有效性：非空、不像英雄 id ⇒ 有效。
+        /// ⚠️ **不要求"当前查得到 CharacterObject"** —— 兵种可能来自未安装的 DLC，查不到不代表 id 错；
+        /// 只有"英雄 id"才是绝对错的值。查不到的情况另打警告，不拒绝。
+        /// </summary>
+        public static bool IsValidTroopId(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return false;
+            return !LooksLikeHeroId(id);
+        }
+
+        /// <summary>
+        /// 从英雄身上取**真正的兵种 id**：取 `CharacterObject.OriginalCharacter`
+        /// （`CreateFrom` 会把它链回原始兵种，这是唯一可靠的取值方式）。
+        /// 取不到就返回 null —— 宁可留空，也绝不返回英雄自己的 id。
+        /// </summary>
+        private static string ResolveOriginalTroopId(Hero hero)
+        {
+            try
+            {
+                if (hero == null) return null;
+                CharacterObject co = hero.CharacterObject;
+                if (co == null) return null;
+
+                CharacterObject origin = co.OriginalCharacter;
+                if (origin != null && IsValidTroopId(origin.StringId)) return origin.StringId;
+
+                // 走到这里说明这个 CharacterObject 自己没有 origin（不是 CreateFrom 造的副本），
+                // 那它本身就是原始兵种 —— 但只有在它不像英雄 id 时才敢用。
+                return IsValidTroopId(co.StringId) ? co.StringId : null;
+            }
+            catch (Exception ex)
+            {
+                MeritDebug.Log("英灵", "取原始兵种 id 异常: " + ex.Message);
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// 修补老档脏数据：快照 `TroopId` 是英雄 id 时，用 `SourceHeroStringId` 找回英雄取原始兵种。
+        /// 改成功会就地回填 `snap.TroopId`（快照对象是引用，随下次存档落盘）。
+        /// </summary>
+        /// <returns>是否修补成功</returns>
+        private static bool TryHealTroopId(ValhallaHero snap)
+        {
+            if (snap == null || string.IsNullOrEmpty(snap.SourceHeroStringId)) return false;
+            try
+            {
+                Hero src = Hero.Find(snap.SourceHeroStringId);
+                if (src == null) return false;
+                string real = ResolveOriginalTroopId(src);
+                if (!IsValidTroopId(real)) return false;
+                MeritDebug.Log("英灵", string.Format(
+                    "脏数据修补：英灵「{0}」的兵种 id 由 {1} 修正为 {2}（旧档写入的是英雄 id）",
+                    snap.DisplayName, snap.TroopId, real));
+                snap.TroopId = real;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                MeritDebug.Log("英灵", "脏数据修补异常: " + ex.Message);
+                return false;
+            }
         }
 
         /// <summary>把快照覆盖到英雄身上（外观/属性/技能/特质/等级/装备/百科）</summary>
