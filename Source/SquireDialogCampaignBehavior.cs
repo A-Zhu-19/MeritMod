@@ -65,6 +65,15 @@ namespace MeritMod.Core
                 IsAssassinateReporting, ClearAssassinateReport);
             Traverse.Create(assa).Property("Priority").SetValue(212);
 
+            // ①-b【专属募兵队】返航交付汇报：整段对话**只有「接收部队」一个选项**，
+            //     点了之后关对话、并在同一调用栈里打开交接界面（左=募兵队、右=玩家）。
+            // ⚠️ 必须由**募兵侍从本人**说：募兵队无队长，它自己开不了对话（见 SquireReportOpener 的队长校验）。
+            var recruitDeliver = starter.AddDialogLine(
+                "squire_recruit_deliver_line", "start", "squire_recruit_deliver",
+                "{=!}回{PLAYER_TITLE}，募兵队已经带回来了，一共{RECRUIT_DELIVER_COUNT}，都在营外候着。",
+                IsRecruitDeliverReporting, null);
+            Traverse.Create(recruitDeliver).Property("Priority").SetValue(214);
+
             // ② 普通入口：从 start 截获侍从对话
             var entry = starter.AddDialogLine(
                 "squire_entry", "start", "squire_root",
@@ -94,6 +103,15 @@ namespace MeritMod.Core
             starter.AddDialogLine("squire_in_town_line", "squire_in_town", "squire_root",
                 "{=!}{PLAYER_TITLE}，眼下在城里人多眼杂，点兵编伍、分发装备都施展不开，等出了城、回到大地图上您再吩咐我，成么？",
                 IsSquireConversation, null);
+            // ④-b【专属募兵队】交付汇报节点：**只有「接收部队」一条出路**（维护者指定）。
+            starter.AddDialogLine("squire_recruit_deliver_prompt", "squire_recruit_deliver", "squire_recruit_deliver",
+                "{=!}部队就在营外，请{PLAYER_TITLE}接收。",
+                IsSquireConversation, null);
+            // ⚠️ condition 传 null：本节点只能由 `squire_recruit_deliver_line`（那条线已校验过状态）进入，
+            //    这里再挂一次 condition 反而可能在状态刚变化时把唯一选项也藏掉，把玩家卡在空节点里。
+            starter.AddPlayerLine("squire_recruit_deliver_accept", "squire_recruit_deliver", "close_window",
+                "接收部队。", null, DoRecruitDeliver);
+
             // ⑤ 荣军院驻留（模块2）：只在玩家身处荣军院村庄时出现。
             //    ⚠️ 照项目既有风格：**不置灰、不隐藏**——不能驻留（如正带队）时走侍从口吻的劝阻台词。
             // 驻留前先问身份 —— 身份是「头人身份」，只在当值这一刻才有意义（模块C）
@@ -363,6 +381,19 @@ namespace MeritMod.Core
                 info.NeedAssassinateReport = false;
                 info.TargetHeroId = null;
             }
+        }
+
+        /// <summary>【专属募兵队】返航交付汇报：侍从名下有一支**已到位待交付**的募兵队就成立。
+        /// ⚠️ 判据走**募兵任务状态**（`StateDelivering`），不挂任何 `SquireInfo` 标志 ——
+        ///    这样玩家关掉对话没点「接收部队」时，下次再谈还能重新进得来，不会一次错过就永久卡死。</summary>
+        private bool IsRecruitDeliverReporting()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            if (h == null || !SquireManager.IsSquire(h)) return false;
+            if (!SquireRecruitPartyService.IsAwaitingDelivery(h)) return false;
+            GameTexts.SetVariable("PLAYER_TITLE", GetSquireTitle(h));
+            GameTexts.SetVariable("RECRUIT_DELIVER_COUNT", SquireRecruitPartyService.DescribePendingDelivery(h));
+            return true;
         }
 
         /// <summary>刚从英灵殿召唤回来 → 优先播"归来"台词（与晋升的 JustPromoted 同一套机制）</summary>
@@ -720,6 +751,24 @@ namespace MeritMod.Core
             MobileParty mp = GetConversationParty();
             OnSquireConversationLeave();
             if (mp != null) PartyScreenHelper.OpenScreenAsManageTroops(mp);
+        }
+
+        /// <summary>【专属募兵队】汇报对话里点「接收部队」：关对话，并在**同一调用栈**里打开交接界面
+        /// （左 = 募兵队、右 = 玩家主力）。
+        /// ⚠️ 「关对话同栈开界面」在本项目有 4 处同构先例（上一行的 `OpenManageTroops` 就是）：
+        ///    原生先设 `OutputToken` 再跑 consequence，`EndConversation()` 最后才走，
+        ///    所以这里读 `Hero.OneToOneConversationHero`、以及收尾遭遇都还安全。
+        /// ⚠️ 界面关闭后的**销毁 + 剩余兵记遣散不在这里做** —— 由 `SquireRecruitPartyService.TickJob`
+        ///    的 `StateDelivering` 轮询统一收尾，保证「玩家接没接人」两条路都走同一套清理。</summary>
+        private void DoRecruitDeliver()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            if (h == null) return;
+            MeritDebug.Log("募兵", string.Format("[募兵] 玩家在汇报对话里点了「接收部队」（侍从 {0}）",
+                h.Name != null ? h.Name.ToString() : h.StringId));
+            OnSquireConversationLeave();
+            if (!SquireRecruitPartyService.OpenDeliveryScreenFor(h, true))
+                InformationManager.DisplayMessage(new InformationMessage("募兵队已经不在地图上了，没能打开交接界面。"));
         }
 
         private void OpenManageEquipment()

@@ -387,6 +387,14 @@ namespace MeritMod.Core
                         break;
                     }
                     case SquirePartyMode.Recruit:
+                        // 【返航交付】募兵任务进入返航/交付阶段后，侍从本人必须回到玩家身边 ——
+                        // 募兵队无队长（`Party.LeaderHero == null`），「接收部队」的汇报对话只能由他发起。
+                        // 这一步停掉招募、改为跟随玩家；交付完由 `RestoreFinishedModes` 切回原模式。
+                        if (info != null && SquireRecruitPartyService.ShouldSquireReturnForDelivery(info.HeroStringId))
+                        {
+                            SquireRecruitPartyService.OrderSquireEscortMain(mp);
+                            break;
+                        }
                         // 【专属募兵队】本模式的移动**完全交给每帧的** `DirectIndependentParty → TryAutoRecruit`
                         // （它会下发「前往最近的、有本树志愿兵的定居点」，进村后开招）。
                         // 这里只在它没接管时给一个兜底指令，免得队伍停在原地不动。

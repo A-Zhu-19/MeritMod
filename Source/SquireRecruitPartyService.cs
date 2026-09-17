@@ -17,7 +17,8 @@ namespace MeritMod.Core
 {
     /// <summary>
     /// 「为玩家主动招募指定兵种」——派一支**无队长的专属募兵队**跟随募兵侍从，
-    /// 招满「同树」士兵后返航、进参战半径后弹原生部队管理界面交付，交付完销毁
+    /// 招满「同树」士兵后**侍从与募兵队一起返航**，侍从本人主动开「接收部队」汇报对话、
+    /// 玩家点了才打开原生部队管理界面交付，界面关掉后销毁募兵队并把没接走的兵记遣散
     /// （募兵扩展 · 功能 2，方案文档 H 节）。
     ///
     /// 【交互链路】
@@ -28,8 +29,17 @@ namespace MeritMod.Core
     ///   → 选中一个兵种（列表 = `SquireRecruitSourcePool` 的**真实可招募来源**口径，
     ///     天然「可招募」且含顶级招牌兵）→ `InformationManager.ShowTextInquiry` 填数量（≤100）
     ///   → 建无队长募兵队 → `SetMoveEscortParty(募兵侍从的队)` 跟随 → 侍从在定居点自动募兵
-    ///   → 队内总人数 ≥ 需求 → 改跟随玩家返航 → 进参战半径 → 打开原生部队界面 → 玩家接人
-    ///   → 关闭界面后销毁募兵队。
+    ///   → 队内总人数 ≥ 需求 → 侍从 + 募兵队一起改跟随玩家返航
+    ///   → 双方都进参战半径 → **侍从本人发起汇报对话**（整段只有「接收部队」一个选项）
+    ///   → 玩家点「接收部队」→ 关对话、同栈打开原生部队界面（左 = 募兵队、右 = 玩家）
+    ///   → 关闭界面（无论接没接人）→ 销毁募兵队 + 剩余兵在士兵档案里记遣散。
+    ///
+    /// 【为什么汇报对话只能由侍从本人发起】
+    ///   募兵队**没有队长**（`CustomPartyComponent`，`Party.LeaderHero == null`），
+    ///   而 `SquireReportOpener.TryOpenConversation` 里有一条「队长非空」的硬校验 ⇒
+    ///   募兵队自己永远开不了对话。所以返航期间必须把**发起募兵的侍从**一起拉回玩家身边
+    ///   （移动由 `SquirePartyBrain` 的 Recruit 分支每帧接管，见 `ShouldSquireReturnForDelivery`），
+    ///   他本人所在队有队长，汇报对话才开得起来。
     ///
     /// 【为什么不需要自己写「去哪招」】
     ///   募兵侍从本来就是「自主募兵」的执行者（`SquirePartyBrain.TryAutoRecruit`，每小时 + 每帧两条路径），
@@ -77,6 +87,18 @@ namespace MeritMod.Core
         /// <summary>超时兜底：连续这么多次「进了定居点却一个都没多」+「在路上空转」的整点检查 ⇒ 直接返航</summary>
         private const int MaxStallChecks = 96;   // 96 游戏小时 = 4 游戏天
 
+        /// <summary>【交付兜底】到位后这么多游戏天还没把交付界面开出来（侍从追不上 / 对话条件一直不满足）
+        /// ⇒ 不等汇报对话了，直接弹原生交付界面（保证人一定能交付，不会永久卡在半路）</summary>
+        private const int DeliverTimeoutDays = 3;
+
+        /// <summary>【返航兜底】开始返航后这么多游戏天，侍从本人仍未回到玩家身边 ⇒ 不再等他，募兵队单独交付。
+        /// 正常情况下他在几小时内就会跟上（`SquirePartyBrain` 每帧给他下跟随指令）。</summary>
+        private const int ReturnWaitDays = 15;
+
+        /// <summary>【汇报节流】同一个募兵任务两次**自动**开汇报对话之间至少间隔的游戏小时数。
+        /// 玩家关掉对话没点「接收部队」时，隔一小时侍从会再来汇报一次（不会刷屏）。</summary>
+        private const int ReportRetryHours = 1;
+
         // 任务状态（存进 SquireInfo 的扁平字符串）
         public const int StateRecruiting = 1;    // 去招募（跟随募兵侍从）
         public const int StateReturning = 2;     // 已招满，返航（跟随玩家主力）
@@ -109,6 +131,22 @@ namespace MeritMod.Core
 
             /// <summary>运行时：进入交付状态时的游戏天（-1 = 未进入）。用来给「界面弹不出来」兜底重试。</summary>
             public int DeliverWaitDay = -1;
+
+            /// <summary>运行时：**开始返航**的游戏天（-1 = 未进入返航）。侍从本人迟迟追不上来时用它兜底放行交付。</summary>
+            public int ReturnStartDay = -1;
+
+            /// <summary>运行时：**交付界面是否真的开过**（不落档）。
+            /// ⚠️ 必须有这个标志：`StateDelivering` 里「`IsPartyScreenOpen() == false` ⇒ 玩家已关掉界面」
+            /// 在**汇报对话期间**就成立（那时界面压根还没开），会把队伍连同没接走的兵提前销毁。</summary>
+            public bool ScreenOpened;
+
+            /// <summary>运行时：上次成功开启汇报对话的游戏小时（-1 = 还没开过）。
+            /// 玩家关掉对话又不点「接收部队」时，由 `CheckDeliverReports` 隔一段时间再开一次。</summary>
+            public int LastReportHour = -1;
+
+            /// <summary>运行时：上次给玩家屏幕提示「在等谁」的游戏天（-1 = 还没提示过）。
+            /// 纯节流用，不参与状态机 —— 免得两个等待分支每小时刷一次屏。</summary>
+            public int NoticeDay = -1;
 
             public MobileParty Party()
             {
@@ -657,7 +695,8 @@ namespace MeritMod.Core
         /// <summary>
         /// 每小时驱动（由 `SquireFollowBehavior.RefreshAll` 调用，与侍从队同一节流）。
         /// 做四件事：① 清无效任务 ② 重下跟随指令（防 `DefaultBehavior` 被 initiative 覆盖）
-        /// ③ 判定招满 → 返航 ④ 判定到位 → 弹交付界面 / 关界面后销毁。
+        /// ③ 判定招满 → 侍从与募兵队一起返航 ④ 判定到位 → 等侍从开汇报对话 / 点「接收部队」后开界面 /
+        /// 关界面后销毁 + 剩余兵记遣散。
         /// ⚠️ 只在**真的招到兵**时打进度日志，其余状态变化各一行，绝不在逐帧路径打日志。
         /// </summary>
         public static void TickHourly()
@@ -713,7 +752,8 @@ namespace MeritMod.Core
 
             int now = CountRecruitParty(party);
 
-            // ④ 交付界面已经弹过：等玩家关掉原生部队界面（`GameStateManager.ActiveState` 不再是 PartyState）
+            // ④ 已到位：先由募兵侍从本人开「汇报对话」（里面只有「接收部队」一个选项），
+            //    玩家点了才打开交付界面；界面关掉后（不论还剩没剩兵）销毁募兵队并给剩余兵记遣散。
             if (job.State == StateDelivering)
             {
                 if (now != job.Got)
@@ -726,11 +766,28 @@ namespace MeritMod.Core
                     job.Got = now;
                     SaveJobs(SquireManager.GetSquireByStringId(job.SquireHeroId));
                 }
+
+                // ① 交付界面还没开出来：等 `CheckDeliverReports` 把汇报对话开起来。
+                //    ⚠️ 这里**绝不能**用 `IsPartyScreenOpen()` 判「玩家关掉了界面」——界面压根还没开，它恒为 false，
+                //       会把队伍连同没接走的兵当场销毁。
+                if (!job.ScreenOpened)
+                {
+                    if (job.DeliverWaitDay >= 0 && SafeDay() - job.DeliverWaitDay >= DeliverTimeoutDays)
+                    {
+                        MeritDebug.Log("募兵", string.Format(
+                            "[募兵] 到位已 {0} 天仍未开成汇报对话（侍从追不上/对话条件不满足），改为直接打开交付界面",
+                            DeliverTimeoutDays));
+                        OpenDeliveryScreenFor(squire, false);
+                    }
+                    return;
+                }
+
+                // ② 界面已经开过：等玩家关掉原生部队界面（`GameStateManager.ActiveState` 不再是 PartyState）
                 if (!IsPartyScreenOpen())
                 {
                     job.State = StateDelivered;
                     SaveJobs(SquireManager.GetSquireByStringId(job.SquireHeroId));
-                    MeritDebug.Log("募兵", "[募兵] 交付界面已关闭，销毁募兵队");
+                    MeritDebug.Log("募兵", "[募兵] 交付界面已关闭，销毁募兵队（未接走的兵记遣散）");
                 }
                 else if (job.DeliverWaitDay >= 0 && SafeDay() - job.DeliverWaitDay >= 1)
                 {
@@ -738,6 +795,8 @@ namespace MeritMod.Core
                     // 免得永远卡在「已到位」。人不会丢，队伍还在原地等。
                     job.State = StateReturning;
                     job.DeliverWaitDay = -1;
+                    job.ScreenOpened = false;
+                    job.ReturnStartDay = SafeDay();
                     SaveJobs(SquireManager.GetSquireByStringId(job.SquireHeroId));
                     MeritDebug.Log("募兵", "[募兵] 交付界面开着超过 1 天，退回返航态重新到位");
                 }
@@ -752,6 +811,7 @@ namespace MeritMod.Core
                 job.Got = now;
                 job.State = StateReturning;
                 job.StallChecks = 0;
+                job.ReturnStartDay = nowDay;
                 SaveJobs(SquireManager.GetSquireByStringId(job.SquireHeroId));
                 FollowMain(party);
                 MeritDebug.Log("募兵", string.Format("[募兵] 募兵队招满 {0}/{1}，开始返航", now, job.Need));
@@ -766,6 +826,7 @@ namespace MeritMod.Core
                 job.Got = now;
                 job.State = StateReturning;
                 job.StallChecks = 0;
+                job.ReturnStartDay = nowDay;
                 SaveJobs(SquireManager.GetSquireByStringId(job.SquireHeroId));
                 FollowMain(party);
                 MeritDebug.Log("募兵", string.Format("[募兵] 募兵队超时（{0} 天）仍未招满，现在带 {1}/{2} 返航",
@@ -800,6 +861,7 @@ namespace MeritMod.Core
                 {
                     job.State = StateReturning;
                     job.StallChecks = 0;
+                    job.ReturnStartDay = nowDay;
                     SaveJobs(SquireManager.GetSquireByStringId(job.SquireHeroId));
                     FollowMain(party);
                     MeritDebug.Log("募兵", string.Format("[募兵] 募兵队连续 {0} 小时没有进展，带 {1}/{2} 返航",
@@ -822,39 +884,71 @@ namespace MeritMod.Core
 
                 // 「到位」= 进原生参战半径（3 格）。玩家若在定居点里，原生部队界面的左队会被
                 // `PartyScreenHelper.InitializePartyScreenLogic` 换掉（`PlayerEncounter.Current != null`
-                // 那条分支），此时**不弹**，等他出城再弹 —— 弹了也只会交付给错误的队伍。
+                // 那条分支），此时**不交付**，等他出城再交付 —— 否则只会交付给错误的队伍。
                 bool playerInSettlement = false;
                 try { playerInSettlement = main.CurrentSettlement != null || TaleWorlds.CampaignSystem.Settlements.Settlement.CurrentSettlement != null; }
                 catch { }
 
-                if (party.Position.DistanceSquared(main.Position) <= JoinRadiusSq() && !playerInSettlement)
-                {
-                    job.State = StateDelivering;
-                    job.StallChecks = 0;
-                    job.DeliverWaitDay = nowDay;
-                    SaveJobs(SquireManager.GetSquireByStringId(job.SquireHeroId));
-                    MeritDebug.Log("募兵", string.Format("[募兵] 募兵队已返航到位，弹出交付界面（{0}/{1}）", now, job.Need));
-                    InformationManager.DisplayMessage(new InformationMessage(string.Format(
-                        "募兵队回来了，带回来 {0} 人，请接人。", now)));
-                    try { PartyScreenHelper.OpenScreenAsManageTroops(party); }
-                    catch (Exception ex) { MeritModSubModule.LogError("打开募兵队交付界面异常", ex); }
-                    return;
-                }
+                bool partyHere = party.Position.DistanceSquared(main.Position) <= JoinRadiusSq();
 
-                if (party.Position.DistanceSquared(main.Position) <= JoinRadiusSq())
+                if (partyHere && !playerInSettlement)
                 {
-                    // 到位了但玩家在定居点里：原地等，每小时提示一次（最多提示到他自己出城）
-                    if (job.DeliverWaitDay < 0)
+                    // ⚠️ 交付必须由**募兵侍从本人**发起：募兵队无队长（`Party.LeaderHero == null`），
+                    //    `SquireReportOpener.TryOpenConversation` 里那条「队长非空」的校验它永远过不了。
+                    //    所以他本人在返航期间必须一起回玩家身边（移动由 `SquirePartyBrain` 的 Recruit
+                    //    分支每帧接管，见 `ShouldSquireReturnForDelivery`）。
+                    bool squireHere = IsSquirePartyNear(squire, main);
+                    bool waitedEnough = job.ReturnStartDay >= 0 && nowDay - job.ReturnStartDay >= ReturnWaitDays;
+
+                    if (squireHere || waitedEnough)
                     {
-                        MeritDebug.Log("募兵", string.Format("[募兵] 募兵队已到玩家身边，但玩家在定居点内，等他出城再交付（{0}/{1}）", now, job.Need));
-                        InformationManager.DisplayMessage(new InformationMessage(
-                            "募兵队已在大地图上等您交付，出城后会自动打开界面。"));
+                        job.State = StateDelivering;
+                        job.StallChecks = 0;
+                        job.DeliverWaitDay = nowDay;
+                        job.LastReportHour = -1;
+                        job.NoticeDay = -1;
+                        SaveJobs(SquireManager.GetSquireByStringId(job.SquireHeroId));
+                        MeritDebug.Log("募兵", string.Format(
+                            "[募兵] 募兵队已返航到位（{0}/{1}），等待 {2} 发起汇报对话交付（侍从{3}）",
+                            now, job.Need,
+                            squire.Name != null ? squire.Name.ToString() : job.SquireHeroId,
+                            squireHere ? "已到位" : "未到位，返航超时放行"));
+                        InformationManager.DisplayMessage(new InformationMessage(string.Format(
+                            "募兵队回来了，带回来 {0} 人，{1}这就来向您复命。", now,
+                            squire.Name != null ? squire.Name.ToString() + " " : "带队侍从")));
+                        // 当场试一次，别让玩家白等半小时的报告节流
+                        CheckDeliverReports();
+                        return;
                     }
-                    job.DeliverWaitDay = int.MaxValue;   // 哨兵：已提示过「等出城」，别每小时刷屏
+
+                    // 募兵队到了、侍从还在路上：原地等（提示一次，不刷屏）
+                    if (job.NoticeDay < 0)
+                    {
+                        job.NoticeDay = nowDay;
+                        MeritDebug.Log("募兵", string.Format("[募兵] 募兵队已到位，但侍从 {0} 还没回来，等他到位再交付",
+                            squire.Name != null ? squire.Name.ToString() : job.SquireHeroId));
+                        InformationManager.DisplayMessage(new InformationMessage(
+                            "募兵队已经到了，正等带队侍从赶过来复命。"));
+                    }
                     party.SetMoveModeHold();
                     return;
                 }
 
+                if (partyHere)
+                {
+                    // 到位了但玩家在定居点里：原地等，提示一次（最多提示到他自己出城）
+                    if (job.NoticeDay < 0)
+                    {
+                        job.NoticeDay = nowDay;
+                        MeritDebug.Log("募兵", string.Format("[募兵] 募兵队已到玩家身边，但玩家在定居点内，等他出城再交付（{0}/{1}）", now, job.Need));
+                        InformationManager.DisplayMessage(new InformationMessage(
+                            "募兵队已在大地图上等您交付，出城后会自动打开界面。"));
+                    }
+                    party.SetMoveModeHold();
+                    return;
+                }
+
+                // 未到位：每小时重下「跟玩家」（防 `DefaultBehavior` 被 initiative 覆盖）
                 FollowMain(party);
             }
         }
@@ -881,19 +975,215 @@ namespace MeritMod.Core
             catch { return false; }
         }
 
-        /// <summary>销毁募兵队（人不会自动回到玩家队里 —— 交付界面里玩家已经把人接走了）</summary>
+        /// <summary>玩家可见的遣散原因（写进士兵履历）</summary>
+        private const string DismissReasonRecruitParty = "募兵队遣散";
+
+        /// <summary>销毁募兵队。
+        /// ⚠️ **销毁前必须把玩家没接走的剩余兵在士兵档案里标记遣散**，否则他们永远停在「在役」。</summary>
         private static void DestroyRecruitParty(MobileParty party, string reason)
         {
             try
             {
                 if (party == null || !party.IsActive) return;
                 int count = CountRecruitParty(party);
+                if (count > 0) DismissRemainingTroops(party, reason);
                 DestroyPartyAction.Apply(null, party);
                 MeritDebug.Log("募兵", string.Format("[募兵] 已销毁募兵队（剩 {0} 人，原因：{1}）", count, reason ?? "-"));
             }
             catch (Exception ex)
             {
                 MeritModSubModule.LogError("SquireRecruitPartyService.DestroyRecruitParty异常", ex);
+            }
+        }
+
+        /// <summary>
+        /// 把募兵队里**还没被玩家接走**的兵逐个在士兵档案里标记遣散。
+        /// 【为什么必须做】兵在募兵队期间档案位置是 `other_party`（刻意设计：不参与对账、
+        /// 不会被误判成遣散），但队伍一销毁，这些档案就成了没人管的孤儿 ——
+        /// 「招了 20 人只接走 5 人」剩下那 15 人会在功勋面板上永久显示为在役。
+        /// ⚠️ 必须**按募兵队当前实际名册**逐个兵种精确扣：`other_party` 这个位置上可能还躺着
+        ///    别的原因落下来的档案，不能用总人数去泛扣。
+        /// </summary>
+        private static void DismissRemainingTroops(MobileParty party, string reason)
+        {
+            try
+            {
+                int day = SafeDay();
+                int total = 0;
+                foreach (TroopRosterElement elem in party.MemberRoster.GetTroopRoster())
+                {
+                    CharacterObject ch = elem.Character;
+                    if (ch == null || ch.IsHero) continue;   // 英雄不走士兵档案
+                    if (elem.Number <= 0) continue;
+                    total += MeritDataManager.RemoveTroopsFromBatches(
+                        ch.StringId, elem.Number, "other_party", includeVeterans: true,
+                        currentDay: day, dismissReason: DismissReasonRecruitParty);
+                }
+                MeritDebug.Log("募兵", string.Format(
+                    "[募兵] 募兵队销毁前的遣散记账完成：{0} 人标记遣散（原因：{1}，档案位置：other_party）",
+                    total, reason ?? "-"));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquireRecruitPartyService.DismissRemainingTroops异常", ex);
+            }
+        }
+
+        // ───────────────────────── 返航交付：汇报对话 → 交付界面 ─────────────────────────
+
+        /// <summary>募兵侍从本人是不是已经在玩家身边（原生参战半径内）。
+        /// ⚠️ 取队一律用 `squire.PartyBelongedTo`，**绝不用 `SquireFollowBehavior.GetIndependentParty`**
+        ///    （那条路径末尾会裸访问 `mp.LeaderHero`，见类文档「雷区」）。
+        /// ⚠️ 他**没有独立部队**时一律算到位 —— 人在玩家队里，汇报对话照样开得起来，不该拿这个卡交付。</summary>
+        private static bool IsSquirePartyNear(Hero squire, MobileParty main)
+        {
+            try
+            {
+                if (squire == null) return false;
+                MobileParty sp = squire.PartyBelongedTo;
+                if (sp == null || !sp.IsActive) return true;
+                if (sp.LeaderHero != squire) return true;       // 他没在带队 ⇒ 不阻塞交付
+                return sp.Position.DistanceSquared(main.Position) <= JoinRadiusSq();
+            }
+            catch { return true; }
+        }
+
+        /// <summary>
+        /// 【给 `SquirePartyBrain` 的 Recruit 分支用】该侍从的募兵任务是否已进入**返航 / 交付**阶段。
+        /// 为 true 时他必须回玩家身边 —— 募兵队无队长，交付汇报只能由他本人发起，
+        /// 所以这一步要停下招募、改为跟随玩家。
+        /// </summary>
+        public static bool ShouldSquireReturnForDelivery(string squireHeroId)
+        {
+            try
+            {
+                Job j = FindJobBySquire(squireHeroId);
+                return j != null && (j.State == StateReturning || j.State == StateDelivering);
+            }
+            catch { return false; }
+        }
+
+        /// <summary>给返航/交付中的侍从下「跟随玩家」指令（由 `SquirePartyBrain` 每帧调用，防 initiative 覆盖）。
+        /// ⚠️ 已经处在 `EscortParty` 行为下时**不重下**，免得每帧重置移动目标、队伍原地打转。</summary>
+        public static void OrderSquireEscortMain(MobileParty squireParty)
+        {
+            try
+            {
+                MobileParty main = MobileParty.MainParty;
+                if (squireParty == null || !squireParty.IsActive || main == null) return;
+                if (squireParty.CurrentSettlement != null) return;
+                if (squireParty.DefaultBehavior == AiBehavior.EscortParty) return;
+                squireParty.SetMoveEscortParty(main, MobileParty.NavigationType.All, false);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquireRecruitPartyService.OrderSquireEscortMain异常", ex);
+            }
+        }
+
+        /// <summary>该侍从名下是否有**已经到位、正等交付**的募兵队（对话条件与自动开对话都靠它判）</summary>
+        public static bool IsAwaitingDelivery(Hero squireHero)
+        {
+            try
+            {
+                if (squireHero == null) return false;
+                Job j = FindJobBySquire(squireHero.StringId);
+                return j != null && j.State == StateDelivering;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>汇报对话里给玩家看的一句话（「20 人」/「8/20 人」这种），拿不到就返回空串。</summary>
+        public static string DescribePendingDelivery(Hero squireHero)
+        {
+            try
+            {
+                if (squireHero == null) return string.Empty;
+                Job j = FindJobBySquire(squireHero.StringId);
+                if (j == null) return string.Empty;
+                MobileParty p = j.Party();
+                int now = CountRecruitParty(p);
+                return string.Format("{0} 人", now);
+            }
+            catch { return string.Empty; }
+        }
+
+        /// <summary>
+        /// 打开交接界面（左 = 募兵队、右 = 玩家主力）。由「接收部队」对话选项的 consequence 调用
+        /// （由部署这个动作的同一次对话流程调用，在关对话之后立即打开），或由交付超时兜底直接调用。
+        /// ⚠️ `OpenScreenAsManageTroops` 内部走 `CreateBasicInitDataWithMainPartyAndOther`，
+        ///    天然就是「左 = 传入队、右 = 玩家」，不需要额外指定两侧。
+        /// </summary>
+        public static bool OpenDeliveryScreenFor(Hero squireHero, bool fromDialog)
+        {
+            try
+            {
+                if (squireHero == null) return false;
+                Job j = FindJobBySquire(squireHero.StringId);
+                if (j == null)
+                {
+                    MeritDebug.Log("募兵", "[募兵] 打开交付界面失败：该侍从名下没有募兵任务");
+                    return false;
+                }
+                MobileParty p = j.Party();
+                if (p == null || !p.IsActive)
+                {
+                    MeritDebug.Log("募兵", "[募兵] 打开交付界面失败：募兵队已不存在");
+                    return false;
+                }
+                j.ScreenOpened = true;
+                MeritDebug.Log("募兵", string.Format("[募兵] 打开交接界面（{0}）——左=募兵队、右=玩家主力，关闭后销毁募兵队",
+                    fromDialog ? "对话「接收部队」" : "交付超时兜底"));
+                PartyScreenHelper.OpenScreenAsManageTroops(p);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquireRecruitPartyService.OpenDeliveryScreenFor异常", ex);
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 由 `SquireFollowBehavior` 每 0.5 游戏小时调用：对「募兵队已到位、界面还没开」的任务，
+        /// 让**募兵侍从本人**主动开汇报对话。
+        /// ⚠️ 只有他能开：募兵队无队长，`SquireReportOpener` 里那条队长校验它过不了。
+        /// 节流 `ReportRetryHours` 游戏小时 —— 玩家关掉对话没点「接收部队」时，过一小时他再来。
+        /// </summary>
+        public static void CheckDeliverReports()
+        {
+            try
+            {
+                if (_jobs.Count == 0) return;
+                if (MobileParty.MainParty == null) return;
+
+                int hour = (int)CampaignTime.Now.ToHours;
+                for (int i = 0; i < _jobs.Count; i++)
+                {
+                    Job j = _jobs[i];
+                    if (j == null || j.State != StateDelivering || j.ScreenOpened) continue;
+                    if (j.LastReportHour >= 0 && hour - j.LastReportHour < ReportRetryHours) continue;
+
+                    Hero squire = FindHero(j.SquireHeroId);
+                    if (squire == null || !squire.IsAlive) continue;
+
+                    // ⚠️ 取队用 `PartyBelongedTo`，**不用 `GetIndependentParty`**（那条路径末尾裸访问 `LeaderHero`，见类文档「雷区」）
+                    MobileParty sp = squire.PartyBelongedTo;
+                    if (sp == null || !sp.IsActive) continue;    // 他没带队 ⇒ 让玩家自己点他交谈，这里不自动开口
+                    if (sp.LeaderHero != squire) continue;
+                    if (sp.Position.DistanceSquared(MobileParty.MainParty.Position) > JoinRadiusSq()) continue;
+
+                    if (SquireReportOpener.TryOpenConversation(sp))
+                    {
+                        j.LastReportHour = hour;
+                        MeritDebug.Log("募兵", string.Format("[募兵] {0} 发起返航交付汇报对话（{1}/{2}）",
+                            squire.Name != null ? squire.Name.ToString() : j.SquireHeroId, CountRecruitParty(j.Party()), j.Need));
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquireRecruitPartyService.CheckDeliverReports异常", ex);
             }
         }
 

@@ -114,6 +114,9 @@ namespace MeritMod.Core
                 CheckAssassinateReports();
                 CheckPromotionThanks();
                 MaintainRaidParties();
+                // 【专属募兵队】返航到位后由募兵侍从本人主动开「接收部队」汇报对话
+                //（募兵队无队长，这个汇报只能由他发起）
+                SquireRecruitPartyService.CheckDeliverReports();
             }
             catch (Exception ex) { MeritModSubModule.LogError("SquireFollowBehavior.OnTick异常", ex); }
         }
@@ -126,7 +129,8 @@ namespace MeritMod.Core
                 if (MobileParty.MainParty == null) return;
 
                 // 【专属募兵队】每小时驱动：清无效任务 / 重下跟随指令（防 initiative 覆盖 DefaultBehavior）
-                // / 判定招满 → 返航 / 判定到位 → 弹交付界面 / 界面关掉后销毁。
+                // / 判定招满 → 侍从与募兵队一起返航 / 判定到位 → 等侍从开汇报对话 / 点「接收部队」后开界面
+                // / 界面关掉后销毁 + 剩余兵记遣散。
                 // ⚠️ 它**不在** `SquireManager.Squires` 里（不是侍从队）⇒ 天然不进下面那个循环，
                 //    也天然不进 `GetIndependentParty`（那里末尾有一处裸访问 `mp.LeaderHero` 的补回逻辑）。
                 SquireRecruitPartyService.TickHourly();
