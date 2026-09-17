@@ -88,6 +88,8 @@ namespace MeritMod.Core
                     troopId = null;
                 }
                 snap.TroopId = troopId;
+                // ⚠️ 文化必须单独存一份：它**只从兵种模板带出来**，兵种 id 一失效文化就跟着丢。
+                snap.CultureId = ResolveCultureId(hero);
                 snap.IdentityRaw = identityRaw;
 
                 // ── 名字 ──
@@ -191,7 +193,18 @@ namespace MeritMod.Core
         /// <returns>新英雄；失败返回 null</returns>
         public static Hero Restore(ValhallaHero snap, out VeteranRecord record)
         {
+            string ignored;
+            return Restore(snap, out record, out ignored);
+        }
+
+        /// <summary>
+        /// 同 <see cref="Restore(ValhallaHero, out VeteranRecord)"/>，额外回传**降级说明**
+        /// （原兵种失效、改用同文化兵种当骨架时非空），供调用方给玩家一条局内提示。
+        /// </summary>
+        public static Hero Restore(ValhallaHero snap, out VeteranRecord record, out string note)
+        {
             record = null;
+            note = null;
             if (snap == null) return null;
 
             // ⚠️ 兵种 id 是召唤的命门：没有它 `PromoteVeteran` 必然找不到模板 ⇒ 必然建不出英雄。
@@ -199,18 +212,25 @@ namespace MeritMod.Core
             if (!IsValidTroopId(snap.TroopId))
             {
                 // 先试一次脏数据修补（旧版本曾把"英雄 id"当兵种 id 写进快照，可自愈）
-                if (!TryHealTroopId(snap))
-                {
-                    MeritDebug.Log("英灵", string.Format(
-                        "召唤失败：英灵「{0}」没有有效的兵种 id（当前值={1}｜快照={2}｜源英雄={3}）⇒ 建不出英雄。"
-                        + "请删除该英灵后重新采集",
-                        snap.DisplayName,
-                        string.IsNullOrEmpty(snap.TroopId) ? "(空)" : snap.TroopId,
-                        snap.SnapshotId,
-                        string.IsNullOrEmpty(snap.SourceHeroStringId) ? "(空)" : snap.SourceHeroStringId));
-                    return null;
-                }
+                TryHealTroopId(snap);
             }
+
+            // 【健壮化】决定骨架兵种：原兵种查不到就**降级**到同文化兵种，而不是直接失败。
+            // 之所以必须有个兵种：Hero 的构造函数硬吃一个 CharacterObject（Hero.cs:1474）。
+            string fallbackNote;
+            CharacterObject skeleton = ResolveTemplateForRestore(snap, out fallbackNote);
+            if (skeleton == null)
+            {
+                MeritDebug.Log("英灵", string.Format(
+                    "召唤失败：英灵「{0}」既没有可用的原兵种（{1}），文化兜底也失败（文化={2}｜快照={3}）⇒ 建不出英雄。"
+                    + "请删除该英灵后重新采集",
+                    snap.DisplayName,
+                    string.IsNullOrEmpty(snap.TroopId) ? "(空)" : snap.TroopId,
+                    string.IsNullOrEmpty(snap.CultureId) ? "(空)" : snap.CultureId,
+                    snap.SnapshotId));
+                return null;
+            }
+            note = fallbackNote;
 
             // 【一次一召唤】该英灵已在外面时禁止再召唤：必须先「收回」
             if (!string.IsNullOrEmpty(snap.SummonedHeroStringId))
@@ -223,8 +243,16 @@ namespace MeritMod.Core
             try
             {
                 // ① 新建档案（= 取出这一刻的侍从档案）
-                record = new VeteranRecord(snap.TroopId, snap.SavedDay, "player_party", 0,
-                    VeteranRecord.OriginValhallaSummon, null);
+                // ⚠️ 兵种 id 一律写**实际用来建骨架的那个兵种**：全项目多处（晋升面板开后缀/装备面板、
+                //    功勋面板显示）都拿 `record.TroopId` 去查模板，写一个查不到的 id 会让那些地方一起退化。
+                //    降级这件事本身用 OriginText 记下来（只追加文字，不做解析）。
+                string originText = VeteranRecord.OriginValhallaSummon;
+                if (!string.IsNullOrEmpty(fallbackNote))
+                {
+                    originText = originText + "（" + fallbackNote + "）";
+                }
+                record = new VeteranRecord(skeleton.StringId, snap.SavedDay, "player_party", 0,
+                    originText, null);
                 // 角色名同样做一次"剥称号前缀"的防御 —— 否则污染数据会随召唤一代代传下去
                 string roleName = snap.RoleName;
                 if (!string.IsNullOrEmpty(snap.Title) && !string.IsNullOrEmpty(roleName)
@@ -442,10 +470,129 @@ namespace MeritMod.Core
             }
         }
 
+        /// <summary>取英雄的文化 id（拿不到返回 null）</summary>
+        private static string ResolveCultureId(Hero hero)
+        {
+            try
+            {
+                if (hero == null) return null;
+                CultureObject culture = hero.Culture;
+                return culture != null ? culture.StringId : null;
+            }
+            catch (Exception ex)
+            {
+                MeritDebug.Log("英灵", "取文化 id 异常: " + ex.Message);
+                return null;
+            }
+        }
+
+        /// <summary>按 id 找文化（⚠️ 原生**没有** `CultureObject.All`，只能走 ObjectManager）</summary>
+        private static CultureObject FindCulture(string cultureId)
+        {
+            if (string.IsNullOrEmpty(cultureId)) return null;
+            try
+            {
+                CultureObject c = Game.Current?.ObjectManager?.GetObject<CultureObject>(cultureId);
+                if (c != null) return c;
+            }
+            catch (Exception ex) { MeritDebug.Log("英灵", "查文化异常: " + ex.Message); }
+            return null;
+        }
+
+        /// <summary>
+        /// 取该文化的第一个**非英雄**兵种（兜底骨架用）。
+        /// ⚠️ 必须排除英雄：`CharacterObject.Culture` 在 `IsHero` 时会去读 `HeroObject.Culture`
+        /// （CharacterObject.cs:258-267），拿英雄当模板既可能空引用，也会弄脏
+        /// 「一个 CharacterObject 只属于一个 Hero」的双向绑定（Hero.cs:1236）。
+        /// </summary>
+        private static CharacterObject FindFallbackTroopOfCulture(CultureObject culture)
+        {
+            if (culture == null) return null;
+            try
+            {
+                var all = CharacterObject.All;
+                if (all == null) return null;
+                foreach (CharacterObject c in all)
+                {
+                    if (c == null || c.IsHero) continue;
+                    if (LooksLikeHeroId(c.StringId)) continue;   // 我们自己造的英雄副本也跳过
+                    CultureObject cc;
+                    try { cc = c.Culture; } catch { continue; }
+                    if (cc == culture && IsValidTroopId(c.StringId)) return c;
+                }
+            }
+            catch (Exception ex) { MeritDebug.Log("英灵", "扫同文化兵种异常: " + ex.Message); }
+            return null;
+        }
+
+        /// <summary>
+        /// 决定这次召唤用**哪个兵种**当骨架。
+        /// Hero 只能由 `CharacterObject` 构造出来（`new Hero(stringId, characterObject, …)`，
+        /// Hero.cs:1474），所以这一步是硬需求。优先用快照里的原兵种；它已失效
+        /// （DLC 卸载 / 别的 mod 删掉该兵种）时**降级**到同文化兵种当骨架 ——
+        /// 降级只影响「出生」（文化 / 性别 / 装备池），属性 / 技能 / 等级 / 特质 / 装备随后由快照逐项覆盖。
+        /// </summary>
+        private static CharacterObject ResolveTemplateForRestore(ValhallaHero snap, out string note)
+        {
+            note = null;
+
+            CharacterObject exact = SquirePromotionService.FindTroopTemplate(snap.TroopId);
+            if (exact != null && !exact.IsHero) return exact;
+
+            // ── 降级链：本文化基础兵种 → 本文化精锐基础兵种 → 本文化任意非英雄兵种 ──
+            CultureObject culture = FindCulture(snap.CultureId);
+            CharacterObject fallback = null;
+            string how = null;
+            if (culture != null)
+            {
+                if (culture.BasicTroop != null && !culture.BasicTroop.IsHero)
+                {
+                    fallback = culture.BasicTroop; how = "本文化基础兵种";
+                }
+                else if (culture.EliteBasicTroop != null && !culture.EliteBasicTroop.IsHero)
+                {
+                    fallback = culture.EliteBasicTroop; how = "本文化精锐基础兵种";
+                }
+                else
+                {
+                    fallback = FindFallbackTroopOfCulture(culture);
+                    how = "本文化任意兵种";
+                }
+            }
+
+            if (fallback == null)
+            {
+                MeritDebug.Log("英灵", string.Format(
+                    "兜底失败：原兵种 {0} 已不可用，且文化 {1} 下也没有可用的非英雄兵种当骨架",
+                    string.IsNullOrEmpty(snap.TroopId) ? "(空)" : snap.TroopId,
+                    string.IsNullOrEmpty(snap.CultureId) ? "(空)" : snap.CultureId));
+                return null;
+            }
+
+            note = string.Format("原兵种 {0} 在当前游戏里已不可用，改用{1} {2} 作为骨架",
+                string.IsNullOrEmpty(snap.TroopId) ? "(空)" : snap.TroopId, how, fallback.StringId);
+            MeritDebug.Log("英灵", "兜底降级：" + note);
+            return fallback;
+        }
+
         /// <summary>把快照覆盖到英雄身上（外观/属性/技能/特质/等级/装备/百科）</summary>
         public static void ApplySnapshot(Hero hero, ValhallaHero snap)
         {
             if (hero == null || snap == null) return;
+
+            // 文化（⚠️ 文化**只从兵种模板带出来**（Hero.SetInitialValuesFromCharacter），
+            //    所以走了降级路径（骨架兵种不是原兵种）时必须显式写回，
+            //    否则名字库 / 外貌 / 兵种树归属会跟着骨架兵种的文化跑偏。`Hero.Culture` 是 public 字段）
+            try
+            {
+                CultureObject culture = FindCulture(snap.CultureId);
+                if (culture != null && hero.Culture != culture)
+                {
+                    hero.Culture = culture;
+                    MeritDebug.Log("英灵", "还原文化：" + culture.StringId);
+                }
+            }
+            catch (Exception ex) { MeritDebug.Log("英灵", "还原文化异常: " + ex.Message); }
 
             // 外观（⚠️ Hero.Age 是只读计算属性 ⇒ 只能通过 SetBirthDay 反推年龄）
             try
@@ -828,6 +975,7 @@ namespace MeritMod.Core
             if (a.Title != b.Title) { sb.Append("Title; "); diffs++; }
             if (a.RoleName != b.RoleName) { sb.Append("RoleName; "); diffs++; }
             if (a.TroopId != b.TroopId) { sb.Append("TroopId; "); diffs++; }
+            if (a.CultureId != b.CultureId) { sb.Append("CultureId; "); diffs++; }
             if (Math.Abs(a.Age - b.Age) > 0.01f) { sb.Append("Age; "); diffs++; }
             if (Math.Abs(a.Weight - b.Weight) > 0.001f) { sb.Append("Weight; "); diffs++; }
             if (Math.Abs(a.Build - b.Build) > 0.001f) { sb.Append("Build; "); diffs++; }

@@ -1252,7 +1252,8 @@ namespace MeritMod.Core
                 }
 
                 VeteranRecord newRecord;
-                Hero hero = ValhallaSnapshotService.Restore(snap, out newRecord);
+                string callNote;
+                Hero hero = ValhallaSnapshotService.Restore(snap, out newRecord, out callNote);
                 if (hero == null)
                 {
                     InformationManager.DisplayMessage(new InformationMessage("召唤失败：建立英雄出错（详见运行日志）"));
@@ -1261,6 +1262,13 @@ namespace MeritMod.Core
 
                 InformationManager.DisplayMessage(new InformationMessage(string.Format(
                     "英灵已归来：{0}", hero.Name)));
+
+                // 【健壮化】原兵种在当前游戏里已不可用、改用同文化兵种当骨架时明说一声，
+                // 免得玩家以为"他和原来不太一样"是 bug。
+                if (!string.IsNullOrEmpty(callNote))
+                {
+                    InformationManager.DisplayMessage(new InformationMessage("提示：" + callNote));
+                }
 
                 // 【立刻对话】召唤完直接把他叫到面前说话（他会先开口报"我从英灵殿回来了"）
                 TryOpenSummonConversation(hero);

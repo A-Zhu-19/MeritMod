@@ -40,6 +40,16 @@ namespace MeritMod.Core
         public int SummonedDay { get; set; }
         /// <summary>原兵种 id（建 Hero 骨架时要用）</summary>
         public string TroopId { get; set; }
+
+        /// <summary>
+        /// 原英雄的文化 id。
+        /// ⚠️ 存在的意义（2026-09-17 健壮化）：Hero 的**文化只从兵种模板带出来**
+        /// （`Hero.SetInitialValuesFromCharacter` 里 `Culture = characterObject.Culture`），
+        /// 而文化决定名字库 / 外貌 / 兵种树归属 / 默认装备池。
+        /// 一旦 `TroopId` 失效（DLC 卸载、别的 mod 删掉该兵种），没有它就只能连文化一起丢掉；
+        /// 有它就能退到**同文化的基础兵种**当骨架。旧档此字段为 null ⇒ 自动走老路径。
+        /// </summary>
+        public string CultureId { get; set; }
         /// <summary>身份：Squire / Knight / Companion（SquireManager.PromoteIdentity 的整数值）</summary>
         public int IdentityRaw { get; set; }
 
