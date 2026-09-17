@@ -47,6 +47,19 @@ namespace MeritMod
                     InformationManager.DisplayMessage(new InformationMessage("恢复英灵名录失败：" + ex.Message));
                 }
             };
+
+            RunValhallaCoverageAudit = () =>
+            {
+                try
+                {
+                    string result = MeritMod.Core.ValhallaSnapshotService.RunCoverageAudit();
+                    InformationManager.DisplayMessage(new InformationMessage(result));
+                }
+                catch (Exception ex)
+                {
+                    InformationManager.DisplayMessage(new InformationMessage("英灵体检失败：" + ex.Message));
+                }
+            };
         }
 
         // ── 晋升设置 ──
@@ -231,6 +244,13 @@ namespace MeritMod
             HintText = "英灵名录是跨存档共用的全局档案（Configs\\MeritMod\\valhalla\\英灵名录.json）；万一该文件被误删或损坏，点这里用当前存档里的内嵌备份把名录补回来")]
         [SettingPropertyGroup("英灵殿")]
         public Action RestoreValhallaFromSave { get; set; }
+
+        [SettingPropertyButton(
+            "英灵快照体检（字段覆盖审计）",
+            RequireRestart = false,
+            HintText = "反射枚举英雄身上所有可存档字段，报告快照覆盖了多少、还漏了哪些。原生升级新增字段后点一下即可发现缺口；结果同时打在运行日志与屏幕消息上")]
+        [SettingPropertyGroup("英灵殿")]
+        public Action RunValhallaCoverageAudit { get; set; }
 
         // ===== 开发者选项 =====
         // 说明：本组只控制「日志/诊断输出」，不影响任何游戏功能。

@@ -37,6 +37,92 @@ namespace MeritMod.Core
         public string CultureId { get; set; }
     }
 
+    /// <summary>
+    /// 【成长层快照】技能经验 / 技能专精点 / 未分配点 / 总经验 / 已解锁特长。
+    ///
+    /// 【为什么必须单独存】（2026-09-17 排查发现的**最大缺口**）
+    ///   这些东西都在 `HeroDeveloper` 与 `Hero._heroPerks` 里，**不在 `Hero` 的可见属性上**，
+    ///   我们之前完全没采 ⇒ 跨档召唤出来的英灵会是：
+    ///   「**技能熟练度对、但专精格子空着、技能经验归零、未分配点归零、已解锁特长全没了**」。
+    ///   原件活着时会被"原件当模板"掩盖一部分，**跨档时必然露出来**（跨档原件一定找不到）。
+    ///
+    /// 【可写接口（反编译核实）】
+    ///   · 技能经验：`HeroDeveloper.GetSkillXp` 读 / `AddSkillXp(skill, xp, isAffectedByFocusFactor:false, ...)` 写
+    ///   · 技能专精：`HeroDeveloper._newFocuses`（`PropertyOwner&lt;SkillObject&gt;`，**私有字段**，反射取；
+    ///     但 `GetPropertyValue` / `SetPropertyValue` 本身是公开的）
+    ///   · 未分配点：`UnspentFocusPoints` / `UnspentAttributePoints`（**public set**）
+    ///   · 总经验：`TotalXp`（**private set** ⇒ 反射写 `_totalXp`）
+    ///   · 特长：`Hero.GetPerkValue` 读 / `HeroDeveloper.AddPerk` 写（内部 `Hero.SetPerkValueInternal`）
+    /// </summary>
+    public class GrowthSnapshot
+    {
+        /// <summary>是否已采集。⚠️ 旧快照为 false/null ⇒ 整层跳过，**绝不拿 0 去覆盖**</summary>
+        public bool Captured { get; set; }
+
+        /// <summary>每个技能的**经验值**（key = `SkillObject.StringId`）</summary>
+        public Dictionary<string, float> SkillXps { get; set; }
+
+        /// <summary>每个技能的**专精点**（0-5，key = `SkillObject.StringId`）</summary>
+        public Dictionary<string, int> SkillFocuses { get; set; }
+
+        /// <summary>未使用的专精点</summary>
+        public int UnspentFocusPoints { get; set; }
+
+        /// <summary>未使用的属性点</summary>
+        public int UnspentAttributePoints { get; set; }
+
+        /// <summary>总经验（`HeroDeveloper.TotalXp`）</summary>
+        public int TotalXp { get; set; }
+
+        /// <summary>已解锁的特长（`PerkObject.StringId` 列表）</summary>
+        public List<string> PerkIds { get; set; }
+
+        public GrowthSnapshot()
+        {
+            SkillXps = new Dictionary<string, float>();
+            SkillFocuses = new Dictionary<string, int>();
+            PerkIds = new List<string>();
+        }
+    }
+
+    /// <summary>
+    /// 【模板层快照】`CharacterObject` 上那些「建英雄时会从兵种模板抄进来」的字段。
+    ///
+    /// ⚠️ **`Hero` 并不继承 `CharacterObject`**（`Hero : MBObjectBase`），所以这些字段挂在
+    ///    `hero.CharacterObject` 上；跨档时要写进**那个副本**（`independentChar`）。
+    /// 只收「玩家能感知、且快照别处没覆盖」的项 —— 文化 / 性别 / 等级 / 年龄 / 体型 / 三套装备 / 名字
+    /// 都已在别处精确存了，这里不重复。
+    /// </summary>
+    public class TemplateSnapshot
+    {
+        /// <summary>是否已采集。旧快照为 false ⇒ 整层跳过</summary>
+        public bool Captured { get; set; }
+
+        /// <summary>默认阵型编组（步兵 / 弓手 / 骑兵…）—— 决定这个英灵在战场上被编进哪一类</summary>
+        public int DefaultFormationClass { get; set; }
+
+        /// <summary>阵型内位置偏好</summary>
+        public int FormationPositionPreference { get; set; }
+
+        /// <summary>种族（人形 / 兽人…，影响外观与音效）</summary>
+        public int Race { get; set; }
+
+        /// <summary>抗击退抗性</summary>
+        public float KnockbackResistance { get; set; }
+
+        /// <summary>抗击倒抗性</summary>
+        public float KnockdownResistance { get; set; }
+
+        /// <summary>抗落马抗性</summary>
+        public float DismountResistance { get; set; }
+
+        /// <summary>偏好升级阵型（`Hero.PreferredUpgradeFormation`，同样是"建英雄时被默认值顶掉"的一项）</summary>
+        public int PreferredUpgradeFormation { get; set; }
+
+        /// <summary>个人金币（`Hero.Gold`；原件身上带的钱，跨档时一并带走）</summary>
+        public int Gold { get; set; }
+    }
+
     /// <summary>装备槽快照（逐槽存物品 id + 修饰符 id，还原时可精确复原）</summary>
     public class EquipSlotSnapshot
     {
@@ -111,6 +197,18 @@ namespace MeritMod.Core
 
         /// <summary>当前血量（模板给的是 `characterObject.MaxHitPoints()`，未必等于本人当时的血量）</summary>
         public int? HitPoints { get; set; }
+
+        /// <summary>
+        /// 【成长层】技能经验 / 专精点 / 未分配点 / 总经验 / 已解锁特长。
+        /// ⚠️ 旧快照为 null（或 `Captured=false`）⇒ 整层跳过，**绝不拿 0 去覆盖**。
+        /// </summary>
+        public GrowthSnapshot Growth { get; set; }
+
+        /// <summary>
+        /// 【模板层】`CharacterObject` 上的阵型编组 / 位置偏好 / 种族 / 三项抗性。
+        /// ⚠️ 旧快照为 null（或 `Captured=false`）⇒ 整层跳过。
+        /// </summary>
+        public TemplateSnapshot Template { get; set; }
 
         // ───────── 名字 ─────────
         // 侍从的名字 = 称号 + 角色名（角色名即维护者说的"后缀名"位置的显示名）

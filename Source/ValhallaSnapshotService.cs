@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Text;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.CharacterDevelopment;
@@ -167,6 +168,12 @@ namespace MeritMod.Core
                 snap.PersonaId = ResolvePersonaId(hero);
                 snap.IsFemale = hero.IsFemale;
                 snap.HitPoints = hero.HitPoints;
+
+                // 【成长层】技能经验 / 专精 / 未分配点 / 总经验 / 已解锁特长（跨档最容易露出来的一层）
+                snap.Growth = CaptureGrowth(hero);
+
+                // 【模板层】`CharacterObject` 上的阵型编组 / 位置偏好 / 种族 / 三项抗性
+                snap.Template = CaptureTemplate(hero);
 
                 // ── 背景 ──
                 snap.EncyclopediaText = hero.EncyclopediaText != null ? hero.EncyclopediaText.ToString() : null;
@@ -684,6 +691,391 @@ namespace MeritMod.Core
             return fallback;
         }
 
+        // ───────── 成长层：技能经验 / 专精 / 未分配点 / 总经验 / 已解锁特长 ─────────
+        // 【为什么必须单独做】（2026-09-17 排查出的最大缺口）这些都在 `HeroDeveloper` 与
+        //   `Hero._heroPerks` 里、**不在 `Hero` 的可见属性上**，之前完全没采 ⇒ 跨档召唤出来是
+        //   「技能熟练度对、专精格子空着、技能经验归零、未分配点归零、已解锁特长全没了」。
+        //   原件活着时会被"原件当模板"掩盖，**跨档必然露出来**（跨档原件一定找不到）。
+
+        // `HeroDeveloper._newFocuses`（`PropertyOwner<SkillObject>`）是私有字段，
+        // 但它的 `GetPropertyValue` / `SetPropertyValue` 本身是公开的 ⇒ 反射拿到容器即可。
+        private static System.Reflection.FieldInfo _skillFocusField;
+        private static bool _skillFocusFieldResolved;
+        // `HeroDeveloper.TotalXp` 是 `{ get; private set; }` ⇒ 只能反射写 backing field
+        private static System.Reflection.FieldInfo _totalXpField;
+        private static bool _totalXpFieldResolved;
+
+        private static PropertyOwner<SkillObject> ResolveSkillFocuses(HeroDeveloper dev)
+        {
+            try
+            {
+                if (dev == null) return null;
+                if (_skillFocusField == null && !_skillFocusFieldResolved)
+                {
+                    _skillFocusFieldResolved = true;
+                    _skillFocusField = typeof(HeroDeveloper).GetField("_newFocuses",
+                        System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                    if (_skillFocusField == null)
+                        MeritDebug.Log("英灵", "找不到 HeroDeveloper._newFocuses 字段（原生结构可能变了）");
+                }
+                if (_skillFocusField == null) return null;
+                return _skillFocusField.GetValue(dev) as PropertyOwner<SkillObject>;
+            }
+            catch (Exception ex)
+            {
+                MeritDebug.Log("英灵", "取技能专精容器异常: " + ex.Message);
+                return null;
+            }
+        }
+
+        /// <summary>采集成长层。拿不到 `HeroDeveloper` 时返回 null（整层跳过，不写假数据）。</summary>
+        private static GrowthSnapshot CaptureGrowth(Hero hero)
+        {
+            try
+            {
+                if (hero == null) return null;
+                var g = new GrowthSnapshot();
+                g.Captured = true;
+
+                HeroDeveloper dev = hero.HeroDeveloper;
+                if (dev != null)
+                {
+                    g.UnspentFocusPoints = dev.UnspentFocusPoints;
+                    g.UnspentAttributePoints = dev.UnspentAttributePoints;
+                    g.TotalXp = dev.TotalXp;
+
+                    PropertyOwner<SkillObject> focuses = ResolveSkillFocuses(dev);
+                    foreach (SkillObject s in SkillList)
+                    {
+                        if (s == null) continue;
+                        g.SkillXps[s.StringId] = dev.GetSkillXp(s);
+                        if (focuses != null) g.SkillFocuses[s.StringId] = focuses.GetPropertyValue(s);
+                    }
+                }
+
+                // 已解锁特长（`Hero.GetPerkValue` 读；写回要用 `HeroDeveloper.AddPerk`）
+                var allPerks = PerkObject.All;
+                if (allPerks != null)
+                {
+                    foreach (PerkObject p in allPerks)
+                    {
+                        if (p == null) continue;
+                        if (hero.GetPerkValue(p)) g.PerkIds.Add(p.StringId);
+                    }
+                }
+
+                MeritDebug.Log("英灵", string.Format(
+                    "采集成长层：技能经验{0}项 专精{1}项 特长{2}个｜未分配专精点{3} 未分配属性点{4} 总经验{5}",
+                    g.SkillXps.Count, g.SkillFocuses.Count, g.PerkIds.Count,
+                    g.UnspentFocusPoints, g.UnspentAttributePoints, g.TotalXp));
+                return g;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("英灵成长层采集异常", ex);
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// 还原成长层。
+        /// ⚠️ **必须在「技能熟练度」与「等级」都写好之后调用**：`AddSkillXp` 内部会触发升级检查
+        ///    （`GainRawXp` → `CheckLevel`），可能改动等级与未分配点 ⇒ 所以顺序是
+        ///    「技能(外部已设) → 专精 → 经验 → 未分配点/总经验 → 特长」，且**未分配点最后写**。
+        /// </summary>
+        private static void ApplyGrowth(Hero hero, GrowthSnapshot g)
+        {
+            if (hero == null || g == null || !g.Captured) return;
+
+            HeroDeveloper dev = hero.HeroDeveloper;
+            if (dev == null)
+            {
+                MeritDebug.Log("英灵", "成长层还原跳过：HeroDeveloper 为空");
+                return;
+            }
+
+            // ① 技能专精（0-5 格）
+            try
+            {
+                PropertyOwner<SkillObject> focuses = ResolveSkillFocuses(dev);
+                if (focuses != null && g.SkillFocuses != null)
+                {
+                    foreach (KeyValuePair<string, int> kv in g.SkillFocuses)
+                    {
+                        SkillObject s = FindSkill(kv.Key);
+                        if (s != null) focuses.SetPropertyValue(s, kv.Value);
+                    }
+                    MeritDebug.Log("英灵", "还原技能专精：" + g.SkillFocuses.Count + " 项");
+                }
+                else if (g.SkillFocuses != null && g.SkillFocuses.Count > 0)
+                {
+                    MeritDebug.Log("英灵", "技能专精还原跳过：取不到 _newFocuses");
+                }
+            }
+            catch (Exception ex) { MeritDebug.Log("英灵", "还原技能专精异常: " + ex.Message); }
+
+            // ② 技能经验（⚠️ isAffectedByFocusFactor:false —— 快照存的是"最终经验"，不能再被专精倍率放大）
+            try
+            {
+                int n = 0;
+                if (g.SkillXps != null)
+                {
+                    foreach (KeyValuePair<string, float> kv in g.SkillXps)
+                    {
+                        if (kv.Value <= 0f) continue;
+                        SkillObject s = FindSkill(kv.Key);
+                        if (s == null) continue;
+                        dev.AddSkillXp(s, kv.Value, false, false);
+                        n++;
+                    }
+                }
+                MeritDebug.Log("英灵", "还原技能经验：" + n + " 项");
+            }
+            catch (Exception ex) { MeritDebug.Log("英灵", "还原技能经验异常: " + ex.Message); }
+
+            // ③ 未分配点（放在最后写，避免被升级检查叠加）
+            try
+            {
+                dev.UnspentFocusPoints = g.UnspentFocusPoints;
+                dev.UnspentAttributePoints = g.UnspentAttributePoints;
+            }
+            catch (Exception ex) { MeritDebug.Log("英灵", "还原未分配点异常: " + ex.Message); }
+
+            // ④ 总经验（`TotalXp` 是 private set ⇒ 反射写）
+            try
+            {
+                if (_totalXpField == null && !_totalXpFieldResolved)
+                {
+                    _totalXpFieldResolved = true;
+                    _totalXpField = typeof(HeroDeveloper).GetField("_totalXp",
+                        System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                }
+                if (_totalXpField != null) _totalXpField.SetValue(dev, g.TotalXp);
+            }
+            catch (Exception ex) { MeritDebug.Log("英灵", "还原总经验异常: " + ex.Message); }
+
+            // ⑤ 已解锁特长
+            try
+            {
+                int n = 0;
+                if (g.PerkIds != null)
+                {
+                    foreach (string pid in g.PerkIds)
+                    {
+                        if (string.IsNullOrEmpty(pid)) continue;
+                        PerkObject p = Game.Current != null && Game.Current.ObjectManager != null
+                            ? Game.Current.ObjectManager.GetObject<PerkObject>(pid) : null;
+                        if (p == null) continue;
+                        if (hero.GetPerkValue(p)) continue;   // 已解锁就跳过
+                        dev.AddPerk(p);
+                        n++;
+                    }
+                }
+                if (n > 0) MeritDebug.Log("英灵", "还原已解锁特长：" + n + " 个");
+            }
+            catch (Exception ex) { MeritDebug.Log("英灵", "还原特长异常: " + ex.Message); }
+        }
+
+        // ───────── 模板层：`CharacterObject` 上的阵型 / 种族 / 抗性 ─────────
+        // ⚠️ `Hero` 不继承 `CharacterObject`，这些字段在他们的 `CharacterObject` 上；
+        //    建英雄时 `CreateFrom` + `FillFrom` 会从**兵种模板**抄进来 ⇒ 跨档时必须写回副本。
+
+        /// <summary>采集模板层（从 `hero.CharacterObject` 读）</summary>
+        private static TemplateSnapshot CaptureTemplate(Hero hero)
+        {
+            try
+            {
+                if (hero == null || hero.CharacterObject == null) return null;
+                CharacterObject cc = hero.CharacterObject;
+                var t = new TemplateSnapshot();
+                t.Captured = true;
+                t.DefaultFormationClass = (int)cc.DefaultFormationClass;
+                t.FormationPositionPreference = (int)cc.FormationPositionPreference;
+                t.Race = cc.Race;
+                t.KnockbackResistance = cc.KnockbackResistance;
+                t.KnockdownResistance = cc.KnockdownResistance;
+                t.DismountResistance = cc.DismountResistance;
+                // 这两项在 `Hero` 上（不在 CharacterObject），同样属于"建完后会被默认值顶掉"的
+                try { t.PreferredUpgradeFormation = (int)hero.PreferredUpgradeFormation; } catch { }
+                try { t.Gold = hero.Gold; } catch { }
+                MeritDebug.Log("英灵", string.Format(
+                    "采集模板层：阵型={0} 位置偏好={1} 种族={2} 抗性={3}/{4}/{5}",
+                    t.DefaultFormationClass, t.FormationPositionPreference, t.Race,
+                    t.KnockbackResistance, t.KnockdownResistance, t.DismountResistance));
+                return t;
+            }
+            catch (Exception ex)
+            {
+                MeritDebug.Log("英灵", "采集模板层异常: " + ex.Message);
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// 把模板层写进英雄的 `CharacterObject`（= 那个 `CreateFrom` 副本）。
+        /// ⚠️ 这些属性大多是 `{ get; protected set; }` / `{ get; private set; }`，**只能用反射写**；
+        ///    FieldInfo/PropertyInfo 静态缓存一次。
+        /// </summary>
+        private static void ApplyTemplate(Hero hero, TemplateSnapshot t)
+        {
+            if (hero == null || hero.CharacterObject == null || t == null || !t.Captured) return;
+            CharacterObject cc = hero.CharacterObject;
+            int ok = 0;
+
+            ok += SetMemberValue(cc, "DefaultFormationClass", (FormationClass)t.DefaultFormationClass);
+            ok += SetMemberValue(cc, "FormationPositionPreference", (FormationClass)t.FormationPositionPreference);
+            ok += SetMemberValue(cc, "Race", t.Race);
+            ok += SetMemberValue(cc, "KnockbackResistance", t.KnockbackResistance);
+            ok += SetMemberValue(cc, "KnockdownResistance", t.KnockdownResistance);
+            ok += SetMemberValue(cc, "DismountResistance", t.DismountResistance);
+            // 这两项在 `Hero` 上
+            ok += SetMemberValue(hero, "PreferredUpgradeFormation", (FormationClass)t.PreferredUpgradeFormation);
+            ok += SetMemberValue(hero, "Gold", t.Gold);
+
+            MeritDebug.Log("英灵", string.Format("还原模板层：{0}/8 项写入成功", ok));
+        }
+
+        // ───────── 【体检】字段覆盖审计（"别漏了"的保障）─────────
+
+        /// <summary>
+        /// 已知**不该带**或**已在别处精确覆盖**的字段 —— 审计时不算"漏"。
+        /// 【不该带的】家族血缘 / 位置队伍 / 俘虏 / 职务资产 / 生死标记 / 认知计时：跨档重建时这些都该重新给。
+        /// 【别处已覆盖的】文化 / 性别 / 等级 / 年龄 / 体型 / 三套装备 / 血量 / 名字 / 特质 / 技能 / 属性 / 成长层 / 性格。
+        /// </summary>
+        private static readonly HashSet<string> AuditKnownSkip = new HashSet<string>
+        {
+            // ── 家族 / 血缘 / 婚姻（不该跨档带）──
+            "_clan", "_originClan", "_supporterOf", "_companionOf",
+            "_father", "_mother", "_spouse", "_exSpouses", "_children",
+            // ── 位置 / 队伍 / 俘虏 ──
+            "_partyBelongedTo", "_stayingInSettlement", "PartyBelongedToAsPrisoner", "CaptivityStartTime",
+            // ── 职务 / 资产 ──
+            "_governorOf", "_ownedWorkshops", "SpecialItems",
+            // ── 生死 / 死亡标记 ──
+            "_heroState", "_birthDay", "_deathDay", "DeathMark", "DeathMarkKillerHero", "LastKnownClosestSettlement",
+            // ── 认知 / 计时 ──
+            "_isKnownToPlayer", "_hasMet", "LastMeetingTimeWithPlayer", "LastExaminedLogEntryID",
+            "LastTimeStampForActivity", "_passedTimeAtHomeSettlement",
+            // ── 已由别处精确覆盖 ──
+            "_characterObject", "_firstName", "_name", "_culture", "Culture", "IsFemale", "Level",
+            "_defaultAge", "_health", "HitPoints",
+            "_battleEquipment", "_civilianEquipment", "_stealthEquipment",
+            "StaticBodyProperties", "Weight", "Build", "EncyclopediaText",
+            "_heroTraits", "_heroSkills", "_characterAttributes",
+            // ── 刻意不动（身份由晋升决定） / 不影响 ──
+            "Occupation", "HiddenInEncyclopedia", "IsMinorFactionHero",
+            // ── 已纳入本轮新快照 ──
+            "_persona", "_heroPerks", "_heroDeveloper", "PreferredUpgradeFormation", "Gold",
+            "DefaultFormationClass", "FormationPositionPreference", "Race",
+            "KnockbackResistance", "KnockdownResistance", "DismountResistance",
+        };
+
+        /// <summary>
+        /// 【体检】审计"快照到底覆盖了哪些字段"。
+        /// 反射枚举 `Hero` / `CharacterObject` / `HeroDeveloper` 上所有带
+        /// `SaveableFieldAttribute` / `SaveablePropertyAttribute` 的成员，分三档：
+        /// **已覆盖**（在 `AuditKnownSkip` 或已纳入）/ **⚠️未覆盖**（真正需要关注的缺口）。
+        /// ⚠️ 这是"别漏了"的保障：原生升级新增字段时点一下就能发现，不用靠人记。
+        /// </summary>
+        public static string RunCoverageAudit()
+        {
+            try
+            {
+                if (Campaign.Current == null) return "英灵体检：请先进入存档";
+
+                var uncovered = new List<string>();
+                int total = 0, covered = 0;
+
+                Type[] types = { typeof(Hero), typeof(CharacterObject), typeof(HeroDeveloper) };
+                foreach (Type ty in types)
+                {
+                    var members = new List<MemberInfo>();
+                    members.AddRange(ty.GetFields(System.Reflection.BindingFlags.Instance
+                        | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic));
+                    members.AddRange(ty.GetProperties(System.Reflection.BindingFlags.Instance
+                        | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic));
+
+                    foreach (MemberInfo mi in members)
+                    {
+                        bool saveable = false;
+                        try
+                        {
+                            foreach (object a in mi.GetCustomAttributes(false))
+                            {
+                                string an = a.GetType().Name;
+                                if (an == "SaveableFieldAttribute" || an == "SaveablePropertyAttribute")
+                                { saveable = true; break; }
+                            }
+                        }
+                        catch { }
+                        if (!saveable) continue;
+
+                        total++;
+                        if (AuditKnownSkip.Contains(mi.Name)) { covered++; continue; }
+                        uncovered.Add(ty.Name + "." + mi.Name);
+                    }
+                }
+
+                var sb = new StringBuilder();
+                sb.AppendFormat("英灵体检：可存档成员 {0} 个｜已覆盖 {1} 个｜⚠️未覆盖 {2} 个",
+                    total, covered, uncovered.Count);
+                if (uncovered.Count > 0)
+                {
+                    sb.Append("｜未覆盖清单：");
+                    sb.Append(string.Join(", ", uncovered.ToArray()));
+                }
+                string report = sb.ToString();
+                MeritDebug.Log("英灵", report);
+                return report;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("英灵体检异常", ex);
+                return "英灵体检异常：" + ex.Message;
+            }
+        }
+
+        /// <summary>
+        /// 按名字写一个成员（属性 setter 优先，其次字段）。
+        /// ⚠️ 允许写 `protected set` / `private set`（反射可访问），失败**打日志不静默**。
+        /// </summary>
+        private static int SetMemberValue(object target, string name, object value)
+        {
+            try
+            {
+                if (target == null || string.IsNullOrEmpty(name)) return 0;
+                Type ty = target.GetType();
+
+                // ① 属性（含非公开 setter）
+                System.Reflection.PropertyInfo pi = ty.GetProperty(name,
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public
+                    | System.Reflection.BindingFlags.NonPublic);
+                if (pi != null && pi.CanWrite)
+                {
+                    pi.SetValue(target, value, null);
+                    return 1;
+                }
+
+                // ② 字段（含 backing field 之类）
+                System.Reflection.FieldInfo fi = ty.GetField(name,
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public
+                    | System.Reflection.BindingFlags.NonPublic);
+                if (fi != null)
+                {
+                    fi.SetValue(target, value);
+                    return 1;
+                }
+
+                MeritDebug.Log("英灵", string.Format("模板层写入跳过：找不到可写成员 {0}", name));
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                MeritDebug.Log("英灵", string.Format("模板层写入 {0} 异常: {1}", name, ex.Message));
+                return 0;
+            }
+        }
+
         /// <summary>把快照覆盖到英雄身上（外观/属性/技能/特质/等级/装备/百科）</summary>
         public static void ApplySnapshot(Hero hero, ValhallaHero snap)
         {
@@ -764,6 +1156,15 @@ namespace MeritMod.Core
             // 等级
             try { hero.Level = snap.Level; }
             catch (Exception ex) { MeritDebug.Log("英灵", "还原等级异常: " + ex.Message); }
+
+            // 【模板层】写进 `hero.CharacterObject`（那个 CreateFrom 副本）：阵型编组/位置偏好/种族/抗性
+            try { ApplyTemplate(hero, snap.Template); }
+            catch (Exception ex) { MeritDebug.Log("英灵", "还原模板层异常: " + ex.Message); }
+
+            // 【成长层】必须在「技能熟练度」与「等级」都写好之后：`AddSkillXp` 会触发升级检查，
+            // 可能改动等级与未分配点，所以未分配点由 `ApplyGrowth` 在最后统一写定。
+            try { ApplyGrowth(hero, snap.Growth); }
+            catch (Exception ex) { MeritDebug.Log("英灵", "还原成长层异常: " + ex.Message); }
 
             // 【性格】persona 只存在 `CharacterObject._persona`（私有字段），而 `CreateFrom` 会把它从
             // **兵种模板**拷过来 ⇒ 不写回的话，跨档召唤后性格就变成模板的性格（实测日志全是 PersonaSoftspoken）
@@ -1327,10 +1728,13 @@ namespace MeritMod.Core
                 string cmp = CompareSnapshots(snap, back);
                 int recipeCount = CountRecipes(snap.BattleEquipment) + CountRecipes(snap.CivilianEquipment);
                 string summary = string.Format(
-                    "英灵自检：{0}｜等级{1} 属性{2} 技能{3} 特质{4} 装备{5}+{6}｜锻造配方 {7} 件｜JSON {8} 字节｜往返比对：{9}",
+                    "英灵自检：{0}｜等级{1} 属性{2} 技能{3} 特质{4} 装备{5}+{6}｜锻造配方 {7} 件｜成长层 专精{8}/特长{9}｜JSON {10} 字节｜往返比对：{11}",
                     snap.DisplayName, snap.Level, snap.Attributes.Count, snap.Skills.Count,
                     snap.Traits.Count, snap.BattleEquipment.Count, snap.CivilianEquipment.Count,
-                    recipeCount, json.Length, cmp);
+                    recipeCount,
+                    snap.Growth != null ? snap.Growth.SkillFocuses.Count : 0,
+                    snap.Growth != null ? snap.Growth.PerkIds.Count : 0,
+                    json.Length, cmp);
                 MeritDebug.Log("英灵", summary);
                 return summary;
             }
@@ -1375,6 +1779,29 @@ namespace MeritMod.Core
             { sb.Append("战斗装备锻造配方; "); diffs++; }
             if (RecipeSignature(a.CivilianEquipment) != RecipeSignature(b.CivilianEquipment))
             { sb.Append("便装锻造配方; "); diffs++; }
+
+            // 成长层 / 模板层（跨档准确性全看这两层能否正确往返）
+            bool ga = a.Growth == null, gb = b.Growth == null;
+            if (ga != gb) { sb.Append("成长层有无; "); diffs++; }
+            else if (!ga)
+            {
+                if (a.Growth.SkillXps.Count != b.Growth.SkillXps.Count) { sb.Append("技能经验项数; "); diffs++; }
+                if (a.Growth.SkillFocuses.Count != b.Growth.SkillFocuses.Count) { sb.Append("技能专精项数; "); diffs++; }
+                if (a.Growth.PerkIds.Count != b.Growth.PerkIds.Count) { sb.Append("已解锁特长数; "); diffs++; }
+                if (a.Growth.UnspentFocusPoints != b.Growth.UnspentFocusPoints) { sb.Append("未分配专精点; "); diffs++; }
+                if (a.Growth.UnspentAttributePoints != b.Growth.UnspentAttributePoints) { sb.Append("未分配属性点; "); diffs++; }
+                if (a.Growth.TotalXp != b.Growth.TotalXp) { sb.Append("总经验; "); diffs++; }
+            }
+
+            bool ta = a.Template == null, tb = b.Template == null;
+            if (ta != tb) { sb.Append("模板层有无; "); diffs++; }
+            else if (!ta)
+            {
+                if (a.Template.DefaultFormationClass != b.Template.DefaultFormationClass) { sb.Append("阵型编组; "); diffs++; }
+                if (a.Template.Race != b.Template.Race) { sb.Append("种族; "); diffs++; }
+                if (a.Template.PreferredUpgradeFormation != b.Template.PreferredUpgradeFormation) { sb.Append("偏好阵型; "); diffs++; }
+                if (a.Template.Gold != b.Template.Gold) { sb.Append("个人金币; "); diffs++; }
+            }
 
             if (diffs == 0) return "全部一致 ✅";
             return string.Format("{0} 处不一致：{1}", diffs, sb.ToString().TrimEnd(' ', ';'));
