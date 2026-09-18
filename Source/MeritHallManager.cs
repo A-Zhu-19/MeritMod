@@ -250,11 +250,24 @@ namespace MeritMod.Core
         ///    所以投放后最多占容量的 `MarketFillPermille`（90%），超出部分回退进贮藏处。
         /// ⚠️ **口粮保护**：驻军口粮从贮藏处扣，贮藏处食物低于 `FoodReserveDays` 天口粮时本次不分流。
         /// </summary>
-        private static void DistributeOutput(Settlement s, TaleWorlds.Core.ItemObject item, int amount,
-            ref int marketTotal, ref int stashTotal)
+        private static void DistributeOutputs(Settlement s,
+            List<KeyValuePair<TaleWorlds.Core.ItemObject, int>> items,
+            out int marketTotal, out int stashTotal)
         {
-            if (s == null || item == null || amount <= 0) return;
+            marketTotal = 0;
+            stashTotal = 0;
+            if (s == null || items == null || items.Count == 0) return;
 
+            // ① 汇总这一天的产出（顺便剔掉无效项）
+            int total = 0;
+            for (int i = 0; i < items.Count; i++)
+            {
+                if (items[i].Key == null || items[i].Value <= 0) continue;
+                total += items[i].Value;
+            }
+            if (total <= 0) return;
+
+            // ② 读 MCM 比例
             int share = 0;
             try
             {
@@ -265,10 +278,18 @@ namespace MeritMod.Core
             if (share < 0) share = 0;
             if (share > 100) share = 100;
 
-            int toMarket = 0;
-            if (share > 0)
+            // ③ 按**总量**算应投件数
+            //    ⚠️ 绝不能"逐项算 amount×share/100" —— 小数量会被向下取整吃光：
+            //       比例 10%、产出 hardwood×6 + jewelry×2 + wine×3 ⇒ 各项 0.6/0.2/0.3 ⇒ **全 0**，
+            //       玩家会以为功能没生效（2026-09-17 实测就是这个问题）。
+            int toMarket = share > 0 ? total * share / 100 : 0;
+            string block = null;
+            if (share > 0 && toMarket <= 0)
+                block = string.Format("当天产出仅 {0} 件、按 {1}% 折算不足 1 件", total, share);
+
+            // ④ 两道保护（口粮 → 容量）
+            if (toMarket > 0)
             {
-                // 口粮保护：贮藏处食物不够就先不投市场（宁可少赚，别让驻军饿着）
                 bool foodOk = true;
                 try
                 {
@@ -278,47 +299,94 @@ namespace MeritMod.Core
                 }
                 catch { }
 
-                if (foodOk) toMarket = ClampToMarketRoom(s, amount * share / 100);
+                if (!foodOk)
+                {
+                    toMarket = 0;
+                    block = string.Format("贮藏处食物不足驻军 {0} 天口粮，本次不分流", FoodReserveDays);
+                }
+                else
+                {
+                    int room = GetMarketRoom(s);
+                    if (toMarket > room)
+                    {
+                        block = string.Format("村庄市场只剩 {0} 件余量（容量保护），超出部分转贮藏处", room);
+                        toMarket = room;
+                    }
+                }
             }
 
+            // ⑤ 按各项占比分配：**累加取整**（余数自然带到下一项），保证 Σ投放 ≈ 应投件数
+            //    ⚠️ 同时记下**每项实投量** `marketOf[i]`，第 ⑥ 步靠它算"该项还剩多少进贮藏处"，
+            //       否则会把已投市场的部分又写一份进贮藏处（重复计数）。
+            int[] marketOf = new int[items.Count];
             if (toMarket > 0)
             {
-                try
+                float per = (float)toMarket / total;   // 每 1 件产出应投的件数
+                float acc = 0f;
+                for (int i = 0; i < items.Count; i++)
                 {
-                    s.ItemRoster.AddToCounts(item, toMarket);   // ⚠️ 不派发事件（见上面的说明）
-                    marketTotal += toMarket;
-                }
-                catch (Exception mex)
-                {
-                    MeritDebug.Log("荣军院", "[产业] 投放村庄市场失败（改投贮藏处）: " + mex.Message);
-                    toMarket = 0;
+                    TaleWorlds.Core.ItemObject it = items[i].Key;
+                    int amt = items[i].Value;
+                    if (it == null || amt <= 0) continue;
+
+                    acc += amt * per;
+                    int take = (int)acc;
+                    acc -= take;
+                    if (take <= 0) continue;
+                    if (take > amt) take = amt;
+
+                    try
+                    {
+                        s.ItemRoster.AddToCounts(it, take);   // ⚠️ 只 AddToCounts，绝不派发 OnItemProduced
+                        marketOf[i] = take;
+                        marketTotal += take;
+                    }
+                    catch (Exception mex)
+                    {
+                        MeritDebug.Log("荣军院", "[产业] 投放村庄市场失败（该项改投贮藏处）: " + mex.Message);
+                    }
                 }
             }
 
-            int toStash = amount - toMarket;
-            if (toStash > 0)
+            // ⑥ 其余进荣军院贮藏处（逐项减掉已投市场的部分）
+            for (int i = 0; i < items.Count; i++)
             {
-                s.Stash.AddToCounts(item, toStash);
+                TaleWorlds.Core.ItemObject it = items[i].Key;
+                int amt = items[i].Value;
+                if (it == null || amt <= 0) continue;
+
+                int toStash = amt - marketOf[i];
+                if (toStash <= 0) continue;
+                s.Stash.AddToCounts(it, toStash);
                 stashTotal += toStash;
             }
+
+            if (block != null)
+                MeritDebug.Log("荣军院", "[产业] 未投放村庄市场：" + block);
+
+            // 诊断：把当时生效的比例也打出来（玩家改了 MCM 能立刻确认有没有生效）
+            try
+            {
+                MeritDebug.Log("荣军院", string.Format(
+                    "[产业] 投放明细：比例 {0}%｜应投 {1} 件、实投市场 {2} 件、入贮藏处 {3} 件",
+                    share, toMarket, marketTotal, stashTotal));
+            }
+            catch { }
         }
 
-        /// <summary>容量保护：把投放量夹到「仓库容量 × `MarketFillPermille`」的剩余空间以内</summary>
-        private static int ClampToMarketRoom(Settlement s, int want)
+        /// <summary>取村庄市场的可用余量（容量 × `MarketFillPermille` − 现有件数）</summary>
+        private static int GetMarketRoom(Settlement s)
         {
-            if (want <= 0 || s == null) return 0;
+            if (s == null) return 0;
             try
             {
                 int cap = 0;
                 try { if (s.Village != null) cap = s.Village.GetWarehouseCapacity(); } catch { }
-                if (cap <= 0) return want;          // 拿不到容量就不限制（宁可投多，也不要静默不投）
-
-                int room = cap * MarketFillPermille / 1000;
-                int free = room - CountRosterTotal(s.ItemRoster);
-                if (free <= 0) return 0;
-                return want < free ? want : free;
+                if (cap <= 0) return int.MaxValue;   // 拿不到容量就不限制（宁可投多，也不要静默不投）
+                int room = cap * MarketFillPermille / 1000 - CountRosterTotal(s.ItemRoster);
+                return room < 0 ? 0 : room;
             }
-            catch { return want; }
+            catch { return int.MaxValue; }
         }
 
         /// <summary>数一个 roster 里的**总件数**（⚠️ `ItemRoster.Count` 是"物品种数"，不是件数）</summary>
@@ -373,8 +441,10 @@ namespace MeritMod.Core
                         int amount0 = (int)Math.Round(BaseYieldPerField * fields0 * mult);
                         if (amount0 <= 0) continue;
 
-                        int mkA = 0, stA = 0;
-                        DistributeOutput(s, fallback, amount0, ref mkA, ref stA);
+                        int mkA, stA;
+                        var single = new List<KeyValuePair<TaleWorlds.Core.ItemObject, int>>();
+                        single.Add(new KeyValuePair<TaleWorlds.Core.ItemObject, int>(fallback, amount0));
+                        DistributeOutputs(s, single, out mkA, out stA);
                         MeritDebug.Log("荣军院", string.Format(
                             "[产业] {0} 尚无产业，按村庄特产产出 {1} x{2}（田地 {3} 块，平民 {4} 人）｜投放市场 {5}、入贮藏处 {6}",
                             rec.SettlementId, fallback.StringId, amount0, fields0, commoners, mkA, stA));
@@ -383,9 +453,8 @@ namespace MeritMod.Core
 
                     List<KeyValuePair<TaleWorlds.Core.ItemObject, int>> outputs =
                         MeritIndustryData.CalcDailyOutput(s, built);
-                    int mk = 0, st = 0;
-                    for (int k = 0; k < outputs.Count; k++)
-                        DistributeOutput(s, outputs[k].Key, outputs[k].Value, ref mk, ref st);
+                    int mk, st;
+                    DistributeOutputs(s, outputs, out mk, out st);
 
                     MeritDebug.Log("荣军院", string.Format(
                         "[产业] {0} 产出 {1} 项（已建产业 {2} 个，平民 {3} 人 ×{4:F2}）｜投放市场 {5}、入贮藏处 {6}",
