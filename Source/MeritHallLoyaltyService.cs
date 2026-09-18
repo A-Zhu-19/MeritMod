@@ -16,8 +16,8 @@ namespace MeritMod.Core
     /// 【为什么必须缓存 —— 性能硬约束，别想着去掉】
     ///   `SettlementLoyaltyModel.CalculateLoyaltyChange` 会被 UI **每次刷新 / 每帧**调用
     ///   （管理城镇面板的 `RefreshTownManagementStats`、忠诚度提示框都会调），
-    ///   而统计人数必须走 `MeritHallGarrisonService.CountGarrison` / `MeritHallEscortService.CountEscort`，
-    ///   这两个方法内部**遍历 `MobileParty.All`**（O(全部部队)）⇒ 每次调用真算会直接拖慢游戏。
+    ///   而统计人数必须走 `MeritHallGarrisonService.CountGarrison` + `MeritHallEscortService.CountEscortTotal`，
+    ///   后两者内部**遍历 `MobileParty.All`**（O(全部部队)）⇒ 每次调用真算会直接拖慢游戏。
     ///   忠诚度本身就是**每日结算**的量 ⇒ 按游戏日缓存语义完全正确：
     ///     · 日期变了 → 自动重建；
     ///     · 荣军院建 / 撤 / 迁（`Invalidate()`）→ 立即失效重建，当天的面板马上正确。
@@ -183,7 +183,11 @@ namespace MeritMod.Core
                     }
 
                     int garrison = MeritHallGarrisonService.CountGarrison(village);
-                    int escort = MeritHallEscortService.CountEscort(village);
+                    // ⚠️ 护民队**必须用名义总兵力**：它基本常年外派在村民队伍里护航，
+                    //   只看自己 roster 的话 `CountEscort` 常年是 0 或零头（维护者 2026-09-17 指出）。
+                    int escortHere = MeritHallEscortService.CountEscort(village);
+                    int escortLent = MeritHallEscortDispatchBehavior.CountLent(village.StringId);
+                    int escort = escortHere + escortLent;
                     int total = garrison + escort;
 
                     if (total <= 0)
@@ -197,8 +201,9 @@ namespace MeritMod.Core
                     _troopCache.TryGetValue(bound.StringId, out old);
                     _troopCache[bound.StringId] = old + total;
 
-                    MeritDebug.Log("荣军院", string.Format("[忠诚] {0}（驻军 {1} + 护民队 {2} = {3}）计入 {4}",
-                        village.StringId, garrison, escort, total, bound.StringId));
+                    MeritDebug.Log("荣军院", string.Format(
+                        "[忠诚] {0}（驻军 {1} + 护民队 {2}[留守 {3} + 外派 {4}] = {5}）计入 {6}",
+                        village.StringId, garrison, escort, escortHere, escortLent, total, bound.StringId));
                 }
 
                 // ② 汇总封顶：向下取整，最多 MaxBonus

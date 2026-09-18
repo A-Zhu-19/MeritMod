@@ -108,6 +108,38 @@ namespace MeritMod.Core
             return false;
         }
 
+        /// <summary>
+        /// 某村当前**外派在村民队伍里**的护民队总人数（外派登记表求和）。
+        ///
+        /// ⚠️ 【为什么必须存在这个方法】护民队**基本常年都是外派的**：村民队伍一出村就把
+        ///   **全部健康兵**拨走（`Dispatch` 只把伤员留在本队），所以
+        ///   `escort.MemberRoster.TotalManCount`（= `MeritHallEscortService.CountEscort`）
+        ///   通常只剩零头、甚至恒为 0 —— 想统计"这个荣军院到底有多少护民队兵力"，
+        ///   **必须把外派登记一起算上**。
+        ///
+        /// ⚠️ 与留守部分**不会重复计**：拨出去的人已经从护民队 roster 里扣掉了
+        ///   （`src.AddToCounts(c, -n)`），两部分天然互斥。
+        ///
+        /// ⚠️ 另一边：护民队部队**被拆/找不到**时 `GetEscort` 返回 null，但登记表还在 ⇒
+        ///   本方法照样能报出人数（这也是它比 `CountEscort` 更可靠的地方）。
+        /// </summary>
+        public static int CountLent(string villageId)
+        {
+            if (string.IsNullOrEmpty(villageId)) return 0;
+            try
+            {
+                int total = 0;
+                List<KeyValuePair<string, int>> lent = GetLentOf(villageId);
+                for (int i = 0; i < lent.Count; i++) total += lent[i].Value;
+                return total;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("护民队外派人数统计异常", ex);
+                return 0;
+            }
+        }
+
         /// <summary>取某村的全部登记（返回 "兵种id" → 数量）</summary>
         private static List<KeyValuePair<string, int>> GetLentOf(string villageId)
         {

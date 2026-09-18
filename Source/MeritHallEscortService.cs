@@ -171,6 +171,26 @@ namespace MeritMod.Core
         }
 
         /// <summary>
+        /// 护民队**名义总兵力** = 队内留守的（含伤员）+ **外派在村民队伍里护航的**。
+        ///
+        /// ⚠️⚠️ 「荣军院有多少护民队兵」**必须用这个，不能用 `CountEscort`** ——
+        ///   护民队基本常年外派（村民队伍一出村就把**全部健康兵**拨走，只留伤员），
+        ///   所以 `CountEscort` 常年只看到零头甚至 0（维护者 2026-09-17 指出）。
+        ///
+        /// ⚠️ 两部分**互斥、不会重复计**：拨走时已从护民队自己的 roster 扣掉
+        ///   （`Dispatch` 里 `src.AddToCounts(c, -n)`），详见 `CountLent` 注释。
+        /// </summary>
+        public static int CountEscortTotal(Settlement s)
+        {
+            if (s == null) return 0;
+            int here = CountEscort(s);
+            int lent = 0;
+            try { lent = MeritHallEscortDispatchBehavior.CountLent(s.StringId); }
+            catch (Exception ex) { MeritModSubModule.LogError("护民队外派人数统计异常", ex); }
+            return here + lent;
+        }
+
+        /// <summary>
         /// 巡逻队的人数上限。取驻军上限的**一半**（下限 20）——
         /// 因为驻军 + 巡逻队是两支独立部队，各给满额会让荣军院总兵力直接翻倍。
         /// 供 `MeritPartySizeLimitModel` 调用（普通部队上限只有 20 上下，装不下巡逻队）。
