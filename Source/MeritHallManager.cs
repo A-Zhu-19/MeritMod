@@ -225,8 +225,19 @@ namespace MeritMod.Core
         /// 所以不同村庄的荣军院种出来的东西天然不同。
         /// TODO（模块C）：平民头人每人 +10% 产量 —— 接口位在 amount 的计算处。
         /// </summary>
-        /// <summary>投放村庄市场时最多占仓库容量的千分比（900 = 90%）—— 留余量给原生村庄自己的产出</summary>
-        private const int MarketFillPermille = 900;
+        /// <summary>
+        /// 投放村庄市场时最多占仓库容量的千分比（**1000 = 100%，即填到满仓**）。
+        ///
+        /// ⚠️⚠️ **必须是 1000，不能留余量**（2026-09-18 修正，之前写 900 是错的）：
+        ///   原生的村民队**只在「村庄市场满仓」时才出发**去城里卖货 ——
+        ///   `VillagerCampaignBehavior.ThinkAboutSendingItemToTown` 里先累计市场存量，
+        ///   `if (num &lt; warehouseCapacity) return;` ⇒ **没满就直接不发货**。
+        ///   ⇒ 卡在 90% 会让村庄**永远不发车**，整条"投货 ⇒ 村民卖 ⇒ 贸易税"链路形同虚设（实测确认）。
+        ///   ⇒ 所以我们要做的恰恰是**帮村庄把市场填满**，把原生的发货条件触发出来。
+        ///   ⚠️ 代价：市场满仓期间**原生村庄自己的产出会暂停**（那部分原生折算的贸易税少一点），
+        ///      但换来的是"投货 ⇒ 卖货"循环真正启动 —— 满了之后原生会派村民队拉走约 59%（`0.2×4` 次循环）。
+        /// </summary>
+        private const int MarketFillPermille = 1000;
 
         /// <summary>口粮保护：贮藏处食物低于「这么多天」的驻军口粮时，本次不分流（全部进贮藏处）</summary>
         private const int FoodReserveDays = 3;
