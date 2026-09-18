@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Linq;
 using System.Reflection;
 using Bannerlord.UIExtenderEx;
@@ -63,12 +63,36 @@ namespace MeritMod
         /// <summary>
         /// 模组加载阶段触发，执行核心系统初始化
         /// </summary>
+        /// <summary>
+        /// 一次性初始化守卫。
+        /// ⚠️ Bannerlord.ModuleLoader 的 SubModule 在 OnServiceRegistration 与 OnSubModuleLoad
+        /// 两个阶段都会展开实现（OnServiceRegistration 侧没有去重），所以本方法可能被调用多次。
+        /// 任何"只该做一次"的初始化都必须放在本守卫之后 —— 否则第二次执行时
+        /// UIExtender.Register 被拒（不抛异常、只留 _runtime == null）⇒ Enable() ⇒ MessageUtils.Fail
+        /// ⇒ Trace.Fail ⇒ Debugger.Break ⇒ 游戏崩溃（2026-09-18 事故，详见 内部资料）。
+        /// </summary>
+        private static bool _oneTimeInitDone;
+
+        /// <summary>
+        /// 已处理过的 GameStarter 引用。OnGameStart 每次开战役/读档都要执行（不能用"只做一次"的守卫），
+        /// 这里只挡"同一次会话被重复展开"，避免 Behavior / Model 注册两遍。
+        /// </summary>
+        private static object _lastGameStarter;
+
         protected override void OnSubModuleLoad()
         {
             base.OnSubModuleLoad();
 
             Instance = this;
             IsLoaded = false;
+
+            // ⚠️ 幂等守卫：必须在最前面，任何一次性操作都不许跑到它前面
+            if (_oneTimeInitDone)
+            {
+                LogInfo("OnSubModuleLoad 被重复调用，跳过一次性初始化（ModuleLoader 多次展开）");
+                return;
+            }
+            _oneTimeInitDone = true;
 
             LogInfo("===== 模组开始加载 =====");
 
@@ -126,10 +150,19 @@ namespace MeritMod
                 }
                 catch { }
 
-                _uiExtender = UIExtender.Create(ModName);
-                _uiExtender.Register(Assembly.GetExecutingAssembly());
-                _uiExtender.Enable();
-                LogInfo("UI 扩展系统初始化完成，Mixin与Prefab扩展已全部注册");
+                // ⚠️ 双保险：Register 被拒时【不抛异常】，只会留下 _runtime == null，
+                // 随后 Enable() 必然 MessageUtils.Fail ⇒ Trace.Fail ⇒ Debugger.Break（崩游戏）
+                if (UIExtender.GetUIExtenderFor(ModName) != null)
+                {
+                    LogInfo("UIExtender 已存在同名实例，跳过重复注册（避免 Enable 失败导致崩溃）");
+                }
+                else
+                {
+                    _uiExtender = UIExtender.Create(ModName);
+                    _uiExtender.Register(Assembly.GetExecutingAssembly());
+                    _uiExtender.Enable();
+                    LogInfo("UI 扩展系统初始化完成，Mixin与Prefab扩展已全部注册");
+                }
             }
             catch (Exception ex)
             {
@@ -149,6 +182,11 @@ namespace MeritMod
 
             if (!IsLoaded)
                 return;
+
+            // 同一次会话被重复展开时跳过（否则 Behavior / Model 会被注册两遍）
+            if (ReferenceEquals(_lastGameStarter, gameStarterObject))
+                return;
+            _lastGameStarter = gameStarterObject;
 
             try
             {
@@ -256,6 +294,10 @@ namespace MeritMod
         protected override void OnSubModuleUnloaded()
         {
             base.OnSubModuleUnloaded();
+
+            // 允许下次加载重新做一次性初始化
+            _oneTimeInitDone = false;
+            _lastGameStarter = null;
 
             LogInfo("开始卸载模组，清理所有资源");
 
