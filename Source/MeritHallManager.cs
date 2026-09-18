@@ -918,7 +918,21 @@ namespace MeritMod.Core
             InformationManager.DisplayMessage(new InformationMessage("已取消荣军院搬迁。"));
         }
 
-        /// <summary>第二段：完成搬迁。原村庄还原为普通村庄，目标村庄接管名称 / 等级 / 驻留侍从 / 建造日。</summary>
+        /// <summary>
+        /// 第二段：完成搬迁。**把荣军院的一切都搬过去**（2026-09-18 维护者要求「全部搬迁」）。
+        ///
+        /// 【要搬的东西 —— 完整清单】
+        ///   ① 数据层（`MeritHallRecord`）：名称 / 等级 / 驻留名单 / 建造日 / **已建产业** / **最近升级日**
+        ///   ② 实体层：**贮藏处物资**（`Settlement.Stash`）、**驻军部队**、**护民队**、**驻留头人本人**
+        ///   ③ 清理：旧村 id 的外派登记 / 村庄产出汇总 / 当日变现池
+        ///
+        /// ⚠️ 顺序有讲究：
+        ///   · **先备份编制再 `Restore`** —— `Restore(from)` 会拆掉旧村的驻军与护民队（`RemoveGarrison` / `RemoveEscort`），
+        ///     不先备份就没人可搬了。
+        ///   · **驻留头人先 `Recall` 再搬** —— 用现成 API 撤回到玩家队伍，搬迁后再 `Station` 到新村庄，
+        ///     否则 `SquireInfo.StationedHallId` 会一直指着旧村（驻留状态悬空）。
+        ///   · **先回填 `Level` 再建驻军/护民队** —— 它们的人数上限按荣军院等级算（`GetPartySizeLimit`）。
+        /// </summary>
         public static bool MoveHall(Settlement from, Settlement to, out string reason)
         {
             reason = null;
@@ -931,12 +945,48 @@ namespace MeritMod.Core
             if (to.OwnerClan != Clan.PlayerClan) { reason = "只能迁入你自己的村庄"; return false; }
             if (FindHall(to) != null) { reason = "目标已经是荣军院"; return false; }
 
-            // 先把要带过去的东西备份下来：Restore / Convert 会重建记录，等级与驻留列表会丢
+            // ══════════ ① 全量备份（Restore / Convert 会重建记录，这些都会丢）══════════
             string name = old.DisplayName;
             int level = old.Level;
             List<string> squires = old.SquireIds != null ? new List<string>(old.SquireIds) : new List<string>();
             int builtDay = old.BuiltDay;
+            List<string> industries = old.BuiltIndustries != null
+                ? new List<string>(old.BuiltIndustries) : new List<string>();   // ⭐ 产业
+            int lastUpgradeDay = old.LastUpgradeDay;                            // ⭐ 升级等待
 
+            List<KeyValuePair<TaleWorlds.Core.ItemObject, int>> stashItems = SnapshotRoster(from.Stash);      // ⭐ 贮藏处物资
+            List<KeyValuePair<TaleWorlds.CampaignSystem.CharacterObject, int>> garrisonTroops =
+                SnapshotPartyTroops(MeritHallGarrisonService.GetGarrison(from));                              // ⭐ 驻军编制
+            List<KeyValuePair<TaleWorlds.CampaignSystem.CharacterObject, int>> escortTroops =
+                SnapshotPartyTroops(MeritHallEscortService.GetEscort(from));                                  // ⭐ 护民队编制
+
+            // 驻留头人：收集本人（搬迁后在新村重新派驻）
+            var headmen = new List<Hero>();
+            try
+            {
+                foreach (SquireInfo info in GetStationedHeadmen(from))
+                {
+                    if (info == null || string.IsNullOrEmpty(info.HeroStringId)) continue;
+                    Hero h = MeritDataManager.FindBoundHero(info.HeroStringId);
+                    if (h != null && h.IsAlive) headmen.Add(h);
+                }
+            }
+            catch (Exception hex) { MeritDebug.Log("荣军院", "搬迁：收集驻留头人异常: " + hex.Message); }
+
+            // 先把头人撤回玩家队伍（避免 StationedHallId 悬空）
+            int recalled = 0;
+            foreach (Hero h in headmen)
+            {
+                try
+                {
+                    string r;
+                    if (MeritHallStationService.Recall(h, out r)) recalled++;
+                    else MeritDebug.Log("荣军院", string.Format("搬迁：头人 {0} 撤回失败：{1}", h.StringId, r));
+                }
+                catch (Exception rex) { MeritDebug.Log("荣军院", "搬迁：撤回头人异常: " + rex.Message); }
+            }
+
+            // ══════════ ② 还原旧村 + 改造新村 ══════════
             // ⚠️ 顺序不能反：先 Restore 使总数 -1，Convert 的数量上限检查才会通过（搬迁不增加总数）
             if (!Restore(from))
             {
@@ -949,19 +999,174 @@ namespace MeritMod.Core
                 return false;
             }
 
+            // ══════════ ③ 回填数据层 ══════════
             MeritHallRecord moved = FindHall(to);
             if (moved != null)
             {
                 moved.Level = level;
                 moved.SquireIds = squires;
                 moved.BuiltDay = builtDay;
+                moved.BuiltIndustries = industries;        // ⭐ 产业跟过去
+                moved.LastUpgradeDay = lastUpgradeDay;     // ⭐ 升级等待跟过去
             }
             PendingMoveSourceId = null;
 
-            MeritDebug.Log("荣军院", string.Format("搬迁完成：{0} → {1}（{2}，等级{3}，驻留{4}人）",
-                from.StringId, to.StringId, name, level, squires.Count));
-            InformationManager.DisplayMessage(new InformationMessage(string.Format("荣军院已迁至此处：{0}", name)));
+            // ══════════ ④ 搬贮藏处物资 ══════════
+            int movedItems = TransferStash(from, to, stashItems);
+
+            // ══════════ ⑤ 重建驻军 / 护民队（等级已回填，上限才对）══════════
+            int gMoved = RebuildParty(to, garrisonTroops, true);
+            int eMoved = RebuildParty(to, escortTroops, false);
+
+            // ══════════ ⑥ 重新派驻驻留头人 ══════════
+            int restationed = 0;
+            foreach (Hero h in headmen)
+            {
+                try
+                {
+                    string r;
+                    if (MeritHallStationService.Station(h, to, out r)) restationed++;
+                    else MeritDebug.Log("荣军院", string.Format("搬迁：头人 {0} 派驻新村失败：{1}", h.StringId, r));
+                }
+                catch (Exception sex) { MeritDebug.Log("荣军院", "搬迁：派驻头人异常: " + sex.Message); }
+            }
+
+            // ══════════ ⑦ 清理旧村 id 的残留登记 ══════════
+            ClearVillageIdEntries(from.StringId, to.StringId);
+
+            MeritDebug.Log("荣军院", string.Format(
+                "搬迁完成：{0} → {1}（{2}，等级{3}，驻留 {4}/{5} 人，产业 {6} 个，物资 {7} 件，驻军 {8} 人，护民队 {9} 人）",
+                from.StringId, to.StringId, name, level, restationed, squires.Count,
+                industries.Count, movedItems, gMoved, eMoved));
+            InformationManager.DisplayMessage(new InformationMessage(string.Format(
+                "荣军院已迁至此处：{0}（产业 {1} 个、贮藏处物资 {2} 件、驻军 {3} 人、护民队 {4} 人已随迁）",
+                name, industries.Count, movedItems, gMoved, eMoved)));
             return true;
+        }
+
+        // ───────── 搬迁用的快照 / 转移小工具 ─────────
+
+        /// <summary>快照一个 ItemRoster（物品 → 件数）。⚠️ 先快照再改，别边遍历边动。</summary>
+        private static List<KeyValuePair<TaleWorlds.Core.ItemObject, int>> SnapshotRoster(
+            TaleWorlds.CampaignSystem.Roster.ItemRoster roster)
+        {
+            var list = new List<KeyValuePair<TaleWorlds.Core.ItemObject, int>>();
+            if (roster == null) return list;
+            try
+            {
+                int entries = roster.Count;
+                var seen = new HashSet<TaleWorlds.Core.ItemObject>();
+                for (int i = 0; i < entries; i++)
+                {
+                    TaleWorlds.Core.ItemObject it = null;
+                    try { it = roster.GetItemAtIndex(i); } catch { }
+                    if (it == null || !seen.Add(it)) continue;
+                    int n = 0;
+                    try { n = roster.GetItemNumber(it); } catch { }
+                    if (n > 0) list.Add(new KeyValuePair<TaleWorlds.Core.ItemObject, int>(it, n));
+                }
+            }
+            catch (Exception ex) { MeritDebug.Log("荣军院", "搬迁：快照物资异常: " + ex.Message); }
+            return list;
+        }
+
+        /// <summary>快照一支部队的兵种编制（兵种 → 人数，**英雄不计**）。</summary>
+        private static List<KeyValuePair<TaleWorlds.CampaignSystem.CharacterObject, int>> SnapshotPartyTroops(MobileParty mp)
+        {
+            var list = new List<KeyValuePair<TaleWorlds.CampaignSystem.CharacterObject, int>>();
+            if (mp == null || !mp.IsActive || mp.MemberRoster == null) return list;
+            try
+            {
+                foreach (var elem in mp.MemberRoster.GetTroopRoster())
+                {
+                    TaleWorlds.CampaignSystem.CharacterObject ch = elem.Character;
+                    if (ch == null || ch.IsHero) continue;
+                    if (elem.Number <= 0) continue;
+                    list.Add(new KeyValuePair<TaleWorlds.CampaignSystem.CharacterObject, int>(ch, elem.Number));
+                }
+            }
+            catch (Exception ex) { MeritDebug.Log("荣军院", "搬迁：快照编制异常: " + ex.Message); }
+            return list;
+        }
+
+        /// <summary>把快照下来的物资从旧村贮藏处转进新村贮藏处（成功才扣源，返回实际转移件数）。</summary>
+        private static int TransferStash(Settlement from, Settlement to,
+            List<KeyValuePair<TaleWorlds.Core.ItemObject, int>> items)
+        {
+            int total = 0;
+            if (from == null || to == null || to.Stash == null || items == null) return 0;
+            for (int i = 0; i < items.Count; i++)
+            {
+                TaleWorlds.Core.ItemObject it = items[i].Key;
+                int want = items[i].Value;
+                if (it == null || want <= 0) continue;
+                try
+                {
+                    int have = from.Stash != null ? from.Stash.GetItemNumber(it) : 0;
+                    int use = have < want ? have : want;
+                    if (use <= 0) continue;
+                    to.Stash.AddToCounts(it, use);
+                    from.Stash.AddToCounts(it, -use);
+                    total += use;
+                }
+                catch (Exception ex) { MeritDebug.Log("荣军院", "搬迁：转移物资异常: " + ex.Message); }
+            }
+            return total;
+        }
+
+        /// <summary>在新村庄重建驻军 / 护民队并填回编制。返回实际放入的人数。</summary>
+        private static int RebuildParty(Settlement to,
+            List<KeyValuePair<TaleWorlds.CampaignSystem.CharacterObject, int>> troops, bool garrison)
+        {
+            if (to == null || troops == null || troops.Count == 0) return 0;
+            try
+            {
+                MobileParty party = garrison
+                    ? MeritHallGarrisonService.EnsureGarrison(to)
+                    : MeritHallEscortService.EnsureEscort(to);
+                if (party == null || party.MemberRoster == null) return 0;
+
+                int total = 0;
+                for (int i = 0; i < troops.Count; i++)
+                {
+                    var ch = troops[i].Key;
+                    int n = troops[i].Value;
+                    if (ch == null || n <= 0) continue;
+                    try
+                    {
+                        party.MemberRoster.AddToCounts(ch, n);
+                        total += n;
+                    }
+                    catch (Exception aex) { MeritDebug.Log("荣军院", "搬迁：填兵异常: " + aex.Message); }
+                }
+                return total;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("搬迁：重建部队异常", ex);
+                return 0;
+            }
+        }
+
+        /// <summary>清理按村庄 id 记的残留登记（外派 / 产出汇总 / 当日变现池），并把新村的条目重置。</summary>
+        private static void ClearVillageIdEntries(string oldId, string newId)
+        {
+            if (string.IsNullOrEmpty(oldId)) return;
+            try { _dailyMarketCash.Remove(oldId); } catch { }
+            try
+            {
+                if (!string.IsNullOrEmpty(newId))
+                {
+                    // 新村这条也清掉（旧村的当日变现不该算到新村头上）
+                    _dailyMarketCash.Remove(newId);
+                }
+            }
+            catch { }
+            // 护民队外派登记 / 村庄产出汇总：两者都有各自的每日巡检兜底清理
+            // （`MeritHallEscortDispatchBehavior` / `MeritHallVillageOutputCopyBehavior` 会清失效村庄），
+            // 这里只打一条日志便于对照。
+            MeritDebug.Log("荣军院", string.Format(
+                "搬迁：已清理旧村 id 的登记（{0}）；外派登记与产出汇总由各自的每日巡检兜底", oldId));
         }
 
         /// <summary>「待搬迁源」的存档（单元素，远小于 32KB 元素硬限）</summary>
