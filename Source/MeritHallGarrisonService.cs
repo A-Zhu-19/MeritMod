@@ -551,6 +551,41 @@ namespace MeritMod.Core
             return taken;
         }
 
+        /// <summary>
+        /// 【口粮保护用】数贮藏处里现有多少份食物（**只数不扣**）。
+        /// 判断口径与 `ConsumeFood` 一致：`ItemObject.IsFood`。
+        /// </summary>
+        public static int CountFoodInStash(ItemRoster stash)
+        {
+            int n = 0;
+            if (stash == null) return 0;
+            try
+            {
+                int entries = stash.Count;
+                for (int i = 0; i < entries; i++)
+                {
+                    ItemObject it = null;
+                    try { it = stash.GetItemAtIndex(i); } catch { }
+                    if (it == null || !it.IsFood) continue;
+                    try { n += stash.GetItemNumber(it); } catch { }
+                }
+            }
+            catch { /* 数不出来当作 0，调用方会保守处理 */ }
+            return n;
+        }
+
+        /// <summary>【口粮保护用】该村驻军**每天**的粮食需求量（每 `TroopsPerFoodUnit` 人 1 份）</summary>
+        public static int GetDailyFoodNeed(Settlement s)
+        {
+            try
+            {
+                int count = CountGarrison(s);
+                if (count <= 0) return 0;
+                return (count + TroopsPerFoodUnit - 1) / TroopsPerFoodUnit;
+            }
+            catch { return 0; }
+        }
+
         /// <summary>从贮藏处扣指定物品，返回实际扣掉的份数</summary>
         private static int TakeFromStash(ItemRoster stash, ItemObject item, int want)
         {

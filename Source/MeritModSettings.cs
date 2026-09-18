@@ -252,6 +252,29 @@ namespace MeritMod
         [SettingPropertyGroup("英灵殿")]
         public Action RunValhallaCoverageAudit { get; set; }
 
+        // ── 荣军院产出投放村庄市场 ──
+
+        /// <summary>
+        /// 每日荣军院产出**投放进村庄市场**（`Settlement.ItemRoster`）的百分比；其余进荣军院贮藏处。
+        ///
+        /// 【为什么"投货"就能变成收入（走原生链路，我们自己不造收入）】
+        ///   村庄市场就是村民库房：原生 `VillagerCampaignBehavior` 会让村民队从里面搬走约 20% 去城里卖掉，
+        ///   卖完执行 `HomeSettlement.Village.TradeTaxAccumulated += 钱`，再由 `DefaultClanFinanceModel`
+        ///   结算进**村庄所有者**的家族收入；而荣军院只能建在玩家家族的村庄
+        ///   （`MeritHallManager.CanConvert` 强制 `s.OwnerClan == Clan.PlayerClan`）⇒ 税进玩家口袋。
+        ///
+        /// ⚠️ 村民每天只搬走约两成，且村庄仓库有容量上限（堆满会让**原生村庄停止产出** ⇒ 收入不增反减）。
+        /// ⚠️ 用**新键名**：MCM 的 JSON 里已有的值会覆盖新默认值，换键名才能让大家拿到 0（默认关）。
+        /// </summary>
+        [SettingPropertyInteger(
+            "荣军院产出投放村庄市场的比例",
+            0,
+            100,
+            RequireRestart = false,
+            HintText = "每日荣军院产出按此比例投进村庄市场，由村民自行运去城里卖掉，为你的家族带来贸易税收入；其余进荣军院贮藏处。0 = 全部进贮藏处（默认）。建议不超过 30%：村民每天只搬走约两成，且村庄仓库满仓会让原生产出停摆")]
+        [SettingPropertyGroup("荣军院")]
+        public int MeritHallMarketSharePercent { get; set; } = 0;
+
         // ===== 开发者选项 =====
         // 说明：本组只控制「日志/诊断输出」，不影响任何游戏功能。
         // 错误日志（LogError）与生命周期/存读档摘要（LogInfo）**永远输出**，不受本组任何开关影响 —— 保证出问题时有据可查。

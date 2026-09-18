@@ -225,6 +225,119 @@ namespace MeritMod.Core
         /// 所以不同村庄的荣军院种出来的东西天然不同。
         /// TODO（模块C）：平民头人每人 +10% 产量 —— 接口位在 amount 的计算处。
         /// </summary>
+        /// <summary>投放村庄市场时最多占仓库容量的千分比（900 = 90%）—— 留余量给原生村庄自己的产出</summary>
+        private const int MarketFillPermille = 900;
+
+        /// <summary>口粮保护：贮藏处食物低于「这么多天」的驻军口粮时，本次不分流（全部进贮藏处）</summary>
+        private const int FoodReserveDays = 3;
+
+        /// <summary>
+        /// 【产出分流】把一天的产出按 MCM 比例分成「投放村庄市场」与「进荣军院贮藏处」两份。
+        ///
+        /// 【为什么"投货"就能变成收入 —— 这条链路原生全包了，我们只负责投货】
+        ///   村庄市场 = `Settlement.ItemRoster`（村民库房）：
+        ///   ① 原生 `VillagerCampaignBehavior` 会让村民队从里面搬走约 20%（`RoundRandomized(amount * 0.2f)`）去城里卖；
+        ///   ② 卖完执行 `HomeSettlement.Village.TradeTaxAccumulated += 钱`；
+        ///   ③ `DefaultClanFinanceModel` 把 `TradeTaxAccumulated` 结算进**村庄所有者**的家族收入。
+        ///   而荣军院只能建在玩家家族的村庄（`CanConvert` 强制 `s.OwnerClan == Clan.PlayerClan`）⇒ 税进玩家口袋。
+        ///   ⇒ **我们自己绝不碰 `TradeTaxAccumulated`，也绝不另造收入系统。**
+        ///
+        /// ⚠️ **只调 `AddToCounts`，绝不派发 `OnItemProduced`**：本项目 `MeritHallVillageOutputCopy`
+        ///    正在监听那个事件（收到就把货**再复制一份进 Stash**）⇒ 派发等于自我复制、总量翻倍。
+        ///    （原生 `ItemRoster.AddToCounts` 本身不派发任何事件，只要我们不派就安全。）
+        /// ⚠️ **容量保护**：村庄仓库上限 `Village.GetWarehouseCapacity()`（= 每日食物产出 + 各产物产出 × 5），
+        ///    堆满会让**原生村庄停止产出**、连带 `TradeTaxAccumulated` 的原生折算值下降 ⇒ 收入不增反减；
+        ///    所以投放后最多占容量的 `MarketFillPermille`（90%），超出部分回退进贮藏处。
+        /// ⚠️ **口粮保护**：驻军口粮从贮藏处扣，贮藏处食物低于 `FoodReserveDays` 天口粮时本次不分流。
+        /// </summary>
+        private static void DistributeOutput(Settlement s, TaleWorlds.Core.ItemObject item, int amount,
+            ref int marketTotal, ref int stashTotal)
+        {
+            if (s == null || item == null || amount <= 0) return;
+
+            int share = 0;
+            try
+            {
+                MeritMod.MeritModSettings cfg = MeritMod.MeritModSettings.Instance;
+                if (cfg != null) share = cfg.MeritHallMarketSharePercent;
+            }
+            catch { }
+            if (share < 0) share = 0;
+            if (share > 100) share = 100;
+
+            int toMarket = 0;
+            if (share > 0)
+            {
+                // 口粮保护：贮藏处食物不够就先不投市场（宁可少赚，别让驻军饿着）
+                bool foodOk = true;
+                try
+                {
+                    int need = MeritHallGarrisonService.GetDailyFoodNeed(s) * FoodReserveDays;
+                    if (need > 0)
+                        foodOk = MeritHallGarrisonService.CountFoodInStash(s.Stash) >= need;
+                }
+                catch { }
+
+                if (foodOk) toMarket = ClampToMarketRoom(s, amount * share / 100);
+            }
+
+            if (toMarket > 0)
+            {
+                try
+                {
+                    s.ItemRoster.AddToCounts(item, toMarket);   // ⚠️ 不派发事件（见上面的说明）
+                    marketTotal += toMarket;
+                }
+                catch (Exception mex)
+                {
+                    MeritDebug.Log("荣军院", "[产业] 投放村庄市场失败（改投贮藏处）: " + mex.Message);
+                    toMarket = 0;
+                }
+            }
+
+            int toStash = amount - toMarket;
+            if (toStash > 0)
+            {
+                s.Stash.AddToCounts(item, toStash);
+                stashTotal += toStash;
+            }
+        }
+
+        /// <summary>容量保护：把投放量夹到「仓库容量 × `MarketFillPermille`」的剩余空间以内</summary>
+        private static int ClampToMarketRoom(Settlement s, int want)
+        {
+            if (want <= 0 || s == null) return 0;
+            try
+            {
+                int cap = 0;
+                try { if (s.Village != null) cap = s.Village.GetWarehouseCapacity(); } catch { }
+                if (cap <= 0) return want;          // 拿不到容量就不限制（宁可投多，也不要静默不投）
+
+                int room = cap * MarketFillPermille / 1000;
+                int free = room - CountRosterTotal(s.ItemRoster);
+                if (free <= 0) return 0;
+                return want < free ? want : free;
+            }
+            catch { return want; }
+        }
+
+        /// <summary>数一个 roster 里的**总件数**（⚠️ `ItemRoster.Count` 是"物品种数"，不是件数）</summary>
+        private static int CountRosterTotal(TaleWorlds.CampaignSystem.Roster.ItemRoster roster)
+        {
+            int n = 0;
+            if (roster == null) return 0;
+            try
+            {
+                int entries = roster.Count;
+                for (int i = 0; i < entries; i++)
+                {
+                    try { n += roster[i].Amount; } catch { }
+                }
+            }
+            catch { }
+            return n;
+        }
+
         public static void ProduceDaily()
         {
             try
@@ -260,21 +373,23 @@ namespace MeritMod.Core
                         int amount0 = (int)Math.Round(BaseYieldPerField * fields0 * mult);
                         if (amount0 <= 0) continue;
 
-                        s.Stash.AddToCounts(fallback, amount0);
+                        int mkA = 0, stA = 0;
+                        DistributeOutput(s, fallback, amount0, ref mkA, ref stA);
                         MeritDebug.Log("荣军院", string.Format(
-                            "[产业] {0} 尚无产业，按村庄特产产出 {1} x{2}（田地 {3} 块，平民 {4} 人）",
-                            rec.SettlementId, fallback.StringId, amount0, fields0, commoners));
+                            "[产业] {0} 尚无产业，按村庄特产产出 {1} x{2}（田地 {3} 块，平民 {4} 人）｜投放市场 {5}、入贮藏处 {6}",
+                            rec.SettlementId, fallback.StringId, amount0, fields0, commoners, mkA, stA));
                         continue;
                     }
 
                     List<KeyValuePair<TaleWorlds.Core.ItemObject, int>> outputs =
                         MeritIndustryData.CalcDailyOutput(s, built);
+                    int mk = 0, st = 0;
                     for (int k = 0; k < outputs.Count; k++)
-                        s.Stash.AddToCounts(outputs[k].Key, outputs[k].Value);
+                        DistributeOutput(s, outputs[k].Key, outputs[k].Value, ref mk, ref st);
 
                     MeritDebug.Log("荣军院", string.Format(
-                        "[产业] {0} 产出 {1} 项（已建产业 {2} 个，平民 {3} 人 ×{4:F2}）",
-                        rec.SettlementId, outputs.Count, built.Count, commoners, mult));
+                        "[产业] {0} 产出 {1} 项（已建产业 {2} 个，平民 {3} 人 ×{4:F2}）｜投放市场 {5}、入贮藏处 {6}",
+                        rec.SettlementId, outputs.Count, built.Count, commoners, mult, mk, st));
                 }
             }
             catch (Exception ex)
