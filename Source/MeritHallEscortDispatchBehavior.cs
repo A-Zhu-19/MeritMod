@@ -314,6 +314,89 @@ namespace MeritMod.Core
                 villageId, back, lost, SafeCount(dst)));
         }
 
+        /// <summary>
+        /// 【**搬迁前强制回收**】把外派在村民队伍里的护民队兵**立刻**收回护民队。
+        ///
+        /// ⚠️⚠️ 为什么必须在 `MeritHallManager.MoveHall` / `Restore` **之前**调（2026-09-18 实测踩坑）：
+        ///   搬迁时那些兵通常正外派在村民队伍里护航 ⇒ `GetEscort(from)` 只看到"队里剩 0 人"，
+        ///   编制搬了 0 人；随后 `Restore` 会 `RemoveEscort`（拆护民队），而每日巡检发现"这个村已不是荣军院"
+        ///   就把整条外派登记**当悬空销账**（`dismissReason: "荣军院已撤销"`）——
+        ///   **可那些人实际还在村民队伍里跟着跑** ⇒ 档案销了、人还在 = 数据不一致，玩家再也收不回来。
+        ///   （实测日志：`搬迁完成…护民队 0 人` + `清理悬空外派登记 171 人`。）
+        ///
+        /// 本方法只把兵从村民队伍搬回护民队并清登记；**护民队不在时不销账、保留登记**（交给后续逻辑）。
+        /// </summary>
+        public static void ForceReclaimVillage(string villageId, string reason)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(villageId)) return;
+                if (!HasLent(villageId))
+                {
+                    MeritDebug.Log("荣军院", string.Format("[护民队] {0} 没有外派登记，无需强制回收（{1}）",
+                        villageId, reason ?? "-"));
+                    return;
+                }
+
+                Settlement s = null;
+                try { s = Settlement.Find(villageId); } catch { }
+                if (s == null)
+                {
+                    MeritDebug.Log("荣军院", string.Format("[护民队] {0} 强制回收跳过：找不到该村庄", villageId));
+                    return;
+                }
+
+                MobileParty villager = null;
+                try { villager = s.Village != null && s.Village.VillagerPartyComponent != null
+                        ? s.Village.VillagerPartyComponent.MobileParty : null; } catch { }
+                if (villager == null || !villager.IsActive || villager.MemberRoster == null)
+                {
+                    // 村民队伍不在（已被摧毁/解散）⇒ 不在此处销账，交给覆灭处理与每日巡检
+                    MeritDebug.Log("荣军院", string.Format(
+                        "[护民队] {0} 强制回收跳过：村民队伍不在（{1}）", villageId, reason ?? "-"));
+                    return;
+                }
+
+                MobileParty escort = MeritHallEscortService.GetEscort(s);
+                if (escort == null || !escort.IsActive || escort.MemberRoster == null)
+                {
+                    // ⚠️ 护民队不在就不动：**保留登记**（宁可留着，也不能把还在村民队里的兵销成阵亡）
+                    MeritDebug.Log("荣军院", string.Format(
+                        "[护民队] {0} 强制回收跳过：护民队不在（保留登记，不销账）（{1}）", villageId, reason ?? "-"));
+                    return;
+                }
+
+                List<KeyValuePair<string, int>> lent = GetLentOf(villageId);
+                int back = 0;
+                for (int i = 0; i < lent.Count; i++)
+                {
+                    CharacterObject c = FindTroop(lent[i].Key);
+                    if (c == null) continue;
+                    int actual = CountInRoster(villager.MemberRoster, c);
+                    int give = Math.Min(lent[i].Value, actual);
+                    if (give <= 0) continue;
+                    try
+                    {
+                        villager.MemberRoster.AddToCounts(c, -give);
+                        escort.MemberRoster.AddToCounts(c, give);
+                        back += give;
+                    }
+                    catch (Exception ex)
+                    {
+                        MeritModSubModule.LogError(string.Format("护民队强制回收失败：{0} x{1}", lent[i].Key, give), ex);
+                    }
+                }
+                ClearLent(villageId);
+                MeritDebug.Log("荣军院", string.Format(
+                    "[护民队] {0} 已强制回收外派人员 {1} 人（原因：{2}，护民队现有 {3}）",
+                    villageId, back, reason ?? "-", SafeCount(escort.MemberRoster)));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("护民队强制回收异常", ex);
+            }
+        }
+
         /// <summary>村民队伍在途中被击溃/解散 ⇒ 该村剩余登记全部销账留档</summary>
         private void OnPartyDestroyed(MobileParty mp, PartyBase destroyer)
         {

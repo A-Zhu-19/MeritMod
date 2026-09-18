@@ -851,6 +851,16 @@ namespace MeritMod.Core
                 return false;
             }
 
+            // ⚠️ 先回收**外派在村民队伍里**的护民队兵（2026-09-18 修，与搬迁同一个坑）：
+            //   不先收回来就拆护民队的话，那些人会留在村民队伍里、而外派登记被当"悬空"销账
+            //   ⇒ 档案销了、人还在（数据不一致）。先收回护民队，随后 `RemoveEscort` 会把他们一并解散 ——
+            //   这符合「撤销是彻底收回」的语义。
+            try
+            {
+                MeritHallEscortDispatchBehavior.ForceReclaimVillage(s.StringId, "荣军院撤销前回收");
+            }
+            catch (Exception rex) { MeritDebug.Log("荣军院", "撤销：强制回收护民队异常: " + rex.Message); }
+
             // 模块H：荣军院没了，驻扎在村里的驻军随之解散
             //（不做"把人退回玩家队里"的处理 —— 撤销是彻底收回，避免玩家用撤销当免费兵源；
             //  搬迁也走这条路：荣军院换个村庄，旧村的驻军一并解散）
@@ -944,6 +954,16 @@ namespace MeritMod.Core
             if (!to.IsVillage) { reason = "只能迁入村庄"; return false; }
             if (to.OwnerClan != Clan.PlayerClan) { reason = "只能迁入你自己的村庄"; return false; }
             if (FindHall(to) != null) { reason = "目标已经是荣军院"; return false; }
+
+            // ⚠️⚠️ **第一步：先把外派在村民队伍里的护民队兵强制收回来**（2026-09-18 修）
+            //   否则：那些兵不在护民队里 ⇒ 编制快照到 0 人 ⇒ 搬过去 0 人；而 `Restore` 拆掉护民队后，
+            //   每日巡检会把外派登记当"悬空"销账，**可那些人还在村民队伍里跟着跑**
+            //   ⇒ 档案销了、人还在（实测 171 人），玩家再也收不回来。
+            try
+            {
+                MeritHallEscortDispatchBehavior.ForceReclaimVillage(from.StringId, "荣军院搬迁前回收");
+            }
+            catch (Exception rex) { MeritDebug.Log("荣军院", "搬迁：强制回收护民队异常: " + rex.Message); }
 
             // ══════════ ① 全量备份（Restore / Convert 会重建记录，这些都会丢）══════════
             string name = old.DisplayName;
