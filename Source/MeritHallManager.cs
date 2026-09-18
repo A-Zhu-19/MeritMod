@@ -83,6 +83,7 @@ namespace MeritMod.Core
             {
                 int n = Halls != null ? Halls.Count : 0;
                 Halls = new List<MeritHallRecord>();
+                _dailyMarketCash = new Dictionary<string, int>();   // 当日变现池也要清（防跨战役残留）
                 if (n > 0)
                     MeritDebug.Log("荣军院", string.Format("[新战役] 已清空残留的荣军院 {0} 座（防跨战役串档）", n));
             }
@@ -226,46 +227,56 @@ namespace MeritMod.Core
         /// TODO（模块C）：平民头人每人 +10% 产量 —— 接口位在 amount 的计算处。
         /// </summary>
         /// <summary>
-        /// 投放村庄市场时最多占仓库容量的千分比（**1000 = 100%，即填到满仓**）。
-        ///
-        /// ⚠️⚠️ **必须是 1000，不能留余量**（2026-09-18 修正，之前写 900 是错的）：
-        ///   原生的村民队**只在「村庄市场满仓」时才出发**去城里卖货 ——
-        ///   `VillagerCampaignBehavior.ThinkAboutSendingItemToTown` 里先累计市场存量，
-        ///   `if (num &lt; warehouseCapacity) return;` ⇒ **没满就直接不发货**。
-        ///   ⇒ 卡在 90% 会让村庄**永远不发车**，整条"投货 ⇒ 村民卖 ⇒ 贸易税"链路形同虚设（实测确认）。
-        ///   ⇒ 所以我们要做的恰恰是**帮村庄把市场填满**，把原生的发货条件触发出来。
-        ///   ⚠️ 代价：市场满仓期间**原生村庄自己的产出会暂停**（那部分原生折算的贸易税少一点），
-        ///      但换来的是"投货 ⇒ 卖货"循环真正启动 —— 满了之后原生会派村民队拉走约 59%（`0.2×4` 次循环）。
+        /// 市场变现的**税率**（千分比）：`300` = 按物品**基础价值**（`ItemObject.Value`）的 30% 折算成收入。
+        /// ⚠️ 用基础价值而不是市场价：市场价随供需波动（`GetPrice`），收入会忽高忽低不好预期。
         /// </summary>
-        private const int MarketFillPermille = 1000;
+        private const int MarketRevenuePermille = 300;
 
-        /// <summary>口粮保护：贮藏处食物低于「这么多天」的驻军口粮时，本次不分流（全部进贮藏处）</summary>
+        /// <summary>口粮保护：贮藏处食物低于「这么多天」的驻军口粮时，本次不变现（全部进贮藏处）</summary>
         private const int FoodReserveDays = 3;
 
         /// <summary>
-        /// 【产出分流】把一天的产出按 MCM 比例分成「投放村庄市场」与「进荣军院贮藏处」两份。
-        ///
-        /// 【为什么"投货"就能变成收入 —— 这条链路原生全包了，我们只负责投货】
-        ///   村庄市场 = `Settlement.ItemRoster`（村民库房）：
-        ///   ① 原生 `VillagerCampaignBehavior` 会让村民队从里面搬走约 20%（`RoundRandomized(amount * 0.2f)`）去城里卖；
-        ///   ② 卖完执行 `HomeSettlement.Village.TradeTaxAccumulated += 钱`；
-        ///   ③ `DefaultClanFinanceModel` 把 `TradeTaxAccumulated` 结算进**村庄所有者**的家族收入。
-        ///   而荣军院只能建在玩家家族的村庄（`CanConvert` 强制 `s.OwnerClan == Clan.PlayerClan`）⇒ 税进玩家口袋。
-        ///   ⇒ **我们自己绝不碰 `TradeTaxAccumulated`，也绝不另造收入系统。**
-        ///
-        /// ⚠️ **只调 `AddToCounts`，绝不派发 `OnItemProduced`**：本项目 `MeritHallVillageOutputCopy`
-        ///    正在监听那个事件（收到就把货**再复制一份进 Stash**）⇒ 派发等于自我复制、总量翻倍。
-        ///    （原生 `ItemRoster.AddToCounts` 本身不派发任何事件，只要我们不派就安全。）
-        /// ⚠️ **容量保护**：村庄仓库上限 `Village.GetWarehouseCapacity()`（= 每日食物产出 + 各产物产出 × 5），
-        ///    堆满会让**原生村庄停止产出**、连带 `TradeTaxAccumulated` 的原生折算值下降 ⇒ 收入不增反减；
-        ///    所以投放后最多占容量的 `MarketFillPermille`（90%），超出部分回退进贮藏处。
-        /// ⚠️ **口粮保护**：驻军口粮从贮藏处扣，贮藏处食物低于 `FoodReserveDays` 天口粮时本次不分流。
+        /// 各荣军院**当日**已变现的金额（村 id → 第纳尔）。
+        /// 每日产出时累加；由 `MeritClanFinanceModel` 在算家族收入时读取并计入「XX的荣军院市场收入」。
+        /// ⚠️ 不参与存档：收入是**每日结算**的，跨档/重启后当天重算即可。
         /// </summary>
+        private static Dictionary<string, int> _dailyMarketCash = new Dictionary<string, int>();
+
+        /// <summary>读某村荣军院**当日**的变现收入（供财务模型计入家族收入）</summary>
+        public static int GetDailyMarketCash(Settlement s)
+        {
+            try
+            {
+                if (s == null || string.IsNullOrEmpty(s.StringId)) return 0;
+                int v;
+                return _dailyMarketCash.TryGetValue(s.StringId, out v) ? v : 0;
+            }
+            catch { return 0; }
+        }
+
+        /// <summary>
+        /// 【产出分流 · **直接变现版**】（2026-09-18 维护者拍板改，替换原来的"投货进村庄市场"）
+        ///
+        /// 【为什么改】原方案是把货投进 `Settlement.ItemRoster`（村民库房），指望原生村民队拉去城里卖掉赚钱。
+        ///   实测发现**瓶颈在村民搬运**：他们出发很勤，但**携带量小、速度慢** ⇒ 腾出的空间永远赶不上我们每天
+        ///   要投的量 ⇒ 市场长期卡在满仓线、大部分日子一件都投不进去（日志里反复出现「只剩 0 件余量」）。
+        ///
+        /// 【现在的做法】把"要变现的那部分产出"**直接从产出里扣掉**，按**物品基础价值 × 税率**折算成收入，
+        ///   走本项目自己的 `MeritClanFinanceModel` 计入家族收入（与「荣军院酒馆收入」同一套做法）。
+        ///   ⇒ ✅ 有钱拿、✅ **完全不碰 `Settlement.ItemRoster`**（不占村庄市场、不影响原生产出与价格、
+        ///      也不影响村民搬运）⇒ 真正"不破坏原本经济系统"。
+        ///
+        /// ⚠️ **绝不派发 `OnItemProduced`**：本项目 `MeritHallVillageOutputCopy` 正在监听那个事件
+        ///    （收到就往 `Stash` 复制一份）⇒ 派发等于自我复制。本方法现在**不碰任何 ItemRoster**，天然安全。
+        /// ⚠️ **口粮保护**：驻军口粮从贮藏处扣，贮藏处食物低于 `FoodReserveDays` 天口粮时本次不变现。
+        /// </summary>
+        /// <param name="cashValue">输出：本次变现折算出的第纳尔（已累加进 `_dailyMarketCash`）</param>
+        /// <param name="stashTotal">输出：进贮藏处的件数</param>
         private static void DistributeOutputs(Settlement s,
             List<KeyValuePair<TaleWorlds.Core.ItemObject, int>> items,
-            out int marketTotal, out int stashTotal)
+            out int cashValue, out int stashTotal)
         {
-            marketTotal = 0;
+            cashValue = 0;
             stashTotal = 0;
             if (s == null || items == null || items.Count == 0) return;
 
@@ -278,7 +289,7 @@ namespace MeritMod.Core
             }
             if (total <= 0) return;
 
-            // ② 读 MCM 比例
+            // ② 读 MCM 比例（语义：**产出中拿去变现的比例**）
             int share = 0;
             try
             {
@@ -289,17 +300,16 @@ namespace MeritMod.Core
             if (share < 0) share = 0;
             if (share > 100) share = 100;
 
-            // ③ 按**总量**算应投件数
+            // ③ 按**总量**算要变现的件数
             //    ⚠️ 绝不能"逐项算 amount×share/100" —— 小数量会被向下取整吃光：
-            //       比例 10%、产出 hardwood×6 + jewelry×2 + wine×3 ⇒ 各项 0.6/0.2/0.3 ⇒ **全 0**，
-            //       玩家会以为功能没生效（2026-09-17 实测就是这个问题）。
-            int toMarket = share > 0 ? total * share / 100 : 0;
+            //       比例 10%、产出 hardwood×6 + jewelry×2 + wine×3 ⇒ 各项 0.6/0.2/0.3 ⇒ **全 0**（2026-09-17 实测）。
+            int toCash = share > 0 ? total * share / 100 : 0;
             string block = null;
-            if (share > 0 && toMarket <= 0)
+            if (share > 0 && toCash <= 0)
                 block = string.Format("当天产出仅 {0} 件、按 {1}% 折算不足 1 件", total, share);
 
-            // ④ 两道保护（口粮 → 容量）
-            if (toMarket > 0)
+            // ④ 口粮保护（只有一道了 —— 不再受村庄仓库容量限制）
+            if (toCash > 0)
             {
                 bool foodOk = true;
                 try
@@ -312,27 +322,16 @@ namespace MeritMod.Core
 
                 if (!foodOk)
                 {
-                    toMarket = 0;
-                    block = string.Format("贮藏处食物不足驻军 {0} 天口粮，本次不分流", FoodReserveDays);
-                }
-                else
-                {
-                    int room = GetMarketRoom(s);
-                    if (toMarket > room)
-                    {
-                        block = string.Format("村庄市场只剩 {0} 件余量（容量保护），超出部分转贮藏处", room);
-                        toMarket = room;
-                    }
+                    toCash = 0;
+                    block = string.Format("贮藏处食物不足驻军 {0} 天口粮，本次不变现", FoodReserveDays);
                 }
             }
 
-            // ⑤ 按各项占比分配：**累加取整**（余数自然带到下一项），保证 Σ投放 ≈ 应投件数
-            //    ⚠️ 同时记下**每项实投量** `marketOf[i]`，第 ⑥ 步靠它算"该项还剩多少进贮藏处"，
-            //       否则会把已投市场的部分又写一份进贮藏处（重复计数）。
-            int[] marketOf = new int[items.Count];
-            if (toMarket > 0)
+            // ⑤ 按各项占比分配"变现件数"：累加取整（余数带到下一项）
+            int[] cashOf = new int[items.Count];
+            if (toCash > 0)
             {
-                float per = (float)toMarket / total;   // 每 1 件产出应投的件数
+                float per = (float)toCash / total;
                 float acc = 0f;
                 for (int i = 0; i < items.Count; i++)
                 {
@@ -345,76 +344,47 @@ namespace MeritMod.Core
                     acc -= take;
                     if (take <= 0) continue;
                     if (take > amt) take = amt;
+                    cashOf[i] = take;
 
-                    try
-                    {
-                        s.ItemRoster.AddToCounts(it, take);   // ⚠️ 只 AddToCounts，绝不派发 OnItemProduced
-                        marketOf[i] = take;
-                        marketTotal += take;
-                    }
-                    catch (Exception mex)
-                    {
-                        MeritDebug.Log("荣军院", "[产业] 投放村庄市场失败（该项改投贮藏处）: " + mex.Message);
-                    }
+                    // 按物品**基础价值**折算（`ItemObject.Value` 不受市场波动影响）
+                    int unit = 0;
+                    try { unit = it.Value; } catch { }
+                    if (unit > 0)
+                        cashValue += unit * take * MarketRevenuePermille / 1000;
                 }
             }
 
-            // ⑥ 其余进荣军院贮藏处（逐项减掉已投市场的部分）
+            // ⑥ 其余进荣军院贮藏处（逐项减掉已变现的件数）
             for (int i = 0; i < items.Count; i++)
             {
                 TaleWorlds.Core.ItemObject it = items[i].Key;
                 int amt = items[i].Value;
                 if (it == null || amt <= 0) continue;
 
-                int toStash = amt - marketOf[i];
+                int toStash = amt - cashOf[i];
                 if (toStash <= 0) continue;
                 s.Stash.AddToCounts(it, toStash);
                 stashTotal += toStash;
             }
 
-            if (block != null)
-                MeritDebug.Log("荣军院", "[产业] 未投放村庄市场：" + block);
-
-            // 诊断：把当时生效的比例也打出来（玩家改了 MCM 能立刻确认有没有生效）
-            try
+            // ⑦ 把变现额累进"当日池"（家族收入结算时读取）
+            if (cashValue > 0)
             {
-                MeritDebug.Log("荣军院", string.Format(
-                    "[产业] 投放明细：比例 {0}%｜应投 {1} 件、实投市场 {2} 件、入贮藏处 {3} 件",
-                    share, toMarket, marketTotal, stashTotal));
-            }
-            catch { }
-        }
-
-        /// <summary>取村庄市场的可用余量（容量 × `MarketFillPermille` − 现有件数）</summary>
-        private static int GetMarketRoom(Settlement s)
-        {
-            if (s == null) return 0;
-            try
-            {
-                int cap = 0;
-                try { if (s.Village != null) cap = s.Village.GetWarehouseCapacity(); } catch { }
-                if (cap <= 0) return int.MaxValue;   // 拿不到容量就不限制（宁可投多，也不要静默不投）
-                int room = cap * MarketFillPermille / 1000 - CountRosterTotal(s.ItemRoster);
-                return room < 0 ? 0 : room;
-            }
-            catch { return int.MaxValue; }
-        }
-
-        /// <summary>数一个 roster 里的**总件数**（⚠️ `ItemRoster.Count` 是"物品种数"，不是件数）</summary>
-        private static int CountRosterTotal(TaleWorlds.CampaignSystem.Roster.ItemRoster roster)
-        {
-            int n = 0;
-            if (roster == null) return 0;
-            try
-            {
-                int entries = roster.Count;
-                for (int i = 0; i < entries; i++)
+                try
                 {
-                    try { n += roster[i].Amount; } catch { }
+                    int old;
+                    _dailyMarketCash.TryGetValue(s.StringId, out old);
+                    _dailyMarketCash[s.StringId] = old + cashValue;
                 }
+                catch { }
             }
-            catch { }
-            return n;
+
+            if (block != null)
+                MeritDebug.Log("荣军院", "[产业] 本次未变现：" + block);
+
+            MeritDebug.Log("荣军院", string.Format(
+                "[产业] 变现明细：比例 {0}% 税率 {1}‰｜变现 {2} 件 → {3} 第纳尔、入贮藏处 {4} 件",
+                share, MarketRevenuePermille, toCash, cashValue, stashTotal));
         }
 
         public static void ProduceDaily()
@@ -422,6 +392,9 @@ namespace MeritMod.Core
             try
             {
                 if (Halls == null || Halls.Count == 0) return;
+
+                // 新的一天：清空"当日变现池"（收入是每日结算的，跨天不累计）
+                _dailyMarketCash = new Dictionary<string, int>();
 
                 foreach (MeritHallRecord rec in Halls)
                 {
@@ -452,13 +425,13 @@ namespace MeritMod.Core
                         int amount0 = (int)Math.Round(BaseYieldPerField * fields0 * mult);
                         if (amount0 <= 0) continue;
 
-                        int mkA, stA;
+                        int cashA, stA;
                         var single = new List<KeyValuePair<TaleWorlds.Core.ItemObject, int>>();
                         single.Add(new KeyValuePair<TaleWorlds.Core.ItemObject, int>(fallback, amount0));
-                        DistributeOutputs(s, single, out mkA, out stA);
+                        DistributeOutputs(s, single, out cashA, out stA);
                         MeritDebug.Log("荣军院", string.Format(
-                            "[产业] {0} 尚无产业，按村庄特产产出 {1} x{2}（田地 {3} 块，平民 {4} 人）｜投放市场 {5}、入贮藏处 {6}",
-                            rec.SettlementId, fallback.StringId, amount0, fields0, commoners, mkA, stA));
+                            "[产业] {0} 尚无产业，按村庄特产产出 {1} x{2}（田地 {3} 块，平民 {4} 人）｜变现 {5} 第纳尔、入贮藏处 {6} 件",
+                            rec.SettlementId, fallback.StringId, amount0, fields0, commoners, cashA, stA));
                         continue;
                     }
 
@@ -468,7 +441,7 @@ namespace MeritMod.Core
                     DistributeOutputs(s, outputs, out mk, out st);
 
                     MeritDebug.Log("荣军院", string.Format(
-                        "[产业] {0} 产出 {1} 项（已建产业 {2} 个，平民 {3} 人 ×{4:F2}）｜投放市场 {5}、入贮藏处 {6}",
+                        "[产业] {0} 产出 {1} 项（已建产业 {2} 个，平民 {3} 人 ×{4:F2}）｜变现 {5} 第纳尔、入贮藏处 {6} 件",
                         rec.SettlementId, outputs.Count, built.Count, commoners, mult, mk, st));
                 }
             }

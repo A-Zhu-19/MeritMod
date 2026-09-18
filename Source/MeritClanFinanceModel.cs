@@ -33,6 +33,7 @@ namespace MeritMod.Core
         {
             ExplainedNumber result = base.CalculateClanIncome(clan, includeDescriptions, applyWithdrawals, includeDetails);
             AddTavernIncome(clan, result);
+            AddMarketIncome(clan, result);
             return result;
         }
 
@@ -52,7 +53,51 @@ namespace MeritMod.Core
         {
             ExplainedNumber result = base.CalculateClanGoldChange(clan, includeDescriptions, applyWithdrawals, includeDetails);
             AddTavernIncome(clan, result);
+            AddMarketIncome(clan, result);
             return result;
+        }
+
+        /// <summary>
+        /// 把各荣军院的**当日产出变现**收入逐村加进财务结果（与「酒馆收入」同一套做法）。
+        ///
+        /// ⚠️ **纯计算、无副作用**：变现额由 `MeritHallManager.ProduceDaily` 在每日产出时累进
+        ///    `_dailyMarketCash`（按物品基础价值 × 税率折算），这里只读取。
+        ///    语义 = "把荣军院产出拿去换钱"的收益 —— **完全不碰 `Settlement.ItemRoster`**，
+        ///    不占村庄市场、不影响原生产出与价格，也不依赖村民搬运（实测村民携带量小、速度慢，撑不起这条路）。
+        /// </summary>
+        private void AddMarketIncome(Clan clan, ExplainedNumber result)
+        {
+            try
+            {
+                if (clan == null || clan != Clan.PlayerClan) return;
+
+                var halls = MeritHallManager.Halls;
+                if (halls == null || halls.Count == 0) return;
+
+                for (int i = 0; i < halls.Count; i++)
+                {
+                    MeritHallRecord rec = halls[i];
+                    if (rec == null || string.IsNullOrEmpty(rec.SettlementId)) continue;
+
+                    Settlement s = null;
+                    try { s = Settlement.Find(rec.SettlementId); } catch { }
+                    if (s == null || s.Village == null) continue;
+
+                    int cash = MeritHallManager.GetDailyMarketCash(s);
+                    if (cash <= 0) continue;
+
+                    string name = s.Name != null ? s.Name.ToString() : s.StringId;
+                    result.Add(cash, new TextObject(string.Format("{0}的荣军院市场收入", name)));
+
+                    MeritDebug.Log("荣军院", string.Format(
+                        "[产业] {0} 市场收入 {1} 已计入家族收支 | 合计={2}",
+                        s.StringId, cash, result.ResultNumber));
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritClanFinanceModel 市场收入计算异常", ex);
+            }
         }
 
         /// <summary>把各荣军院酒馆收入逐村加进财务结果（纯计算，绝不产生副作用）</summary>
