@@ -869,6 +869,7 @@ namespace MeritMod.Core
                 // `MeritClanFinanceModel.CalculateClanIncome` 正是照它算酒馆收入的。
                 // ⚠️ 这几个类的 `Clear()` 内部都各自 try-catch + 打日志，单个失败不影响其余。
                 MeritHallManager.Clear();                        // 荣军院（本次问题根因）
+                MeritHallLoyaltyService.Clear();                 // 忠诚度修正缓存（键是镇 id，同样会串档）
                 MeritHideoutManager.Clear();                     // 藏兵洞名册
                 SquireRecruitPartyService.Clear();               // 募兵任务表（含 _jobsLoaded 复位）
                 MeritHallEscortDispatchBehavior.Clear();         // 护民队外派登记

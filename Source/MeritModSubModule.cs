@@ -183,6 +183,11 @@ namespace MeritMod
                     // 酒馆收入：接进家族财务明细（大地图金额汇总），按村庄户数 + 驻留头人加成
                     campaignStarter.AddModel<TaleWorlds.CampaignSystem.ComponentInterfaces.ClanFinanceModel>(
                         new MeritClanFinanceModel());
+                    // 忠诚度修正：荣军院的「驻军 + 护民队」每 100 人给所属城镇/城堡 +1 忠诚度（合计封顶 +6）。
+                    // ⚠️ 走模型接管而非 Harmony：管理城镇 / 管理城堡面板共用 TownManagementVM，
+                    //    它读的就是 SettlementLoyaltyModel.CalculateLoyaltyChange ⇒ 明细自动多一行。
+                    campaignStarter.AddModel<TaleWorlds.CampaignSystem.ComponentInterfaces.SettlementLoyaltyModel>(
+                        new MeritSettlementLoyaltyModel());
                     // 注：荣军院**不再**替换遭遇菜单（原 MeritEncounterGameMenuModel 已归档到 内部归档）。
                     //     现行走 B 方案——荣军院直接进原生 village 菜单，只在其上追加专属选项并改写文案，
                     //     这样原生村庄的招募 / 补给等功能全部天然保留（详见 MeritHallMenuBehavior.cs）。

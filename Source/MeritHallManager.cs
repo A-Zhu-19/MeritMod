@@ -84,6 +84,7 @@ namespace MeritMod.Core
                 int n = Halls != null ? Halls.Count : 0;
                 Halls = new List<MeritHallRecord>();
                 _dailyMarketCash = new Dictionary<string, int>();   // 当日变现池也要清（防跨战役残留）
+                MeritHallLoyaltyService.Clear();                    // 忠诚度缓存同理（静态字段不随战役重置）
                 if (n > 0)
                     MeritDebug.Log("荣军院", string.Format("[新战役] 已清空残留的荣军院 {0} 座（防跨战役串档）", n));
             }
@@ -395,6 +396,9 @@ namespace MeritMod.Core
 
                 // 新的一天：清空"当日变现池"（收入是每日结算的，跨天不累计）
                 _dailyMarketCash = new Dictionary<string, int>();
+
+                // 新的一天：驻军 / 护民队人数可能变了 ⇒ 忠诚度修正的当日缓存作废重算
+                MeritHallLoyaltyService.Invalidate();
 
                 foreach (MeritHallRecord rec in Halls)
                 {
@@ -796,6 +800,8 @@ namespace MeritMod.Core
                 LastUpgradeDay = MeritDataManager.GetCurrentDay()
             });
 
+            MeritHallLoyaltyService.Invalidate();   // 多了一座荣军院 ⇒ 所属城镇/城堡的忠诚度修正要重算
+
             MeritDebug.Log("荣军院", string.Format("{0} 已改造为荣军院「{1}」（原名保留，可撤销）",
                 s.StringId, name));
             InformationManager.DisplayMessage(new InformationMessage(
@@ -872,6 +878,7 @@ namespace MeritMod.Core
             MeritHallEscortService.RemoveEscort(s, "荣军院离开该村庄");
 
             if (rec != null) Halls.Remove(rec);
+            MeritHallLoyaltyService.Invalidate();   // 驻军/护民队都没了 ⇒ 忠诚度修正要重算
             MeritDebug.Log("荣军院", string.Format("{0} 已撤销荣军院，恢复原名{1}",
                 s.StringId, legacy && rec == null ? "（旧版遗留数据，无记录可删）" : ""));
             InformationManager.DisplayMessage(new InformationMessage("已撤销荣军院，该村庄恢复原名。"));
@@ -1061,6 +1068,7 @@ namespace MeritMod.Core
             InformationManager.DisplayMessage(new InformationMessage(string.Format(
                 "荣军院已迁至此处：{0}（产业 {1} 个、贮藏处物资 {2} 件、驻军 {3} 人、护民队 {4} 人已随迁）",
                 name, industries.Count, movedItems, gMoved, eMoved)));
+            MeritHallLoyaltyService.Invalidate();   // 换村了 ⇒ 新旧两座大型定居点的忠诚度修正都要重算
             return true;
         }
 
@@ -1266,6 +1274,9 @@ namespace MeritMod.Core
                 }
             }
             catch (Exception ex) { MeritModSubModule.LogError("MeritHallManager.LoadFromStrings异常", ex); }
+
+            // 读档换了整套荣军院 ⇒ 忠诚度修正的缓存（可能来自上一次战役/上一个存档）必须作废
+            MeritHallLoyaltyService.Invalidate();
         }
 
         // ───────────────────────── 工具 ─────────────────────────
