@@ -299,6 +299,9 @@ namespace MeritMod
             _oneTimeInitDone = false;
             _lastGameStarter = null;
 
+            // 侍从每帧驱动持有的实例引用（静态字段不随会话重置，必须清）
+            try { SquireFollowBehavior.ClearInstance(); } catch { }
+
             LogInfo("开始卸载模组，清理所有资源");
 
             // 1. 先禁用并释放 UI 扩展资源

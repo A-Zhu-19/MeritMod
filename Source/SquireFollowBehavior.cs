@@ -17,6 +17,46 @@ namespace MeritMod.Core
         private CampaignTime _lastReportCheck;
         private CampaignTime _lastMaulCheck;
         private static bool _promotionThanksUrgent;
+
+        /// <summary>
+        /// 本行为的实例引用（2026-09-19 新增），供 `DrivePerFrame()` 从 Harmony 补丁里驱动。
+        /// ⚠️ 每次开战役/读档都会 `new SquireFollowBehavior()`（`AddBehavior`），所以这里会被刷新；
+        ///    `OnSubModuleUnloaded` 里置空。
+        /// </summary>
+        private static SquireFollowBehavior _instance;
+
+        public SquireFollowBehavior()
+        {
+            _instance = this;
+        }
+
+        /// <summary>卸载/退出时清引用（静态字段跨会话不重置）</summary>
+        public static void ClearInstance()
+        {
+            _instance = null;
+        }
+
+        /// <summary>
+        /// **每帧驱动入口**（2026-09-19 修：晋升感谢对话自动不弹的根因就在这）。
+        ///
+        /// ⚠️⚠️ **绝不能再只挂 `CampaignEvents.TickEvent`** —— 实测它在 v1.4.8 上**从不派发**：
+        ///   全项目所有历史 rgl_log 里，本方法独有的日志标记（`下一帧重试` / `已开启…的感谢对话` /
+        ///   `返航到位：进入…格参战半径`）**0 命中**，而 `OnTick` 上挂着的是「各类汇报 / 击溃重建 /
+        ///   战损撤退 / 晋升感谢」的**唯一驱动源** ⇒ 这一整批功能集体失效（2026-09-19 维护者报
+        ///   「最近几次晋升侍从没有对话」时查出来的）。
+        ///   现行改由 `SquireFollowTickPatch`（Postfix `Campaign.Tick()`）驱动：该方法是
+        ///   **每帧无条件**被调用的（原生才在内部 `if (_dt > 0)` 分支），所以暂停时也走。
+        ///
+        /// 注意：`TickEvent` 的注册**保留着**（在部分版本上也许是活的），两条路都调 `OnTick`，
+        ///   而 `OnTick` 内部全靠 `CampaignTime` 节流 ⇒ 重复驱动不会重复干活。
+        /// </summary>
+        public static void DrivePerFrame()
+        {
+            SquireFollowBehavior inst = _instance;
+            if (inst == null) return;
+            inst.OnTick(0f);
+        }
+
         /// <summary>主动解散瞬时标记：ApplyForDisbanding 先触发 OnPartyDisbanded 再以 destroyer=null 触发销毁，
         /// 用它在同一同步调用栈内区分“真解散(不重建)”与“突围逃亡(销毁也传null,要重建)”，消费即移除。</summary>
         private static readonly HashSet<string> _disbandedLeaderIds = new HashSet<string>();
@@ -92,11 +132,16 @@ namespace MeritMod.Core
             _lastReportCheck = CampaignTime.Now;
         }
 
-        /// <summary>高频tick：仅做“任务完成回身边后主动汇报”的轻量距离检测（约每0.5游戏小时一次）</summary>
-        private void OnTick(float dt)
+        /// <summary>
+        /// 每帧体（**由 `DrivePerFrame` 或 TickEvent 调用**）。
+        /// 高频：仅做"任务完成回身边后主动汇报"的轻量距离检测（约每0.5游戏小时一次）。
+        /// ⚠️ 因为是每帧路径，**任何失败日志都必须按真实毫秒去重**，否则会刷爆日志（本文件里已处理）。
+        /// </summary>
+        public void OnTick(float dt)
         {
             try
             {
+                if (Campaign.Current == null) return;   // 主菜单/无战役：直接跳过
                 // 晋升感谢紧急通道：不等待0.5h节流，晋升后立即尝试开对话
                 if (_promotionThanksUrgent)
                 {
@@ -122,8 +167,21 @@ namespace MeritMod.Core
                 //（募兵队无队长，这个汇报只能由他发起）
                 SquireRecruitPartyService.CheckDeliverReports();
             }
-            catch (Exception ex) { MeritModSubModule.LogError("SquireFollowBehavior.OnTick异常", ex); }
+            catch (Exception ex)
+            {
+                // ⚠️ 本方法是**每帧**路径（由 SquireFollowTickPatch 驱动）⇒ 异常日志必须节流，
+                //    否则一个持续性的空引用就能把 rgl_log 刷爆。
+                int now = Environment.TickCount;
+                if (unchecked(now - _tickErrLogTick) >= TickErrLogIntervalMs)
+                {
+                    _tickErrLogTick = now;
+                    MeritModSubModule.LogError("SquireFollowBehavior.OnTick异常（每10秒最多报一次）", ex);
+                }
+            }
         }
+
+        private static int _tickErrLogTick;
+        private const int TickErrLogIntervalMs = 10000;
 
         /// <summary>每小时/读档：对所有独立带队的侍从按其模式重新下发指令；Raid额外推进队列</summary>
         public static void RefreshAll()
@@ -453,25 +511,68 @@ namespace MeritMod.Core
             _promotionThanksUrgent = true;
         }
 
+        /// <summary>感谢对话重试的失败日志节流（真实毫秒；这是每帧路径，绝不能让日志刷屏）</summary>
+        private static int _thanksFailLogTick;
+        private static string _thanksFailReason;
+        private const int ThanksFailLogIntervalMs = 10000;
+
+        /// <summary>上一次尝试时看到的游戏时间（秒）；用于判断"游戏是否在暂停"</summary>
+        private static double _lastThanksAttemptGameSeconds = -1.0;
+
         private void CheckPromotionThanks()
         {
             try
             {
                 Hero hero = SquirePromotionService.ConsumePendingThanksHero();
                 if (hero == null) return;
+
+                // ⚠️ 暂停时不尝试开对话：`Campaign.Tick()` 暂停时**也**会调用本补丁，
+                //   而开对话需要一个"正常运转"的地图状态 ⇒ 记住上一次看到的游戏时间，
+                //   没推进就说明是暂停，直接放回队列（**不刷日志**），等玩家一解除暂停立刻开。
+                double nowGameSeconds = CampaignTime.Now.ToSeconds;
+                if (nowGameSeconds == _lastThanksAttemptGameSeconds)
+                {
+                    SquirePromotionService.SetPendingThanksHero(hero, quiet: true);
+                    _promotionThanksUrgent = true;
+                    return;
+                }
+                _lastThanksAttemptGameSeconds = nowGameSeconds;
+
                 if (!SquireReportOpener.TryOpenConversationWithHeroInParty(hero))
                 {
-                    // 条件不满足（如MapState未激活），放回队列并保持紧急标志，下一帧继续试
-                    SquirePromotionService.SetPendingThanksHero(hero);
+                    // 条件不满足（在定居点 / 有菜单 / 有遭遇等），放回队列尾部并保持紧急标志，下一帧继续试
+                    SquirePromotionService.SetPendingThanksHero(hero, quiet: true);
                     _promotionThanksUrgent = true;
-                    MeritDebug.Log("晋升", "感谢对话条件未满足，下一帧重试");
+                    LogThanksRetry(hero);
                 }
                 else
                 {
-                    MeritDebug.Log("晋升", string.Format("已开启{0}的感谢对话", hero.Name?.ToString() ?? "?"));
+                    MeritDebug.Log("晋升", string.Format("已开启{0}的感谢对话（队列剩 {1}）",
+                        hero.Name?.ToString() ?? "?",
+                        SquirePromotionService.PendingThanksCount));
                 }
             }
             catch (Exception ex) { MeritModSubModule.LogError("CheckPromotionThanks异常", ex); }
+        }
+
+        /// <summary>重试失败日志去重：同原因每 10 秒最多一行（首次立即打）</summary>
+        private static void LogThanksRetry(Hero hero)
+        {
+            try
+            {
+                string reason = SquireReportOpener.LastOpenFailReason;
+                int now = Environment.TickCount;
+                if (reason == _thanksFailReason && unchecked(now - _thanksFailLogTick) < ThanksFailLogIntervalMs)
+                    return;
+                _thanksFailReason = reason;
+                _thanksFailLogTick = now;
+                MeritDebug.Log("晋升", string.Format(
+                    "感谢对话条件未满足（{0}），保持重试：{1}（队列 {2}）",
+                    string.IsNullOrEmpty(reason) ? "未知" : reason,
+                    hero != null && hero.Name != null ? hero.Name.ToString() : "?",
+                    SquirePromotionService.PendingThanksCount));
+            }
+            catch { }
         }
         /// <summary>该侍从当前是否独立带领一支非玩家主力的活跃部队</summary>
         public static MobileParty GetIndependentParty(SquireInfo info)

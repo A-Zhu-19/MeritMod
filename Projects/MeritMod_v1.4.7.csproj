@@ -359,6 +359,7 @@
     <Compile Include="..\Source\MeritHideoutManager.cs" />
     <Compile Include="..\Source\MeritHideoutHotkeyBehavior.cs" />
     <Compile Include="..\Source\MeritHideoutHotkeyPatch.cs" />
+    <Compile Include="..\Source\SquireFollowTickPatch.cs" />
     <Compile Include="..\Source\MeritHallTroopTraining.cs" />
     <Compile Include="..\Source\MeritClanFinanceModel.cs" />
     <Compile Include="..\Source\MeritHallLoyaltyService.cs" />

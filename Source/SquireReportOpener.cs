@@ -124,22 +124,50 @@ namespace MeritMod.Core
             }
         }
 
+        /// <summary>
+        /// 开对话失败的**去重日志**（2026-09-19 新增）。
+        /// ⚠️ 为什么必须去重：本方法会被**每帧重试**路径调用（晋升感谢对话的紧急通道），
+        ///   原来每失败一次就打一行 ⇒ 玩家在定居点里那几分钟会把日志刷成几千行、把真线索埋掉。
+        ///   现行：同原因**每 10 秒最多一行**（原因变了立刻打一行）。
+        /// </summary>
+        private static int _lastFailLogTick;
+        private static string _lastFailReason;      // 最近一次的真实原因（供上层日志引用）
+        private static string _lastLoggedReason;    // 最近一次**已打日志**的原因
+        private const int FailLogIntervalMs = 10000;
+
+        /// <summary>最近一次开对话失败的原因（供上层日志引用）</summary>
+        public static string LastOpenFailReason
+        {
+            get { return _lastFailReason; }
+        }
+
+        private static void LogOpenFailure(string reason)
+        {
+            _lastFailReason = reason;
+            int now = Environment.TickCount;
+            // 原因变了立刻打一行；原因没变则每 10 秒最多一行
+            if (reason == _lastLoggedReason && unchecked(now - _lastFailLogTick) < FailLogIntervalMs) return;
+            _lastLoggedReason = reason;
+            _lastFailLogTick = now;
+            MeritDebug.Log("晋升", "开对话失败：" + reason);
+        }
+
         /// <summary>对在玩家部队中的英雄（如刚晋升的侍从）发起对话；前置不满足返回false</summary>
         public static bool TryOpenConversationWithHeroInParty(Hero hero)
         {
             try
             {
-                if (hero == null || !hero.IsAlive) return false;
-                if (Campaign.Current == null || MobileParty.MainParty == null) return false;
-                if (!(GameStateManager.Current?.ActiveState is MapState)) { MeritDebug.Log("晋升", "开对话失败：非MapState"); return false; }
-                if (MobileParty.MainParty.IsCurrentlyAtSea) return false;
+                if (hero == null || !hero.IsAlive) { LogOpenFailure("英雄无效或已阵亡"); return false; }
+                if (Campaign.Current == null || MobileParty.MainParty == null) { LogOpenFailure("战役/玩家部队为空"); return false; }
+                if (!(GameStateManager.Current?.ActiveState is MapState)) { LogOpenFailure("非MapState"); return false; }
+                if (MobileParty.MainParty.IsCurrentlyAtSea) { LogOpenFailure("玩家在海上"); return false; }
                 // 玩家不在定居点内（理由同 TryOpenConversation 的第 2b 条）
-                if (MobileParty.MainParty.CurrentSettlement != null) { MeritDebug.Log("晋升", "开对话失败：玩家在定居点内"); return false; }
-                if (MobileParty.MainParty.MapEvent != null) return false;
-                if (PlayerEncounter.Current != null) return false;
-                if (Hero.OneToOneConversationHero != null) return false;
-                if (Campaign.Current.CurrentMenuContext != null) return false;
-                if (hero.PartyBelongedTo != MobileParty.MainParty) { MeritDebug.Log("晋升", "开对话失败：英雄不在玩家部队"); return false; }
+                if (MobileParty.MainParty.CurrentSettlement != null) { LogOpenFailure("玩家在定居点内"); return false; }
+                if (MobileParty.MainParty.MapEvent != null) { LogOpenFailure("玩家在战斗中"); return false; }
+                if (PlayerEncounter.Current != null) { LogOpenFailure("已有进行中的遭遇"); return false; }
+                if (Hero.OneToOneConversationHero != null) { LogOpenFailure("已在对话中"); return false; }
+                if (Campaign.Current.CurrentMenuContext != null) { LogOpenFailure("玩家在菜单中"); return false; }
+                if (hero.PartyBelongedTo != MobileParty.MainParty) { LogOpenFailure("英雄不在玩家部队"); return false; }
 
                 ConversationCharacterData playerData =
                     new ConversationCharacterData(CharacterObject.PlayerCharacter, PartyBase.MainParty);

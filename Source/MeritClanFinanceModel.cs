@@ -28,6 +28,36 @@ namespace MeritMod.Core
     /// </summary>
     public class MeritClanFinanceModel : DefaultClanFinanceModel
     {
+        /// <summary>
+        /// **日志去重表**（2026-09-19 新增）。
+        /// ⚠️ 为什么必须去重：本模型被 UI **每帧**调用（家族面板 / Alt 地图明细都会刷新），
+        ///   原来每调一次就打一行 ⇒ 实测 3.5 分钟刷出 `[荣军院]` 956 行 + `[酒馆]` 902 行
+        ///   （≈300 行/分钟），把真正的排查线索整个埋掉。现行**只在数值变化时打一行**。
+        /// </summary>
+        private static readonly System.Collections.Generic.Dictionary<string, int> _lastCashLogged =
+            new System.Collections.Generic.Dictionary<string, int>();
+        private static readonly System.Collections.Generic.Dictionary<string, int> _lastTavernLogged =
+            new System.Collections.Generic.Dictionary<string, int>();
+
+        /// <summary>新战役清空去重表（静态字段不随战役重置）</summary>
+        public static void ClearLogCache()
+        {
+            try { _lastCashLogged.Clear(); _lastTavernLogged.Clear(); } catch { }
+        }
+
+        /// <summary>值变了才返回 true（并记下新值）</summary>
+        private static bool ShouldLog(System.Collections.Generic.Dictionary<string, int> table, string id, int value)
+        {
+            try
+            {
+                int old;
+                if (table.TryGetValue(id, out old) && old == value) return false;
+                table[id] = value;
+            }
+            catch { }
+            return true;
+        }
+
         public override ExplainedNumber CalculateClanIncome(Clan clan, bool includeDescriptions = false,
             bool applyWithdrawals = false, bool includeDetails = false)
         {
@@ -89,9 +119,13 @@ namespace MeritMod.Core
                     string name = s.Name != null ? s.Name.ToString() : s.StringId;
                     result.Add(cash, new TextObject(string.Format("{0}的荣军院市场收入", name)));
 
-                    MeritDebug.Log("荣军院", string.Format(
-                        "[产业] {0} 市场收入 {1} 已计入家族收支 | 合计={2}",
-                        s.StringId, cash, result.ResultNumber));
+                    // ⚠️ 只在数值变化时打日志（本模型被 UI 每帧调用，无条件打会刷爆日志）
+                    if (ShouldLog(_lastCashLogged, s.StringId, cash))
+                    {
+                        MeritDebug.Log("荣军院", string.Format(
+                            "[产业] {0} 市场收入 {1} 已计入家族收支 | 合计={2}",
+                            s.StringId, cash, result.ResultNumber));
+                    }
                 }
             }
             catch (Exception ex)
@@ -126,9 +160,13 @@ namespace MeritMod.Core
                     string name = s.Name != null ? s.Name.ToString() : s.StringId;
                     result.Add(income, new TextObject(string.Format("{0}的荣军院酒馆收入", name)));
 
-                    MeritDebug.Log("酒馆", string.Format(
-                        "[酒馆] {0} 日收入 {1}（户数 {2} × 1 + 工作人员 {3} 人 ×10%）| 计入后本家族收支合计={4}",
-                        s.StringId, income, hearths, workers, result.ResultNumber));
+                    // ⚠️ 同上：只在数值变化时打日志
+                    if (ShouldLog(_lastTavernLogged, s.StringId, income))
+                    {
+                        MeritDebug.Log("酒馆", string.Format(
+                            "[酒馆] {0} 日收入 {1}（户数 {2} × 1 + 工作人员 {3} 人 ×10%）| 计入后本家族收支合计={4}",
+                            s.StringId, income, hearths, workers, result.ResultNumber));
+                    }
                 }
             }
             catch (Exception ex)

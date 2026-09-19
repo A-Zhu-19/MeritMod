@@ -870,6 +870,8 @@ namespace MeritMod.Core
                 // ⚠️ 这几个类的 `Clear()` 内部都各自 try-catch + 打日志，单个失败不影响其余。
                 MeritHallManager.Clear();                        // 荣军院（本次问题根因）
                 MeritHallLoyaltyService.Clear();                 // 忠诚度修正缓存（键是镇 id，同样会串档）
+                SquirePromotionService.ClearPendingThanks();     // 晋升感谢对话队列（静态，键是 Hero）
+                MeritClanFinanceModel.ClearLogCache();           // 财务模型日志去重表（静态，键是村 id）
                 MeritHideoutManager.Clear();                     // 藏兵洞名册
                 SquireRecruitPartyService.Clear();               // 募兵任务表（含 _jobsLoaded 复位）
                 MeritHallEscortDispatchBehavior.Clear();         // 护民队外派登记

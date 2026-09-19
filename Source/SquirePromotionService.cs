@@ -1473,16 +1473,68 @@ namespace MeritMod.Core
                 MeritDebug.Log("晋升", string.Format("移除士兵异常: {0}", ex.Message));
             }
         }
-        /// <summary>晋升后待开启感谢对话的侍从（部队界面关闭后由Tick检测开启）</summary>
-        private static Hero _pendingThanksHero;
+        /// <summary>
+        /// 晋升后待开启感谢对话的侍从队列（先进先出；由每帧驱动检测开启）。
+        ///
+        /// ⚠️⚠️ **必须是队列，不能是单槽**（2026-09-19 修）：原来是一个 `Hero _pendingThanksHero`，
+        ///   而玩家常常**连着点好几个晋升** ⇒ 后一个直接把前一个**覆盖掉**，
+        ///   只有最后一个能被感谢，前面几个悄悄丢失（实测：一局连点 6 次，只有最后 1 个进队列）。
+        /// </summary>
+        private static readonly List<Hero> _pendingThanksHeroes = new List<Hero>();
 
-        public static void SetPendingThanksHero(Hero hero) { _pendingThanksHero = hero; }
+        /// <summary>队列长度（日志用）</summary>
+        public static int PendingThanksCount
+        {
+            get { try { return _pendingThanksHeroes.Count; } catch { return 0; } }
+        }
 
+        /// <summary>
+        /// 入队（去重；已死/已不在玩家队的直接丢弃）。
+        /// ⚠️ `quiet: true` 用于**每帧重试**路径 —— 那里会把同一个 hero 放回队列，
+        ///   不静音的话日志会被每帧刷爆。
+        /// </summary>
+        public static void SetPendingThanksHero(Hero hero, bool quiet = false)
+        {
+            try
+            {
+                if (hero == null || !hero.IsAlive) return;
+                if (_pendingThanksHeroes.Contains(hero)) return;
+                _pendingThanksHeroes.Add(hero);
+                if (!quiet)
+                    MeritDebug.Log("晋升", string.Format("感谢对话入队: {0}（队列 {1}）",
+                        NameOf(hero), _pendingThanksHeroes.Count));
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("SetPendingThanksHero异常", ex); }
+        }
+
+        /// <summary>取队首（顺带跳过已死 / 已不在玩家队的）；空队列返回 null</summary>
         public static Hero ConsumePendingThanksHero()
         {
-            Hero h = _pendingThanksHero;
-            _pendingThanksHero = null;
-            return h;
+            try
+            {
+                while (_pendingThanksHeroes.Count > 0)
+                {
+                    Hero h = _pendingThanksHeroes[0];
+                    _pendingThanksHeroes.RemoveAt(0);
+                    if (h == null || !h.IsAlive) continue;
+                    return h;
+                }
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("ConsumePendingThanksHero异常", ex); }
+            return null;
+        }
+
+        /// <summary>新战役清空（静态队列不随战役重置）</summary>
+        public static void ClearPendingThanks()
+        {
+            try { _pendingThanksHeroes.Clear(); }
+            catch (Exception ex) { MeritModSubModule.LogError("ClearPendingThanks异常", ex); }
+        }
+
+        private static string NameOf(Hero h)
+        {
+            try { return h.Name != null ? h.Name.ToString() : h.StringId; }
+            catch { return "?"; }
         }
     }
 
