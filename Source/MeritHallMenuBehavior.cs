@@ -1328,8 +1328,12 @@ namespace MeritMod.Core
 
         /// <summary>
         /// 召唤后**立刻**开对话（英灵先开口说"我从英灵殿回来了"）。
-        /// 照抄原生菜单内开对话的做法 —— `EncounterGameMenuBehavior.game_menu_army_talk_to_leader_on_consequence`
-        /// 就是在菜单 consequence 里直接调 `CampaignMapConversation.OpenConversation`。
+        ///
+        /// ⚠️ 2026-09-19 改：**原来这里直接调 `CampaignMapConversation.OpenConversation`，在定居点里是坏的**
+        ///   —— 那个 API 只在大地图可用（见 `SquireReportOpener.TryOpenConversationWithHeroInParty` 的注释），
+        ///   而英灵殿菜单本来就是**村庄菜单**里的子菜单 ⇒ 这条调用必然 NRE（被 try-catch 吞掉，玩家毫无感知）。
+        ///   现统一走 `SquireReportOpener.TryOpenConversationWithHeroInParty`（原生双分支：定居点走 location mission、
+        ///   找不到位置就走 conversation mission），与"晋升后自动谢恩"共用同一条正路。
         /// ⚠️ 这一步失败绝不影响召唤本身（英雄已建好并入队），只打日志。
         /// </summary>
         private void TryOpenSummonConversation(Hero hero)
@@ -1337,11 +1341,8 @@ namespace MeritMod.Core
             try
             {
                 if (hero == null || hero.CharacterObject == null) return;
-                var playerData = new ConversationCharacterData(
-                    CharacterObject.PlayerCharacter, PartyBase.MainParty);
-                var partnerData = new ConversationCharacterData(hero.CharacterObject);
-                CampaignMapConversation.OpenConversation(playerData, partnerData);
-                MeritDebug.Log("英灵殿", "召唤后已开启归来回话: " + hero.StringId);
+                if (!SquireReportOpener.TryOpenConversationWithHeroInParty(hero))
+                    MeritDebug.Log("英灵殿", "召唤后开对话未成功（条件不满足，已记录原因）: " + hero.StringId);
             }
             catch (Exception ex)
             {

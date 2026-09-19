@@ -4,6 +4,7 @@ using TaleWorlds.CampaignSystem.Conversation;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.GameState;
 using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.CampaignSystem.Settlements.Locations;
 using TaleWorlds.Core;
 
 namespace MeritMod.Core
@@ -152,28 +153,89 @@ namespace MeritMod.Core
             MeritDebug.Log("晋升", "开对话失败：" + reason);
         }
 
-        /// <summary>对在玩家部队中的英雄（如刚晋升的侍从）发起对话；前置不满足返回false</summary>
+        /// <summary>
+        /// 对**玩家部队里的英雄**（如刚晋升的侍从 / 召唤回来的英灵）发起对话；前置不满足返回 false。
+        ///
+        /// 【2026-09-19 重写：照抄原生「队伍界面『交谈』按钮」的双分支】
+        ///
+        /// ⚠️⚠️ **旧实现为什么在定居点里永远不生效**：它有两道硬门控
+        ///   （`ActiveState is MapState`、`MainParty.CurrentSettlement != null`），而它按的是
+        ///   `CampaignMapConversation.OpenConversation` —— 那个 API **只在大地图可用**：
+        ///   `ConversationManager.OpenMapConversation`（ConversationManager.cs:1092-1096）第一行就是
+        ///   `(GameStateManager.Current?.ActiveState as MapState).OnMapConversationStarts(...)`，
+        ///   `as` 之后**不判空** ⇒ 定居点里必 NRE。
+        ///   ⇒ 实测现象：在城镇/村庄里点的晋升，永远不会自动来谢恩。
+        ///
+        /// ✅ **原生正解**（`PartyVM.ExecuteOpenConversation` / `GameMenuOverlay`），
+        ///   判据统一是 `LocationComplex.Current != null`（玩家正在某个聚落场景里）：
+        ///     ① 人在场景里站着 → `PlayerEncounter.LocationEncounter.CreateAndOpenMissionController(loc, null, hero.CharacterObject)`；
+        ///     ② 找不到位置（**队伍里的英雄通常属于这种**）→ `CampaignMission.OpenConversationMission(...)`（独立"对话 mission"）。
+        ///   两条路都是 `MissionState` **压栈 / 弹栈**（`MissionState.cs:302-313` 的 `PushState`、`:128` 的 `PopState`）
+        ///   ⇒ **聚落菜单与 `LocationEncounter` 全程没被动过**，所以对话结束后照常能关掉、照常能离开定居点。
+        ///
+        /// ⚠️ 本方法**绝不建遭遇**（不调 `RestartPlayerEncounter`）—— 那才会清掉
+        ///   `Campaign.Current.LocationEncounter` 导致退出场景 0xC0000005（见 `TryOpenConversation` 的注释）。
+        /// </summary>
         public static bool TryOpenConversationWithHeroInParty(Hero hero)
         {
             try
             {
                 if (hero == null || !hero.IsAlive) { LogOpenFailure("英雄无效或已阵亡"); return false; }
                 if (Campaign.Current == null || MobileParty.MainParty == null) { LogOpenFailure("战役/玩家部队为空"); return false; }
-                if (!(GameStateManager.Current?.ActiveState is MapState)) { LogOpenFailure("非MapState"); return false; }
-                if (MobileParty.MainParty.IsCurrentlyAtSea) { LogOpenFailure("玩家在海上"); return false; }
-                // 玩家不在定居点内（理由同 TryOpenConversation 的第 2b 条）
-                if (MobileParty.MainParty.CurrentSettlement != null) { LogOpenFailure("玩家在定居点内"); return false; }
                 if (MobileParty.MainParty.MapEvent != null) { LogOpenFailure("玩家在战斗中"); return false; }
-                if (PlayerEncounter.Current != null) { LogOpenFailure("已有进行中的遭遇"); return false; }
+                // ⚠️ 不能把 `PlayerEncounter.Current != null` 一律当拦路虎（2026-09-19 修正）：
+                //   它代表"**队伍遭遇**进行中"（`PlayerEncounter.Start()` 才会 `new PlayerEncounter()`），
+                //   而定居点访问只建 `LocationEncounter`；原生 `GameMenuOverlay.cs:219` 更是把
+                //   `PlayerEncounter.Current != null` 当作"走 location 路"的条件之一。
+                //   ⇒ 只拦「有遭遇、且**没有**定居点上下文」= 真正的野战/攻城中途，不该往里插对话。
+                if (PlayerEncounter.Current != null && PlayerEncounter.LocationEncounter == null)
+                {
+                    LogOpenFailure("已有进行中的队伍遭遇");
+                    return false;
+                }
                 if (Hero.OneToOneConversationHero != null) { LogOpenFailure("已在对话中"); return false; }
-                if (Campaign.Current.CurrentMenuContext != null) { LogOpenFailure("玩家在菜单中"); return false; }
                 if (hero.PartyBelongedTo != MobileParty.MainParty) { LogOpenFailure("英雄不在玩家部队"); return false; }
 
+                // ① 定居点场景里，且这个人确实在场景里站着 → 走原生 location mission（照抄 GameMenuOverlay.cs:219-227）
+                if (LocationComplex.Current != null && PlayerEncounter.LocationEncounter != null)
+                {
+                    Location loc = null;
+                    try { loc = LocationComplex.Current.GetLocationOfCharacter(hero); } catch { }
+                    if (loc != null)
+                    {
+                        try { CampaignEventDispatcher.Instance?.OnPlayerStartTalkFromMenu(hero); } catch { }
+
+                        object mission = null;
+                        try
+                        {
+                            mission = PlayerEncounter.LocationEncounter.CreateAndOpenMissionController(
+                                loc, null, hero.CharacterObject);
+                        }
+                        catch (Exception lex)
+                        {
+                            MeritModSubModule.LogError("CreateAndOpenMissionController异常", lex);
+                        }
+
+                        if (mission != null)
+                        {
+                            MeritDebug.Log("晋升", string.Format("已用 location mission 开对话（{0} @ {1}）",
+                                hero.Name != null ? hero.Name.ToString() : hero.StringId, loc.StringId));
+                            return true;
+                        }
+                        // ⚠️ 返回 null = 该 location 不支持"带人开对话"（例如村里的非 village_center）
+                        //    ⇒ 不报错、直接落到下面的②，别让玩家白等
+                        MeritDebug.Log("晋升", string.Format(
+                            "location「{0}」不支持带人开对话，回退到 conversation mission", loc.StringId));
+                    }
+                }
+
+                // ② 万能路：大地图 / 海上 / 场景里找不到这个人 → 独立"对话 mission"（原生队伍界面同款）
+                //   ⚠️ 不建遭遇、不动 LocationEncounter ⇒ 退出时自然弹回原状态
                 ConversationCharacterData playerData =
                     new ConversationCharacterData(CharacterObject.PlayerCharacter, PartyBase.MainParty);
                 ConversationCharacterData partnerData = new ConversationCharacterData(hero.CharacterObject, PartyBase.MainParty);
-                CampaignMapConversation.OpenConversation(playerData, partnerData);
-                MeritDebug.Log("晋升", "CampaignMapConversation.OpenConversation 已调用");
+                CampaignMission.OpenConversationMission(playerData, partnerData);
+                MeritDebug.Log("晋升", "CampaignMission.OpenConversationMission 已调用");
                 return true;
             }
             catch (Exception ex)
