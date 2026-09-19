@@ -4,6 +4,7 @@ using System.Linq;
 using System.Reflection;
 using System.Text;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.CharacterDevelopment;
 using TaleWorlds.Core;
 using TaleWorlds.Localization;
@@ -1531,6 +1532,103 @@ namespace MeritMod.Core
         ///    读档后这件武器就会消失。原生锻造物靠 `CraftingCampaignBehavior._craftedItemDictionary` 兜底，
         ///    我们这条路没有那本字典，所以必须自己注册。
         /// </summary>
+        // ───────────────── 原生「可存档锻造物字典」的反射句柄（静态只探测一次） ─────────────────
+        //
+        // 背景（2026-09-19，维护者报"召唤出来的英灵锻造武器读档后消失"）：
+        //   · `ItemObject : MBObjectBase`，**没有 `[SaveableRootClass]`/`[SaveableField]`** ⇒ 物品本体不进存档，
+        //     存档里只按 **StringId** 记引用；读档时必须有人**按配方把它原地补齐**。
+        //   · 原生的"那个人"是 `CraftingCampaignBehavior`：
+        //       `_craftedItemDictionary`（`Dictionary<ItemObject, CraftedItemInitializationData>`）**随存档同步**
+        //       （`dataStore.SyncData("_craftedItemDictionary", ref _craftedItemDictionary)`，v1.4 :283 / v1.3 :284），
+        //       读档时 `INonReadyObjectHandler.OnBeforeNonReadyObjectsDeleted()`（:421）→ `InitializeCraftedItemData()`（:468）
+        //       → `Crafting.InitializePreCraftedWeaponOnLoad`（Crafting.cs:1093）把它补齐并 `IsReady = true`。
+        //   · 读档顺序（`Campaign.cs:1433-1446`）：`LoadBehaviorData()` → 上面那个抢救钩子 →
+        //     `UnregisterNonReadyObjects()`（**把所有 `IsReady == false` 的对象注销**，MBObjectManager.cs:1437）
+        //     → `InitializeCampaignObjectsOnAfterLoad()`。⇒ 不进那本字典 = 读档时被注销 = **武器消失**。
+        //   · `CraftedItemInitializationData` 是 **internal** class（构造器 public，参数 `(WeaponDesign, TextObject, CultureObject)`）
+        //     ⇒ 只能反射：用**非泛型 `System.Collections.IDictionary`** 接口塞条目，避免在编译期引用 internal 类型。
+        private static bool _craftedDictProbed;
+        private static FieldInfo _craftedDictField;
+        private static ConstructorInfo _craftedInitCtor;
+
+        /// <summary>
+        /// 把重造的锻造物登记进原生**可存档**的 `CraftingCampaignBehavior._craftedItemDictionary`。
+        /// 成功返回 true；失败返回 false（调用方回退到官方事件路线 + 打日志）。
+        /// </summary>
+        private static bool RegisterCraftedItemForSave(ItemObject item, WeaponDesign design, TextObject nameObj)
+        {
+            try
+            {
+                if (item == null || design == null) return false;
+                Campaign camp = Campaign.Current;
+                if (camp == null) return false;
+
+                CraftingCampaignBehavior behavior = camp.GetCampaignBehavior<CraftingCampaignBehavior>();
+                if (behavior == null)
+                {
+                    MeritDebug.Log("英灵", "[英灵] 锻造物登记：找不到 CraftingCampaignBehavior，改用事件路线");
+                    return false;
+                }
+
+                if (!_craftedDictProbed)
+                {
+                    _craftedDictProbed = true;
+                    try
+                    {
+                        _craftedDictField = typeof(CraftingCampaignBehavior).GetField(
+                            "_craftedItemDictionary",
+                            BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+                        if (_craftedDictField != null)
+                        {
+                            Type[] args = _craftedDictField.FieldType.GetGenericArguments();
+                            if (args.Length == 2)
+                            {
+                                _craftedInitCtor = args[1].GetConstructor(new Type[]
+                                {
+                                    typeof(WeaponDesign), typeof(TextObject), typeof(CultureObject)
+                                });
+                            }
+                        }
+                    }
+                    catch (Exception pex)
+                    {
+                        MeritModSubModule.LogError("英灵锻造物：反射探测 _craftedItemDictionary 异常", pex);
+                    }
+
+                    if (_craftedDictField == null || _craftedInitCtor == null)
+                    {
+                        // 探测失败要**明确报一次**（不是静默失败）：字段名或内部类型变了就会走到这
+                        MeritModSubModule.LogError("英灵锻造物：原生字段探测失败（将回退官方事件路线）",
+                            new InvalidOperationException(
+                                "_craftedItemDictionary / CraftedItemInitializationData 未找到，可能游戏版本变了"));
+                    }
+                }
+
+                if (_craftedDictField == null || _craftedInitCtor == null) return false;
+
+                var dict = _craftedDictField.GetValue(behavior) as System.Collections.IDictionary;
+                if (dict == null) return false;
+                if (dict.Contains(item)) return true;          // 幂等：同一条目不要重复加
+
+                // 文化：优先物品自身带的文化（与原生 `OnNewItemCrafted` 同源，v1.4 :634）
+                CultureObject culture = item.Culture as CultureObject;
+                if (culture == null && item.Culture != null && MBObjectManager.Instance != null)
+                {
+                    try { culture = MBObjectManager.Instance.GetObject<CultureObject>(item.Culture.StringId); }
+                    catch { }
+                }
+
+                object data = _craftedInitCtor.Invoke(new object[] { design, nameObj, culture });
+                dict.Add(item, data);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("英灵锻造物：登记进原生锻造物字典异常", ex);
+                return false;
+            }
+        }
+
         private static ItemObject RebuildCraftedWeapon(CraftedWeaponRecipe r, out string note)
         {
             note = null;
@@ -1602,9 +1700,54 @@ namespace MeritMod.Core
                 }
 
                 var design = new WeaponDesign(template, nameObj, elements, newId);
-                Crafting.GenerateItem(design, nameObj, culture, template.ItemModifierGroup, ref item, newId);
 
-                if (item != null) _rebuildCache[key] = item;
+                // ⚠️⚠️ **必须在 `GenerateItem` 之前**标成"玩家锻造物"：
+                //   `Crafting.GenerateItem` 结尾是 `if (itemObject.IsCraftedByPlayer) itemObject.IsReady = true;`
+                //   （Crafting.cs:859-862）—— 不标的话我们造出来的武器 **`IsReady` 恒为 false**，
+                //   而读档时 `MBObjectManager.UnregisterNonReadyObjects()`（MBObjectManager.cs:1437）
+                //   会把**所有 `IsReady == false` 的对象注销**（并打印 `Null object reference found with ID: …`）。
+                ItemObject.InitAsPlayerCraftedItem(ref item);
+                Crafting.GenerateItem(design, nameObj, culture, template.ItemModifierGroup, ref item, newId);
+                if (item == null)
+                {
+                    note = "（重造失败：GenerateItem 返回空）";
+                    return null;
+                }
+
+                // 兜底：`IsReady` 是 `MBObjectBase.IsReady { get; set; }`，直接置真最保险
+                item.IsReady = true;
+
+                // ⚠️⚠️ **登记进原生「可存档」的锻造物字典** —— 这是"读档后这把武器还在"的唯一途径：
+                //   存档里物品**只按 StringId 记引用**（`ItemObject` 没有 `[SaveableRootClass]`/`[SaveableField]`），
+                //   读档时必须有人按配方把它**原地**补齐。原生那条路的入口链：
+                //     `CraftingCampaignBehavior.OnBeforeNonReadyObjectsDeleted()`（:421）
+                //     → `InitializeCraftedItemData()`（:468）→ `Crafting.InitializePreCraftedWeaponOnLoad`（Crafting.cs:1093），
+                //   而它**只认 `_craftedItemDictionary` 里的条目**（该字段随存档同步：`:283`，v1.3 同）。
+                bool registered = RegisterCraftedItemForSave(item, design, nameObj);
+                if (!registered)
+                {
+                    // 回退：派发官方事件，让原生 `OnNewItemCrafted`（:630）替我们写字典。
+                    // ⚠️ 有副作用：`StatisticsCampaignBehavior` 的"已锻造武器数"会 +1，且**可能推进"锻造 N 件"类任务**
+                    //   ⇒ 只在反射路线失败时走，且必须留下可检索日志（绝不静默）。
+                    try
+                    {
+                        CampaignEventDispatcher.Instance?.OnNewItemCrafted(item, null, false);
+                        registered = true;
+                        MeritDebug.Log("英灵",
+                            "[英灵] 锻造物登记：反射路线失败，已回退官方事件（副作用：统计 +1 / 可能推进锻造类任务）");
+                    }
+                    catch (Exception eex)
+                    {
+                        MeritModSubModule.LogError(
+                            "英灵锻造物：反射与事件两条登记路线都失败 —— 读档后这把武器会消失", eex);
+                    }
+                }
+
+                MeritDebug.Log("英灵", string.Format(
+                    "[英灵] 锻造物已就绪：id={0} IsReady={1} IsCraftedByPlayer={2} 已登记存档字典={3}",
+                    item.StringId, item.IsReady, item.IsCraftedByPlayer, registered));
+
+                _rebuildCache[key] = item;
                 note = "（配件与尺寸均按快照还原）";
                 return item;
             }
