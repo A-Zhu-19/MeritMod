@@ -6,6 +6,7 @@ using TaleWorlds.CampaignSystem.GameState;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements.Locations;
 using TaleWorlds.Core;
+using TaleWorlds.MountAndBlade;
 
 namespace MeritMod.Core
 {
@@ -196,11 +197,37 @@ namespace MeritMod.Core
                 if (Hero.OneToOneConversationHero != null) { LogOpenFailure("已在对话中"); return false; }
                 if (hero.PartyBelongedTo != MobileParty.MainParty) { LogOpenFailure("英雄不在玩家部队"); return false; }
 
-                // ① 定居点场景里，且这个人确实在场景里站着 → 走原生 location mission（照抄 GameMenuOverlay.cs:219-227）
+                // ①【最轻、原生在"聚落菜单/大地图"下首选】当前状态就是 MapState 且没有 Mission 在跑
+                //   ⚠️ 关键事实（2026-09-19 二次调研纠正）：**聚落菜单本身就属于 MapState**
+                //      （`MapState.cs:50-58` 的 GameMenuId、`MenuContext.cs:81`）⇒ 此时 `CampaignMapConversation.OpenConversation`
+                //      **是可用的**，而且这是原生的首选写法：
+                //        · `LordNeedsGarrisonTroopsIssueQuestBehavior.cs:676/708` —— 注册在 **`town` 菜单**上，直接开地图对话；
+                //        · `GameMenuOverlay.cs:248`（菜单人物头像的 QuickConversation）同理。
+                //      它**不推 MissionState、不加载场景**，结束由 `MapState.OnMapConversationOver()` → `MenuContext.Refresh()` 回菜单。
+                //   ⚠️ 但海上例外：原生一律用 `OpenConversationMission`（海上没有地图对话可言），见 `GameMenuOverlay.cs:360-366`。
+                //   ⚠️ 判据只用三条：**没有 Mission 在跑**（= 没进 3D 场景）+ **当前状态确实是 MapState**（API 硬要求）+ **不在海上**。
+                bool atSea = false;
+                try { atSea = MobileParty.MainParty.IsCurrentlyAtSea; } catch { }
+
+                if (!atSea && Mission.Current == null && GameStateManager.Current?.ActiveState is MapState)
+                {
+                    ConversationCharacterData mapPlayer = new ConversationCharacterData(CharacterObject.PlayerCharacter, PartyBase.MainParty);
+                    ConversationCharacterData mapPartner = new ConversationCharacterData(hero.CharacterObject, PartyBase.MainParty);
+                    CampaignMapConversation.OpenConversation(mapPlayer, mapPartner);
+                    MeritDebug.Log("晋升", "已用地图对话开对话（MapState 且无 Mission：大地图或聚落菜单）");
+                    return true;
+                }
+
+                // ② 聚落 3D 场景里，且这个人确实在场景里站着 → 原生 location mission（照抄 GameMenuOverlay.cs:219-227）
                 if (LocationComplex.Current != null && PlayerEncounter.LocationEncounter != null)
                 {
                     Location loc = null;
                     try { loc = LocationComplex.Current.GetLocationOfCharacter(hero); } catch { }
+                    // 原生把「alley」改判为「center」（GameMenuOverlay.cs:222-225），照抄
+                    if (loc != null && loc.StringId == "alley")
+                    {
+                        try { loc = LocationComplex.Current.GetLocationWithId("center"); } catch { }
+                    }
                     if (loc != null)
                     {
                         try { CampaignEventDispatcher.Instance?.OnPlayerStartTalkFromMenu(hero); } catch { }
@@ -223,14 +250,14 @@ namespace MeritMod.Core
                             return true;
                         }
                         // ⚠️ 返回 null = 该 location 不支持"带人开对话"（例如村里的非 village_center）
-                        //    ⇒ 不报错、直接落到下面的②，别让玩家白等
+                        //    ⇒ 不报错、直接落到下面的③，别让玩家白等
                         MeritDebug.Log("晋升", string.Format(
                             "location「{0}」不支持带人开对话，回退到 conversation mission", loc.StringId));
                     }
                 }
 
-                // ② 万能路：大地图 / 海上 / 场景里找不到这个人 → 独立"对话 mission"（原生队伍界面同款）
-                //   ⚠️ 不建遭遇、不动 LocationEncounter ⇒ 退出时自然弹回原状态
+                // ③ 万能路：聚落场景里找不到这个人 / 海上 / 其它状态 → 独立"对话 mission"（原生队伍界面同款）
+                //   ⚠️ 不建遭遇、不动 LocationEncounter；它是 `MissionState` 压栈，结束自动弹回原状态
                 ConversationCharacterData playerData =
                     new ConversationCharacterData(CharacterObject.PlayerCharacter, PartyBase.MainParty);
                 ConversationCharacterData partnerData = new ConversationCharacterData(hero.CharacterObject, PartyBase.MainParty);
