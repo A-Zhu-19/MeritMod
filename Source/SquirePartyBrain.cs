@@ -1460,6 +1460,48 @@ namespace MeritMod.Core
             return false;
         }
 
+        /// <summary>
+        /// 【募兵·强制行动】停滞时由 `SquireRecruitPartyService` 调用：
+        /// 把指定村庄标记为「近期无兵源」（1 天冷却，复用 `MarkNoRecruitCooldown`）⇒
+        /// 下一次 `FindNearestRecruitableSettlement` **必然换一个村**；
+        /// 并清掉本队的「移动目标节流」，让新目标**立刻**生效（否则 10 秒内会被节流挡住）。
+        ///
+        /// ⚠️ **不需要我们手动把它赶出村**：换村后 `MoveToRecruitSettlement`（`:1276-1278`）在
+        ///    「目标 ≠ 当前所在村」时会自己先 `EnsureLeaveSettlementForMove` 再下 `GoToSettlement`
+        ///    —— 手动再赶一次反而可能与它抢指令。
+        /// </summary>
+        public static bool ForceRecruitSwitchVillage(MobileParty mp, Settlement current, out string reason)
+        {
+            reason = null;
+            try
+            {
+                if (current == null || string.IsNullOrEmpty(current.StringId))
+                {
+                    reason = "没有可标记的定居点（队伍在野外且无目标）";
+                    return false;
+                }
+
+                MarkNoRecruitCooldown(current);      // 1 天冷却 ⇒ 选村必然换一个
+
+                if (mp != null && !string.IsNullOrEmpty(mp.StringId))
+                {
+                    _recruitMoveTarget.Remove(mp.StringId);   // 清节流：下次立刻下新目标
+                    _recruitMoveTick.Remove(mp.StringId);
+                }
+                _recruitMoveGoal = null;
+
+                reason = string.Format("已把「{0}」标记为近期无兵源（1 天），强制换村",
+                    current.Name != null ? current.Name.ToString() : current.StringId);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("ForceRecruitSwitchVillage异常", ex);
+                reason = "异常：" + ex.Message;
+                return false;
+            }
+        }
+
         /// <summary>标记定居点为近期无兵员（冷却NoRecruitCooldownHours小时）</summary>
         private static void MarkNoRecruitCooldown(Settlement s)
         {

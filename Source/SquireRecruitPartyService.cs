@@ -82,9 +82,19 @@ namespace MeritMod.Core
         /// <summary>数量上限（维护者明确要求：最多 100）</summary>
         public const int MaxNeed = 100;
 
-        /// <summary>超时兜底：从下令起超过这么多游戏天仍未招满 ⇒ 直接返航（可预期，不会永久流浪）</summary>
-        private const int TimeoutDays = 30;
-        /// <summary>超时兜底：连续这么多次「进了定居点却一个都没多」+「在路上空转」的整点检查 ⇒ 直接返航</summary>
+        /// <summary>
+        /// 【2026-09-19 维护者拍板：**取消 30 天超时判定**】
+        /// 原 `TimeoutDays = 30`（到天数就强制返航）已删除 —— 它会把**正常在跑**的募兵任务白召回。
+        /// 现在只剩「停滞判定」，且停滞也**不再直接返航**，而是先"强制行动"（见下），
+        /// 只有**连续多次强制行动都零进展**才走软兜底返航。
+        /// </summary>
+        /// <summary>【强制行动】停滞一次，强制行动这么多**游戏小时**（0.25 游戏天 = 6 小时）：
+        /// 期间不累计停滞检查，让队伍有时间换村赶路。</summary>
+        private const int ForceActHours = 6;
+        /// <summary>【软兜底】**连续**这么多次「强制行动之后仍然零进展」才返航交付
+        /// （8 次 × 6 小时 = 2 游戏天）。招到兵就清零 ⇒ 只有"真的招不到"才会走这条路。</summary>
+        private const int MaxForceActCount = 8;
+        /// <summary>停滞兜底：连续这么多次「进了定居点却一个都没多」+「在路上空转」的整点检查 ⇒ 触发强制行动</summary>
         private const int MaxStallChecks = 96;   // 96 游戏小时 = 4 游戏天
 
         /// <summary>【交付兜底】到位后这么多游戏天还没把交付界面开出来（侍从追不上 / 对话条件一直不满足）
@@ -141,6 +151,14 @@ namespace MeritMod.Core
 
             /// <summary>运行时：连续多少次整点检查没有进展 / 没有出过定居点（不序列化，读档后从零开始）</summary>
             public int StallChecks;
+
+            /// <summary>运行时：**强制行动窗口的截止游戏小时**（0 = 不在窗口中）。
+            /// 停滞触发时开窗（`ForceActHours` 小时），窗内不累计停滞检查。不落档。</summary>
+            public int ForceActUntilHour;
+
+            /// <summary>运行时：**连续**多少次「强制行动之后仍然零进展」。
+            /// 招到兵就清零；累计到 `MaxForceActCount` 才走软兜底返航。不落档。</summary>
+            public int ForceActCount;
 
             /// <summary>运行时：进入交付状态时的游戏天（-1 = 未进入）。用来给「界面弹不出来」兜底重试。</summary>
             public int DeliverWaitDay = -1;
@@ -987,17 +1005,8 @@ namespace MeritMod.Core
                 return;
             }
 
-            // 超时兜底：到天数就返航（路上招不满也要有交代）
-            if (job.State == StateRecruiting && nowDay - job.StartDay >= TimeoutDays)
-            {
-                job.Got = now;
-                EnterReturning(job, party, squire, nowDay);
-                MeritDebug.Log("募兵", string.Format("[募兵] 超时（{0} 天）仍未招满，现在带 {1}/{2} 返航",
-                    TimeoutDays, now, job.Need));
-                InformationManager.DisplayMessage(new InformationMessage(string.Format(
-                    "出去 {0} 天了只招到 {1} 人，先让他回来。", TimeoutDays, now)));
-                return;
-            }
+            // 【2026-09-19】30 天超时判定已按维护者要求**删除**（它会把正常在跑的任务白召回）。
+            //   现在唯一的兜底是下面的「停滞 ⇒ 强制行动」，配一条"连续多次无效才返航"的软兜底。
 
             // 进展停滞：① 每次整点检查都在定居点里
             // ⚠️ ② 「跟上一次的人数比」**必须在这里判**（判完才允许更新 job.Got），
@@ -1009,6 +1018,9 @@ namespace MeritMod.Core
                 {
                     MeritDebug.Log("募兵", string.Format("[募兵] 募兵队 {0} 招到兵（进度 {1}/{2}）",
                         party.Name != null ? party.Name.ToString() : party.StringId, now, job.Need));
+                    // ⭐ 有进展 ⇒ 连续无进展计数与窗口一并清零（软兜底只针对"真的招不到"）
+                    job.ForceActCount = 0;
+                    job.ForceActUntilHour = 0;
                 }
                 job.Got = now;
                 SaveJobs(SquireManager.GetSquireByStringId(job.SquireHeroId));
@@ -1016,17 +1028,56 @@ namespace MeritMod.Core
 
             if (job.State == StateRecruiting)
             {
+                int nowHour = NowHour();
+
+                // 【强制行动窗口】窗内不累计停滞检查 —— 给它时间换村赶路（维护者要求 0.25 游戏天）
+                if (job.ForceActUntilHour > 0 && nowHour >= 0 && nowHour < job.ForceActUntilHour)
+                {
+                    FollowSquire(party, squire);
+                    return;
+                }
+                if (job.ForceActUntilHour > 0)
+                {
+                    job.ForceActUntilHour = 0;
+                    MeritDebug.Log("募兵", "[募兵] 强制行动窗口结束，恢复停滞计数");
+                }
+
                 bool inSettlement = party.CurrentSettlement != null;
                 if (inSettlement || noProgress) job.StallChecks++;
                 else job.StallChecks = 0;
 
                 if (job.StallChecks >= MaxStallChecks)
                 {
-                    EnterReturning(job, party, squire, nowDay);
-                    MeritDebug.Log("募兵", string.Format("[募兵] 连续 {0} 小时没有进展，带 {1}/{2} 返航",
-                        MaxStallChecks, now, job.Need));
+                    job.StallChecks = 0;
+                    job.ForceActCount++;
+
+                    // 【软兜底】连续这么多次"强制行动仍零进展" ⇒ 才返航交付（防在地图角落白跑一辈子）
+                    if (job.ForceActCount >= MaxForceActCount)
+                    {
+                        EnterReturning(job, party, squire, nowDay);
+                        MeritDebug.Log("募兵", string.Format(
+                            "[募兵] 连续 {0} 次强制行动（每次 {1} 小时）仍零进展，带 {2}/{3} 返航",
+                            MaxForceActCount, ForceActHours, now, job.Need));
+                        InformationManager.DisplayMessage(new InformationMessage(string.Format(
+                            "换了好几个村子还是招不到人（现在 {0} 人），先让他回来。", now)));
+                        return;
+                    }
+
+                    // 【强制行动】不再直接返航：把"当前所在的村"标记成近期无兵源（强制换村）+
+                    //   开 0.25 天窗口让它赶路。换村后 `MoveToRecruitSettlement` 会自动先离城再下新目标。
+                    Settlement here = party.CurrentSettlement ?? party.TargetSettlement;
+                    string why;
+                    bool forced = SquirePartyBrain.ForceRecruitSwitchVillage(party, here, out why);
+                    job.ForceActUntilHour = nowHour >= 0 ? nowHour + ForceActHours : 0;
+
+                    MeritDebug.Log("募兵", string.Format(
+                        "[募兵] 停滞 ⇒ 强制行动 {0} 小时（第 {1}/{2} 次）：{3}｜已招 {4}/{5}",
+                        ForceActHours, job.ForceActCount, MaxForceActCount,
+                        forced ? why : ("换村未生效（" + (why ?? "未知") + "）"), now, job.Need));
                     InformationManager.DisplayMessage(new InformationMessage(string.Format(
-                        "招不到更多人了（现在 {0} 人），先让他回来。", now)));
+                        "招不到更多人了（现在 {0} 人），让他换个村子再跑一趟。", now)));
+
+                    FollowSquire(party, squire);
                     return;
                 }
 
@@ -2122,6 +2173,14 @@ namespace MeritMod.Core
         {
             try { return (int)CampaignTime.Now.ToDays; }
             catch { return 0; }
+        }
+
+        /// <summary>当前游戏**小时**刻度（取不到返回 -1）。
+        /// 用于 0.25 天（= 6 小时）这类**小时级**窗口 —— 天数刻度太粗，装不下四分之一天。</summary>
+        private static int NowHour()
+        {
+            try { return (int)CampaignTime.Now.ToHours; }
+            catch { return -1; }
         }
 
         private static Hero FindHero(string heroId)
