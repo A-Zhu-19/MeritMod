@@ -73,15 +73,46 @@ namespace MeritMod.Core
             catch { return false; }
         }
 
+        // ───────── 【募兵避敌】2026-09-19 维护者需求：募兵路上别跟敌对部队打，专心招兵带回来 ─────────
+        /// <summary>【募兵避敌】压倒性优势阈值：我方健康兵 ≥ 敌方 × 该倍率，才允许不绕路。
+        /// 低于该倍率的一切敌情都绕开 —— 募兵队的目的是「把人带回来」。</summary>
+        private const float RecruitOverwhelmRatio = 2.0f;
+
+        /// <summary>该部队是否正处在「募兵（去招兵的路上）」模式（`SquirePartyMode.Recruit`）</summary>
+        private static bool IsRecruiting(MobileParty mp)
+        {
+            try
+            {
+                if (mp == null || mp.LeaderHero == null) return false;
+                return SquirePartyBrain.GetMode(mp.LeaderHero) == SquirePartyMode.Recruit;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>我方是否对目标构成压倒性优势（≥ `RecruitOverwhelmRatio` 倍健康兵）</summary>
+        private static bool IsOverwhelminglyStronger(MobileParty me, MobileParty target)
+        {
+            try
+            {
+                if (me?.Party == null || target?.Party == null) return false;
+                int my = me.Party.NumberOfHealthyMembers;
+                int tp = target.Party.NumberOfHealthyMembers;
+                return my >= Math.Max(1, tp) * RecruitOverwhelmRatio;
+            }
+            catch { return false; }
+        }
+
         /// <summary>
         /// 【阶段三】攻击意愿：明显弱于对手时不主动攻击（叠加在原生判定之上）。
         /// 原生实现还含士气 CanPartyAttackWithCurrentMorale、海陆介质、对玩家主力的特殊约束，
         /// 这里只做「我方明显更弱 → 否决进攻」的收窄，其余仍旧交给 base。
+        /// ⚠️ 【募兵避敌】募兵中的侍从**一律不主动进攻**（它只该赶路招兵）。
         /// </summary>
         public override bool ShouldConsiderAttacking(MobileParty party, MobileParty targetParty)
         {
             try
             {
+                if (IsRecruiting(party)) return false;
                 if (IsSquireSafe(party) && IsClearlyWeaker(party, targetParty)) return false;
             }
             catch (Exception ex) { MeritModSubModule.LogError("ShouldConsiderAttacking异常", ex); }
@@ -92,11 +123,13 @@ namespace MeritMod.Core
         /// 【阶段三】避战意愿：明显弱于对手时主动躲避（叠加在原生判定之上）。
         /// 原生实现含围城封锁、海盗安全、驻军、侵略性 Aggressiveness 等判断，这里只补「明显更弱 → 躲」，
         /// 使侍从不会像实测中那样「5 人战力去打 20 战力目标」。
+        /// ⚠️ 【募兵避敌】募兵中只要**不是压倒性优势**就绕开（比 1.5 倍口径更主动）。
         /// </summary>
         public override bool ShouldConsiderAvoiding(MobileParty party, MobileParty targetParty)
         {
             try
             {
+                if (IsRecruiting(party) && !IsOverwhelminglyStronger(party, targetParty)) return true;
                 if (IsSquireSafe(party) && IsClearlyWeaker(party, targetParty)) return true;
             }
             catch (Exception ex) { MeritModSubModule.LogError("ShouldConsiderAvoiding异常", ex); }
@@ -171,7 +204,13 @@ namespace MeritMod.Core
             //     （不依赖原生评分），直到打败目标才停止；追不上（锁定满 0.5 游戏天）自动解除。
             try
             {
-                if (IsSquireSafe(mobileParty) && mobileParty.MapEvent == null && mobileParty.SiegeEvent == null)
+                // ⚠️⚠️ 【募兵避敌】募兵中**整体跳过**本段（领地清剿 + 强锁定追击）：
+                //   · 强锁定那条分支原本**没有模式门控** —— 只要该侍从身上留了 `ChaseLockTargetId`
+                //     （巡逻时"清剿未接管"累计 ≥3 次就会写），他在**募兵路上也会被强制 `EngageParty`**；
+                //   · 而募兵时 `FindTerritoryWeakTarget` 恒返回 null（它只认 Patrol/Idle），
+                //     于是每帧都走 `NoteChaseBreak` 给强锁定**攒次数** ⇒ 越跑越容易被锁死。
+                if (!IsRecruiting(mobileParty)
+                    && IsSquireSafe(mobileParty) && mobileParty.MapEvent == null && mobileParty.SiegeEvent == null)
                 {
                     SquireInfo chaseInfo = SquireManager.GetSquireByHero(mobileParty.LeaderHero);
 

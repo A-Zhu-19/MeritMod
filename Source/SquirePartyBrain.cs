@@ -46,6 +46,19 @@ namespace MeritMod.Core
         // 巡逻/空闲/袭扰通用避战锁定：一旦判定强敌开始规避就锁定，直到拉远到安全距离才解除（锁定期间只避不打）
         private static readonly Dictionary<MobileParty, bool> _avoiding = new Dictionary<MobileParty, bool>();
 
+        // ───────── 募兵避敌（2026-09-19 维护者需求：募兵路上别跟敌对部队打，专心招兵带回来）─────────
+        // 【为什么必须单独一套】募兵模式（`SquirePartyMode.Recruit`）的移动完全由
+        //   `DirectIndependentParty → TryAutoRecruit` 接管（直接下发「去目标村」），
+        //   **路上没有任何避敌层**；而 AI 模型层的避让阈值是「明显更弱（敌方 > 我方 × 1.5）」，
+        //   势均力敌时原生照常接战 ⇒ 招募队一打就掉人、带回来的新兵变少。
+        /// <summary>【募兵避敌】未逃离阈值：半径内敌军总兵力达到我方该倍率就绕开。
+        /// 刻意**低于** Raid 的 1.5 —— 募兵队的目的是「把人带回来」，宁可多绕路也不打。</summary>
+        private const float RecruitFleeStrengthRatio = 0.8f;
+        /// <summary>【募兵避敌】滞回解除线：已在逃离时，敌军降到我方该倍率以下才恢复赶路（防边界横跳）</summary>
+        private const float RecruitCalmStrengthRatio = 0.5f;
+        /// <summary>【募兵避敌】是否正在避敌（key = 部队实例；新战役必须清，见 ClearRuntimeState）</summary>
+        private static readonly Dictionary<MobileParty, bool> _recruitFleeing = new Dictionary<MobileParty, bool>();
+
         /// <summary>
         /// 【新开战役必须清】把本类所有**跟战役绑定的静态运行时状态**清空。
         /// ⚠️ 为什么必须清：`_raidFleeing` / `_raidFleeGoal` / `_avoiding` / `_returnFlee` 这四个字典
@@ -62,6 +75,7 @@ namespace MeritMod.Core
                 _raidFleeing.Clear();
                 _raidFleeGoal.Clear();
                 _avoiding.Clear();
+                _recruitFleeing.Clear();
                 _returnFlee.Clear();
                 _wanderPoint.Clear();
                 _wanderLockDay.Clear();
@@ -116,6 +130,9 @@ namespace MeritMod.Core
             _raidFleeing.Remove(mp);
             _raidFleeGoal.Remove(mp);
             _avoiding.Remove(mp);
+            // 【募兵避敌】一并清（2026-09-19）：`ApplyModeOrder` 每小时都会调本方法，
+            // 清掉只是让滞回重新判定一次，无副作用；但**不清**会让换任务后沿用旧方向。
+            _recruitFleeing.Remove(mp);
             // 返航避敌滞回一并清（清理点①）：换任务 / 部队解散 / 部队销毁都走这里，旧状态必须作废，
             // 否则下次返航会带着旧状态进来，且 MobileParty 作 key 会阻止部队实例被回收。
             if (_returnFlee.Remove(mp))
@@ -162,6 +179,47 @@ namespace MeritMod.Core
             if (stale == null) return 0;
             for (int i = 0; i < stale.Count; i++) _returnFlee.Remove(stale[i]);
             MeritDebug.Log("侍从AI决策", string.Format("返航：按模式/存活清理 {0} 条避敌残留状态", stale.Count));
+            CleanupRecruitFleeStates();     // 【募兵避敌】同一套清理（否则换模式后残留 + 实例无法回收）
+            return stale.Count;
+        }
+
+        /// <summary>
+        /// 【募兵避敌】清理"已不再募兵"的残留状态：键为 null、部队已不在 `MobileParty.All`、
+        /// 或模式已不是 `Recruit` 的条目。
+        /// ⚠️ 为什么必须有：`_recruitFleeing` 以 `MobileParty` 实例为 key ——
+        ///    不清既会造成"换档后残留避敌状态"，也会让旧实例无法被回收（本项目的老教训）。
+        /// </summary>
+        private static int CleanupRecruitFleeStates()
+        {
+            if (_recruitFleeing.Count == 0) return 0;
+            List<MobileParty> stale = null;
+            foreach (KeyValuePair<MobileParty, bool> kv in _recruitFleeing)
+            {
+                MobileParty p = kv.Key;
+                bool staleEntry;
+                if (p == null) staleEntry = true;
+                else
+                {
+                    bool alive = false;
+                    foreach (MobileParty a in MobileParty.All)
+                    {
+                        if (a == p) { alive = true; break; }
+                    }
+                    if (!alive) staleEntry = true;
+                    else
+                    {
+                        SquireInfo si = GetInfo(p);
+                        staleEntry = si == null || si.PartyMode != SquirePartyMode.Recruit;
+                    }
+                }
+                if (staleEntry)
+                {
+                    if (stale == null) stale = new List<MobileParty>();
+                    stale.Add(p);
+                }
+            }
+            if (stale == null) return 0;
+            for (int i = 0; i < stale.Count; i++) _recruitFleeing.Remove(stale[i]);
             return stale.Count;
         }
 
@@ -2435,24 +2493,14 @@ namespace MeritMod.Core
             if (mode == SquirePartyMode.Returning || mode == SquirePartyMode.ReturnHome)
                 return DirectReturning(mp);
 
-            // 自动募兵优先：由它决定本帧目标，并**直接接管为「去那个定居点」**。
-            // ⚠️ 早先这里是「设好 `DefaultBehavior` 就 `return null` 放行原生」，实测**行不通**：
-            //    原生会按自己的 initiative 重算行为、把我们设的默认行为盖掉 ⇒ 队伍压根不去招募点，
-            //    表现成「只在一个村庄边上进进出出、`CurrentSettlement` 永远为 null、一个兵都招不到」。
-            //    所以必须像 Harass/Assassinate 那样**本帧强制返回 directive**。
-            if (TryAutoRecruit(mp, info))
-            {
-                Settlement goal = _recruitMoveGoal;
-                if (goal == null)
-                {
-                    SetAiTrace(mp, "自动募兵接管(放行原生)");
-                    return null;
-                }
-                SetAiTrace(mp, "自动募兵接管 -> " + (goal.Name?.ToString() ?? "?"));
-                return new AiDirective(AiBehavior.GoToSettlement, goal.Party, CampaignVec2.Zero);
-            }
+            // ⚠️⚠️ **顺序铁律（2026-09-19 改）**：战损龟缩与募兵避敌**必须排在自动募兵接管之前**。
+            //   以前 `TryAutoRecruit` 排在最前面，导致两条都轮不到：
+            //     ① 募兵中的侍从**路上完全没有避敌**（直接 `GoToSettlement` 直穿敌境）；
+            //     ② 就算被打残也不会进"战损龟缩"，还在硬着头皮跑村攒兵 ⇒ 越打越少。
+            //   而敌情评估/避战锁（`EvaluateLocalThreat` / `AvoidLockTick`）写在募兵分支**之后**，
+            //   同样永远轮不到 ⇒ 这是"募兵路上跟敌对部队打起来"最直接的成因。
 
-            // 优先级0：战损撤退龟缩（所有模式通用）
+            // 优先级0：战损撤退龟缩（所有模式通用，含募兵）
             if (info.Retreating)
             {
                 int tot0 = mp.Party.NumberOfAllMembers;
@@ -2472,6 +2520,34 @@ namespace MeritMod.Core
                         return new AiDirective(AiBehavior.GoToSettlement, fort.Party, CampaignVec2.Zero);
                     }
                 }
+            }
+
+            // 优先级0.5：【募兵避敌】募兵模式路上遇敌就绕开，专心赶路招兵（维护者 2026-09-19 需求）
+            if (mode == SquirePartyMode.Recruit)
+            {
+                CampaignVec2? fleePoint = EvaluateRecruitFleePoint(mp);
+                if (fleePoint.HasValue)
+                {
+                    SetAiTrace(mp, "募兵避敌拉开");
+                    return new AiDirective(AiBehavior.FleeToPoint, null, fleePoint.Value);
+                }
+            }
+
+            // 自动募兵：由它决定本帧目标，并**直接接管为「去那个定居点」**。
+            // ⚠️ 早先这里是「设好 `DefaultBehavior` 就 `return null` 放行原生」，实测**行不通**：
+            //    原生会按自己的 initiative 重算行为、把我们设的默认行为盖掉 ⇒ 队伍压根不去招募点，
+            //    表现成「只在一个村庄边上进进出出、`CurrentSettlement` 永远为 null、一个兵都招不到」。
+            //    所以必须像 Harass/Assassinate 那样**本帧强制返回 directive**。
+            if (TryAutoRecruit(mp, info))
+            {
+                Settlement goal = _recruitMoveGoal;
+                if (goal == null)
+                {
+                    SetAiTrace(mp, "自动募兵接管(放行原生)");
+                    return null;
+                }
+                SetAiTrace(mp, "自动募兵接管 -> " + (goal.Name?.ToString() ?? "?"));
+                return new AiDirective(AiBehavior.GoToSettlement, goal.Party, CampaignVec2.Zero);
             }
 
             // 优先级1：俘虏超上限50% → 去最近非敌对城镇/城堡上交
@@ -2957,6 +3033,76 @@ namespace MeritMod.Core
 
         /// <summary>评估参战半径内敌情：strongThreat=敌军总兵力≥我方1.5倍；weakTarget=可战胜(单支&lt;1.5倍)中最近一支</summary>
         /// <summary>统计半径内可交战敌队(排除村民/商队/民兵/藏深处驻守队)的健康兵力：最强单支、累计、队数</summary>
+        /// <summary>【募兵避敌】日志用短名</summary>
+        private static string RecruitPartyLabel(MobileParty mp)
+        {
+            try
+            {
+                if (mp == null) return "?";
+                if (mp.LeaderHero != null && mp.LeaderHero.Name != null) return mp.LeaderHero.Name.ToString();
+                return mp.StringId;
+            }
+            catch { return "?"; }
+        }
+
+        /// <summary>
+        /// 【募兵避敌】返回本帧应撤离到的点；不需要撤离返回 null（调用方继续赶路招兵）。
+        ///
+        /// 【口径】刻意比 Raid 更保守 —— 募兵的目的是「把人带回来」，宁可多绕路也不打：
+        ///   · 扫描半径 = 原生参战半径（**逃离中 ×1.5**，与 Raid 同款滞回做法）；
+        ///   · 半径内**敌军合计健康兵力 ≥ 我方健康兵力 × `RecruitFleeStrengthRatio`(0.8)** 即撤离；
+        ///   · 已在撤离中时，要降到 `RecruitCalmStrengthRatio`(0.5) 以下才恢复赶路（双阈值防边界横跳）；
+        ///   · 敌人扫描复用 `CountHostileInRadius`（已排除村民 / 商队 / 民兵 / 驻守队，且只算敌对阵营）。
+        ///
+        /// ⚠️ **必须由 `DirectIndependentParty` 在 `TryAutoRecruit` 之前调用**：募兵期间
+        ///   `MobilePartyAi.GetBehaviors` 被我们整体接管（`SquireFollowPatches.cs:212`），
+        ///   原生避战**没有机会介入** —— 这里是唯一能救它的地方。
+        /// </summary>
+        public static CampaignVec2? EvaluateRecruitFleePoint(MobileParty mp)
+        {
+            if (mp == null || mp.MapFaction == null) return null;
+            try
+            {
+                bool wasFleeing = _recruitFleeing.TryGetValue(mp, out bool f0) && f0;
+                float joinR = Campaign.Current.Models.EncounterModel.GetEncounterJoiningRadius;
+                float detectR = wasFleeing ? joinR * 1.5f : joinR;
+
+                int strongest, total, parties;
+                CountHostileInRadius(mp, detectR, out strongest, out total, out parties);
+
+                int my = Math.Max(1, mp.Party.NumberOfHealthyMembers);
+                float ratio = wasFleeing ? RecruitCalmStrengthRatio : RecruitFleeStrengthRatio;
+                bool shouldFlee = total > 0 && total >= my * ratio;
+
+                if (!shouldFlee)
+                {
+                    if (wasFleeing && _recruitFleeing.Remove(mp))
+                        MeritDebug.Log("募兵", string.Format(
+                            "[募兵] 避敌解除：{0} 恢复赶路（{1:F1} 格内敌军 {2} 人 < 我方 {3} × {4}）",
+                            RecruitPartyLabel(mp), detectR, total, my, ratio));
+                    return null;
+                }
+
+                bool entering = !wasFleeing;
+                _recruitFleeing[mp] = true;
+
+                CampaignVec2? away = PointAwayFromNearestEnemy(mp);
+                if (!away.HasValue) return null;
+
+                if (entering)
+                    MeritDebug.Log("募兵", string.Format(
+                        "[募兵] 避敌拉开：{0}（{1:F1} 格内敌军合计 {2} 人 / {3} 队，最强单支 {4}，我方 {5} 人，阈值 ×{6}）",
+                        RecruitPartyLabel(mp), detectR, total, parties, strongest, my, ratio));
+
+                return away;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("EvaluateRecruitFleePoint异常", ex);
+                return null;
+            }
+        }
+
         private static void CountHostileInRadius(MobileParty mp, float radius, out int strongest, out int total, out int parties)
         {
             strongest = 0; total = 0; parties = 0;
