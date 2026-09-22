@@ -277,10 +277,19 @@ namespace MeritMod.Core
             try
             {
                 MobileParty p = GetGarrison(s);
-                if (p == null) return;
+                if (p == null)
+                {
+                    // 与 `RemoveEscort` 同一条纪律（2026-09-22）：不许静默 return ——
+                    // 撤院/搬迁时"拆不到驻军"本身是有意义的事件（也可能是标记判据失效的信号）
+                    MeritDebug.Log("荣军院", string.Format(
+                        "{0} 拆除驻军：找不到驻军部队（可能已被覆灭）⇒ 无需拆除（原因：{1}）",
+                        s != null ? s.StringId : "?", reason ?? "-"));
+                    return;
+                }
 
                 int count = 0;
-                try { count = p.MemberRoster.TotalManCount; } catch { }
+                try { count = p.MemberRoster.TotalManCount; }
+                catch (Exception cex) { MeritModSubModule.LogError("拆除驻军：读人数失败", cex); }
 
                 if (!p.IsActive)
                 {
@@ -289,8 +298,20 @@ namespace MeritMod.Core
                 }
 
                 DestroyPartyAction.Apply(null, p);
-                MeritDebug.Log("荣军院", string.Format("{0} 已拆除驻军（{1} 人，原因：{2}）",
-                    s != null ? s.StringId : "?", count, reason ?? "-"));
+
+                // 「写入了 ≠ 生效了」：拆队会清空 roster 并置 IsActive=false（MobileParty.RemoveParty），
+                // 事后回读一次；没生效必须留痕，否则"已拆卸的驻军"还会继续吃粮饷/进面板。
+                bool stillActive = false;
+                try { stillActive = p.IsActive; } catch { }
+                MeritDebug.Log("荣军院", string.Format("{0} 已拆除驻军（{1} 人，原因：{2}，拆除后 IsActive={3}）",
+                    s != null ? s.StringId : "?", count, reason ?? "-", stillActive));
+                if (stillActive)
+                {
+                    MeritModSubModule.LogError(string.Format(
+                        "{0} 拆除驻军后仍处于活跃状态 ⇒ DestroyPartyAction 未生效（请检查日志后续报错）",
+                        s != null ? s.StringId : "?"),
+                        new InvalidOperationException("garrison party still active after DestroyPartyAction"));
+                }
             }
             catch (Exception ex)
             {
