@@ -762,6 +762,83 @@ namespace MeritMod.Core
         private static System.Reflection.FieldInfo _totalXpField;
         private static bool _totalXpFieldResolved;
 
+        // `HeroDeveloper.SetSkillXp(PropertyObject, float)` 是 **internal**（HeroDeveloper.cs:493）⇒ 反射调用。
+        //   ⚠️⚠️ 为什么必须用它、不能用公开的 `AddSkillXp`（2026-09-22 修）：
+        //   `AddSkillXp` 是**累加**语义 —— `num3 = GetSkillXp(skill) + rawXp`（HeroDeveloper.cs:211-216），
+        //   而快照里 `Growth.SkillXps` 存的是**绝对经验值**（`CaptureGrowth` 直接读 `dev.GetSkillXp`）。
+        //   累加 ⇒ 经验 = "当前值 + 快照值" ⇒ 随后 `GetSkillLevelChange` 判出正数，
+        //   `ChangeSkillLevelFromXpChange` 把**熟练度数值直接加上去**（`:217-220`、`:246-247`）
+        //   ⇒ 前面刚按快照写好的熟练度被"还原经验"这一步顶高/顶歪。**绝对写才是正确口径。**
+        private static System.Reflection.MethodInfo _setSkillXpMethod;
+        private static bool _setSkillXpMethodResolved;
+
+        /// <summary>把技能经验**精确写成**给定值（不是累加）。反射失败时回退 `AddSkillXp`（累加口径）。</summary>
+        private static void WriteSkillXpExact(HeroDeveloper dev, SkillObject skill, float xp)
+        {
+            if (dev == null || skill == null) return;
+            if (_setSkillXpMethod == null && !_setSkillXpMethodResolved)
+            {
+                _setSkillXpMethodResolved = true;
+                try
+                {
+                    _setSkillXpMethod = typeof(HeroDeveloper).GetMethod("SetSkillXp",
+                        System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance,
+                        null, new Type[] { typeof(PropertyObject), typeof(float) }, null);
+                }
+                catch (Exception rex) { MeritDebug.Log("英灵", "解析 HeroDeveloper.SetSkillXp 异常: " + rex.Message); }
+                if (_setSkillXpMethod == null)
+                    MeritDebug.Log("英灵", "找不到 HeroDeveloper.SetSkillXp（原生结构可能变了）⇒ 回退 AddSkillXp（累加口径）");
+            }
+
+            if (_setSkillXpMethod != null)
+            {
+                _setSkillXpMethod.Invoke(dev, new object[] { skill, xp });
+                return;
+            }
+            dev.AddSkillXp(skill, xp, false, false);
+        }
+
+        /// <summary>
+        /// 【熟练度自校验】回读英雄实际熟练度，与快照期望值逐项比对并落日志（不一致升为错误级）。
+        ///
+        /// ⚠️ 为什么需要（2026-09-22）：维护者报过「召唤出来的英灵熟练度是兵种模板值」，
+        ///   而"还原技能"这一层原先**一行日志都没有** ⇒ 日志里看不出到底写没写。
+        ///   有了这行 `熟练度校验：N/M 项一致`，下次实测就能一眼定性（内部诊断，零游戏性影响）。
+        /// </summary>
+        private static void VerifySkillValues(Hero hero, ValhallaHero snap)
+        {
+            try
+            {
+                if (hero == null || snap == null || snap.Skills == null || snap.Skills.Count == 0) return;
+
+                int same = 0, diff = 0, miss = 0;
+                var sb = new StringBuilder();
+                foreach (KeyValuePair<string, int> kv in snap.Skills)
+                {
+                    SkillObject s = FindSkill(kv.Key);
+                    if (s == null) { miss++; continue; }
+                    int actual = hero.GetSkillValue(s);
+                    if (actual == kv.Value) { same++; continue; }
+                    diff++;
+                    if (sb.Length < 300)
+                        sb.Append(kv.Key).Append(":期望").Append(kv.Value).Append("/实际").Append(actual).Append(' ');
+                }
+
+                MeritDebug.Log("英灵", string.Format(
+                    "熟练度校验：{0}/{1} 项一致（不一致 {2} 项，找不到 {3} 项）{4}",
+                    same, snap.Skills.Count, diff, miss,
+                    diff > 0 ? "｜不一致：" + sb.ToString().Trim() : ""));
+
+                if (diff > 0)
+                {
+                    MeritModSubModule.LogError(string.Format(
+                        "英灵还原：熟练度与快照不一致 {0} 项（可能是原生等级/经验联动改写了数值）", diff),
+                        new InvalidOperationException(sb.ToString()));
+                }
+            }
+            catch (Exception ex) { MeritDebug.Log("英灵", "熟练度校验异常: " + ex.Message); }
+        }
+
         private static PropertyOwner<SkillObject> ResolveSkillFocuses(HeroDeveloper dev)
         {
             try
@@ -842,7 +919,15 @@ namespace MeritMod.Core
         /// </summary>
         private static void ApplyGrowth(Hero hero, GrowthSnapshot g)
         {
-            if (hero == null || g == null || !g.Captured) return;
+            if (hero == null || g == null || !g.Captured)
+            {
+                // ⚠️ 原来是**静默 return**（2026-09-22 加日志）：旧快照没有成长层时整层跳过，
+                //   技能经验/专精/未分配点会停留在晋升流程给的模板值上 —— 不留痕就没人知道为什么对不上。
+                MeritDebug.Log("英灵", g == null
+                    ? "成长层还原跳过：快照里没有成长层（旧格式）⇒ 经验/专精/未分配点保持晋升时写入的值"
+                    : "成长层还原跳过：Captured=false（采集当时就没取到）");
+                return;
+            }
 
             HeroDeveloper dev = hero.HeroDeveloper;
             if (dev == null)
@@ -871,24 +956,27 @@ namespace MeritMod.Core
             }
             catch (Exception ex) { MeritDebug.Log("英灵", "还原技能专精异常: " + ex.Message); }
 
-            // ② 技能经验（⚠️ isAffectedByFocusFactor:false —— 快照存的是"最终经验"，不能再被专精倍率放大）
+            // ② 技能经验（⚠️ 快照存的是**绝对经验值**（采集侧直接读 `dev.GetSkillXp`），
+            //    所以这里必须**精确写**、不能累加 —— 详见 `WriteSkillXpExact` 的注释）
             try
             {
-                int n = 0;
+                int n = 0, zero = 0, miss = 0;
                 if (g.SkillXps != null)
                 {
                     foreach (KeyValuePair<string, float> kv in g.SkillXps)
                     {
-                        if (kv.Value <= 0f) continue;
+                        if (kv.Value <= 0f) { zero++; continue; }   // 0 是**正常值**（该技能一点经验都没有）
                         SkillObject s = FindSkill(kv.Key);
-                        if (s == null) continue;
-                        dev.AddSkillXp(s, kv.Value, false, false);
+                        if (s == null) { miss++; continue; }
+                        WriteSkillXpExact(dev, s, kv.Value);
                         n++;
                     }
                 }
-                MeritDebug.Log("英灵", "还原技能经验：" + n + " 项");
+                MeritDebug.Log("英灵", string.Format(
+                    "还原技能经验：写 {0} 项（绝对口径）/ 0 值 {1} 项 / 找不到 {2} 项 / 快照共 {3} 项",
+                    n, zero, miss, g.SkillXps != null ? g.SkillXps.Count : 0));
             }
-            catch (Exception ex) { MeritDebug.Log("英灵", "还原技能经验异常: " + ex.Message); }
+            catch (Exception ex) { MeritModSubModule.LogError("英灵还原技能经验异常", ex); }
 
             // ③ 未分配点（放在最后写，避免被升级检查叠加）
             try
@@ -1212,16 +1300,44 @@ namespace MeritMod.Core
             }
             catch (Exception ex) { MeritDebug.Log("英灵", "还原属性异常: " + ex.Message); }
 
-            // 技能
+            // 技能熟练度（数值）
+            // ⚠️⚠️ 2026-09-22 两处修改：
+            //   ① **必须打日志**（原来成功/失败都不打 —— 这是"静默用模板值"最典型的形态：
+            //      `snap.Skills` 一旦是空字典就整块跳过，不抛异常、不留痕，玩家看到的正好是模板值）；
+            //   ② 用**公开**的 `HeroDeveloper.SetInitialSkillLevel`（HeroDeveloper.cs:190）而不是裸 `SetSkillValue`
+            //      —— 它一次做三件事：`SetSkillXp(该等级所需经验)` + `SetSkillValue` + `InitializeSkillXp`，
+            //      让"熟练度 ↔ 经验"口径自洽（随后 `ApplyGrowth` 再按快照把经验**精确**写成绝对值）。
             try
             {
+                if (snap.Skills == null || snap.Skills.Count == 0)
+                {
+                    MeritModSubModule.LogError("英灵还原：快照里没有任何技能项，熟练度会停留在模板值",
+                        new InvalidOperationException("snap.Skills is empty"));
+                }
+
+                HeroDeveloper dev = hero.HeroDeveloper;
+                int ok = 0, miss = 0, fallback = 0;
+                var missing = new StringBuilder();
                 foreach (KeyValuePair<string, int> kv in snap.Skills)
                 {
                     SkillObject skill = FindSkill(kv.Key);
-                    if (skill != null) hero.SetSkillValue(skill, kv.Value);
+                    if (skill == null)
+                    {
+                        miss++;
+                        if (missing.Length < 200) missing.Append(kv.Key).Append(' ');
+                        continue;
+                    }
+                    if (dev != null) dev.SetInitialSkillLevel(skill, kv.Value);
+                    else { hero.SetSkillValue(skill, kv.Value); fallback++; }   // 退路：没有 HeroDeveloper 时只写数值
+                    ok++;
                 }
+                MeritDebug.Log("英灵", string.Format(
+                    "还原技能：成功 {0} 项 / 本环境找不到 {1} 项 / 快照共 {2} 项{3}{4}",
+                    ok, miss, snap.Skills != null ? snap.Skills.Count : 0,
+                    missing.Length > 0 ? "｜找不到：" + missing.ToString().Trim() : "",
+                    fallback > 0 ? "｜无 HeroDeveloper 走退路 " + fallback + " 项" : ""));
             }
-            catch (Exception ex) { MeritDebug.Log("英灵", "还原技能异常: " + ex.Message); }
+            catch (Exception ex) { MeritModSubModule.LogError("英灵还原技能异常", ex); }
 
             // 特质
             try
@@ -1270,6 +1386,10 @@ namespace MeritMod.Core
             // 可能改动等级与未分配点，所以未分配点由 `ApplyGrowth` 在最后统一写定。
             try { ApplyGrowth(hero, snap.Growth); }
             catch (Exception ex) { MeritDebug.Log("英灵", "还原成长层异常: " + ex.Message); }
+
+            // ⭐ 熟练度自校验（2026-09-22 新增）：回读英雄实际值 vs 快照期望值，逐项比对并落日志 ——
+            //   这是"自带验收"：以后任何一次召唤，都能在日志里自证熟练度到底写没写对。
+            VerifySkillValues(hero, snap);
 
             // 【性格】persona 只存在 `CharacterObject._persona`（私有字段），而 `CreateFrom` 会把它从
             // **兵种模板**拷过来 ⇒ 不写回的话，跨档召唤后性格就变成模板的性格（实测日志全是 PersonaSoftspoken）

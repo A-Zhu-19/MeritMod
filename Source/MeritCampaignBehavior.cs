@@ -88,6 +88,20 @@ namespace MeritMod.Core
                     }
                     if (!loaded)
                     {
+                        // ⚠️⚠️ 2026-09-22 修「荣军院名称文本覆盖普通村庄」的核心补丁：
+                        //   `LoadFromGameStore` 有 5 处提前 `return false`（旧档 Ver=0 / 内嵌载荷解码失败 /
+                        //   长度不符 / SHA1 不匹配 / 反序列化异常），**全部早于** halls 的读取；
+                        //   而这条路去的 `LoadFromExternalFile` **一行都不碰 `MeritHallManager`**
+                        //   ⇒ 走回退时 `Halls` 会保留**上一场战役的静态残留**，
+                        //   于是普通村庄被 `IsMeritHall` 判成荣军院（菜单文案覆盖），
+                        //   再被 `SaveToStrings` 写进新存档 ⇒ 污染永久化，最后由 `SyncDisplayNames`
+                        //   把荣军院的名字真正写到那座普通村庄上。
+                        //   ⇒ 只要走了回退分支，就必须**先把荣军院的静态状态清干净**（它不由外部存档承载）。
+                        MeritDebug.Log("荣军院", "[读档回退] 外部存档不承载荣军院数据 ⇒ 先清空静态状态（防跨档残留覆盖普通村庄）");
+                        try { MeritHallManager.Clear(); } catch (Exception cex)
+                        { MeritModSubModule.LogError("回退路径清空荣军院状态异常", cex); }
+                        try { MeritHallManager.LoadMoveFromStrings(null); } catch { }
+
                         try { LoadFromExternalFile(); }
                         catch (Exception ex) { MeritModSubModule.LogError("外部存档迁移异常（已隔离）", ex); }
                     }

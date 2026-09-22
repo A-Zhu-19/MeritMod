@@ -304,10 +304,18 @@ namespace MeritMod.Core
             try
             {
                 MobileParty p = GetEscort(s);
-                if (p == null) return;
+                if (p == null)
+                {
+                    // 不许静默 return（2026-09-22 修）：撤院/搬迁时"拆不到队"本身是有意义的事件
+                    MeritDebug.Log("荣军院", string.Format(
+                        "{0} 拆除巡逻队：找不到巡逻队（可能已被覆灭）⇒ 无需拆除（原因：{1}）",
+                        s != null ? s.StringId : "?", reason ?? "-"));
+                    return;
+                }
 
                 int count = 0;
-                try { count = p.MemberRoster.TotalManCount; } catch { }
+                try { count = p.MemberRoster.TotalManCount; }
+                catch (Exception cex) { MeritModSubModule.LogError("拆除巡逻队：读人数失败", cex); }
 
                 if (!p.IsActive)
                 {
@@ -316,8 +324,20 @@ namespace MeritMod.Core
                 }
 
                 DestroyPartyAction.Apply(null, p);
-                MeritDebug.Log("荣军院", string.Format("{0} 已拆除巡逻队（{1} 人，原因：{2}）",
-                    s != null ? s.StringId : "?", count, reason ?? "-"));
+
+                // 「写入了 ≠ 生效了」：拆队会清空 roster 并置 IsActive=false（MobileParty.RemoveParty），
+                // 事后回读一次；没生效必须留痕，否则外派登记会挂在一支其实还活着的队伍上。
+                bool stillActive = false;
+                try { stillActive = p.IsActive; } catch { }
+                MeritDebug.Log("荣军院", string.Format("{0} 已拆除巡逻队（{1} 人，原因：{2}，拆除后 IsActive={3}）",
+                    s != null ? s.StringId : "?", count, reason ?? "-", stillActive));
+                if (stillActive)
+                {
+                    MeritModSubModule.LogError(string.Format(
+                        "{0} 拆除巡逻队后仍处于活跃状态 ⇒ DestroyPartyAction 未生效（外派登记保留，不误销）",
+                        s != null ? s.StringId : "?"),
+                        new InvalidOperationException("escort party still active after DestroyPartyAction"));
+                }
             }
             catch (Exception ex)
             {

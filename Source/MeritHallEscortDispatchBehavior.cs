@@ -165,6 +165,24 @@ namespace MeritMod.Core
             _lent.RemoveAll(x => x != null && x.StartsWith(prefix, StringComparison.Ordinal));
         }
 
+        /// <summary>
+        /// 【逐项删登记】只删某一个兵种的登记（2026-09-22 新增）。
+        ///
+        /// ⚠️⚠️ 为什么必须逐项删：原来 `Reclaim` / `ForceReclaimVillage` 处理完**无论如何**都调
+        ///   `ClearLent(villageId)`（整村一次清）。于是只要中途有一位兵种处理失败
+        ///   （`FindTroop` 取不到、或 roster 操作抛异常，两者都是 `continue` 静默跳过），
+        ///   就会出现「**村民队伍已经扣掉、护民队没加上、登记还被清空**」⇒
+        ///   两边都没有这些兵 = 维护者报的「士兵消失但村民队伍没有增长」。
+        ///   逐项删之后：**只有真正处理成功（含按阵亡销账）的项才删**，失败的项**保留登记**下次再收。
+        /// </summary>
+        private static void RemoveLent(string villageId, string troopId)
+        {
+            if (string.IsNullOrEmpty(villageId) || string.IsNullOrEmpty(troopId)) return;
+            string prefix = villageId + "|" + troopId + "|";
+            try { _lent.RemoveAll(x => x != null && x.StartsWith(prefix, StringComparison.Ordinal)); }
+            catch (Exception ex) { MeritModSubModule.LogError("护民队登记逐项删除异常", ex); }
+        }
+
         private static CharacterObject FindTroop(string troopId)
         {
             if (string.IsNullOrEmpty(troopId)) return null;
@@ -219,7 +237,71 @@ namespace MeritMod.Core
         /// <summary>把护民队的兵拨给正在外出的村民队伍</summary>
         private void Dispatch(MobileParty villager, Settlement home, string villageId)
         {
-            if (HasLent(villageId)) return;   // 这一趟已经拨过了（防重复）
+            // 【2026-09-22 对账自检】`HasLent` 只认**村 id**、不含队伍实例，而原生会把村民队伍
+            //   销毁后**重建一支全新的**（`VillagerCampaignBehavior.CreateVillagerParty`）⇒
+            //   旧登记会挂到新队头上：**新队永远拿不到兵**（被下面那句 `HasLent` 挡住），
+            //   而"回村"时 `Reclaim` 按新队 roster 数出 0 ⇒ 把旧登记**全额当阵亡销账**。
+            //   ⇒ 这里先验证：登记里的兵**是否真在这支村民队伍里**；一件都找不到 ⇒ 认定是孤儿登记，清掉再正常拨兵。
+            if (HasLent(villageId))
+            {
+                int stillThere = 0, resolvable = 0, unresolved = 0;
+                try
+                {
+                    List<KeyValuePair<string, int>> lentCheck = GetLentOf(villageId);
+                    for (int i = 0; i < lentCheck.Count; i++)
+                    {
+                        CharacterObject lc = FindTroop(lentCheck[i].Key);
+                        if (lc == null) { unresolved++; continue; }
+                        resolvable++;
+                        stillThere += CountInRoster(villager.MemberRoster, lc);
+                    }
+                }
+                catch (Exception cex) { MeritDebug.Log("荣军院", "[护民队] 对账自检异常: " + cex.Message); }
+
+                if (resolvable <= 0)
+                {
+                    // 一个兵种都解析不出来 ⇒ **无从判断真假** ⇒ 保留登记直接返回（绝不拿"解析失败"当"人不在"）
+                    MeritDebug.Log("荣军院", string.Format(
+                        "[护民队] {0} 对账自检：登记 {1} 项全部解析不出兵种 ⇒ 本次跳过、保留登记",
+                        villageId, unresolved));
+                    return;
+                }
+
+                if (stillThere <= 0)
+                {
+                    int orphan = CountLent(villageId);
+                    // 至少一项能解析、且当前村民队伍里**一个都没有** ⇒ 旧队伍已覆灭（原生已重建新队）
+                    // ⇒ 这些人随旧队阵亡 ⇒ **逐条销账留档**（原来只清登记不销账 ⇒ 账面上一直虚挂一批"活着"的兵）
+                    int writeOff = 0, held = 0, day2 = MeritDataManager.GetCurrentDay();
+                    List<KeyValuePair<string, int>> orphans = GetLentOf(villageId);
+                    for (int i = 0; i < orphans.Count; i++)
+                    {
+                        string tid = orphans[i].Key;
+                        int cnt = orphans[i].Value;
+                        if (FindTroop(tid) == null) { held += cnt; continue; }   // 解析不出的保留（纪律：不误销）
+                        try
+                        {
+                            MeritDataManager.RemoveTroopsFromBatches(
+                                tid, cnt, MeritDataManager.GetEscortLocationId(villageId),
+                                includeVeterans: true, currentDay: day2, dismissReason: "护民队随村民队伍覆灭");
+                            writeOff += cnt;
+                            RemoveLent(villageId, tid);
+                        }
+                        catch (Exception wex)
+                        {
+                            held += cnt;
+                            MeritModSubModule.LogError(string.Format("护民队孤儿登记销账失败：{0} x{1}", tid, cnt), wex);
+                        }
+                    }
+                    MeritDebug.Log("荣军院", string.Format(
+                        "[护民队] {0} 登记与当前村民队伍对不上（登记 {1} 人，队里一个都没有）⇒ 按随队覆灭销账 {2} 人、保留 {3} 人，随后按新队伍重新拨兵",
+                        villageId, orphan, writeOff, held));
+                }
+                else
+                {
+                    return;   // 这一趟已经拨过了（防重复）
+                }
+            }
 
             MobileParty escort = MeritHallEscortService.GetEscort(home);
             if (escort == null || !escort.IsActive) return;
@@ -250,16 +332,21 @@ namespace MeritMod.Core
 
             if (snapshot.Count == 0) return;
 
-            int moved = 0;
+            int moved = 0, rolledBack = 0;
             for (int i = 0; i < snapshot.Count; i++)
             {
                 CharacterObject c = snapshot[i].Key;
                 int n = snapshot[i].Value;
+                bool added = false, subtracted = false, lentWritten = false;
                 try
                 {
+                    // ⚠️ 顺序固定「**先加进村民队伍、再从护民队扣**」：先扣后加的话，第二步失败就凭空少人
                     villager.MemberRoster.AddToCounts(c, n);
+                    added = true;
                     src.AddToCounts(c, -n);
+                    subtracted = true;
                     AddLent(villageId, c.StringId, n);
+                    lentWritten = true;
                     moved += n;
                 }
                 catch (Exception ex)
@@ -267,6 +354,31 @@ namespace MeritMod.Core
                     MeritModSubModule.LogError(string.Format(
                         "护民队拨兵失败：{0} x{1}", c != null ? c.StringId : "?", n), ex);
                 }
+
+                // ⚠️⚠️ 2026-09-22：**登记没写成功就必须回滚**。
+                //   否则这 n 个兵会留在村民队伍里，而 `Reclaim` 的入口是 `if (!HasLent(villageId)) return;`
+                //   ⇒ **永远不会被回收**（维护者报的「进去就不回来」的一条直通路径），且没有任何提示。
+                if (!lentWritten)
+                {
+                    if (subtracted)
+                    {
+                        try { src.AddToCounts(c, n); }                       // 护民队被扣了就还回去
+                        catch (Exception rex) { MeritModSubModule.LogError("护民队拨兵回滚（还护民队）失败", rex); }
+                    }
+                    if (added)
+                    {
+                        try { villager.MemberRoster.AddToCounts(c, -n); }    // 村民队加了就扣回来
+                        catch (Exception rex) { MeritModSubModule.LogError("护民队拨兵回滚（扣村民队）失败", rex); }
+                    }
+                    rolledBack += n;
+                }
+            }
+
+            if (rolledBack > 0)
+            {
+                MeritDebug.Log("荣军院", string.Format(
+                    "[护民队] {0} 拨兵登记未写成 ⇒ 已回滚 {1} 人（这些人仍在护民队里，下次出村会重新拨）",
+                    villageId, rolledBack));
             }
 
             if (moved > 0)
@@ -295,31 +407,44 @@ namespace MeritMod.Core
             if (dst == null) return;
 
             List<KeyValuePair<string, int>> lent = GetLentOf(villageId);
-            int back = 0, lost = 0, day = MeritDataManager.GetCurrentDay();
+            int back = 0, lost = 0, keep = 0, day = MeritDataManager.GetCurrentDay();
 
             for (int i = 0; i < lent.Count; i++)
             {
                 string troopId = lent[i].Key;
                 int want = lent[i].Value;
                 CharacterObject c = FindTroop(troopId);
-                if (c == null) continue;
+
+                // ⚠️⚠️ 2026-09-22：兵种在本环境取不到 ⇒ **保留登记**（原来 `continue` 之后照样
+                //   被 `ClearLent` 抹掉 ⇒ 这些兵永远收不回来、也没有任何提示）
+                if (c == null)
+                {
+                    keep++;
+                    MeritDebug.Log("荣军院", string.Format(
+                        "[护民队] {0} 回收：兵种 {1} 在本环境取不到 ⇒ 登记保留 {2} 人（下次再收）",
+                        villageId, troopId, want));
+                    continue;
+                }
 
                 int actual = CountInRoster(villager.MemberRoster, c);
                 int give = Math.Min(want, actual);
 
-                try
+                if (give > 0)
                 {
-                    if (give > 0)
+                    try
                     {
-                        villager.MemberRoster.AddToCounts(c, -give);
+                        // ⚠️ 顺序固定「**先加护民队、再扣村民队**」：反过来一旦第二步抛异常，
+                        //    这些兵就两边都不在 = 维护者报的「士兵消失」（2026-09-22 修）
                         dst.AddToCounts(c, give);
+                        villager.MemberRoster.AddToCounts(c, -give);
                         back += give;
                     }
-                }
-                catch (Exception ex)
-                {
-                    MeritModSubModule.LogError(string.Format("护民队回收失败：{0} x{1}", troopId, give), ex);
-                    continue;
+                    catch (Exception ex)
+                    {
+                        MeritModSubModule.LogError(string.Format("护民队回收失败：{0} x{1}", troopId, give), ex);
+                        keep++;          // ⚠️ 保留登记（原来 `continue` + 末尾整村清 = 白丢）
+                        continue;
+                    }
                 }
 
                 int missing = want - give;
@@ -338,12 +463,14 @@ namespace MeritMod.Core
                         MeritModSubModule.LogError(string.Format("护民队阵亡销账失败：{0} x{1}", troopId, missing), ex);
                     }
                 }
+
+                // ✅ 这一项真正处理完了（含按阵亡销账）⇒ **只删这一项**，不再整村清
+                RemoveLent(villageId, troopId);
             }
 
-            ClearLent(villageId);
             MeritDebug.Log("荣军院", string.Format(
-                "[护民队] {0} 村民队伍回村，已收回 {1} 人（阵亡销账 {2} 人，护民队现有 {3}）",
-                villageId, back, lost, SafeCount(dst)));
+                "[护民队] {0} 村民队伍回村，已收回 {1} 人（阵亡销账 {2} 人，登记保留 {3} 项，护民队现有 {4}）",
+                villageId, back, lost, keep, SafeCount(dst)));
         }
 
         /// <summary>
@@ -358,16 +485,18 @@ namespace MeritMod.Core
         ///
         /// 本方法只把兵从村民队伍搬回护民队并清登记；**护民队不在时不销账、保留登记**（交给后续逻辑）。
         /// </summary>
-        public static void ForceReclaimVillage(string villageId, string reason)
+        /// <returns>回收之后**仍然挂着登记**的人数（= `CountLent`）：0 = 全部清干净；大于 0 = 还有兵留在
+        /// 村民队伍里没收回来（调用方应把非零值提示给玩家，而不是当作"回收成功"）。2026-09-22 改返回值。</returns>
+        public static int ForceReclaimVillage(string villageId, string reason)
         {
             try
             {
-                if (string.IsNullOrEmpty(villageId)) return;
+                if (string.IsNullOrEmpty(villageId)) return 0;
                 if (!HasLent(villageId))
                 {
                     MeritDebug.Log("荣军院", string.Format("[护民队] {0} 没有外派登记，无需强制回收（{1}）",
                         villageId, reason ?? "-"));
-                    return;
+                    return 0;
                 }
 
                 Settlement s = null;
@@ -375,7 +504,7 @@ namespace MeritMod.Core
                 if (s == null)
                 {
                     MeritDebug.Log("荣军院", string.Format("[护民队] {0} 强制回收跳过：找不到该村庄", villageId));
-                    return;
+                    return CountLent(villageId);   // 登记原样保留 ⇒ 把剩余项数报给调用方
                 }
 
                 MobileParty villager = null;
@@ -386,7 +515,7 @@ namespace MeritMod.Core
                     // 村民队伍不在（已被摧毁/解散）⇒ 不在此处销账，交给覆灭处理与每日巡检
                     MeritDebug.Log("荣军院", string.Format(
                         "[护民队] {0} 强制回收跳过：村民队伍不在（{1}）", villageId, reason ?? "-"));
-                    return;
+                    return CountLent(villageId);   // 登记保留 ⇒ 如实上报剩余项数
                 }
 
                 MobileParty escort = MeritHallEscortService.GetEscort(s);
@@ -395,37 +524,72 @@ namespace MeritMod.Core
                     // ⚠️ 护民队不在就不动：**保留登记**（宁可留着，也不能把还在村民队里的兵销成阵亡）
                     MeritDebug.Log("荣军院", string.Format(
                         "[护民队] {0} 强制回收跳过：护民队不在（保留登记，不销账）（{1}）", villageId, reason ?? "-"));
-                    return;
+                    return CountLent(villageId);   // 登记保留 ⇒ 如实上报剩余项数
                 }
 
                 List<KeyValuePair<string, int>> lent = GetLentOf(villageId);
-                int back = 0;
+                int back = 0, keep = 0;
                 for (int i = 0; i < lent.Count; i++)
                 {
-                    CharacterObject c = FindTroop(lent[i].Key);
-                    if (c == null) continue;
+                    string troopId = lent[i].Key;
+                    int want = lent[i].Value;
+                    CharacterObject c = FindTroop(troopId);
+
+                    if (c == null)
+                    {
+                        // 2026-09-22：取不到兵种 ⇒ **保留登记**（原来 `continue` + 末尾整村 `ClearLent` = 白丢）
+                        keep++;
+                        MeritDebug.Log("荣军院", string.Format(
+                            "[护民队] {0} 强制回收：兵种 {1} 取不到 ⇒ 登记保留 {2} 人", villageId, troopId, want));
+                        continue;
+                    }
+
                     int actual = CountInRoster(villager.MemberRoster, c);
-                    int give = Math.Min(lent[i].Value, actual);
-                    if (give <= 0) continue;
+                    int give = Math.Min(want, actual);
+                    if (give <= 0)
+                    {
+                        // 登记着 N 人、村民队里 0 人 ⇒ **保留登记不销账**（可能只是行军途中位置口径差，
+                        // 交给每日巡检按"村民队伍还在"再收一次；这里绝不擅自记阵亡）
+                        keep++;
+                        MeritDebug.Log("荣军院", string.Format(
+                            "[护民队] {0} 强制回收：{1} 登记 {2} 人、村民队里只有 {3} 人 ⇒ 登记保留",
+                            villageId, troopId, want, actual));
+                        continue;
+                    }
+
                     try
                     {
-                        villager.MemberRoster.AddToCounts(c, -give);
+                        // ⚠️ 顺序同 Dispatch / Reclaim：**先加护民队、再扣村民队**
                         escort.MemberRoster.AddToCounts(c, give);
+                        villager.MemberRoster.AddToCounts(c, -give);
                         back += give;
                     }
                     catch (Exception ex)
                     {
-                        MeritModSubModule.LogError(string.Format("护民队强制回收失败：{0} x{1}", lent[i].Key, give), ex);
+                        MeritModSubModule.LogError(string.Format("护民队强制回收失败：{0} x{1}", troopId, give), ex);
+                        keep++;
+                        continue;
                     }
+
+                    RemoveLent(villageId, troopId);   // ✅ 只删这一项（原来是整村 `ClearLent`）
                 }
-                ClearLent(villageId);
+
+                int left = CountLent(villageId);
                 MeritDebug.Log("荣军院", string.Format(
-                    "[护民队] {0} 已强制回收外派人员 {1} 人（原因：{2}，护民队现有 {3}）",
-                    villageId, back, reason ?? "-", SafeCount(escort.MemberRoster)));
+                    "[护民队] {0} 已强制回收外派人员 {1} 人（原因：{2}，护民队现有 {3}，登记保留 {4} 项、未清总数 {5} 人）",
+                    villageId, back, reason ?? "-", SafeCount(escort.MemberRoster), keep, left));
+                if (left > 0)
+                {
+                    MeritDebug.Log("荣军院", string.Format(
+                        "[护民队] {0} 强制回收未清空：仍有 {1} 人登记未收回（人还在外面，护民队重建后会自动收回，请勿手动销账）",
+                        villageId, left));
+                }
+                return left;
             }
             catch (Exception ex)
             {
                 MeritModSubModule.LogError("护民队强制回收异常", ex);
+                return CountLent(villageId);   // 异常也如实上报剩余项数
             }
         }
 
@@ -434,35 +598,59 @@ namespace MeritMod.Core
         {
             try
             {
-                if (mp == null || !mp.IsVillager) return;
+                if (mp == null) return;
+
+                // 【2026-09-22 新增】护民队**自己**被打掉/被拆也要留痕 —— 这是"护民队 0 人"最常见的解释，
+                //   原来完全静默。⚠️ 这里**不动外派登记**：那些人此刻在村民队伍里，
+                //   护民队没了也能靠每日巡检 / 重建后的护民队收回（销账只会把活着的人记成阵亡）。
+                try
+                {
+                    if (MeritHallEscortService.HasEscortMark(mp))
+                    {
+                        MeritDebug.Log("荣军院", string.Format(
+                            "[护民队] 巡逻队部队被销毁：{0}（外派登记原样保留，等护民队重建后自动收回）", mp.StringId));
+                        return;
+                    }
+                }
+                catch (Exception mex) { MeritModSubModule.LogError("护民队销毁判定异常", mex); }
+
+                if (!mp.IsVillager) return;
 
                 Settlement home = null;
-                try { home = mp.HomeSettlement; } catch { }
-                if (home == null) return;
+                try { home = mp.HomeSettlement; }
+                catch (Exception hex) { MeritModSubModule.LogError("护民队覆灭处理：取 HomeSettlement 失败", hex); }
+                if (home == null)
+                {
+                    MeritDebug.Log("荣军院", "[护民队] 村民队伍覆灭：取不到 HomeSettlement ⇒ 无法定位外派登记（保留，交给每日巡检）");
+                    return;
+                }
 
                 string villageId = home.StringId;
                 if (!HasLent(villageId)) return;
 
-                int lost = 0, day = MeritDataManager.GetCurrentDay();
+                int lost = 0, held = 0, day = MeritDataManager.GetCurrentDay();
                 List<KeyValuePair<string, int>> lent = GetLentOf(villageId);
                 for (int i = 0; i < lent.Count; i++)
                 {
-                    lost += lent[i].Value;
+                    string tid = lent[i].Key;
+                    int cnt = lent[i].Value;
                     try
                     {
                         MeritDataManager.RemoveTroopsFromBatches(
-                            lent[i].Key, lent[i].Value, MeritDataManager.GetEscortLocationId(villageId),
+                            tid, cnt, MeritDataManager.GetEscortLocationId(villageId),
                             includeVeterans: true, currentDay: day, dismissReason: "护民队随村民队伍覆灭");
+                        lost += cnt;
+                        RemoveLent(villageId, tid);   // 逐项删（销账成功才删，失败保留待巡检重试）
                     }
                     catch (Exception ex)
                     {
-                        MeritModSubModule.LogError("护民队覆灭销账失败", ex);
+                        held += cnt;
+                        MeritModSubModule.LogError(string.Format("护民队覆灭销账失败（登记保留）：{0} x{1}", tid, cnt), ex);
                     }
                 }
-                ClearLent(villageId);
 
                 MeritDebug.Log("荣军院", string.Format(
-                    "[护民队] {0} 村民队伍在途中覆灭，外派 {1} 人全部销账（已留阵亡记录）", villageId, lost));
+                    "[护民队] {0} 村民队伍在途中覆灭，外派 {1} 人已销账留档（保留 {2} 人待巡检重试）", villageId, lost, held));
             }
             catch (Exception ex)
             {
@@ -471,7 +659,8 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// 每日巡检兜底：村庄已经不再是荣军院（被撤销/搬迁）时，把悬空的登记清掉并销账。
+        /// 每日巡检兜底：村庄已经不再是荣军院（被撤销/搬迁）时处理悬空登记 —— **村民队伍还在就先尝试收回**
+        /// （收不回则保留登记、绝不销账），只有村民队伍确实不在了才按"随队覆灭"逐条销账留档。
         /// ⚠️ 没有这一步，玩家撤销荣军院后登记会永远留在存档里。
         /// </summary>
         private void OnDailySweep()
@@ -495,25 +684,72 @@ namespace MeritMod.Core
                 {
                     string vid = villages[i];
                     Settlement s = null;
-                    try { s = Settlement.Find(vid); } catch { }
+                    try { s = Settlement.Find(vid); }
+                    catch (Exception ex) { MeritModSubModule.LogError(string.Format("护民队每日巡检：查找村庄失败 {0}", vid), ex); }
                     if (s != null && MeritHallManager.IsMeritHall(s)) continue;
 
-                    int lost = 0, day = MeritDataManager.GetCurrentDay();
+                    // ① 村民队伍**还在**（人还活着、就在里头）⇒ 先尝试收回护民队。
+                    //    护民队已被拆时 `ForceReclaimVillage` 会**保留登记**并返回非零 ⇒ 本次绝不销账。
+                    MobileParty villager = null;
+                    try
+                    {
+                        villager = s != null && s.Village != null && s.Village.VillagerPartyComponent != null
+                            ? s.Village.VillagerPartyComponent.MobileParty : null;
+                    }
+                    catch (Exception ex)
+                    {
+                        MeritModSubModule.LogError(string.Format("护民队每日巡检：取村民队伍失败 {0}", vid), ex);
+                    }
+
+                    if (villager != null && villager.IsActive)
+                    {
+                        int left = ForceReclaimVillage(vid, "每日巡检·村子已不是荣军院");
+                        if (left > 0)
+                        {
+                            MeritDebug.Log("荣军院", string.Format(
+                                "[护民队] {0} 每日巡检：村民队伍还在、仍有 {1} 人登记未收回 ⇒ 本次不销账（人还在，销账会造成档案与人分离）",
+                                vid, left));
+                        }
+                        else
+                        {
+                            MeritDebug.Log("荣军院", string.Format(
+                                "[护民队] {0} 每日巡检：村民队伍还在，已收回全部外派人员（村子已不是荣军院）", vid));
+                        }
+                        continue;
+                    }
+
+                    // ② 村民队伍**不在**了 ⇒ 这些兵确实随队覆灭（`OnPartyDestroyed` 漏掉的兜底）⇒ 逐条销账留档。
+                    //    ⚠️ 与 Reclaim 同一条纪律：**只有真正销账成功的项才删登记**，失败项保留、下次巡检重试。
+                    int lost = 0, stuck = 0, day = MeritDataManager.GetCurrentDay();
                     List<KeyValuePair<string, int>> lent = GetLentOf(vid);
                     for (int k = 0; k < lent.Count; k++)
                     {
-                        lost += lent[k].Value;
+                        string troopId = lent[k].Key;
+                        int cnt = lent[k].Value;
                         try
                         {
                             MeritDataManager.RemoveTroopsFromBatches(
-                                lent[k].Key, lent[k].Value, MeritDataManager.GetEscortLocationId(vid),
+                                troopId, cnt, MeritDataManager.GetEscortLocationId(vid),
                                 includeVeterans: true, currentDay: day, dismissReason: "荣军院已撤销");
+                            lost += cnt;
+                            RemoveLent(vid, troopId);   // 逐项删（原来是整村 `ClearLent`）
+                            MeritDebug.Log("荣军院", string.Format(
+                                "[护民队] {0} 每日巡检销账：{1} x{2}（村民队伍不在 ⇒ 按随队覆灭记账）", vid, troopId, cnt));
                         }
-                        catch { }
+                        catch (Exception ex)
+                        {
+                            stuck += cnt;
+                            MeritModSubModule.LogError(string.Format(
+                                "护民队每日巡检销账失败（登记保留，下次巡检重试）：{0} x{1}", troopId, cnt), ex);
+                        }
                     }
-                    ClearLent(vid);
                     MeritDebug.Log("荣军院", string.Format(
-                        "[护民队] {0} 已不是荣军院，清理悬空外派登记 {1} 人", vid, lost));
+                        "[护民队] {0} 已不是荣军院且村民队伍不在，已销账 {1} 人", vid, lost));
+                    if (stuck > 0)
+                    {
+                        MeritDebug.Log("荣军院", string.Format(
+                            "[护民队] {0} 每日巡检销账未完成：{1} 人登记保留（下次巡检重试）", vid, stuck));
+                    }
                 }
             }
             catch (Exception ex)

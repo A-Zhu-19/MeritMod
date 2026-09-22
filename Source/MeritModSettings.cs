@@ -60,6 +60,22 @@ namespace MeritMod
                     InformationManager.DisplayMessage(new InformationMessage("英灵体检失败：" + ex.Message));
                 }
             };
+
+            // 荣军院残留名字自愈（2026-09-22）：只清「有 CustomName 却查不到荣军院记录」的自家村庄
+            PurgeOrphanHallNames = () =>
+            {
+                try
+                {
+                    int n = MeritHallManager.PurgeOrphanCustomNames();
+                    InformationManager.DisplayMessage(new InformationMessage(n > 0
+                        ? string.Format("已清理 {0} 座村庄的残留荣军院名字（详见运行日志）", n)
+                        : "没有发现残留的荣军院名字，无需清理"));
+                }
+                catch (Exception ex)
+                {
+                    InformationManager.DisplayMessage(new InformationMessage("清理残留名字失败：" + ex.Message));
+                }
+            };
         }
 
         // ── 晋升设置 ──
@@ -272,6 +288,13 @@ namespace MeritMod
             HintText = "每日荣军院产出按此比例直接换成第纳尔（按物品基础价值的 30% 折算），计入家族收入的「荣军院市场收入」；其余进贮藏处。0 = 全部进贮藏处（默认）。这条收入不占用村庄市场、不影响村庄原本的经济")]
         [SettingPropertyGroup("荣军院")]
         public int MeritHallMarketSharePercent { get; set; } = 0;
+
+        [SettingPropertyButton(
+            "清理残留的荣军院名字（自愈）",
+            RequireRestart = false,
+            HintText = "只清理「有自己的名字、但查不到荣军院记录」的自家村庄：这类村通常是记录损坏/丢了之后留下的残留，靠菜单进不去、没有别的界面路径能救。只动村庄、只动自己家族的，其余一律不动；结果打在运行日志与屏幕消息上")]
+        [SettingPropertyGroup("荣军院")]
+        public Action PurgeOrphanHallNames { get; set; }
 
         // ===== 开发者选项 =====
         // 说明：本组只控制「日志/诊断输出」，不影响任何游戏功能。

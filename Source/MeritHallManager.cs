@@ -84,6 +84,7 @@ namespace MeritMod.Core
                 int n = Halls != null ? Halls.Count : 0;
                 Halls = new List<MeritHallRecord>();
                 _dailyMarketCash = new Dictionary<string, int>();   // 当日变现池也要清（防跨战役残留）
+                PendingMoveSourceId = null;                         // 2026-09-22：待搬迁源也必须清（原先漏了）
                 MeritHallLoyaltyService.Clear();                    // 忠诚度缓存同理（静态字段不随战役重置）
                 if (n > 0)
                     MeritDebug.Log("荣军院", string.Format("[新战役] 已清空残留的荣军院 {0} 座（防跨战役串档）", n));
@@ -857,31 +858,64 @@ namespace MeritMod.Core
                 return false;
             }
 
+            // ⚠️⚠️ 2026-09-22：**名字一清掉就立刻摘记录**（原来放在方法最后）。
+            //   否则中途任何一步抛异常（`Halls.Remove` 走不到）⇒ 记录留在静态表里、村庄却已恢复原名
+            //   ⇒ `IsMeritHall` 仍为 true ⇒ 普通村庄被判成荣军院、村庄菜单被写成荣军院菜单、
+            //   `SyncDisplayNames` 还会把荣军院名字写回这个村的 `Party.CustomName`（维护者报的现象）。
+            if (rec != null)
+            {
+                Halls.Remove(rec);
+                MeritDebug.Log("荣军院", string.Format("{0} 已摘除荣军院记录（{1}），随后拆除驻军与巡逻队",
+                    s.StringId, string.IsNullOrEmpty(rec.DisplayName) ? "-" : rec.DisplayName));
+            }
+
             // ⚠️ 先回收**外派在村民队伍里**的护民队兵（2026-09-18 修，与搬迁同一个坑）：
             //   不先收回来就拆护民队的话，那些人会留在村民队伍里、而外派登记被当"悬空"销账
             //   ⇒ 档案销了、人还在（数据不一致）。先收回护民队，随后 `RemoveEscort` 会把他们一并解散 ——
             //   这符合「撤销是彻底收回」的语义。
+            int escortLeft = 0;
             try
             {
-                MeritHallEscortDispatchBehavior.ForceReclaimVillage(s.StringId, "荣军院撤销前回收");
+                escortLeft = MeritHallEscortDispatchBehavior.ForceReclaimVillage(s.StringId, "荣军院撤销前回收");
             }
-            catch (Exception rex) { MeritDebug.Log("荣军院", "撤销：强制回收护民队异常: " + rex.Message); }
+            catch (Exception rex) { MeritModSubModule.LogError("撤销荣军院：强制回收护民队异常", rex); }
 
             // 模块H：荣军院没了，驻扎在村里的驻军随之解散
             //（不做"把人退回玩家队里"的处理 —— 撤销是彻底收回，避免玩家用撤销当免费兵源；
             //  搬迁也走这条路：荣军院换个村庄，旧村的驻军一并解散）
-            MeritHallGarrisonService.RemoveGarrison(s, "荣军院离开该村庄");
+            // ⚠️ 拆解步骤一律各自 try（2026-09-22）：记录已摘除，**任何一步炸都不能把剩下的步骤吃掉**
+            try { MeritHallGarrisonService.RemoveGarrison(s, "荣军院离开该村庄"); }
+            catch (Exception gex)
+            {
+                MeritModSubModule.LogError(string.Format(
+                    "撤销荣军院 {0}：拆除驻军异常（记录已摘除；请人工确认村里是否还留着驻军部队）", s.StringId), gex);
+            }
 
             // 2026-09-16：巡逻队同理 —— 荣军院没了，它作为"驻扎在村里的部队"也一并解散。
             // ⚠️ 必须先拆外派登记（`MeritHallEscortDispatchBehavior`），否则村民队伍里那些兵的
             //    登记会悬空；该行为自己会在每日巡检里清理失效村庄的登记。
-            MeritHallEscortService.RemoveEscort(s, "荣军院离开该村庄");
+            try { MeritHallEscortService.RemoveEscort(s, "荣军院离开该村庄"); }
+            catch (Exception eex)
+            {
+                MeritModSubModule.LogError(string.Format(
+                    "撤销荣军院 {0}：拆除巡逻队异常（记录已摘除；外派登记保留，交给每日巡检）", s.StringId), eex);
+            }
 
-            if (rec != null) Halls.Remove(rec);
             MeritHallLoyaltyService.Invalidate();   // 驻军/护民队都没了 ⇒ 忠诚度修正要重算
             MeritDebug.Log("荣军院", string.Format("{0} 已撤销荣军院，恢复原名{1}",
                 s.StringId, legacy && rec == null ? "（旧版遗留数据，无记录可删）" : ""));
-            InformationManager.DisplayMessage(new InformationMessage("已撤销荣军院，该村庄恢复原名。"));
+
+            if (escortLeft > 0)
+            {
+                // 如实告知（不静默）：还有外派的人没收回来 —— 村已不是荣军院、巡逻队已拆，
+                // 只能等他们随村民队伍回村后由每日巡检处理，**绝不在这里销账**。
+                InformationManager.DisplayMessage(new InformationMessage(string.Format(
+                    "已撤销荣军院，该村庄恢复原名。注意：仍有 {0} 名巡逻队士兵在外派中，暂未收回。", escortLeft)));
+            }
+            else
+            {
+                InformationManager.DisplayMessage(new InformationMessage("已撤销荣军院，该村庄恢复原名。"));
+            }
             return true;
         }
 
@@ -966,11 +1000,12 @@ namespace MeritMod.Core
             //   否则：那些兵不在护民队里 ⇒ 编制快照到 0 人 ⇒ 搬过去 0 人；而 `Restore` 拆掉护民队后，
             //   每日巡检会把外派登记当"悬空"销账，**可那些人还在村民队伍里跟着跑**
             //   ⇒ 档案销了、人还在（实测 171 人），玩家再也收不回来。
+            int escortLeft = 0;
             try
             {
-                MeritHallEscortDispatchBehavior.ForceReclaimVillage(from.StringId, "荣军院搬迁前回收");
+                escortLeft = MeritHallEscortDispatchBehavior.ForceReclaimVillage(from.StringId, "荣军院搬迁前回收");
             }
-            catch (Exception rex) { MeritDebug.Log("荣军院", "搬迁：强制回收护民队异常: " + rex.Message); }
+            catch (Exception rex) { MeritModSubModule.LogError("搬迁荣军院：强制回收护民队异常", rex); }
 
             // ══════════ ① 全量备份（Restore / Convert 会重建记录，这些都会丢）══════════
             string name = old.DisplayName;
@@ -1017,12 +1052,22 @@ namespace MeritMod.Core
             // ⚠️ 顺序不能反：先 Restore 使总数 -1，Convert 的数量上限检查才会通过（搬迁不增加总数）
             if (!Restore(from))
             {
-                reason = "还原原荣军院失败";
+                // 源村仍是荣军院（Restore 失败 = 原样）⇒ 本次搬迁作废：**清掉待搬迁源**，
+                // 否则「迁入荣军院」选项会一直挂着但永远失败（玩家可回该村重新发起一次）
+                PendingMoveSourceId = null;
+                reason = "还原原荣军院失败，本次搬迁已取消（可回到该村重新发起搬迁）";
+                MeritDebug.Log("荣军院", string.Format("搬迁中止：Restore({0}) 失败，已清空待搬迁源", from.StringId));
                 return false;
             }
             if (!Convert(to, name))
             {
-                reason = "改造目标村庄失败（原荣军院已还原，可重新改造）";
+                // ⚠️⚠️ 走到这里**源村的荣军院已经被撤销了**（上面 Restore 成功）⇒ 必须如实告知玩家
+                //   "你现在少了一座荣军院"；同时清掉待搬迁源（`from` 已不是荣军院，留着只会让重试必然失败）
+                PendingMoveSourceId = null;
+                reason = "改造目标村庄失败：原荣军院已被撤销，请在新村重新建造荣军院";
+                MeritModSubModule.LogError(string.Format(
+                    "搬迁失败：Convert({0}) 失败，而 Restore({1}) 已执行 ⇒ 原荣军院已被撤销（玩家需在新村重建）",
+                    to.StringId, from.StringId), new InvalidOperationException("Convert failed after Restore succeeded"));
                 return false;
             }
 
@@ -1062,12 +1107,18 @@ namespace MeritMod.Core
             ClearVillageIdEntries(from.StringId, to.StringId);
 
             MeritDebug.Log("荣军院", string.Format(
-                "搬迁完成：{0} → {1}（{2}，等级{3}，驻留 {4}/{5} 人，产业 {6} 个，物资 {7} 件，驻军 {8} 人，护民队 {9} 人）",
+                "搬迁完成：{0} → {1}（{2}，等级{3}，驻留 {4}/{5} 人，产业 {6} 个，物资 {7} 件，驻军 {8} 人，护民队 {9} 人，原村未收回 {10} 人）",
                 from.StringId, to.StringId, name, level, restationed, squires.Count,
-                industries.Count, movedItems, gMoved, eMoved));
-            InformationManager.DisplayMessage(new InformationMessage(string.Format(
+                industries.Count, movedItems, gMoved, eMoved, escortLeft));
+            string moveMsg = string.Format(
                 "荣军院已迁至此处：{0}（产业 {1} 个、贮藏处物资 {2} 件、驻军 {3} 人、护民队 {4} 人已随迁）",
-                name, industries.Count, movedItems, gMoved, eMoved)));
+                name, industries.Count, movedItems, gMoved, eMoved);
+            if (escortLeft > 0)
+            {
+                // 如实告知：原村还有外派的兵没收回来（村已撤、巡逻队已拆 ⇒ 只能等他们回村后由巡检处理）
+                moveMsg += string.Format("。注意：原村仍有 {0} 名护民队士兵在外派中，未随迁。", escortLeft);
+            }
+            InformationManager.DisplayMessage(new InformationMessage(moveMsg));
             MeritHallLoyaltyService.Invalidate();   // 换村了 ⇒ 新旧两座大型定居点的忠诚度修正都要重算
             return true;
         }
@@ -1218,27 +1269,114 @@ namespace MeritMod.Core
             }
         }
 
-        /// <summary>读档后把 CustomName 与记录对齐（防止存档里名字被别处改动）</summary>
+        /// <summary>
+        /// 读档后把 `CustomName` 与记录对齐。
+        ///
+        /// ⚠️⚠️ 2026-09-22 加固（维护者报「**荣军院名称文本仍旧会覆盖普通村庄**」）：
+        ///   原实现**无条件**把记录的 `DisplayName` 写到那个据点上，而且 `DisplayName` 为空时
+        ///   还回退成**字面量「荣军院」**；只要记录本身失效（据点已不是村庄 / 已易主 / 是上一场战役的残留），
+        ///   就会把荣军院的名字**真的写到一座普通村庄的 `Party.CustomName` 上**（而 `Settlement.Name`
+        ///   优先返回 `CustomName`，见原生 `Settlement.cs:295-305`）。
+        ///   现在：写之前做**四重校验**，并加「记录失效 ⇒ 摘记录 + 清名」的**自愈**分支。
+        /// </summary>
         public static void SyncDisplayNames()
         {
             try
             {
-                for (int i = 0; i < Halls.Count; i++)
+                // ⚠️ 倒序遍历：自愈分支会 `RemoveAt`，正序会漏项/越界
+                for (int i = Halls.Count - 1; i >= 0; i--)
                 {
                     MeritHallRecord r = Halls[i];
-                    if (r == null || string.IsNullOrEmpty(r.SettlementId)) continue;
+                    if (r == null || string.IsNullOrEmpty(r.SettlementId)) { Halls.RemoveAt(i); continue; }
+
                     Settlement s = Settlement.All != null
                         ? Settlement.All.FirstOrDefault(x => x != null && x.StringId == r.SettlementId)
                         : null;
-                    if (s == null || s.Party == null) continue;
+                    if (s == null || s.Party == null) { Halls.RemoveAt(i); continue; }   // 据点已不存在 ⇒ 摘记录
 
-                    string want = string.IsNullOrEmpty(r.DisplayName) ? "荣军院" : r.DisplayName;
+                    // ① 荣军院只可能建在**村庄**上：记录指向非村庄 ⇒ 数据已失效 ⇒ 自愈
+                    if (!s.IsVillage)
+                    {
+                        MeritModSubModule.LogError("荣军院记录失效（指向的不是村庄），已摘除记录并清名",
+                            new InvalidOperationException("SettlementId=" + r.SettlementId));
+                        SetCustomName(s, null);
+                        Halls.RemoveAt(i);
+                        continue;
+                    }
+
+                    // ② 已易主（不再是玩家家族的村）⇒ 同样失效
+                    try
+                    {
+                        if (s.OwnerClan != Clan.PlayerClan)
+                        {
+                            MeritDebug.Log("荣军院", string.Format(
+                                "[名称对账] {0} 已不属于玩家家族，摘除记录并清名", r.SettlementId));
+                            SetCustomName(s, null);
+                            Halls.RemoveAt(i);
+                            continue;
+                        }
+                    }
+                    catch (Exception oex) { MeritDebug.Log("荣军院", "[名称对账] 归属校验异常（跳过该项）: " + oex.Message); }
+
+                    // ③ 记录名字为空 ⇒ ❌ **不再回退成字面量「荣军院」**（那会把村名写成"荣军院"，
+                    //    还会让 `IsLegacyHall` 把它误判成遗留荣军院）⇒ 清名 + 摘记录
+                    if (string.IsNullOrEmpty(r.DisplayName))
+                    {
+                        MeritDebug.Log("荣军院", string.Format(
+                            "[名称对账] {0} 的记录没有名字（旧数据），已摘除记录并清名", r.SettlementId));
+                        SetCustomName(s, null);
+                        Halls.RemoveAt(i);
+                        continue;
+                    }
+
+                    // ④ 校验通过：按记录对齐名字
+                    string want = r.DisplayName;
                     TextObject cur = s.Party.CustomName;
                     if (cur == null || cur.ToString() != want)
+                    {
+                        MeritDebug.Log("荣军院", string.Format("[名称对账] {0} 名字「{1}」→「{2}」（按记录对齐）",
+                            r.SettlementId, cur != null ? cur.ToString() : "(无)", want));
                         SetCustomName(s, new TextObject(want));
+                    }
                 }
             }
             catch (Exception ex) { MeritModSubModule.LogError("MeritHallManager.SyncDisplayNames异常", ex); }
+        }
+
+        /// <summary>
+        /// 【自愈·MCM 手工入口】清掉「有 `CustomName` 却查不到对应荣军院记录」的残留名字。
+        ///
+        /// ⚠️ 为什么需要：`LoadFromStrings` 里单条 JSON 解析失败是 `catch { }` **静默丢弃**，
+        ///   那条记录没了、但村子的 `CustomName` 会**永久留在**存档里；而改名/撤销入口都要求
+        ///   `IsMeritHall`（进不去）⇒ 这类村**没有任何界面路径可以救**（只有名字恰好等于「荣军院」
+        ///   时才会被 `IsLegacyHall` 放行）。所以留这个**手工按钮**，只清"无记录的残留"。
+        /// ⚠️ 只清**村庄**且**属于玩家家族**的残留；其余一律不动（避免误伤别的 mod / 其它据点类型）。
+        /// </summary>
+        public static int PurgeOrphanCustomNames()
+        {
+            int n = 0;
+            try
+            {
+                if (Settlement.All == null) return 0;
+                foreach (Settlement s in Settlement.All)
+                {
+                    if (s == null || s.Party == null || !s.IsVillage) continue;
+                    try { if (s.OwnerClan != Clan.PlayerClan) continue; } catch { continue; }
+                    if (s.Party.CustomName == null) continue;      // 没名字 ⇒ 无需清理
+                    if (IsMeritHall(s)) continue;                  // 有记录 ⇒ 是正常荣军院，不动
+                    TextObject old = s.Party.CustomName;
+                    string oldText = old.ToString();
+                    if (SetCustomName(s, null))
+                    {
+                        n++;
+                        MeritDebug.Log("荣军院", string.Format("[自愈] {0} 残留名字「{1}」已清除（无对应记录）",
+                            s.StringId, oldText));
+                    }
+                }
+                MeritDebug.Log("荣军院", string.Format("[自愈] 清理残留据点名字完成：共 {0} 座", n));
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("MeritHallManager.PurgeOrphanCustomNames异常", ex); }
+            return n;
         }
 
         // ───────────────────────── 内嵌存档（照抄 SquireManager 模式）─────────────────────────
@@ -1281,13 +1419,32 @@ namespace MeritMod.Core
 
         // ───────────────────────── 工具 ─────────────────────────
 
-        /// <summary>设/清 PartyBase.CustomName（属性可写性跨版本可能不同，走反射兜底）</summary>
+        /// <summary>
+        /// 设/清 `PartyBase.CustomName`。
+        ///
+        /// ⚠️ 2026-09-22：优先走**原生公开入口** `PartyBase.SetCustomName(TextObject)`
+        /// （v1.3.15 与 v1.4 签名完全一致，`PartyBase.cs:584-592`）—— 它除了赋值，还会
+        /// `CustomName.SetSettlementProperties(Settlement)` + `SetVisualAsDirty()`，是地图侧正规的脏标记通道；
+        /// 我们原来只用反射写属性 setter（`{ get; private set; }`），漏掉了这两步，只能靠 `NotifyMapRefresh`
+        /// 绕路刷名牌。反射现在降级为兜底（原生方法不存在/抛异常时才用）。
+        /// </summary>
         private static bool SetCustomName(Settlement s, TextObject name)
         {
             try
             {
                 PartyBase party = s.Party;
                 if (party == null) return false;
+
+                try
+                {
+                    party.SetCustomName(name);      // ⭐ 原生入口（v1.3/v1.4 一致）
+                    NotifyMapRefresh(s);
+                    return true;
+                }
+                catch (Exception nex)
+                {
+                    MeritDebug.Log("荣军院", "原生 SetCustomName 失败，回退反射写属性: " + nex.Message);
+                }
 
                 PropertyInfo p = typeof(PartyBase).GetProperty("CustomName",
                     BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
