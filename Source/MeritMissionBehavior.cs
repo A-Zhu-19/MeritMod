@@ -70,6 +70,9 @@ namespace MeritMod.Core
         /// <summary>队长采样异常日志节流（同因 10 秒一行）</summary>
         private int _captainErrNextTick;
 
+        /// <summary>本场是否已打过"逐帧落盘已启用"那一行（一场一行，不刷屏）</summary>
+        private bool _realTimeFlushLogged;
+
         /// <summary>英雄映射缓存（CharacterObject -> Hero），避免每次击杀遍历AliveHeroes</summary>
         private readonly Dictionary<BasicCharacterObject, Hero> _heroCache = new Dictionary<BasicCharacterObject, Hero>();
         private bool _heroCacheInitialized = false;
@@ -99,6 +102,7 @@ namespace MeritMod.Core
                 MeritHallPatrolService.TickFormation(dt);
                 TickFirstOverWall();   // 先登检测（内部三重节流，非攻城/非攻方一次判死）
                 TickCaptainSampling(); // 队长身份采样（内部 1 秒节流；补救"结算时阵型已拆、抓不到队长"）
+                FlushIfDirty();        // ⚠️ 实时落盘：判定成立后还会清场数秒，靠它把那段击杀也收进 CurrentBattle
             }
             catch { }
         }
@@ -134,6 +138,19 @@ namespace MeritMod.Core
             FlushSession("OnBattleEnded");
         }
 
+        /// <summary>
+        /// 任务**真正拆场**的回调（`Mission.EndMissionInternal()` 会遍历 `MissionBehaviors` 调它，`Mission.cs:4615-4618`）。
+        /// 最后一网：补 `OnMissionTick` 最后一次之后、拆场之前可能残留的击杀/阵亡。
+        /// ⚠️ 别指望 `OnBattleEnded` 干这活 —— 那个**只在"放弃战斗 / 撤退询问"弹窗的按钮回调**里被调
+        ///   （`Mission.OnEndMissionResult()` 的唯一调用者是 `BasicLeaveMissionLogic` / `BaseBattleMissionController` /
+        ///    `AlleyFightMissionHandler` 的 InquiryData），常规打完一场根本不触发（5 份日志实测 0 次）。
+        /// </summary>
+        public override void OnEndMissionInternal()
+        {
+            base.OnEndMissionInternal();
+            FlushSession("OnEndMissionInternal");
+        }
+
         public override void OnMissionResultReady(MissionResult result)
         {
             base.OnMissionResultReady(result);
@@ -141,15 +158,46 @@ namespace MeritMod.Core
         }
 
         /// <summary>
+        /// 【实时落盘】（2026-09-24 新增，勿回退）
+        /// ⚠️⚠️ 根因（实测 33 只算到 21）：`OnMissionResultReady` 是**唯一**有效的落盘点，而它在"战斗判定成立的那一刻"
+        ///   就打（`Mission.cs:4786-4801`，`CheckMissionEnded` 命中后 `MissionEnded = true`、后续检查直接 return ⇒ 只触发一次），
+        ///   之后玩家还要继续清场好几秒；另一个落盘点 `OnBattleEnded` **永远不会被调用**（只挂在撤退/放弃战斗弹窗上）。
+        ///   ⇒ 判定后那几秒的击杀全落进被清空过的**新 session**、又没有第二个落盘点 ⇒ **静默丢失**。
+        /// 做法：只要 session 有数据就落一次（搬完即清空 ⇒ 天然幂等、不会重复计数），**最多丢 1 帧**。
+        /// ⚠️ 只在**有数据**时才调，避免每帧空转（`FlushSession` 每次都会遍历若干容器）。
+        /// </summary>
+        private void FlushIfDirty()
+        {
+            if (_sessionKills.Count == 0 && _sessionDeaths.Count == 0
+                && _sessionHeroKills.Count == 0 && _sessionCaptainKills.Count == 0
+                && _sessionCaptainBattles.Count == 0 && _sessionBannerKills.Count == 0
+                && _sessionHeroBannerKills.Count == 0 && _sessionKillsByTier.Count == 0
+                && _sessionHeroKillsByTier.Count == 0
+                && string.IsNullOrEmpty(_sessionFirstOverWallTroopId))
+                return;
+            if (!_realTimeFlushLogged)
+            {
+                // 一场只打一行：既证明"逐帧落盘真的在跑"，又不刷屏（后续每一趟都静默）
+                _realTimeFlushLogged = true;
+                MeritDebug.Log("实时落盘", "本场启用逐帧落盘（战斗判定后继续清场的击杀不再丢失）");
+            }
+            FlushSession("OnMissionTick实时", quiet: true);
+        }
+
+        /// <summary>
         /// 把本场session的击杀/阵亡写入CurrentBattle
         /// 参考ProwessMod FlushSessionKills
+        /// ⚠️ 2026-09-24：`quiet = true` 用于**每帧实时落盘**（`FlushIfDirty`）—— 只搬数据、不打逐条明细，
+        ///   且**不清 `_processedAgents`**（清了就等于给"同一 Agent 被重复 OnAgentRemoved"重开计数）
+        ///   也不跑 `CollectCaptainBattles`（队长身份改由 `TickCaptainSampling` 每秒采样）。
         /// </summary>
-        private void FlushSession(string source)
+        private void FlushSession(string source, bool quiet = false)
         {
             try
             {
                 // 先收集本场玩家方阵型队长（不依赖击杀：0击杀当队长也要计带队次数）
-                CollectCaptainBattles();
+                // 实时落盘那一趟跳过：此刻阵型还在、TickCaptainSampling 每秒已经在采
+                if (!quiet) CollectCaptainBattles();
 
                 // 早退判断必须把侍从击杀/斩将、队长带队也算上
                 if (_sessionKills.Count == 0 && _sessionDeaths.Count == 0
@@ -238,18 +286,30 @@ namespace MeritMod.Core
                     if (!string.IsNullOrEmpty(_sessionFirstOverWallTroopId))
                         MeritDataManager.CurrentBattle.FirstOverWallTroopId = _sessionFirstOverWallTroopId;
 
-                    int totalKills = _sessionKills.Values.Sum();
-                    int totalDeaths = _sessionDeaths.Values.Sum();
-                    int totalHeroKills = _sessionHeroKills.Values.Sum();
-                    MeritDebug.Log("实战Mission", string.Format(
-                        "{0} Flush: 击杀{1}人({2}种), 阵亡{3}人({4}种), 侍从击杀{5}人({6}个)",
-                        source, totalKills, _sessionKills.Count, totalDeaths, _sessionDeaths.Count, totalHeroKills, _sessionHeroKills.Count));
-                    foreach (var kv in _sessionKills)
-                        MeritDebug.Log("实战击杀", string.Format("  {0}: {1}人", kv.Key, kv.Value));
-                    foreach (var kv in _sessionDeaths)
-                        MeritDebug.Log("实战阵亡", string.Format("  {0}: {1}人", kv.Key, kv.Value));
-                    foreach (var kv in _sessionHeroKills)
-                        MeritDebug.Log("侍从击杀", string.Format("  {0}: {1}人", kv.Key, kv.Value));
+                    if (!quiet)
+                    {
+                        int totalKills = _sessionKills.Values.Sum();
+                        int totalDeaths = _sessionDeaths.Values.Sum();
+                        int totalHeroKills = _sessionHeroKills.Values.Sum();
+                        MeritDebug.Log("实战Mission", string.Format(
+                            "{0} Flush: 击杀{1}人({2}种), 阵亡{3}人({4}种), 侍从击杀{5}人({6}个)",
+                            source, totalKills, _sessionKills.Count, totalDeaths, _sessionDeaths.Count, totalHeroKills, _sessionHeroKills.Count));
+                        foreach (var kv in _sessionKills)
+                            MeritDebug.Log("实战击杀", string.Format("  {0}: {1}人", kv.Key, kv.Value));
+                        foreach (var kv in _sessionDeaths)
+                            MeritDebug.Log("实战阵亡", string.Format("  {0}: {1}人", kv.Key, kv.Value));
+                        foreach (var kv in _sessionHeroKills)
+                            MeritDebug.Log("侍从击杀", string.Format("  {0}: {1}人", kv.Key, kv.Value));
+                    }
+                }
+                else
+                {
+                    // ⚠️ 失败路径绝不静默（2026-09-24）：结算已把 CurrentBattle 收走时，本场 session 会被 finally 丢掉。
+                    //    以前这里没有 else ⇒ 丢数据连一行日志都没有（"没做"与"做了没生效"同形）。
+                    MeritModSubModule.LogInfo(string.Format(
+                        "[实战Mission] {0}：CurrentBattle 为 null（结算已收走），本场 session 被丢弃 —— 击杀{1}人({2}种), 阵亡{3}人({4}种), 侍从击杀{5}人",
+                        source, _sessionKills.Values.Sum(), _sessionKills.Count,
+                        _sessionDeaths.Values.Sum(), _sessionDeaths.Count, _sessionHeroKills.Values.Sum()));
                 }
             }
             catch (System.Exception ex)
@@ -270,7 +330,9 @@ namespace MeritMod.Core
                 _sessionBannerKills.Clear();
                 _sessionHeroBannerKills.Clear();
                 _sessionFirstOverWallTroopId = null;
-                _processedAgents.Clear();
+                // ⚠️ 实时落盘那一趟**不清** `_processedAgents`（清了会给重复 OnAgentRemoved 重开计数），
+                //    它随 MissionBehavior 实例一起死，本场不清也无害。
+                if (!quiet) _processedAgents.Clear();
             }
         }
 
