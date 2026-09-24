@@ -65,6 +65,11 @@ namespace MeritMod.Core
         /// <summary>先登扫描异常日志节流</summary>
         private int _firstOverWallErrNextTick;
 
+        /// <summary>队长身份采样（战斗中每 1 秒一次）的下一次时刻（Environment.TickCount）</summary>
+        private int _captainNextSampleTick;
+        /// <summary>队长采样异常日志节流（同因 10 秒一行）</summary>
+        private int _captainErrNextTick;
+
         /// <summary>英雄映射缓存（CharacterObject -> Hero），避免每次击杀遍历AliveHeroes</summary>
         private readonly Dictionary<BasicCharacterObject, Hero> _heroCache = new Dictionary<BasicCharacterObject, Hero>();
         private bool _heroCacheInitialized = false;
@@ -93,6 +98,7 @@ namespace MeritMod.Core
                 base.OnMissionTick(dt);
                 MeritHallPatrolService.TickFormation(dt);
                 TickFirstOverWall();   // 先登检测（内部三重节流，非攻城/非攻方一次判死）
+                TickCaptainSampling(); // 队长身份采样（内部 1 秒节流；补救"结算时阵型已拆、抓不到队长"）
             }
             catch { }
         }
@@ -290,11 +296,43 @@ namespace MeritMod.Core
             {
                 Agent cap = f != null ? f.Captain : null;
                 if (cap == null || !cap.IsHero) continue;
-                // 只认玩家主力里的侍从当队长；独立带队走"领军"线，不在此统计
+                // 只认玩家主力里的英雄当队长；独立带队走"领军"线，不在此统计
                 if (GetTrackedPartyKey(cap) != MeritDataManager.PlayerPartyLocation) continue;
                 Hero h = GetHeroFromAgentCached(cap);
-                if (h != null && SquireManager.IsSquire(h) && !string.IsNullOrEmpty(h.StringId))
-                    _sessionCaptainBattles.Add(h.StringId);
+                // ⚠️ 2026-09-24 改：原判据是 `SquireManager.IsSquire`（只认侍从）⇒ **玩家/家族/同伴当队长一律不计**。
+                //    现在放宽为"英雄功勋追踪范围内的英雄"（玩家/家族/同伴/侍从），与击杀统计同一口径。
+                if (h != null && HeroMeritArchiveService.IsHeroMeritTarget(h) && !string.IsNullOrEmpty(h.StringId))
+                {
+                    if (_sessionCaptainBattles.Add(h.StringId))
+                        MeritDebug.Log("队长采样", string.Format("  本场队长：{0}（阵型 {1}）", h.Name, f.FormationIndex));
+                }
+            }
+        }
+
+        /// <summary>
+        /// 【队长身份·战斗中采样】（2026-09-24 新增）
+        /// ⚠️ 原来只在 `OnBattleEnded` 的 `FlushSession` 里读一次 `Formation.Captain`，而那一刻阵型/任务正在拆
+        ///   ⇒ **历史上一次都没抓到队长身份**（全日志只有 2 条"未抓到队长身份"的结算）。
+        ///   改成战斗进行中每 1 秒扫一次我方各阵型的队长（`Formation.Captain` 是 public 属性，
+        ///   `GeneralsAndCaptainsAssignmentLogic` 在部署阶段就把它设好了），命中即记（HashSet 幂等）。
+        /// </summary>
+        private void TickCaptainSampling()
+        {
+            try
+            {
+                int now = System.Environment.TickCount;
+                if (now < _captainNextSampleTick) return;
+                _captainNextSampleTick = now + 1000;   // 1 秒一次（热路径节流）
+                CollectCaptainBattles();
+            }
+            catch (System.Exception ex)
+            {
+                int now2 = System.Environment.TickCount;
+                if (now2 >= _captainErrNextTick)
+                {
+                    _captainErrNextTick = now2 + 10000;
+                    MeritModSubModule.LogError("队长采样异常（同因 10 秒一行）", ex);
+                }
             }
         }
 
@@ -497,7 +535,9 @@ namespace MeritMod.Core
                             && GetTrackedPartyKey(capAgent) == MeritDataManager.PlayerPartyLocation)
                         {
                             Hero capHero = GetHeroFromAgentCached(capAgent);
-                            if (capHero != null && SquireManager.IsSquire(capHero) && !string.IsNullOrEmpty(capHero.StringId))
+                            // ⚠️ 2026-09-24 改：原判据是 `SquireManager.IsSquire`（只认侍从）⇒ **玩家/家族/同伴当队长的小队击杀全丢**。
+                            //    放宽为"英雄功勋追踪范围内的英雄"，与击杀统计、队长身份采样三处口径一致。
+                            if (capHero != null && HeroMeritArchiveService.IsHeroMeritTarget(capHero) && !string.IsNullOrEmpty(capHero.StringId))
                             {
                                 string cid = capHero.StringId;
                                 if (_sessionCaptainKills.ContainsKey(cid)) _sessionCaptainKills[cid]++;

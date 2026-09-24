@@ -1114,6 +1114,22 @@ namespace MeritMod.Core
                 // 处理侍从（英雄）击杀（实际战斗+坐镇）
                 ProcessHeroKills(currentDay, exactDeathsTotal);
 
+                // 【领军结算·玩家本人】玩家亲率主队 ⇒ 领军击杀 = 主队全体战果
+                //   （兵种击杀与英雄击杀在采集侧互斥：士兵那一支有 `!IsHero` 判据 ⇒ 相加不重叠）
+                // ⚠️ 玩家走不了 `IsPlayerClanLedParty`（那里显式排除 `Hero.MainHero`）⇒ 必须在这条主队路径上单独记，
+                //    否则玩家的领军击杀/领军战斗永远是 0（2026-09-24 维护者报的问题）。口径与侍从领军一致。
+                try
+                {
+                    int playerLeadKills = 0;
+                    foreach (var kv in CurrentBattle.TroopKills) playerLeadKills += kv.Value;
+                    foreach (var kv in CurrentBattle.HeroKills) playerLeadKills += kv.Value;
+                    ProcessLeaderBattleStats(Hero.MainHero, currentDay, playerLeadKills, exactDeathsTotal);
+                }
+                catch (System.Exception lex)
+                {
+                    MeritModSubModule.LogError("玩家领军结算异常", lex);
+                }
+
                 // 玩家亲临战场时，同场的家族带队部队各自独立结算（互不吃战果）
                 ProcessAllClanPartyBattles(mapEvent, true);
 
@@ -1758,7 +1774,10 @@ namespace MeritMod.Core
                 if (heroBanners > 0) vet.CaptureBannerCount += heroBanners;
                 if (breakFormation) vet.BreakFormationCount++;
                 // 该侍从本场参战一次（一场战斗每个hero在HeroKills中仅一条记录）
-                vet.BattleCount++;
+                // ⚠️ 2026-09-24：**英雄档案**（玩家/家族/同伴）的参战次数已由 ProcessHeroBattleAttendance 统一计过一轮，
+                //    有击杀的英雄在这里再 +1 就是**双算** ⇒ 只给侍从档案补这一笔。
+                if (!vet.IsHeroMeritArchive)
+                    vet.BattleCount++;
 
                 // 创建战斗履历（文本格式和现有完全一致）
                 vet.AddHistory(new VeteranHistoryEntry(
@@ -1862,9 +1881,21 @@ namespace MeritMod.Core
         /// </summary>
         private static void ProcessLeaderBattleStats(MobileParty target, int currentDay, int partyKills, int partyDeaths)
         {
+            Hero leader = null;
+            try { leader = target?.LeaderHero; } catch { }
+            ProcessLeaderBattleStats(leader, currentDay, partyKills, partyDeaths);
+        }
+
+        /// <summary>
+        /// 领兵结算·英雄重载（2026-09-24 新增）：不依赖 MobileParty，直接按领队英雄记账。
+        /// ⚠️ 玩家本人**永远走不到** `IsPlayerClanLedParty`（那里显式排除 `Hero.MainHero`）⇒ 主队战果从来不进
+        ///    领军维度，玩家的"领军击杀 / 领军战斗 / 领军伤亡"就一直是 0。这个重载专给"玩家亲率主队"用，
+        ///    字段与履历格式跟侍从领军完全同一套（也是 `IsLeadBattle = true`）。
+        /// </summary>
+        private static void ProcessLeaderBattleStats(Hero leader, int currentDay, int partyKills, int partyDeaths)
+        {
             try
             {
-                Hero leader = target?.LeaderHero;
                 if (leader == null || CurrentBattle == null) return;
                 // 只处理侍从（通过BoundHeroStringId匹配VeteranRecord）
                 var vet = Veterans.FirstOrDefault(v =>
@@ -1878,8 +1909,9 @@ namespace MeritMod.Core
 
                 // 参战次数：ProcessHeroKills只给有击杀的侍从加过，这里兜底
                 // 用一个简单判断：如果本场HeroKills中没有该侍从，则BattleCount+1
+                // ⚠️ 英雄档案（玩家/家族/同伴）已由 ProcessHeroBattleAttendance 计过参战，这里跳过免双算。
                 bool hasPersonalKill = CurrentBattle.HeroKills.ContainsKey(leader.StringId);
-                if (!hasPersonalKill)
+                if (!hasPersonalKill && !vet.IsHeroMeritArchive)
                     vet.BattleCount++;
 
                 // 领兵战斗履历（独立于个人击杀履历，PlayerName字段存领队名）
