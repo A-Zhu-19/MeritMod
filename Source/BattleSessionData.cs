@@ -30,6 +30,23 @@ namespace MeritMod.Core
         /// <summary>本场担任过玩家方阵型队长的侍从 hero.StringId（不要求有击杀）</summary>
         public HashSet<string> CaptainBattles { get; private set; }
 
+        // ───────── 分级击杀 / 夺旗 / 先登（2026-09-24 新增）─────────
+
+        /// <summary>各兵种**击杀对象的等阶分布**：troopId -> int[6]（索引 0=T1 … 5=T6）</summary>
+        public Dictionary<string, int[]> TroopKillsByTier { get; private set; }
+
+        /// <summary>侍从（英雄）击杀对象的等阶分布：hero.StringId -> int[6]</summary>
+        public Dictionary<string, int[]> HeroKillsByTier { get; private set; }
+
+        /// <summary>各兵种**阵斩敌方掌旗官**次数：troopId -> count</summary>
+        public Dictionary<string, int> TroopBannerKills { get; private set; }
+
+        /// <summary>侍从（英雄）阵斩敌方掌旗官次数：hero.StringId -> count</summary>
+        public Dictionary<string, int> HeroBannerKills { get; private set; }
+
+        /// <summary>本场「先登」归属的兵种 id（我方攻方第一个进城的普通兵；null = 本场没有）</summary>
+        public string FirstOverWallTroopId { get; set; }
+
         /// <summary>玩家方总兵力（战斗开始时）</summary>
         public int PlayerStrength { get; set; }
 
@@ -51,8 +68,76 @@ namespace MeritMod.Core
             HeroLordKills = new Dictionary<string, List<string>>();
             CaptainKills = new Dictionary<string, int>();
             CaptainBattles = new HashSet<string>();
+            TroopKillsByTier = new Dictionary<string, int[]>();
+            HeroKillsByTier = new Dictionary<string, int[]>();
+            TroopBannerKills = new Dictionary<string, int>();
+            HeroBannerKills = new Dictionary<string, int>();
+            FirstOverWallTroopId = null;
             EnemyName = "未知敌人";
             PlayerName = "玩家";
+        }
+
+        /// <summary>记录一次击杀的**对象等阶**（troopId = 击杀者兵种 id）；tier 由 `MeritTier.ToIndex` 钳制</summary>
+        public void AddKillTier(string troopId, int nativeTier)
+        {
+            if (string.IsNullOrEmpty(troopId)) return;
+            if (!TroopKillsByTier.TryGetValue(troopId, out int[] arr) || arr == null)
+            {
+                arr = new int[MeritTier.TierCount];
+                TroopKillsByTier[troopId] = arr;
+            }
+            arr[MeritTier.ToIndex(nativeTier)]++;
+        }
+
+        /// <summary>取某兵种的击杀等阶分布（永不返回 null；无数据返回全 0 数组）</summary>
+        public int[] GetTierKills(string troopId)
+        {
+            if (!string.IsNullOrEmpty(troopId) && TroopKillsByTier.TryGetValue(troopId, out int[] arr) && arr != null)
+                return arr;
+            return new int[MeritTier.TierCount];
+        }
+
+        /// <summary>记录一次「阵斩敌方掌旗官」（troopId = 击杀者兵种 id）</summary>
+        public void AddBannerKill(string troopId)
+        {
+            if (string.IsNullOrEmpty(troopId)) return;
+            TroopBannerKills[troopId] = GetBannerKills(troopId) + 1;
+        }
+
+        public int GetBannerKills(string troopId)
+        {
+            return (!string.IsNullOrEmpty(troopId) && TroopBannerKills.TryGetValue(troopId, out int n)) ? n : 0;
+        }
+
+        /// <summary>记录侍从（英雄）击杀的**对象等阶**</summary>
+        public void AddHeroKillTier(string heroStringId, int nativeTier)
+        {
+            if (string.IsNullOrEmpty(heroStringId)) return;
+            if (!HeroKillsByTier.TryGetValue(heroStringId, out int[] arr) || arr == null)
+            {
+                arr = new int[MeritTier.TierCount];
+                HeroKillsByTier[heroStringId] = arr;
+            }
+            arr[MeritTier.ToIndex(nativeTier)]++;
+        }
+
+        public int[] GetHeroTierKills(string heroStringId)
+        {
+            if (!string.IsNullOrEmpty(heroStringId) && HeroKillsByTier.TryGetValue(heroStringId, out int[] arr) && arr != null)
+                return arr;
+            return new int[MeritTier.TierCount];
+        }
+
+        /// <summary>记录侍从（英雄）阵斩敌方掌旗官</summary>
+        public void AddHeroBannerKill(string heroStringId)
+        {
+            if (string.IsNullOrEmpty(heroStringId)) return;
+            HeroBannerKills[heroStringId] = GetHeroBannerKills(heroStringId) + 1;
+        }
+
+        public int GetHeroBannerKills(string heroStringId)
+        {
+            return (!string.IsNullOrEmpty(heroStringId) && HeroBannerKills.TryGetValue(heroStringId, out int n)) ? n : 0;
         }
 
         public void AddKill(string troopId)
@@ -171,6 +256,11 @@ namespace MeritMod.Core
             HeroLordKills.Clear();
             CaptainKills.Clear();
             CaptainBattles.Clear();
+            TroopKillsByTier.Clear();
+            HeroKillsByTier.Clear();
+            TroopBannerKills.Clear();
+            HeroBannerKills.Clear();
+            FirstOverWallTroopId = null;
             PlayerStrength = 0;
             EnemyStrength = 0;
         }
@@ -185,6 +275,11 @@ namespace MeritMod.Core
             HeroLordKills.Clear();
             CaptainKills.Clear();
             CaptainBattles.Clear();
+            TroopKillsByTier.Clear();
+            HeroKillsByTier.Clear();
+            TroopBannerKills.Clear();
+            HeroBannerKills.Clear();
+            FirstOverWallTroopId = null;
         }
     }
 }

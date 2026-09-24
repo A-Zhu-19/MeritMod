@@ -39,6 +39,32 @@ namespace MeritMod.Core
         /// <summary>本场担任过玩家方阵型队长的侍从 heroId（不要求有击杀）</summary>
         private readonly HashSet<string> _sessionCaptainBattles = new HashSet<string>();
 
+        // ───────── 分级击杀 / 夺旗 / 先登（2026-09-24 新增）─────────
+
+        /// <summary>本场各兵种**击杀对象的等阶分布**：troopId -> int[6]（索引 0=T1 … 5=T6）</summary>
+        private readonly Dictionary<string, int[]> _sessionKillsByTier = new Dictionary<string, int[]>();
+
+        /// <summary>本场侍从击杀对象的等阶分布：heroId -> int[6]</summary>
+        private readonly Dictionary<string, int[]> _sessionHeroKillsByTier = new Dictionary<string, int[]>();
+
+        /// <summary>本场各兵种**阵斩敌方掌旗官**次数：troopId -> count</summary>
+        private readonly Dictionary<string, int> _sessionBannerKills = new Dictionary<string, int>();
+
+        /// <summary>本场侍从阵斩敌方掌旗官次数：heroId -> count</summary>
+        private readonly Dictionary<string, int> _sessionHeroBannerKills = new Dictionary<string, int>();
+
+        /// <summary>本场「先登」归属的兵种 id（我方攻方第一个进城的普通兵）</summary>
+        private string _sessionFirstOverWallTroopId;
+
+        /// <summary>先登扫描的下一次检查时刻（Environment.TickCount，真实毫秒；内部节流）</summary>
+        private int _firstOverWallNextCheckTick;
+        /// <summary>本场已记录先登（记录到就早退）</summary>
+        private bool _firstOverWallRecorded;
+        /// <summary>本场不适用先登（非攻城战 / 我方不是攻方）⇒ 本场不再扫描</summary>
+        private bool _firstOverWallUnsupported;
+        /// <summary>先登扫描异常日志节流</summary>
+        private int _firstOverWallErrNextTick;
+
         /// <summary>英雄映射缓存（CharacterObject -> Hero），避免每次击杀遍历AliveHeroes</summary>
         private readonly Dictionary<BasicCharacterObject, Hero> _heroCache = new Dictionary<BasicCharacterObject, Hero>();
         private bool _heroCacheInitialized = false;
@@ -66,6 +92,7 @@ namespace MeritMod.Core
             {
                 base.OnMissionTick(dt);
                 MeritHallPatrolService.TickFormation(dt);
+                TickFirstOverWall();   // 先登检测（内部三重节流，非攻城/非攻方一次判死）
             }
             catch { }
         }
@@ -121,7 +148,9 @@ namespace MeritMod.Core
                 // 早退判断必须把侍从击杀/斩将、队长带队也算上
                 if (_sessionKills.Count == 0 && _sessionDeaths.Count == 0
                     && _sessionHeroKills.Count == 0 && _sessionHeroLordKills.Count == 0
-                    && _sessionCaptainKills.Count == 0 && _sessionCaptainBattles.Count == 0)
+                    && _sessionCaptainKills.Count == 0 && _sessionCaptainBattles.Count == 0
+                    && _sessionBannerKills.Count == 0 && _sessionHeroBannerKills.Count == 0
+                    && string.IsNullOrEmpty(_sessionFirstOverWallTroopId))
                 {
                     MeritDebug.Log("实战Mission", source + "：本场无击杀/阵亡/侍从/队长记录");
                     return;
@@ -173,6 +202,36 @@ namespace MeritMod.Core
                         if (kv.Value > 0)
                             MeritDataManager.CurrentBattle.AddCaptainKill(kv.Key, kv.Value);
 
+                    // 【分级击杀】把各兵种/各侍从的"击杀对象等阶分布"灌进战场数据（战功结算时按此分档）
+                    foreach (var kv in _sessionKillsByTier)
+                    {
+                        int[] arr = kv.Value;
+                        if (arr == null) continue;
+                        for (int t = 0; t < arr.Length; t++)
+                            for (int c = 0; c < arr[t]; c++)
+                                MeritDataManager.CurrentBattle.AddKillTier(kv.Key, MeritTier.ToTier(t));
+                    }
+                    foreach (var kv in _sessionHeroKillsByTier)
+                    {
+                        int[] arr = kv.Value;
+                        if (arr == null) continue;
+                        for (int t = 0; t < arr.Length; t++)
+                            for (int c = 0; c < arr[t]; c++)
+                                MeritDataManager.CurrentBattle.AddHeroKillTier(kv.Key, MeritTier.ToTier(t));
+                    }
+
+                    // 【夺旗】阵斩敌方掌旗官
+                    foreach (var kv in _sessionBannerKills)
+                        for (int i = 0; i < kv.Value; i++)
+                            MeritDataManager.CurrentBattle.AddBannerKill(kv.Key);
+                    foreach (var kv in _sessionHeroBannerKills)
+                        for (int i = 0; i < kv.Value; i++)
+                            MeritDataManager.CurrentBattle.AddHeroBannerKill(kv.Key);
+
+                    // 【先登】本场我方第一个进城的普通兵所属兵种（战功结算时归给该兵种池里的一名成员）
+                    if (!string.IsNullOrEmpty(_sessionFirstOverWallTroopId))
+                        MeritDataManager.CurrentBattle.FirstOverWallTroopId = _sessionFirstOverWallTroopId;
+
                     int totalKills = _sessionKills.Values.Sum();
                     int totalDeaths = _sessionDeaths.Values.Sum();
                     int totalHeroKills = _sessionHeroKills.Values.Sum();
@@ -200,6 +259,11 @@ namespace MeritMod.Core
                 _sessionHeroLordKills.Clear();
                 _sessionCaptainKills.Clear();
                 _sessionCaptainBattles.Clear();
+                _sessionKillsByTier.Clear();
+                _sessionHeroKillsByTier.Clear();
+                _sessionBannerKills.Clear();
+                _sessionHeroBannerKills.Clear();
+                _sessionFirstOverWallTroopId = null;
                 _processedAgents.Clear();
             }
         }
@@ -357,6 +421,16 @@ namespace MeritMod.Core
                         else
                             _sessionKills[killerTroopId] = 1;
 
+                        // 【分级击杀】记下**击杀对象**的兵种等阶（英雄恒 0、level<=5 的杂兵也是 0 ⇒ 由 MeritTier 钳到 T1）
+                        AddTierKill(_sessionKillsByTier, killerTroopId, ResolveVictimTier(affectedAgent));
+
+                        // 【夺旗】阵斩敌方掌旗官（英雄不扛旗 ⇒ 这是独立于"斩将"的一条）
+                        if (IsBannerBearer(affectedAgent))
+                        {
+                            BumpDict(_sessionBannerKills, killerTroopId);
+                            MeritDebug.Log("夺旗", string.Format("  {0} 阵斩敌方掌旗官", killerTroopId));
+                        }
+
                         // 斩将：被击杀的是敌方英雄（领主/族长等）
                         if (affectedAgent.IsHero && affectedAgent.Character != null)
                         {
@@ -387,6 +461,16 @@ namespace MeritMod.Core
                                 _sessionHeroKills[heroId]++;
                             else
                                 _sessionHeroKills[heroId] = 1;
+
+                            // 【分级击杀】侍从击杀对象的等阶（同一套钳制）
+                            AddTierKill(_sessionHeroKillsByTier, heroId, ResolveVictimTier(affectedAgent));
+
+                            // 【夺旗】侍从阵斩敌方掌旗官
+                            if (IsBannerBearer(affectedAgent))
+                            {
+                                BumpDict(_sessionHeroBannerKills, heroId);
+                                MeritDebug.Log("夺旗", string.Format("  侍从 {0} 阵斩敌方掌旗官", killerHero.Name));
+                            }
 
                             // 侍从斩将
                             if (affectedAgent.IsHero && affectedAgent.Character != null)
@@ -487,6 +571,135 @@ namespace MeritMod.Core
             if (agent?.Team == null) return false;
             return agent.Team == Mission.Current.PlayerTeam ||
                    agent.Team == Mission.Current.PlayerAllyTeam;
+        }
+
+        // ───────── 分级击杀 / 夺旗 / 先登 的小工具（2026-09-24）─────────
+
+        /// <summary>先登扫描间隔（真实毫秒）</summary>
+        private const int FirstOverWallScanIntervalMs = 250;
+
+        /// <summary>字典计数 +1（key 为空就跳过）</summary>
+        private static void BumpDict(Dictionary<string, int> dict, string key)
+        {
+            if (dict == null || string.IsNullOrEmpty(key)) return;
+            dict[key] = (dict.TryGetValue(key, out int n) ? n : 0) + 1;
+        }
+
+        /// <summary>按「击杀对象等阶」累加（tier 由 `MeritTier.ToIndex` 钳到 0..5，绝不越界）</summary>
+        private static void AddTierKill(Dictionary<string, int[]> dict, string key, int nativeTier)
+        {
+            if (dict == null || string.IsNullOrEmpty(key)) return;
+            if (!dict.TryGetValue(key, out int[] arr) || arr == null)
+            {
+                arr = new int[MeritTier.TierCount];
+                dict[key] = arr;
+            }
+            arr[MeritTier.ToIndex(nativeTier)]++;
+        }
+
+        /// <summary>
+        /// 取被击杀 agent 的兵种等阶（原生 `CharacterObject.Tier`：英雄恒 0、`level&lt;=5` 的杂兵也是 0）。
+        /// ⚠️ `Agent.Character` 的类型是 `BasicCharacterObject`（**没有** Tier）⇒ 必须 `as CharacterObject` 再取，
+        ///   直接写 `agent.Character.Tier` **编译不过**（原生自己也是这么转换的：`SandboxBattleBannerBearersModel.cs:84`）。
+        /// </summary>
+        private static int ResolveVictimTier(Agent a)
+        {
+            try
+            {
+                CharacterObject co = a != null ? a.Character as CharacterObject : null;
+                return co != null ? co.Tier : 1;
+            }
+            catch { return 1; }
+        }
+
+        /// <summary>
+        /// 被击杀者是不是敌方**掌旗官**。
+        /// 判据 `Agent.Banner != null` 是原生全库同款（`QueryLibrary` / `BannerBearerLogic` / `Formation` 都这么判）。
+        /// ⚠️ 别用 `FormationBanner` —— 那是"编队配发的那面旗的模板"，**编队里所有人都可能非 null**。
+        /// ⚠️ 英雄不会扛旗（原生 `CanAgentBecomeBannerBearer` 要求 `!IsHero &amp;&amp; !IsMainAgent &amp;&amp; IsAIControlled`）
+        ///   ⇒ 夺旗与斩将是互斥的两条。
+        /// </summary>
+        private static bool IsBannerBearer(Agent a)
+        {
+            try { return a != null && a.Banner != null; }
+            catch { return false; }
+        }
+
+        /// <summary>
+        /// 【先登】我方攻方**第一个进入城内导航面**的普通兵。
+        ///
+        /// 判据 = `GetCurrentNavigationFaceId() % 10 == TeamAISiegeComponent.InsideCastleNavMeshID(=1)`：
+        ///   原生把"导航面组个位数 1"定为**城内组**（`TeamAISiegeComponent.cs:9` 的具名常量；
+        ///   `SiegeQuerySystem.cs:224` 统计攻方入城人数、`FormationQuerySystem.cs:637` 的
+        ///   `InsideCastleUnitCount*` 用的都是这个判据）⇒ 爬梯入城与破门入城都算。
+        /// ⚠️ 绝不能用 `SiegeLadder.OnWallNavMeshId`：它的个位数被编辑器**明令禁止为 1**
+        ///   （`SiegeLadderSpawner.cs:135`），那是云梯自己的面组、**不属于城内组**。
+        ///
+        /// ⚠️ 这是**每帧热路径**（`OnMissionTick`）⇒ 三重节流 + 记录到即早退 + 本场不适用即永久跳过。
+        /// </summary>
+        private void TickFirstOverWall()
+        {
+            if (_firstOverWallRecorded || _firstOverWallUnsupported) return;
+            try
+            {
+                Mission m = Mission.Current;
+                if (m == null || !m.IsSiegeBattle) { _firstOverWallUnsupported = true; return; }
+
+                Team player = m.PlayerTeam;
+                if (player == null) { _firstOverWallUnsupported = true; return; }
+                if (player.Side != BattleSideEnum.Attacker)
+                {
+                    _firstOverWallUnsupported = true;
+                    MeritDebug.Log("先登", "本场我方不是攻方 ⇒ 本场不记先登");
+                    return;
+                }
+
+                int now = System.Environment.TickCount;
+                if (now < _firstOverWallNextCheckTick) return;
+                _firstOverWallNextCheckTick = now + FirstOverWallScanIntervalMs;
+
+                // ① 便宜判据：我方任一阵型"已有单位在城内"（引擎自带的缓存查询，3 秒刷新）⇒ 0 就不必逐个扫
+                bool anyoneInside = false;
+                MBList<Formation> formations = player.FormationsIncludingEmpty;
+                if (formations != null)
+                {
+                    for (int i = 0; i < formations.Count; i++)
+                    {
+                        Formation f = formations[i];
+                        if (f == null || f.QuerySystem == null) continue;
+                        if (f.QuerySystem.InsideCastleUnitCountIncludingUnpositionedReadOnly > 0) { anyoneInside = true; break; }
+                    }
+                }
+                if (!anyoneInside) return;
+
+                // ② 逐个确认：只认**玩家主力**的普通兵（与击杀统计同一口径）
+                var agents = m.Agents;
+                if (agents == null) return;
+                for (int i = 0; i < agents.Count; i++)
+                {
+                    Agent a = agents[i];
+                    if (a == null || !a.IsHuman || a.IsHero) continue;
+                    if (a.Team != player) continue;
+                    if (GetTrackedPartyKey(a) != MeritDataManager.PlayerPartyLocation) continue;
+                    string troopId = a.Character?.StringId;
+                    if (string.IsNullOrEmpty(troopId)) continue;
+                    if (a.GetCurrentNavigationFaceId() % 10 != TeamAISiegeComponent.InsideCastleNavMeshID) continue;
+
+                    _sessionFirstOverWallTroopId = troopId;
+                    _firstOverWallRecorded = true;
+                    MeritDebug.Log("先登", string.Format("本场先登：{0}（我方第一个进入城内）", troopId));
+                    return;
+                }
+            }
+            catch (System.Exception ex)
+            {
+                int now2 = System.Environment.TickCount;
+                if (now2 >= _firstOverWallErrNextTick)
+                {
+                    _firstOverWallErrNextTick = now2 + 10000;
+                    MeritModSubModule.LogError("先登检测异常（同因 10 秒一行）", ex);
+                }
+            }
         }
 
         /// <summary>

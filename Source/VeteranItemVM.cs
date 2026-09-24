@@ -113,7 +113,8 @@ namespace MeritMod.UI
                     ? baseName
                     : string.Format("{0}（{1}）", record.DisplayName, baseName);
             }
-            KillText = string.Format("战功 {0} | 击杀 {1} 斩将 {2}", record.MeritScore, record.TotalKills, record.TotalLordKills);
+            // 「巨大战功」= 斩将 + 先登 + 陷阵 + 夺旗的**总次数**（明细在履历界面另起一行；此处宽度只有 ~236px，不能展开）
+            KillText = string.Format("战功 {0} | 击杀 {1} 巨大战功 {2}", record.MeritScore, record.TotalKills, record.GreatMeritCount);
             ServiceText = string.Format("服役 {0} 天", record.ServiceDays);
             OriginText = record.OriginText ?? "未知";
             IsAlive = record.IsAlive;

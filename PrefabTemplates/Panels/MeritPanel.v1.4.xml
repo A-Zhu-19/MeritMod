@@ -373,7 +373,7 @@
                 <ImageWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Sprite="StdAssets\Popup\canvas_gradient" />
 
                 <!-- 履历标题 + 统计 -->
-                <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="118" MarginTop="10" MarginLeft="20" MarginRight="20" StackLayout.LayoutMethod="VerticalTopToBottom">
+                <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="148" MarginTop="10" MarginLeft="20" MarginRight="20" StackLayout.LayoutMethod="VerticalTopToBottom">
                   <Children>
                     <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="30" Brush.FontSize="24" Brush.TextVerticalAlignment="Center" Text="@VeteranName" Brush.FontColor="#FFDAA520" />
                     <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="22" Brush.FontSize="14" Brush.TextVerticalAlignment="Center" Text="@VeteranInfo" Brush.FontColor="#FFAAAAAA" />
@@ -396,10 +396,11 @@
                         <TextWidget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="120" Brush.FontSize="14" Brush.TextVerticalAlignment="Center" Brush.TextHorizontalAlignment="Center" Text="@CaptainBattleCountText" Brush.FontColor="#FFB07CFF" />
                       </Children>
                     </ListPanel>
+                        <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="24" MarginTop="4" Brush.FontSize="14" Brush.TextVerticalAlignment="Center" Brush.TextHorizontalAlignment="Center" Text="@GreatMeritDetailText" Brush.FontColor="#FFFFD700" />
                   </Children>
                 </ListPanel>
 
-                <ImageWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="26" MarginTop="128" MarginLeft="-10" MarginRight="-10" Sprite="StdAssets\Popup\divider" />
+                <ImageWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="26" MarginTop="158" MarginLeft="-10" MarginRight="-10" Sprite="StdAssets\Popup\divider" />
 
                 <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="!CloseButton.Size" SuggestedHeight="!CloseButton.Size" HorizontalAlignment="Right" VerticalAlignment="Top" MarginTop="12" MarginRight="12" Command.Click="ExecuteClose" Brush="ButtonBrush3">
                   <Children>
@@ -408,7 +409,7 @@
                 </ButtonWidget>
 
                 <!-- 履历列表 -->
-                <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="420" VerticalAlignment="Top" MarginTop="163" MarginLeft="20" MarginRight="20" Sprite="scrollable_field_9">
+                <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="390" VerticalAlignment="Top" MarginTop="193" MarginLeft="20" MarginRight="20" Sprite="scrollable_field_9">
                   <Children>
                     <ScrollablePanel Id="HistoryScroll" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" MarginRight="6" ClipRect="HistoryClipRect" InnerPanel="HistoryClipRect\HistoryList" AutoHideScrollBars="true" MouseScrollAxis="Vertical" VerticalScrollbar="..\HistoryScrollbar">
                       <Children>

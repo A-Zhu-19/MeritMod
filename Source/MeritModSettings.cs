@@ -159,6 +159,85 @@ namespace MeritMod
             }
         }
 
+        // ── 战功权重（2026-09-24 战功重构）──
+        // ⚠️⚠️ 改这里的数值会**立刻重算全部历史档案**：`MeritScore` 是实时计算属性、不落盘
+        //   ⇒ 老兵分栏线（≥1000）、侍从等阶（1000/3000/10000）、晋升自由点数都会跟着变。
+        // ⚠️ MCM 的 JSON 里**已有的键值会覆盖新默认值**：新装的玩家吃到下面这些默认值，
+        //   把旧版 JSON 留下来的玩家仍用他旧档里的值（想重置就删 Configs\MeritMod\MeritMod_GlobalSettings.json）。
+
+        [SettingPropertyInteger(
+            "服役战功权重（每天）",
+            0,
+            100,
+            RequireRestart = false,
+            HintText = "每服役 1 天给多少战功。默认 5（骑砍一年 84 天，按 365 天口径折算 ≈×4.35）。改它会让所有历史档案的战功立刻重算")]
+        [SettingPropertyGroup("战斗统计/战功权重")]
+        public int MeritWeightServiceDay { get; set; } = 5;
+
+        [SettingPropertyInteger(
+            "参战战功权重（每场）",
+            0,
+            100,
+            RequireRestart = false,
+            HintText = "每参加 1 场战斗给多少战功（有没有击杀都算）。默认 5")]
+        [SettingPropertyGroup("战斗统计/战功权重")]
+        public int MeritWeightBattle { get; set; } = 5;
+
+        [SettingPropertyInteger(
+            "斩将战功（每次）",
+            0,
+            100,
+            RequireRestart = false,
+            HintText = "阵斩敌方英雄（领主/族长等）每次给多少战功。默认 10")]
+        [SettingPropertyGroup("战斗统计/战功权重")]
+        public int MeritWeightLordKill { get; set; } = 10;
+
+        [SettingPropertyInteger(
+            "先登战功（每次）",
+            0,
+            100,
+            RequireRestart = false,
+            HintText = "攻城战里我方第一个攻进城内的普通兵记一次先登。默认 15，一场最多 1 人")]
+        [SettingPropertyGroup("战斗统计/战功权重")]
+        public int MeritWeightFirstOverWall { get; set; } = 15;
+
+        [SettingPropertyInteger(
+            "陷阵战功（每次）",
+            0,
+            100,
+            RequireRestart = false,
+            HintText = "一名士兵单场个人击杀达到下面那个阈值即记一次陷阵。默认 15，一场战斗可多人获得")]
+        [SettingPropertyGroup("战斗统计/战功权重")]
+        public int MeritWeightBreakFormation { get; set; } = 15;
+
+        [SettingPropertyInteger(
+            "夺旗战功（每次）",
+            0,
+            100,
+            RequireRestart = false,
+            HintText = "阵斩敌方掌旗官（扛军旗的兵）每次给多少战功。默认 10，英雄不扛旗")]
+        [SettingPropertyGroup("战斗统计/战功权重")]
+        public int MeritWeightCaptureBanner { get; set; } = 10;
+
+        [SettingPropertyInteger(
+            "陷阵击杀阈值（单场）",
+            1,
+            100,
+            RequireRestart = false,
+            HintText = "一名士兵在一场战斗里个人击杀达到这个数就记一次陷阵。默认 10（调低更容易拿到）")]
+        [SettingPropertyGroup("战斗统计/战功权重")]
+        public int MeritBreakFormationKillThreshold { get; set; } = 10;
+
+        [SettingPropertyFloatingInteger(
+            "全局战功倍率",
+            0.5f,
+            3.0f,
+            "0.00",
+            RequireRestart = false,
+            HintText = "最后再乘一遍的总倍率，用来整体调整战功获取速度（默认 1.00）。改它会让所有档案的战功立刻重算")]
+        [SettingPropertyGroup("战斗统计/战功权重")]
+        public float MeritGlobalMultiplier { get; set; } = 1f;
+
         // ── 作弊功能（2026-09-16）──
 
         private bool _enableHideout = false;

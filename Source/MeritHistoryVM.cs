@@ -21,6 +21,7 @@ namespace MeritMod.UI
         private string _battleCountText;
         private string _promotionCountText;
         private string _greatFeatText;
+        private string _greatMeritDetailText;
         private string _leadKillsText;
         private string _leadDeathsText;
         private string _leadBattleCountText;
@@ -90,6 +91,17 @@ namespace MeritMod.UI
             set { _greatFeatText = value; OnPropertyChanged(); }
         }
 
+        /// <summary>
+        /// 【巨大战功明细行】`巨大战功 3（斩将 1 先登 1 陷阵 0 夺旗 1）` —— 履历界面**另起一行**单独显示。
+        /// ⚠️ 不能塞进上排那四个统计格：那些格子是**固定 110/120px 宽**，这串文本约 294px 会被截断。
+        /// </summary>
+        [DataSourceProperty]
+        public string GreatMeritDetailText
+        {
+            get => _greatMeritDetailText;
+            set { _greatMeritDetailText = value; OnPropertyChanged(); }
+        }
+
         [DataSourceProperty]
         public string LeadKillsText
         {
@@ -153,13 +165,17 @@ namespace MeritMod.UI
             BattleCountText = string.Format("参战 {0} 次", battleCount);
             PromotionCountText = string.Format("晋升 {0} 次", promotionCount);
             GreatFeatText = string.Format("斩将 {0} 员", record.TotalLordKills);
+            // 巨大战功明细（另起一行显示）：总次数 + 四项分项
+            GreatMeritDetailText = string.Format("巨大战功 {0}（斩将 {1} 先登 {2} 陷阵 {3} 夺旗 {4}）",
+                record.GreatMeritCount, record.TotalLordKills,
+                record.FirstOverWallCount, record.BreakFormationCount, record.CaptureBannerCount);
             int leadBattleCount = record.LeadBattleCount;
             LeadKillsText = string.Format("领军击杀 {0}", record.LeadKills);
             LeadBattleCountText = string.Format("领军战斗 {0} 次", leadBattleCount);
             LeadDeathsText = string.Format("领军伤亡 {0}", record.LeadDeaths);
             CaptainKillsText = string.Format("带队击杀 {0}", record.CaptainKills);
             CaptainBattleCountText = string.Format("队长带队 {0} 次", record.CaptainBattleCount);
-            MeritDebug.Log("履历面板", string.Format("统计设置: {0}, {1}, {2}, {3}", TotalKillsText, BattleCountText, PromotionCountText, GreatFeatText));
+            MeritDebug.Log("履历面板", string.Format("统计设置: {0}, {1}, {2}, {3} | {4}", TotalKillsText, BattleCountText, PromotionCountText, GreatFeatText, GreatMeritDetailText));
 
             HistoryList.Clear();
             // 履历按天数倒序（最近的在前）

@@ -1302,6 +1302,39 @@ namespace MeritMod.Core
         }
 
         /// <summary>
+        /// 把某兵种本场的击杀**按"击杀对象的等阶"展开**成一个数组（长度 = totalKills），
+        /// 供分配时"连 tier 一起掷"用（先撒击杀、再单独撒 tier 会让"击杀总数"与"分级之和"对不上，且不报错）。
+        ///
+        /// ⚠️ 坐镇指挥 / 家族带队等**没有 tier 数据**的路径 ⇒ 缺的按 **T1** 补（保守，与旧档迁移同口径），
+        ///   保证 `Σ KillsByTier == TotalKills` 恒成立。
+        /// </summary>
+        private static int[] BuildTierSequence(string troopId, int totalKills)
+        {
+            if (totalKills <= 0) return new int[0];
+            int[] seq = new int[totalKills];
+            int idx = 0;
+            try
+            {
+                int[] counts = CurrentBattle != null ? CurrentBattle.GetTierKills(troopId) : null;
+                if (counts != null)
+                {
+                    int n = counts.Length < MeritTier.TierCount ? counts.Length : MeritTier.TierCount;
+                    for (int t = 0; t < n; t++)
+                    {
+                        for (int c = 0; c < counts[t] && idx < totalKills; c++)
+                            seq[idx++] = MeritTier.ToTier(t);
+                    }
+                }
+            }
+            catch (System.Exception ex)
+            {
+                MeritModSubModule.LogError("展开分级击杀序列失败（缺的按 T1 补）", ex);
+            }
+            while (idx < totalKills) seq[idx++] = 1;
+            return seq;
+        }
+
+        /// <summary>
         /// 【真实模式】击杀只在“同StringId兵种、同位置、存活未晋升”的老兵之间分配：
         /// 该兵种现有老兵全部进池 + 本场按比例从批次提拔的新老兵(同池)；
         /// totalKills个击杀逐个随机扔给池中某人(多项分布，期望等权、总和严格守恒)；
@@ -1324,9 +1357,17 @@ namespace MeritMod.Core
             }
 
             // 多项分布：逐个随机分配击杀，期望每人等权，总和严格=totalKills
+            // ⭐ 2026-09-24：**tier 与击杀在同一次随机里一起掷**（击杀对象的等阶由 `BuildTierSequence` 展开）
             var killOf = new int[pool.Count];
+            var tierOf = new int[pool.Count][];
+            for (int i = 0; i < pool.Count; i++) tierOf[i] = new int[MeritTier.TierCount];
+            int[] tierSeq = BuildTierSequence(troopId, totalKills);
             for (int i = 0; i < totalKills; i++)
-                killOf[_rng.Next(pool.Count)]++;
+            {
+                int who = _rng.Next(pool.Count);
+                killOf[who]++;
+                tierOf[who][MeritTier.ToIndex(tierSeq[i])]++;
+            }
 
             // 斩将：每个敌将独立随机一人（可重复落同一人）
             var lordOf = new List<string>[pool.Count];
@@ -1335,21 +1376,51 @@ namespace MeritMod.Core
             foreach (string lord in lordKills)
                 lordOf[_rng.Next(pool.Count)].Add(lord);
 
+            // 夺旗：每次阵斩敌方掌旗官也独立随机一人
+            int bannerKills = CurrentBattle.GetBannerKills(troopId);
+            var bannerOf = new int[pool.Count];
+            for (int i = 0; i < bannerKills; i++)
+                bannerOf[_rng.Next(pool.Count)]++;
+
+            // 先登：本场我方第一个进城的兵种就是本兵种 ⇒ 随机落一人（一场最多 1 人）
+            bool firstWallHere = !string.IsNullOrEmpty(CurrentBattle.FirstOverWallTroopId)
+                && CurrentBattle.FirstOverWallTroopId == troopId;
+            int firstWallOf = firstWallHere ? _rng.Next(pool.Count) : -1;
+
+            int bfThreshold = MeritWeights.BreakFormationThreshold;
+
             MeritDebug.Log("真实击杀", string.Format(
-                "{0}: 总击杀{1}, 池{2}人, 斩将{3}, 随机等权分配",
-                troopId, totalKills, pool.Count, lordKills.Count));
+                "{0}: 总击杀{1}, 池{2}人, 斩将{3}, 夺旗{4}, 先登{5}, 随机等权分配",
+                troopId, totalKills, pool.Count, lordKills.Count, bannerKills, firstWallHere ? "是" : "否"));
 
             for (int i = 0; i < pool.Count; i++)
             {
                 var vet = pool[i];
                 int k = killOf[i];
                 var lords = lordOf[i];
-                if (k <= 0 && lords.Count == 0) continue;
-                vet.TotalKills += k;
+                int banners = bannerOf[i];
+                bool firstWall = (i == firstWallOf);
+                bool breakFormation = k >= bfThreshold;
+                if (k <= 0 && lords.Count == 0 && banners == 0 && !firstWall) continue;
+
+                // 分级击杀：逐档写（total 与明细同步更新，恒等）
+                for (int t = 0; t < MeritTier.TierCount; t++)
+                    if (tierOf[i][t] > 0) vet.AddKills(MeritTier.ToTier(t), tierOf[i][t]);
+
                 vet.TotalLordKills += lords.Count;
+                if (banners > 0) vet.CaptureBannerCount += banners;
+                if (firstWall) vet.FirstOverWallCount++;
+                if (breakFormation) vet.BreakFormationCount++;
+
                 vet.AddHistory(new VeteranHistoryEntry(
                     currentDay, CurrentBattle.PlayerName, CurrentBattle.PlayerStrength,
-                    CurrentBattle.EnemyName, CurrentBattle.EnemyStrength, k, totalFriendlyDeaths, lords));
+                    CurrentBattle.EnemyName, CurrentBattle.EnemyStrength, k, totalFriendlyDeaths, lords)
+                {
+                    TierKills = tierOf[i],
+                    FirstOverWall = firstWall,
+                    BreakFormation = breakFormation,
+                    CaptureBanner = banners > 0
+                });
             }
         }
 
@@ -1458,6 +1529,15 @@ namespace MeritMod.Core
             List<string> lordKills = new List<string>();
             if (CurrentBattle != null) lordKills = CurrentBattle.GetLordKills(troopId);
 
+            // 【分级击杀 / 夺旗 / 先登】经典模式是"均分 + 首位吃余数"，tier 按顺序摊（总和仍严格守恒）
+            int[] tierSeq = BuildTierSequence(troopId, totalKills);
+            int tierCursor = 0;
+            int bannerKills = CurrentBattle != null ? CurrentBattle.GetBannerKills(troopId) : 0;
+            bool firstWallHere = CurrentBattle != null && !string.IsNullOrEmpty(CurrentBattle.FirstOverWallTroopId)
+                && CurrentBattle.FirstOverWallTroopId == troopId;
+            int firstWallIndexOf = firstWallHere ? _rng.Next(selectedVeterans.Count) : -1;
+            int bfThreshold = MeritWeights.BreakFormationThreshold;
+
             MeritDebug.Log("击杀分配", string.Format("  击杀分配: 每人{0}, 余数{1}归首位, 我方总阵亡{2}",
                 killsPerVet, remainder, totalFriendlyDeaths));
 
@@ -1465,15 +1545,35 @@ namespace MeritMod.Core
             {
                 var vet = selectedVeterans[i];
                 int kills = killsPerVet + (i == 0 ? remainder : 0);
-                vet.TotalKills += kills;
+
+                // 分级明细：从序列里取本档击杀（数组与总数同步，恒等）
+                int[] mine = new int[MeritTier.TierCount];
+                for (int c = 0; c < kills && tierCursor < tierSeq.Length; c++)
+                    mine[MeritTier.ToIndex(tierSeq[tierCursor++])]++;
+                for (int t = 0; t < MeritTier.TierCount; t++)
+                    if (mine[t] > 0) vet.AddKills(MeritTier.ToTier(t), mine[t]);
 
                 List<string> vetLordKills = (i == 0) ? lordKills : new List<string>();
                 if (vetLordKills.Count > 0) vet.TotalLordKills += vetLordKills.Count;
 
+                // 夺旗：整场归首位（经典模式本来就是"首位吃余数"的抢功语义）；先登随机一人；陷阵按个人达标
+                bool banner = (i == 0 && bannerKills > 0);
+                if (banner) vet.CaptureBannerCount += bannerKills;
+                bool firstWall = (i == firstWallIndexOf);
+                if (firstWall) vet.FirstOverWallCount++;
+                bool breakFormation = kills >= bfThreshold;
+                if (breakFormation) vet.BreakFormationCount++;
+
                 vet.AddHistory(new VeteranHistoryEntry(
                     currentDay, CurrentBattle.PlayerName, CurrentBattle.PlayerStrength,
                     CurrentBattle.EnemyName, CurrentBattle.EnemyStrength,
-                    kills, totalFriendlyDeaths, vetLordKills));
+                    kills, totalFriendlyDeaths, vetLordKills)
+                {
+                    TierKills = mine,
+                    FirstOverWall = firstWall,
+                    BreakFormation = breakFormation,
+                    CaptureBanner = banner
+                });
 
                 MeritDebug.Log("击杀分配", string.Format("  老兵#{0}: +{1}击杀 (总{2}), 服役{3}天",
                     i, kills, vet.TotalKills, vet.ServiceDays));
@@ -1517,11 +1617,24 @@ namespace MeritMod.Core
                 "  同树分配: {0}人, 原击杀{1}/10={2}, 每人{3}, 余数{4}归首位",
                 sameTreeVeterans.Count, totalKills, sharedKills, killsPerVet, remainder));
 
+            // 【分级击杀】同树兜底也带上 tier（只取前 sharedKills 个；这条路径本就是"击杀/10"的近似兜底）
+            int[] tierSeq = BuildTierSequence(troopId, sharedKills);
+            int tierCursor = 0;
+            int bfThreshold = MeritWeights.BreakFormationThreshold;
+
             for (int i = 0; i < sameTreeVeterans.Count; i++)
             {
                 var vet = sameTreeVeterans[i];
                 int kills = killsPerVet + (i == 0 ? remainder : 0);
-                vet.TotalKills += kills;
+
+                int[] mine = new int[MeritTier.TierCount];
+                for (int c = 0; c < kills && tierCursor < tierSeq.Length; c++)
+                    mine[MeritTier.ToIndex(tierSeq[tierCursor++])]++;
+                for (int t = 0; t < MeritTier.TierCount; t++)
+                    if (mine[t] > 0) vet.AddKills(MeritTier.ToTier(t), mine[t]);
+
+                bool breakFormation = kills >= bfThreshold;
+                if (breakFormation) vet.BreakFormationCount++;
 
                 // 同树分配不记录斩将（斩将归原兵种首位，原兵种无老兵时斩将丢弃）
                 vet.AddHistory(new VeteranHistoryEntry(
@@ -1531,7 +1644,11 @@ namespace MeritMod.Core
                     CurrentBattle.EnemyName,
                     CurrentBattle.EnemyStrength,
                     kills,
-                    totalFriendlyDeaths));
+                    totalFriendlyDeaths)
+                {
+                    TierKills = mine,
+                    BreakFormation = breakFormation
+                });
 
                 MeritDebug.Log("击杀分配", string.Format(
                     "  同树老兵[{0}] {1}: +{2}击杀 (总{3})",
@@ -1572,10 +1689,18 @@ namespace MeritMod.Core
                 // 获取本场斩将列表
                 var lordKills = CurrentBattle.GetHeroLordKills(heroStringId);
 
+                // 【分级击杀 / 夺旗 / 陷阵】侍从本人的击杀明细（先登只给普通兵，英雄不参与）
+                int[] heroTiers = CurrentBattle.GetHeroTierKills(heroStringId);
+                int heroBanners = CurrentBattle.GetHeroBannerKills(heroStringId);
+                bool breakFormation = kills >= MeritWeights.BreakFormationThreshold;
+
                 // 累加击杀和斩将
-                vet.TotalKills += kills;
+                for (int t = 0; t < MeritTier.TierCount; t++)
+                    if (heroTiers[t] > 0) vet.AddKills(MeritTier.ToTier(t), heroTiers[t]);
                 if (lordKills.Count > 0)
                     vet.TotalLordKills += lordKills.Count;
+                if (heroBanners > 0) vet.CaptureBannerCount += heroBanners;
+                if (breakFormation) vet.BreakFormationCount++;
                 // 该侍从本场参战一次（一场战斗每个hero在HeroKills中仅一条记录）
                 vet.BattleCount++;
 
@@ -1588,7 +1713,12 @@ namespace MeritMod.Core
                     CurrentBattle.EnemyStrength,
                     kills,
                     totalFriendlyDeaths,
-                    lordKills));
+                    lordKills)
+                {
+                    TierKills = heroTiers,
+                    BreakFormation = breakFormation,
+                    CaptureBanner = heroBanners > 0
+                });
 
                 MeritDebug.Log("侍从击杀结算", string.Format(
                     "  {0}: +{1}击杀 (总{2}), 斩将{3} (总{4})",
@@ -3179,10 +3309,30 @@ namespace MeritMod.Core
             foreach (var b in Batches) b.EnsureDefaults();
             int repairedEnlist = 0;
             int namedBackfill = 0;
+            int tierMigrated = 0;      // 分级击杀迁移（旧档：击杀全计 T1）
+            long tierMigratedKills = 0;
             foreach (var v in Veterans)
             {
+                // 【分级击杀迁移】先按"读档时的明细之和"记基线，`EnsureDefaults` 内部会按差值补齐（幂等）
+                int tierSumBefore = 0;
+                if (v.KillsByTier != null)
+                    for (int i = 0; i < v.KillsByTier.Length; i++)
+                        tierSumBefore += v.KillsByTier[i] < 0 ? 0 : v.KillsByTier[i];
+
                 v.EnsureDefaults();
                 if (v.RepairEnlistDayIfMissing()) repairedEnlist++;
+
+                if (v.KillsByTier != null)
+                {
+                    int tierSumAfter = 0;
+                    for (int i = 0; i < v.KillsByTier.Length; i++) tierSumAfter += v.KillsByTier[i];
+                    if (tierSumAfter > tierSumBefore)
+                    {
+                        tierMigrated++;
+                        tierMigratedKills += (tierSumAfter - tierSumBefore);
+                    }
+                }
+
                 // 老档补角色名（新增字段在旧存档里为 null）
                 // ⚠️ **已晋升的侍从不补**：他的名字来自晋升时定下的「称号 + 角色名」，
                 //    补一个随机士兵名会跟英雄实际名字对不上（档案列表会显示成"假名（真名）"）
@@ -3198,6 +3348,13 @@ namespace MeritMod.Core
             MeritDebug.Log("EnsureDefaults", string.Format(
                 "批次{0}->移除空{1}, 老兵{2}, 自愈入伍天{3}, 补角色名{4}",
                 beforeBatches, removed, beforeVets, repairedEnlist, namedBackfill));
+
+            if (tierMigrated > 0)
+            {
+                MeritDebug.Log("EnsureDefaults", string.Format(
+                    "分级击杀迁移：{0} 条旧档案共 {1} 次击杀并入 T1（保守口径，旧档没有分级数据）",
+                    tierMigrated, tierMigratedKills));
+            }
         }
 
         /// <summary>

@@ -62,11 +62,37 @@ namespace MeritMod.Core
         /// <summary>当前位置ID："player_party" 或定居点StringId</summary>
         public string LocationId { get; set; }
 
-        /// <summary>历史总击杀数</summary>
+        /// <summary>历史总击杀数（唯一权威总数；分级明细见 `KillsByTier`，两者由 `AddKills` 同步维护）</summary>
         public int TotalKills { get; set; }
+
+        /// <summary>
+        /// 【分级击杀】按**击杀对象**的兵种等阶统计：索引 0 = T1 … 5 = T6。
+        /// ⚠️ 与 `TotalKills` 的关系：`TotalKills` 仍是唯一权威总数，本数组是**并列明细**，
+        ///   两者都只经 `AddKills(tier, n)` 更新（**绝不要把 TotalKills 改成数组求和**：
+        ///   旧档 JSON 里的 `TotalKills` 会因"目标无 setter"被 Newtonsoft 静默丢弃 ⇒ 数组为 null
+        ///   ⇒ 求值异常 ⇒ 被 `MeritScore` 的 catch 吞成 0 ⇒ "低战功先死/先遣散"会立刻错杀老兵）。
+        /// ⚠️ 旧档读出来可能是 **null**（首次迁移在 `EnsureDefaults` 里补）。
+        /// </summary>
+        public int[] KillsByTier { get; set; }
+
+        /// <summary>
+        /// 分级击杀的**一次性迁移标记**：`&lt; 1` = 还没迁移过（读档时把 `TotalKills` 全计 T1）。
+        /// ⚠️ 绝不靠"数组全 0"当判据 —— 那与"这兵真的没杀过人"不可区分，
+        ///   而 `EnsureDefaults` **每次读档都会跑**（无版本标记），会重复补一次。
+        /// </summary>
+        public int TierKillsVersion { get; set; }
 
         /// <summary>巨大战功次数（阵斩敌将累计次数）</summary>
         public int TotalLordKills { get; set; }
+
+        /// <summary>先登次数（攻城战我方第一个进城的普通兵；一场最多 1 人）</summary>
+        public int FirstOverWallCount { get; set; }
+
+        /// <summary>陷阵次数（单人单场击杀达到 MCM 阈值，每次记 1；**一场战斗可多人获得**）</summary>
+        public int BreakFormationCount { get; set; }
+
+        /// <summary>夺旗次数（阵斩敌方掌旗官）</summary>
+        public int CaptureBannerCount { get; set; }
 
         /// <summary>参战总次数（无论有无击杀）</summary>
         public int BattleCount { get; set; }
@@ -136,9 +162,61 @@ namespace MeritMod.Core
         public int LeadBattleCount => History?.Count(h => h.EntryType == 0 && h.IsLeadBattle) ?? 0;
 
         /// <summary>
+        /// 巨大战功总**次数** = 斩将 + 先登 + 陷阵 + 夺旗（界面「巨大战功 N」显示的就是它）。
+        /// ⚠️ 战功数值另有权重（斩将×10 / 先登×15 / 陷阵×15 / 夺旗×10，见 `MeritScore`），两者别混。
+        /// </summary>
+        [JsonIgnore]
+        public int GreatMeritCount
+            => TotalLordKills + FirstOverWallCount + BreakFormationCount + CaptureBannerCount;
+
+        /// <summary>分级击杀战功 = T1×1 + T2×2 + … + T6×6（权重见 `MeritWeights`）。
+        /// ⚠️ 手写循环：这条会被**每帧路径**间接读到（PartySizeLimit → GetSquireMerit），不要用 LINQ。</summary>
+        [JsonIgnore]
+        public int TierKillMerit
+        {
+            get
+            {
+                int[] a = KillsByTier;
+                if (a == null)
+                {
+                    // 迁移前的兜底：按**旧口径** ×2 计（绝不静默归零 —— 那会让本档案被当炮灰优先清掉）
+                    return TotalKills * 2;
+                }
+                int sum = 0;
+                int n = a.Length < MeritTier.TierCount ? a.Length : MeritTier.TierCount;
+                for (int i = 0; i < n; i++)
+                {
+                    int c = a[i];
+                    if (c > 0) sum += c * (i + 1);
+                }
+                return sum;
+            }
+        }
+
+        /// <summary>
+        /// 【分级击杀的唯一写入口】同时更新总数与分级明细（tier 会被钳制到 T1..T6，不会越界）。
+        /// </summary>
+        public void AddKills(int nativeTier, int count)
+        {
+            if (count <= 0) return;
+            TotalKills += count;
+            try
+            {
+                if (KillsByTier == null)
+                    KillsByTier = new int[MeritTier.TierCount];
+                KillsByTier[MeritTier.ToIndex(nativeTier)] += count;
+            }
+            catch { /* 数组异常也不能丢总数：TotalKills 已经加上去了 */ }
+        }
+
+        /// <summary>
         /// 战功（实时计算，不存储）：
-        /// 服役×1 + 个人击杀×2 + 巨大战功×10 + 个人参战×1 + 领军击杀×1
-        /// + 领军战斗次数×3 + 队长带队次数×2 + 队长小队击杀×1
+        /// 服役×5 + 分级击杀(T1×1…T6×6) + 巨大战功(斩将×10 + 先登×15 + 陷阵×15 + 夺旗×10)
+        /// + 参战×5 + 领军击杀×1 + 领军战斗×3 + 队长带队×2 + 队长小队击杀×1（最后四项按维护者方案不变）
+        ///
+        /// ⚠️ 权重全部走 MCM（`MeritWeights`）⇒ **改权重会立刻重算全部历史档案**（本属性不落盘）。
+        /// ⚠️ 本属性是死亡分配 / 遣散 / 升级 / 取回 / 纪念裁剪 / 等阶判定的**唯一排序键**，
+        ///   所以下面那个 catch **不再静默**：异常一次性写进错误日志。
         /// </summary>
         [JsonIgnore]
         public int MeritScore
@@ -147,10 +225,30 @@ namespace MeritMod.Core
             {
                 try
                 {
-                    return ServiceDays * 1 + TotalKills * 2 + TotalLordKills * 10 + BattleCount * 1 + LeadKills * 1
-                        + LeadBattleCount * 3 + CaptainBattleCount * 2 + CaptainKills * 1;
+                    MeritWeights w = MeritWeights.Current;
+                    int score = ServiceDays * w.ServiceDay
+                        + TierKillMerit
+                        + TotalLordKills * w.LordKill
+                        + FirstOverWallCount * w.FirstOverWall
+                        + BreakFormationCount * w.BreakFormation
+                        + CaptureBannerCount * w.CaptureBanner
+                        + BattleCount * w.Battle
+                        + LeadKills * w.LeadKill
+                        + LeadBattleCount * w.LeadBattle
+                        + CaptainBattleCount * w.CaptainBattle
+                        + CaptainKills * w.CaptainKill;
+
+                    float m = w.GlobalMultiplier;
+                    if (m > 0f && m != 1f)
+                        score = (int)(score * m + 0.5f);   // 手写四舍五入（C#7.3 无 Math.Clamp/Round 语义差异）
+
+                    return score < 0 ? 0 : score;
                 }
-                catch { return 0; }
+                catch (Exception ex)
+                {
+                    MeritWeights.ReportScoreError(ex);
+                    return 0;
+                }
             }
         }
 
@@ -244,7 +342,54 @@ namespace MeritMod.Core
                 CaptainBattleCount = 0;
             if (AchievedRank < 0)
                 AchievedRank = 0;
+            if (FirstOverWallCount < 0)
+                FirstOverWallCount = 0;
+            if (BreakFormationCount < 0)
+                BreakFormationCount = 0;
+            if (CaptureBannerCount < 0)
+                CaptureBannerCount = 0;
+
+            // ── 分级击杀（2026-09-24 新增）──
+            // ⚠️ 迁移判据**不是**"数组全 0"（那与"这兵真的没杀过人"不可区分，且 `EnsureDefaults` 每次读档都跑
+            //   ⇒ 会重复补）⇒ 改成**比差值**：明细比总数少多少就补多少，天然幂等、绝不重复计入。
+            if (ReconcileTierKills()) TierKillsVersion = 1;
+            else if (TierKillsVersion < 1) TierKillsVersion = 1;
             // CustomName可以为null，表示未命名
+        }
+
+        /// <summary>
+        /// 【自愈】让分级击杀明细与 `TotalKills` 对齐：明细比总数少就**按 T1 补齐**（只补不缩）。
+        ///
+        /// 旧档：击杀全计 T1（保守估算，避免高估战功）。
+        /// ⚠️ 任何**直接**写 `TotalKills` 的地方（例如英灵召唤时把快照值回填到档案）之后都应调一次本方法，
+        ///   否则会出现"总数 47、分级之和 0"的长期不一致（且没有任何报错）。
+        /// </summary>
+        /// <returns>是否真的补了（供上层汇总打一行日志，避免逐条刷屏）</returns>
+        public bool ReconcileTierKills()
+        {
+            if (KillsByTier == null || KillsByTier.Length != MeritTier.TierCount)
+            {
+                int[] fresh = new int[MeritTier.TierCount];
+                if (KillsByTier != null)
+                {
+                    int n = KillsByTier.Length < MeritTier.TierCount ? KillsByTier.Length : MeritTier.TierCount;
+                    for (int i = 0; i < n; i++) fresh[i] = KillsByTier[i] < 0 ? 0 : KillsByTier[i];
+                }
+                KillsByTier = fresh;
+            }
+
+            int sum = 0;
+            for (int i = 0; i < KillsByTier.Length; i++)
+            {
+                if (KillsByTier[i] < 0) KillsByTier[i] = 0;
+                sum += KillsByTier[i];
+            }
+            if (TotalKills < 0) TotalKills = 0;
+
+            int missing = TotalKills - sum;
+            if (missing <= 0) return false;
+            KillsByTier[0] += missing;
+            return true;
         }
 
         /// <summary>读档自愈：EnlistDay缺失(=0)时，先用最早履历天，再退阵亡/遣散天反推入伍天；返回是否修复</summary>

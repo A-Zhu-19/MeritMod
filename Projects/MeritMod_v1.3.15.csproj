@@ -297,6 +297,7 @@
     <Compile Include="..\Source\MeritDataManager.cs" />
     <Compile Include="..\Source\MeritCampaignBehavior.cs" />
     <Compile Include="..\Source\MeritSaveCodec.cs" />
+    <Compile Include="..\Source\MeritScoreRules.cs" />
 
     <Compile Include="..\Source\MeritBattleObserver.cs" />
     <Compile Include="..\Source\MeritMissionBehavior.cs" />

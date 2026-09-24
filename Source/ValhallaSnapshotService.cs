@@ -323,6 +323,10 @@ namespace MeritMod.Core
                 record.ServiceDays = snap.ServiceDays;
                 record.TotalKills = snap.TotalKills;
                 record.TotalLordKills = snap.TotalLordKills;
+                // ⚠️ 上面是**直接**写 TotalKills ⇒ 必须让分级明细对齐（否则会出现"总数 N、分级之和 0"
+                //   的长期不一致，而且没有任何报错）。这里按 T1 补齐是保守口径。
+                try { record.ReconcileTierKills(); }
+                catch (Exception rex) { MeritDebug.Log("英灵", "分级击杀对齐异常: " + rex.Message); }
                 MeritDataManager.Veterans.Add(record);
 
                 // 【英灵召唤 · 方案 A】找**原件**当模板源（维护者 2026-09-17 拍板）

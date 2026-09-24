@@ -31,6 +31,21 @@ namespace MeritMod.Core
         /// <summary>本场斩杀的敌将名字列表（仅实际战斗记录，坐镇为空）</summary>
         public List<string> KilledLords { get; set; }
 
+        /// <summary>
+        /// 本场击杀的**等阶分布**（索引 0 = T1 … 5 = T6；见 `MeritTier`）。
+        /// null / 全 0 = 没有分级数据（旧档、坐镇指挥、领兵记录）⇒ 履历文本里**不显示**括号。
+        /// </summary>
+        public int[] TierKills { get; set; }
+
+        /// <summary>本场是否获得「先登」（攻城战我方第一个进城的普通兵）</summary>
+        public bool FirstOverWall { get; set; }
+
+        /// <summary>本场是否获得「陷阵」（单人单场击杀达到 MCM 阈值）</summary>
+        public bool BreakFormation { get; set; }
+
+        /// <summary>本场是否获得「夺旗」（阵斩敌方掌旗官）</summary>
+        public bool CaptureBanner { get; set; }
+
         /// <summary>是否为领兵战斗记录（侍从带队时的部队总击杀/伤亡，区别于个人击杀）</summary>
         public bool IsLeadBattle { get; set; }
 
@@ -163,18 +178,50 @@ namespace MeritMod.Core
                 ? string.Format("此次战役阵斩敌将{0}。", string.Join("、", KilledLords))
                 : "";
 
+            // 【分级击杀】击杀对象的等阶明细，用括号补在击杀数后面（没有分级数据就不显示括号）
+            string tierText = BuildTierText();
+
+            // 【巨大战功标记】先登 / 陷阵 / 夺旗 —— **没获得就不写**（斩将已由上面那句承担）
+            string greatMeritText = BuildGreatMeritTags();
+
             if (IsLeadBattle)
             {
                 return string.Format(
-                    "在{0}，{1}带领部队与{2}（总兵力{3}）交战，领兵击杀{4}人，领兵伤亡{5}人。{6}",
+                    "在{0}，{1}带领部队与{2}（总兵力{3}）交战，领兵击杀{4}人，领兵伤亡{5}人。{6}{7}",
                     MeritDataManager.FormatDay(Day), PlayerName,
-                    EnemyName, EnemyStrength, Kills, FriendlyDeaths, lordKillText);
+                    EnemyName, EnemyStrength, Kills, FriendlyDeaths, lordKillText, greatMeritText);
             }
 
             return string.Format(
-                "在{0}，跟随{1}（总兵力{2}）与{3}（总兵力{4}）交战，击杀{5}人，我方阵亡{6}人。{7}",
+                "在{0}，跟随{1}（总兵力{2}）与{3}（总兵力{4}）交战，击杀{5}人{6}，我方阵亡{7}人。{8}{9}",
                 MeritDataManager.FormatDay(Day), PlayerName, PlayerStrength,
-                EnemyName, EnemyStrength, Kills, FriendlyDeaths, lordKillText);
+                EnemyName, EnemyStrength, Kills, tierText, FriendlyDeaths, lordKillText, greatMeritText);
+        }
+
+        /// <summary>分级击杀括号文本：`（T2：3 T3：2）`；无分级数据（旧档/坐镇）返回空串 ⇒ 不显示括号</summary>
+        private string BuildTierText()
+        {
+            int[] a = TierKills;
+            if (a == null) return "";
+            string s = "";
+            int n = a.Length < MeritTier.TierCount ? a.Length : MeritTier.TierCount;
+            for (int i = 0; i < n; i++)
+            {
+                if (a[i] <= 0) continue;
+                if (s.Length > 0) s += " ";
+                s += string.Format("T{0}：{1}", MeritTier.ToTier(i), a[i]);
+            }
+            return s.Length > 0 ? string.Format("（{0}）", s) : "";
+        }
+
+        /// <summary>巨大战功标记：`【先登】【陷阵】【夺旗】`，**没获得就不写**（斩将走 `KilledLords` 那句）</summary>
+        private string BuildGreatMeritTags()
+        {
+            string s = "";
+            if (FirstOverWall) s += "【先登】";
+            if (BreakFormation) s += "【陷阵】";
+            if (CaptureBanner) s += "【夺旗】";
+            return s.Length > 0 ? " " + s : "";
         }
     }
 }
