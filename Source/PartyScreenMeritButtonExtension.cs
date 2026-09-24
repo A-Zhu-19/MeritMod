@@ -5,10 +5,11 @@ using Bannerlord.UIExtenderEx.Prefabs2;
 namespace MeritMod
 {
     /// <summary>
-    /// 在部队界面右面板的升级按钮所在水平容器最前面，一次并排插入两个按钮：
-    /// 左＝侍从档案（ExecuteOpenSquireArchive），右＝士兵功勋（ExecuteOpenMeritPanel）。
-    /// 用同一个Extension输出一个水平ListPanel，保证两按钮相对顺序100%确定
-    /// （避免两个Extension都用Index=0时插入顺序不稳定）。
+    /// 在部队界面右面板的升级按钮所在水平容器最前面，一次并排插入三个按钮：
+    /// 左＝英雄功勋（ExecuteOpenHeroMerit，玩家/家族/同伴）、中＝侍从档案（ExecuteOpenSquireArchive）、
+    /// 右＝士兵功勋（ExecuteOpenMeritPanel）。
+    /// 用同一个Extension输出一个水平ListPanel，保证三按钮相对顺序100%确定
+    /// （避免多个Extension都用Index=0时插入顺序不稳定）。
     /// </summary>
     [PrefabExtension("PartyScreen", "descendant::ListPanel[.//ButtonWidget[@Command.Click='ExecuteOpenUpgradePopUp']]/Children")]
     internal sealed class PartyScreenMeritButtonExtension : PrefabExtensionInsertPatch
@@ -23,11 +24,32 @@ namespace MeritMod
             get
             {
                 XmlDocument doc = new XmlDocument();
-                // 水平容器包裹两个与升级按钮同尺寸(80x40)的按钮，侍从档案在左、士兵功勋在右
+                // 水平容器包裹三个与升级按钮同尺寸(80x40)的按钮，英雄功勋在左、侍从档案居中、士兵功勋在右
                 string xml = @"
 <ListPanel WidthSizePolicy=""CoverChildren"" HeightSizePolicy=""Fixed"" SuggestedHeight=""40""
     StackLayout.LayoutMethod=""HorizontalLeftToRight"">
   <Children>
+    <ButtonWidget
+        Id=""HeroMeritButton""
+        DoNotPassEventsToChildren=""true""
+        WidthSizePolicy=""Fixed""
+        HeightSizePolicy=""Fixed""
+        SuggestedWidth=""80""
+        SuggestedHeight=""40""
+        MarginRight=""4""
+        Command.Click=""ExecuteOpenHeroMerit""
+        Brush=""Inventory.Tuple.Extension.StockButton""
+        UpdateChildrenStates=""true"">
+      <Children>
+        <TextWidget
+          WidthSizePolicy=""StretchToParent""
+          HeightSizePolicy=""StretchToParent""
+          Brush.FontSize=""16""
+          Brush.TextHorizontalAlignment=""Center""
+          Brush.TextVerticalAlignment=""Center""
+          Text=""英雄功勋"" />
+      </Children>
+    </ButtonWidget>
     <ButtonWidget
         Id=""SquireArchiveButton""
         DoNotPassEventsToChildren=""true""

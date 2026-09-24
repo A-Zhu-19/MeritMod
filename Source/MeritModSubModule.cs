@@ -284,6 +284,8 @@ namespace MeritMod
 
             // 士兵功勋面板ESC关闭
             MeritPanelManager.Tick(dt);
+            // 英雄功勋面板ESC关闭
+            HeroMeritPanelManager.Tick(dt);
             // 侍从档案面板ESC关闭
             SquireArchivePanelManager.Tick(dt);
         }

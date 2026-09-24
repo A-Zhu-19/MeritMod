@@ -298,6 +298,10 @@
     <Compile Include="..\Source\MeritCampaignBehavior.cs" />
     <Compile Include="..\Source\MeritSaveCodec.cs" />
     <Compile Include="..\Source\MeritScoreRules.cs" />
+    <Compile Include="..\Source\HeroMeritArchiveService.cs" />
+    <Compile Include="..\Source\HeroMeritItemVM.cs" />
+    <Compile Include="..\Source\HeroMeritPanelVM.cs" />
+    <Compile Include="..\Source\HeroMeritPanelManager.cs" />
 
     <Compile Include="..\Source\MeritBattleObserver.cs" />
     <Compile Include="..\Source\MeritMissionBehavior.cs" />

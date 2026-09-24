@@ -451,7 +451,7 @@ namespace MeritMod.Core
                     !IsAgentOnPlayerSide(affectedAgent))
                 {
                     Hero killerHero = GetHeroFromAgentCached(affectorAgent);
-                    if (killerHero != null && SquireManager.IsSquire(killerHero) &&
+                    if (killerHero != null && HeroMeritArchiveService.IsHeroMeritTarget(killerHero) &&
                         GetTrackedPartyKey(affectorAgent) == MeritDataManager.PlayerPartyLocation)
                     {
                         string heroId = killerHero.StringId;

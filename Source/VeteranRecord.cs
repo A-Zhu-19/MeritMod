@@ -127,6 +127,14 @@ namespace MeritMod.Core
         /// <summary>绑定的侍从Hero.StringId（晋升后设置，用于双向绑定）</summary>
         public string BoundHeroStringId { get; set; }
 
+        /// <summary>
+        /// 【英雄功勋档案】标记（2026-09-24）：本档案属于「玩家 / 家族成员 / 同伴」而不是侍从。
+        /// ⚠️ 与 `IsPromoted` 的分工：`IsPromoted` 让人**豁免全部士兵逻辑**（列表/对账/裁剪），
+        ///   本标记再区分"侍从档案 vs 英雄档案" —— **等阶晋升只该作用在侍从身上**
+        ///   （`CheckAllSquireRankUp` 会跳过本标记为 true 的档案，家族成员不会冒出"晋升为见习侍从"）。
+        /// </summary>
+        public bool IsHeroMeritArchive { get; set; }
+
         /// <summary>玩家自定义命名（null/空=显示兵种名）</summary>
         public string CustomName { get; set; }
 

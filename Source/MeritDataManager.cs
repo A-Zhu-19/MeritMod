@@ -1022,6 +1022,18 @@ namespace MeritMod.Core
                 }
                 MeritDebug.Log("参战统计", string.Format("本场{0}名存活老兵参战次数+1", battleCountUpdated));
 
+                // 【英雄功勋】玩家主力里的英雄（玩家/家族/同伴）参战 +1；侍从走原有路径（ProcessHeroKills），不在此处
+                try
+                {
+                    int heroAttendance = ProcessHeroBattleAttendance(currentDay);
+                    if (heroAttendance > 0)
+                        MeritDebug.Log("英雄功勋", string.Format("本场{0}名英雄（玩家/家族/同伴）参战次数+1", heroAttendance));
+                }
+                catch (System.Exception hex)
+                {
+                    MeritModSubModule.LogError("英雄参战统计异常", hex);
+                }
+
                 MeritModSubModule.LogInfo("开始战斗结算，天数=" + currentDay);
                 MeritDebug.Log("战斗结算", string.Format("玩家={0}({1}人,开战前) vs 敌方={2}({3}人,开战前)",
                     CurrentBattle.PlayerName, CurrentBattle.PlayerStrength,
@@ -1657,6 +1669,50 @@ namespace MeritMod.Core
         }
 
         /// <summary>
+        /// 【英雄功勋·参战统计】战斗结算时，给玩家主力里的英雄（玩家本人 / 家族 / 同伴）记一次参战。
+        /// ⚠️ 只处理 `IsHeroMeritArchive` 的档案：**侍从的参战次数由 `ProcessHeroKills` / `ProcessLeaderBattleStats` 计**，
+        ///   在这里再计一次会双算（侍从档案没有本标记，天然被排除）。
+        /// </summary>
+        private static int ProcessHeroBattleAttendance(int currentDay)
+        {
+            int n = 0;
+            try
+            {
+                // 顺手补齐档案：新招进队/新加入家族的英雄，这一场就能被记上
+                HeroMeritArchiveService.EnsureAll();
+
+                MobileParty main = MobileParty.MainParty;
+                if (main == null) return 0;
+
+                var seen = new HashSet<string>();
+                foreach (Hero h in HeroMeritArchiveService.CollectHeroes())
+                {
+                    if (h == null || string.IsNullOrEmpty(h.StringId)) continue;
+                    // 只算"正在玩家主力的"（含玩家本人；家族成员在外带队的走领兵维度，不算这里）
+                    bool inMain = h == Hero.MainHero;
+                    if (!inMain)
+                    {
+                        MobileParty p = null;
+                        try { p = h.PartyBelongedTo; } catch { }
+                        inMain = p != null && p == main;
+                    }
+                    if (!inMain) continue;
+                    if (!seen.Add(h.StringId)) continue;
+
+                    VeteranRecord rec = HeroMeritArchiveService.FindRecord(h);
+                    if (rec == null || !rec.IsHeroMeritArchive || !rec.IsAlive) continue;
+                    rec.BattleCount++;
+                    n++;
+                }
+            }
+            catch (System.Exception ex)
+            {
+                MeritModSubModule.LogError("ProcessHeroBattleAttendance异常", ex);
+            }
+            return n;
+        }
+
+        /// <summary>
         /// 处理侍从（英雄）击杀：实际战斗+坐镇指挥
         /// 通过BoundHeroStringId匹配VeteranRecord，累加击杀+创建战斗履历
         /// </summary>
@@ -1775,21 +1831,25 @@ namespace MeritMod.Core
             }
         }
 
-        /// <summary>对所有已晋升侍从检测等阶晋升（战斗结算后、每日tick调用）</summary>
+        /// <summary>对所有已晋升侍从检测等阶晋升（战斗结算后、每日tick调用）
+        /// ⚠️ 跳过 `IsHeroMeritArchive`（玩家/家族/同伴的英雄档案）—— 等阶是侍从体系的东西。</summary>
         public static void CheckAllSquireRankUp(int currentDay)
         {
             foreach (var vet in Veterans)
             {
+                if (vet == null || vet.IsHeroMeritArchive) continue;
                 if (!string.IsNullOrEmpty(vet.BoundHeroStringId))
                     CheckSquireRankUp(vet, currentDay);
             }
         }
 
-        /// <summary>旧档兼容：读档时把侍从已达成等阶静默初始化为当前阶，不补历史履历</summary>
+        /// <summary>旧档兼容：读档时把侍从已达成等阶静默初始化为当前阶，不补历史履历
+        /// ⚠️ 同样跳过英雄功勋档案（它们没有"侍从等阶"）</summary>
         public static void InitializeAchievedRanksSilently()
         {
             foreach (var vet in Veterans)
             {
+                if (vet == null || vet.IsHeroMeritArchive) continue;
                 if (!string.IsNullOrEmpty(vet.BoundHeroStringId))
                     vet.AchievedRank = SquireRank.GetRankByMerit(vet.MeritScore);
             }
@@ -1929,6 +1989,10 @@ namespace MeritMod.Core
         public static void OnDailyTick()
         {
             int currentDay = GetCurrentDay();
+
+            // 【英雄功勋】每天补齐一次档案（新加入家族的成员 / 新招的同伴不会等战斗才建档）
+            try { HeroMeritArchiveService.EnsureAll(); }
+            catch (System.Exception hex) { MeritModSubModule.LogError("每日补齐英雄功勋档案异常", hex); }
 
             // 异常值检测：上次结算天数不可能超过当前天数+365（防旧存档损坏值）
             if (LastSettlementDay > currentDay + 365)

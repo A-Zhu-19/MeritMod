@@ -6,7 +6,7 @@ using TaleWorlds.CampaignSystem.ViewModelCollection.Party;
 namespace MeritMod
 {
     /// <summary>
-    /// 部队界面VM扩展：添加打开士兵功勋面板 / 侍从档案面板的命令
+    /// 部队界面VM扩展：添加打开士兵功勋 / 英雄功勋 / 侍从档案 三个面板的命令
     /// </summary>
     [ViewModelMixin]
     public class PartyScreenVMMixin : BaseViewModelMixin<PartyVM>
@@ -20,6 +20,15 @@ namespace MeritMod
         public void ExecuteOpenMeritPanel()
         {
             MeritPanelManager.Open();
+        }
+
+        /// <summary>
+        /// 打开英雄功勋面板（玩家 / 家族成员 / 同伴）
+        /// </summary>
+        [DataSourceMethod]
+        public void ExecuteOpenHeroMerit()
+        {
+            HeroMeritPanelManager.Open();
         }
 
         /// <summary>
