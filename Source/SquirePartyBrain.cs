@@ -2484,27 +2484,42 @@ namespace MeritMod.Core
             catch (Exception ex) { MeritModSubModule.LogError("EnsureLeaveSettlementForMove异常", ex); }
         }
 
-        /// <summary>跟随模式：玩家进城时把侍从一并送入城内。
+        /// <summary>本趟进城累计尝试次数（诊断用：正常应为 1 次；持续增长即"被原生踢出城"）。</summary>
+        private static int _followEnterAttempts;
+
+        /// <summary>跟随模式：玩家进城时把侍从一并送入城内，并返回"该留哪座城"。
         /// 原因：Follow 段由自建 GetBehaviors 接管（为保留扇形编队），绕过了原生 GetFollowBehavior
         /// 自带的「玩家进定居点就进城」分支（MobilePartyAi.cs:674-680），导致侍从被指向城内编队点
         /// 却进不去，只能在城门口原地打转。
-        /// 返回 true 表示玩家在城内（本帧侍从应保持不动，不再下发编队点）。</summary>
-        public static bool EnsureFollowEnterSettlement(MobileParty mp)
+        /// ⚠️⚠️ 返回**定居点对象**（而不是 bool）：调用方必须照抄原生的返回形态
+        ///   `GoToSettlement + 该城.Party`，否则队伍留不住 —— 详见 SquireFollowPatches 跟随分支的注释。</summary>
+        public static Settlement EnsureFollowEnterSettlement(MobileParty mp)
         {
-            if (mp == null) return false;
+            if (mp == null) return null;
             MobileParty main = MobileParty.MainParty;
-            if (main == null) return false;
+            if (main == null) return null;
             Settlement ps = main.CurrentSettlement;
-            if (ps == null) return false;                  // 玩家在野外 → 交给编队跟随
-            if (mp.CurrentSettlement == ps) return true;   // 已在同一城内，保持不动
-            if (mp.MapEvent != null || mp.SiegeEvent != null) return false;
+            if (ps == null) { _followEnterAttempts = 0; return null; }   // 玩家在野外 → 交给编队跟随
+            if (mp.CurrentSettlement == ps) return ps;                   // 已在同一城内，保持不动
+            if (mp.MapEvent != null || mp.SiegeEvent != null) return null;
             try
             {
+                _followEnterAttempts++;
+                // 诊断（2026-09-24）：这行是"侍从进不去/被踢出来"唯一的物证 ——
+                // 正常应只出现 1 次；若次数持续增长，说明又有人/原生把它请出城了。
+                string before = mp.CurrentSettlement != null ? (mp.CurrentSettlement.Name?.ToString() ?? "?") : "野外";
+                string st = mp.ShortTermBehavior.ToString();
+                string db = mp.DefaultBehavior.ToString();
+                bool aiOff = mp.Ai != null && mp.Ai.IsDisabled;
                 EnterSettlementAction.ApplyForParty(mp, ps);
-                MeritDebug.Log("侍从AI", string.Format("跟随：玩家在{0}内，侍从一并进城", ps.Name?.ToString() ?? "?"));
+                MeritDebug.Log("侍从AI", string.Format(
+                    "跟随：玩家在{0}内，侍从一并进城（第{1}次尝试；进前={2}, 进后={3}, ShortTerm={4}, Default={5}, AI禁用={6}）",
+                    ps.Name?.ToString() ?? "?", _followEnterAttempts, before,
+                    mp.CurrentSettlement != null ? (mp.CurrentSettlement.Name?.ToString() ?? "?") : "野外",
+                    st, db, aiOff));
             }
             catch (Exception ex) { MeritModSubModule.LogError("EnsureFollowEnterSettlement异常", ex); }
-            return true;
+            return ps;
         }
 
         public static AiDirective DirectIndependentParty(MobileParty mp, SquireInfo info)

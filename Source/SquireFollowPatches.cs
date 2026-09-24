@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Reflection;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem;
@@ -8,6 +8,7 @@ using TaleWorlds.CampaignSystem.Map;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Party.PartyComponents;
 using TaleWorlds.CampaignSystem.Roster;
+using TaleWorlds.CampaignSystem.Settlements;
 using Helpers;
 using TaleWorlds.Library;
 using TaleWorlds.Core;
@@ -235,14 +236,26 @@ namespace MeritMod.Core
             if (SquireFollowBehavior.IsFollowingParty(mp))
             {
                 SquirePartyBrain.RecruitDiag(mp, "GB-跟随拦截", "被跟随分支拦截（募兵模式下不该发生）");
-                // 玩家在定居点内 → 侍从一并进城。补回原生 GetFollowBehavior 自带的进城分支
-                // （MobilePartyAi.cs:674-680）——它被本补丁的接管绕过了，导致侍从对着城内编队点
-                // 却进不去，只能在城门口原地打转。城内不驱动移动，保持 Hold 即可。
-                if (SquirePartyBrain.EnsureFollowEnterSettlement(mp))
+                // 玩家在定居点内 → 侍从一并进城并**留在城里**。补回原生 GetFollowBehavior 自带的进城分支
+                // （MobilePartyAi.cs:674-680）——它被本补丁的接管绕过了。
+                // ⚠️⚠️ 必须**照抄原生的返回形态**：原生返回
+                //     `shortTermBehavior = GoToSettlement; shortTermTargetSettlement = 玩家所在城;`
+                //   并由 `:606-608` 翻成 `behaviorObject = shortTermTargetSettlement.Party`
+                //   ⇒ 于是 `ShortTermTargetSettlement == CurrentSettlement`
+                //   ⇒ 拿到原生"离开定居点"巡检的**免死金牌**（`MobileParty.cs:4091` 的豁免判据之一：
+                //      `((ShortTermTargetSettlement != null || TargetSettlement == CurrentSettlement)
+                //        && ShortTermTargetSettlement == CurrentSettlement)`）。
+                // ⚠️ 以前这里只返回 `Hold`：`Hold` 本身也在豁免名单里，但**没有任何原生路径替我们维持它** ——
+                //   `DefaultBehavior` 一变就触发 `RecalculateShortTermBehavior()`（`MobileParty.cs:733-740`）
+                //   重写 `ShortTermBehavior`（例如 `DefaultBehavior == GoToPoint` ⇒ 直接改回 GoToPoint）
+                //   ⇒ 下一轮巡检把队伍请出城、我们再塞回去 ⇒ **来回进出**
+                //   （2026-09-24 实测：26 秒里"一并进城"27 次，约每 0.8 秒一次＝每个 AI tick 一次）。
+                Settlement stay = SquirePartyBrain.EnsureFollowEnterSettlement(mp);
+                if (stay != null)
                 {
-                    bestAiBehavior = AiBehavior.Hold;
-                    behaviorObject = null;
-                    bestTargetPoint = CampaignVec2.Zero;
+                    bestAiBehavior = AiBehavior.GoToSettlement;
+                    behaviorObject = stay.Party;
+                    bestTargetPoint = stay.GatePosition;
                     return false;
                 }
                 // 玩家已出城：若侍从仍留在城内，先离城再跟随
