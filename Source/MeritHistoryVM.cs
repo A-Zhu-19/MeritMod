@@ -22,6 +22,11 @@ namespace MeritMod.UI
         private string _promotionCountText;
         private string _greatFeatText;
         private string _greatMeritDetailText;
+        private string _greatMeritTotalText;
+        private string _lordKillText;
+        private string _firstOverWallText;
+        private string _breakFormationText;
+        private string _captureBannerText;
         private string _leadKillsText;
         private string _leadDeathsText;
         private string _leadBattleCountText;
@@ -92,8 +97,47 @@ namespace MeritMod.UI
         }
 
         /// <summary>
-        /// 【巨大战功明细行】`巨大战功 3（斩将 1 先登 1 陷阵 0 夺旗 1）` —— 履历界面**另起一行**单独显示。
-        /// ⚠️ 不能塞进上排那四个统计格：那些格子是**固定 110/120px 宽**，这串文本约 294px 会被截断。
+        /// 【巨大战功】行——**一格一个**（2026-09-24 维护者要求：去掉括号，像其他行一样横排四大战功）。
+        /// ⚠️ 上排原有的「斩将 X 员」格已按维护者要求去掉，斩将改在下面这一行里显示。
+        /// </summary>
+        [DataSourceProperty]
+        public string GreatMeritTotalText
+        {
+            get => _greatMeritTotalText;
+            set { _greatMeritTotalText = value; OnPropertyChanged(); }
+        }
+
+        [DataSourceProperty]
+        public string LordKillText
+        {
+            get => _lordKillText;
+            set { _lordKillText = value; OnPropertyChanged(); }
+        }
+
+        [DataSourceProperty]
+        public string FirstOverWallText
+        {
+            get => _firstOverWallText;
+            set { _firstOverWallText = value; OnPropertyChanged(); }
+        }
+
+        [DataSourceProperty]
+        public string BreakFormationText
+        {
+            get => _breakFormationText;
+            set { _breakFormationText = value; OnPropertyChanged(); }
+        }
+
+        [DataSourceProperty]
+        public string CaptureBannerText
+        {
+            get => _captureBannerText;
+            set { _captureBannerText = value; OnPropertyChanged(); }
+        }
+
+        /// <summary>
+        /// 【巨大战功 · 单行版】`巨大战功 3（斩将 1 先登 1 陷阵 0 夺旗 1）` ——
+        /// ⚠️ 界面已改成横排分格（见上面 5 个属性），本属性现在**只用于运行日志**（便于排查），不再绑界面。
         /// </summary>
         [DataSourceProperty]
         public string GreatMeritDetailText
@@ -165,7 +209,13 @@ namespace MeritMod.UI
             BattleCountText = string.Format("参战 {0} 次", battleCount);
             PromotionCountText = string.Format("晋升 {0} 次", promotionCount);
             GreatFeatText = string.Format("斩将 {0} 员", record.TotalLordKills);
-            // 巨大战功明细（另起一行显示）：总次数 + 四项分项
+            // 【巨大战功】横排分格（2026-09-24 维护者要求：去掉括号，像其他行一样排列四大战功）
+            GreatMeritTotalText = string.Format("巨大战功 {0}", record.GreatMeritCount);
+            LordKillText = string.Format("斩将 {0}", record.TotalLordKills);
+            FirstOverWallText = string.Format("先登 {0}", record.FirstOverWallCount);
+            BreakFormationText = string.Format("陷阵 {0}", record.BreakFormationCount);
+            CaptureBannerText = string.Format("夺旗 {0}", record.CaptureBannerCount);
+            // 单行版：只给运行日志用（界面已改成分格，不再绑定）
             GreatMeritDetailText = string.Format("巨大战功 {0}（斩将 {1} 先登 {2} 陷阵 {3} 夺旗 {4}）",
                 record.GreatMeritCount, record.TotalLordKills,
                 record.FirstOverWallCount, record.BreakFormationCount, record.CaptureBannerCount);
