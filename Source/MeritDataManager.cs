@@ -1931,25 +1931,35 @@ namespace MeritMod.Core
                     vet.BattleCount++;
                 }
 
-                // 领兵战斗履历（独立于个人击杀履历，PlayerName字段存领队名）
+                // 领兵战斗履历：
+                //   · **英雄档案（玩家/家族/同伴）** ⇒ 尽量**并进本人这一场的战斗履历**，合成一条
+                //     （2026-09-24 维护者要求：同一场战斗出「个人战绩」+「带队战绩」两行读起来太绕）。
+                //     并入成功照样算一次领军（`IsLeadBattle` 置位 ⇒ `LeadBattleCount` 与 `MeritScore` 的 ×3 权重不变）。
+                //   · **侍从档案** ⇒ 保持原样，独立一条领兵履历。
                 string leaderName = leader.Name?.ToString() ?? "侍从";
                 var lordKills = CurrentBattle.GetHeroLordKills(leader.StringId);
-
-                vet.AddHistory(new VeteranHistoryEntry(
-                    currentDay,
-                    leaderName,  // PlayerName字段存领队名，ToHistoryText中IsLeadBattle时显示"XXX带领部队"
-                    0,           // 领兵记录不需要玩家兵力
-                    CurrentBattle.EnemyName,
-                    CurrentBattle.EnemyStrength,
-                    partyKills,
-                    partyDeaths,
-                    lordKills)
-                { IsLeadBattle = true });
+                bool merged = false;
+                if (vet.IsHeroMeritArchive)
+                    merged = TryMergeLeadIntoLastBattleEntry(vet, currentDay, partyKills, partyDeaths);
+                if (!merged)
+                {
+                    vet.AddHistory(new VeteranHistoryEntry(
+                        currentDay,
+                        leaderName,  // PlayerName字段存领队名，ToHistoryText中IsLeadBattle时显示"XXX带领部队"
+                        0,           // 领兵记录不需要玩家兵力
+                        CurrentBattle.EnemyName,
+                        CurrentBattle.EnemyStrength,
+                        partyKills,
+                        partyDeaths,
+                        lordKills)
+                    { IsLeadBattle = true });
+                }
 
                 MeritDebug.Log("领兵结算", string.Format(
-                    "  {0}: 领兵击杀+{1}(总{2}), 领兵伤亡+{3}(总{4}), 参战{5}",
+                    "  {0}: 领兵击杀+{1}(总{2}), 领兵伤亡+{3}(总{4}), 参战{5}, 履历{6}",
                     leaderName, partyKills, vet.LeadKills, partyDeaths, vet.LeadDeaths,
-                    hasPersonalKill ? "已由个人击杀统计" : "+1"));
+                    hasPersonalKill ? "已由个人击杀统计" : "+1",
+                    merged ? "并入本人这一场的战斗记录" : "另起一条领兵记录"));
             }
             catch (System.Exception ex)
             {
@@ -1958,6 +1968,26 @@ namespace MeritMod.Core
         }
 
         // ─── 已晋升侍从档案：Hero维度同步（不参与士兵roster对账） ───
+
+        /// <summary>
+        /// 【履历融合】把"本场领军战绩"并进**本人这一场的战斗履历**（英雄档案专用，2026-09-24 新增）。
+        /// 判据 = 该档案的**最后一条**是"本场（`Day == 今天`）的非领兵战斗记录" ——
+        ///   也就是 `ProcessHeroKills` 刚为本场写的那条（同一结算栈里紧接着调用的）。
+        /// 不满足（例如本人本场一个都没杀、压根没那条记录）⇒ 返回 false，调用方退回"另起一条领兵履历"。
+        /// ⚠️ 必须同时置位 `IsLeadBattle`：界面上的"领军战斗次数"与 `MeritScore` 的 `LeadBattle × 3` 全靠它数，
+        ///   融合成一条也得照数（不要因为"这条已经算战斗了"就省掉）。
+        /// </summary>
+        private static bool TryMergeLeadIntoLastBattleEntry(VeteranRecord vet, int currentDay, int leadKills, int leadDeaths)
+        {
+            var h = vet != null ? vet.History : null;
+            if (h == null || h.Count == 0) return false;
+            VeteranHistoryEntry last = h[h.Count - 1];
+            if (last == null || last.EntryType != 0 || last.IsLeadBattle || last.Day != currentDay) return false;
+            last.LeadKills = leadKills;
+            last.LeadDeaths = leadDeaths;
+            last.IsLeadBattle = true;
+            return true;
+        }
 
         /// <summary>
         /// 按BoundHeroStringId查找Hero：Hero.Find可能不含死亡英雄，存活+阵亡/失能集合双兜底

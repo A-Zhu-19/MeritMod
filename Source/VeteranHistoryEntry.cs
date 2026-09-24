@@ -49,6 +49,16 @@ namespace MeritMod.Core
         /// <summary>是否为领兵战斗记录（侍从带队时的部队总击杀/伤亡，区别于个人击杀）</summary>
         public bool IsLeadBattle { get; set; }
 
+        /// <summary>
+        /// 本场**领军击杀**（本队/全军战果）。
+        /// ⚠️ 只有「个人战绩 + 领军战绩**融合成一条**」的记录会填这里（2026-09-24 维护者要求：主角履历别一场出两行）；
+        ///   **纯领兵记录**（侍从独立带队、本人本场无个人击杀）走 `Kills` 字段，这两个值恒为 0。
+        /// </summary>
+        public int LeadKills { get; set; }
+
+        /// <summary>本场**领军伤亡**（我方阵亡）。语义同上：只有融合记录会填。</summary>
+        public int LeadDeaths { get; set; }
+
         // ── 晋升记录字段 ──
         public string PromotionFromTroop { get; set; }
         public string PromotionToTroop { get; set; }
@@ -183,6 +193,17 @@ namespace MeritMod.Core
 
             // 【巨大战功标记】先登 / 陷阵 / 夺旗 —— **没获得就不写**（斩将已由上面那句承担）
             string greatMeritText = BuildGreatMeritTags();
+
+            // 【融合记录】个人战绩 + 领军战绩合成一条（2026-09-24 维护者要求：主角履历一场出两行太绕）。
+            // ⚠️ 判据 = 既是领兵记录、又带了领兵数值：**纯领兵记录**（侍从独立带队）这两个值恒为 0。
+            if (IsLeadBattle && (LeadKills > 0 || LeadDeaths > 0))
+            {
+                return string.Format(
+                    "在{0}，{1}率部与{2}（总兵力{3}）交战，个人击杀{4}人{5}，全军击杀{6}人、阵亡{7}人。{8}{9}",
+                    MeritDataManager.FormatDay(Day), PlayerName,
+                    EnemyName, EnemyStrength, Kills, tierText, LeadKills, LeadDeaths,
+                    lordKillText, greatMeritText);
+            }
 
             if (IsLeadBattle)
             {
