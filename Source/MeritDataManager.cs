@@ -1875,9 +1875,9 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// 领兵结算：带队侍从记录领兵击杀/伤亡/参战次数/战斗履历。
+        /// 领兵结算：领队英雄记录领兵击杀/伤亡/参战次数/战斗履历（带队侍从与**玩家本人**都走这里）。
         /// 个人击杀由ProcessHeroKills处理（有击杀才加BattleCount+履历），
-        /// 领兵记录独立累加：无论有无个人击杀，带队侍从都加领兵数据和领兵履历。
+        /// 领兵记录独立累加：无论有无个人击杀，领队都加领兵数据和领兵履历。
         /// </summary>
         private static void ProcessLeaderBattleStats(MobileParty target, int currentDay, int partyKills, int partyDeaths)
         {
@@ -1897,7 +1897,7 @@ namespace MeritMod.Core
             try
             {
                 if (leader == null || CurrentBattle == null) return;
-                // 只处理侍从（通过BoundHeroStringId匹配VeteranRecord）
+                // 按 BoundHeroStringId 匹配档案（侍从档案与英雄档案都吃这一套）
                 var vet = Veterans.FirstOrDefault(v =>
                     !string.IsNullOrEmpty(v.BoundHeroStringId) &&
                     v.BoundHeroStringId == leader.StringId);
@@ -1907,12 +1907,29 @@ namespace MeritMod.Core
                 vet.LeadKills += partyKills;
                 vet.LeadDeaths += partyDeaths;
 
-                // 参战次数：ProcessHeroKills只给有击杀的侍从加过，这里兜底
-                // 用一个简单判断：如果本场HeroKills中没有该侍从，则BattleCount+1
-                // ⚠️ 英雄档案（玩家/家族/同伴）已由 ProcessHeroBattleAttendance 计过参战，这里跳过免双算。
+                // 参战次数兜底。两条路的口径不同，别互相踩：
+                //   · 侍从档案：ProcessHeroKills 只给"有击杀的"加过 ⇒ 这里给没击杀的补一次（原逻辑）；
+                //   · 英雄档案（玩家/家族/同伴）：**在玩家主力里的**由 ProcessHeroBattleAttendance 统一计过
+                //     （它每场都跑、无击杀也计）⇒ 这里不能补；**独立带队的家族部队**走不到 attendance
+                //     （那条路是 ProcessOnePartyBattleEnd）⇒ 在这里补一次，否则独立带队的家族成员整场不加参战。
                 bool hasPersonalKill = CurrentBattle.HeroKills.ContainsKey(leader.StringId);
-                if (!hasPersonalKill && !vet.IsHeroMeritArchive)
+                if (vet.IsHeroMeritArchive)
+                {
+                    bool inMainParty;
+                    try
+                    {
+                        MobileParty main = MobileParty.MainParty;
+                        inMainParty = leader == Hero.MainHero
+                            || (main != null && leader.PartyBelongedTo == main);
+                    }
+                    catch { inMainParty = false; }
+                    if (!inMainParty)
+                        vet.BattleCount++;
+                }
+                else if (!hasPersonalKill)
+                {
                     vet.BattleCount++;
+                }
 
                 // 领兵战斗履历（独立于个人击杀履历，PlayerName字段存领队名）
                 string leaderName = leader.Name?.ToString() ?? "侍从";
