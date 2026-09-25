@@ -64,6 +64,7 @@ namespace MeritMod.Core
         public static ValhallaHero Capture(Hero hero, VeteranRecord srcRecord, int identityRaw)
         {
             if (hero == null) return null;
+            LastCaptureReject = null;   // 每次采集重新判定
 
             try
             {
@@ -152,6 +153,31 @@ namespace MeritMod.Core
                 foreach (SkillObject s in SkillList)
                 {
                     if (s != null) snap.Skills[s.StringId] = hero.GetSkillValue(s);
+                }
+
+                // ── ⭐【采集体检门】（2026-09-25 新增，勿回退）──
+                //   背景（实测事故）：曾出现"整条快照属性 + 熟练度全 0"的坏数据，被反复收录、反复召唤，
+                //   把本来数值正常的好英雄也带成 0（`英灵名录.json` 两条对比：好的一条技能 16 项非零，
+                //   坏的那条整片 0，而同一条里 `总经验` / `特长` 却是非零 —— 说明采到的**就是**一个坏英雄）。
+                //   英雄**不可能**属性与熟练度同时全 0（至少该有兵种基础熟练度）⇒ 这种快照一律**拒绝入库**，
+                //   并明确告诉玩家是哪位英雄数据异常，而不是静默存一条废物、之后召唤出一个废人。
+                //   ⚠️ 顺带纠正一个错误的校验口径：旧的 `熟练度校验：18/18 项一致` 是"英雄 vs 快照"**自证** ——
+                //      快照本身是 0 时它照样"全过"。**自证不能代替体检**，这里才是唯一能拦住坏数据的地方。
+                int attrNonZero = CountNonZero(snap.Attributes);
+                int skillNonZero = CountNonZero(snap.Skills);
+                MeritDebug.Log("英灵", string.Format(
+                    "采集体检：属性非零 {0}/{1} 项｜技能非零 {2}/{3} 项｜等级={4}｜源英雄={5}",
+                    attrNonZero, snap.Attributes != null ? snap.Attributes.Count : 0,
+                    skillNonZero, snap.Skills != null ? snap.Skills.Count : 0,
+                    snap.Level, hero.StringId));
+                if (attrNonZero == 0 && skillNonZero == 0)
+                {
+                    LastCaptureReject = string.Format(
+                        "「{0}」当前属性与熟练度**全为 0**（等级 {1}），已拒绝收录 —— 这位英雄本身的数据已经坏了，请先把他修好（或直接删除对应档案）再来",
+                        hero.Name, snap.Level);
+                    MeritModSubModule.LogError("英灵采集被体检门拦下：" + LastCaptureReject,
+                        new InvalidOperationException("captured attributes & skills are all zero"));
+                    return null;
                 }
                 // 特质：⚠️ **必须遍历 `TraitObject.All`，不能只存那 5 个人格特质**（2026-09-17 修）
                 //   原因：`Hero.SetInitialValuesFromCharacter` 里是
@@ -260,6 +286,7 @@ namespace MeritMod.Core
             note = null;
             LastEquipmentMissing = 0;
             LastEquipmentRebuilt = 0;
+            LastRestoreCorruptStats = false;   // 每次召唤重新判定
             if (snap == null) return null;
 
             // ⚠️ 兵种 id 是召唤的命门：没有它 `PromoteVeteran` 必然找不到模板 ⇒ 必然建不出英雄。
@@ -390,6 +417,14 @@ namespace MeritMod.Core
 
                 // ③ 用快照逐项覆盖
                 ApplySnapshot(hero, snap);
+
+                // ⭐ 坏快照告知（2026-09-25 新增）：属性/熟练度全 0 ⇒ `ApplySnapshot` 已跳过这两块，
+                //   这里必须**明确告诉玩家**（否则他会看到"召唤成功但数值没变"，又是一次静默）。
+                if (LastRestoreCorruptStats)
+                {
+                    string corruptNote = "这份英灵档案的属性与熟练度都是 0（坏数据），本次已保留他的原有数值 —— 建议遣散该英灵后重新采集";
+                    note = string.IsNullOrEmpty(note) ? corruptNote : (note + "；" + corruptNote);
+                }
 
                 // 装备还原结果并进 note —— 召唤流程会把它作为局内提示显示给玩家
                 if (LastEquipmentRebuilt > 0 || LastEquipmentMissing > 0)
@@ -814,6 +849,13 @@ namespace MeritMod.Core
             try
             {
                 if (hero == null || snap == null || snap.Skills == null || snap.Skills.Count == 0) return;
+
+                // ⚠️ 坏快照保护时这两块本来就没写 ⇒ 比对必然"全不一致"，那行日志只会误导人（2026-09-25 补）
+                if (LastRestoreCorruptStats)
+                {
+                    MeritDebug.Log("英灵", "熟练度校验：**已跳过**（坏快照保护生效，本次未写入熟练度）");
+                    return;
+                }
 
                 int same = 0, diff = 0, miss = 0;
                 var sb = new StringBuilder();
@@ -1284,22 +1326,41 @@ namespace MeritMod.Core
             }
             catch (Exception ex) { MeritDebug.Log("英灵", "还原外观异常: " + ex.Message); }
 
+            // ⭐【坏快照保护】（2026-09-25 新增，勿回退）：属性与熟练度**同时全 0** ⇒ 判定为坏快照，
+            //   下面这两块**都跳过**（保留英雄现值）。宁可数值不还原，也**绝不能把一个好英雄打成 0** ——
+            //   实测事故：一条全 0 的坏快照被反复收录/召唤，把原本数值正常的英雄也清零了
+            //   （采集侧的"体检门"负责不放它进来，这里负责"万一已经进来了"的兜底）。
+            LastRestoreCorruptStats = (CountNonZero(snap.Attributes) == 0 && CountNonZero(snap.Skills) == 0);
+            if (LastRestoreCorruptStats)
+            {
+                MeritModSubModule.LogError(string.Format(
+                    "英灵还原：快照「{0}」的属性与熟练度**全为 0**，已跳过这两块写入（保留英雄当前数值）—— 这是坏数据，建议遣散该英灵后重新采集",
+                    snap.DisplayName), new InvalidOperationException("snapshot attributes & skills are all zero"));
+            }
+
             // 属性（强转 PropertyOwner 写，绕开 internal 方法）
             try
             {
-                PropertyOwner<CharacterAttribute> owner =
-                    hero.CharacterAttributes as PropertyOwner<CharacterAttribute>;
-                if (owner != null)
+                if (LastRestoreCorruptStats)
                 {
-                    foreach (KeyValuePair<string, int> kv in snap.Attributes)
-                    {
-                        CharacterAttribute attr = FindAttribute(kv.Key);
-                        if (attr != null) owner.SetPropertyValue(attr, kv.Value);
-                    }
+                    MeritDebug.Log("英灵", "还原属性：**已跳过**（坏快照保护）");
                 }
                 else
                 {
-                    MeritDebug.Log("英灵", "属性还原失败：CharacterAttributes 不是 PropertyOwner（原生结构可能变了）");
+                    PropertyOwner<CharacterAttribute> owner =
+                        hero.CharacterAttributes as PropertyOwner<CharacterAttribute>;
+                    if (owner != null)
+                    {
+                        foreach (KeyValuePair<string, int> kv in snap.Attributes)
+                        {
+                            CharacterAttribute attr = FindAttribute(kv.Key);
+                            if (attr != null) owner.SetPropertyValue(attr, kv.Value);
+                        }
+                    }
+                    else
+                    {
+                        MeritDebug.Log("英灵", "属性还原失败：CharacterAttributes 不是 PropertyOwner（原生结构可能变了）");
+                    }
                 }
             }
             catch (Exception ex) { MeritDebug.Log("英灵", "还原属性异常: " + ex.Message); }
@@ -1322,24 +1383,31 @@ namespace MeritMod.Core
                 HeroDeveloper dev = hero.HeroDeveloper;
                 int ok = 0, miss = 0, fallback = 0;
                 var missing = new StringBuilder();
-                foreach (KeyValuePair<string, int> kv in snap.Skills)
+                if (LastRestoreCorruptStats)
                 {
-                    SkillObject skill = FindSkill(kv.Key);
-                    if (skill == null)
-                    {
-                        miss++;
-                        if (missing.Length < 200) missing.Append(kv.Key).Append(' ');
-                        continue;
-                    }
-                    if (dev != null) dev.SetInitialSkillLevel(skill, kv.Value);
-                    else { hero.SetSkillValue(skill, kv.Value); fallback++; }   // 退路：没有 HeroDeveloper 时只写数值
-                    ok++;
+                    MeritDebug.Log("英灵", "还原技能：**已跳过**（坏快照保护，保留英雄当前熟练度）");
                 }
-                MeritDebug.Log("英灵", string.Format(
-                    "还原技能：成功 {0} 项 / 本环境找不到 {1} 项 / 快照共 {2} 项{3}{4}",
-                    ok, miss, snap.Skills != null ? snap.Skills.Count : 0,
-                    missing.Length > 0 ? "｜找不到：" + missing.ToString().Trim() : "",
-                    fallback > 0 ? "｜无 HeroDeveloper 走退路 " + fallback + " 项" : ""));
+                else
+                {
+                    foreach (KeyValuePair<string, int> kv in snap.Skills)
+                    {
+                        SkillObject skill = FindSkill(kv.Key);
+                        if (skill == null)
+                        {
+                            miss++;
+                            if (missing.Length < 200) missing.Append(kv.Key).Append(' ');
+                            continue;
+                        }
+                        if (dev != null) dev.SetInitialSkillLevel(skill, kv.Value);
+                        else { hero.SetSkillValue(skill, kv.Value); fallback++; }   // 退路：没有 HeroDeveloper 时只写数值
+                        ok++;
+                    }
+                    MeritDebug.Log("英灵", string.Format(
+                        "还原技能：成功 {0} 项 / 本环境找不到 {1} 项 / 快照共 {2} 项{3}{4}",
+                        ok, miss, snap.Skills != null ? snap.Skills.Count : 0,
+                        missing.Length > 0 ? "｜找不到：" + missing.ToString().Trim() : "",
+                        fallback > 0 ? "｜无 HeroDeveloper 走退路 " + fallback + " 项" : ""));
+                }
             }
             catch (Exception ex) { MeritModSubModule.LogError("英灵还原技能异常", ex); }
 
@@ -1444,6 +1512,17 @@ namespace MeritMod.Core
                 }
             }
             catch (Exception ex) { MeritDebug.Log("英灵", "还原百科异常: " + ex.Message); }
+
+            // 【熟练度镜像】（2026-09-25 新增）把英雄**本人那份熟练度（真源）**镜像进
+            // `CharacterObject.DefaultCharacterSkills` —— 界面读的是那一份（详见 `HeroSkillMirror` 的类注释：
+            // 那份表与**兵种模板共用同一个实例**，必须克隆独立实例后反射换字段，绝不能就地写）。
+            try
+            {
+                string mirrorDetail;
+                HeroSkillMirror.Sync(hero, out mirrorDetail);
+                MeritDebug.Log("英灵", "还原后 " + (mirrorDetail ?? "(无详情)"));
+            }
+            catch (Exception ex) { MeritDebug.Log("英灵", "还原后熟练度镜像异常: " + ex.Message); }
         }
 
         // ───────────────────────── 逐字段比对（阶段 1 的验收手段） ─────────────────────────
@@ -1620,6 +1699,27 @@ namespace MeritMod.Core
         /// <summary>最近一次还原的装备统计（供召唤流程给玩家一条局内提示）。每次 `Restore` 开头清零。</summary>
         public static int LastEquipmentMissing { get; private set; }
         public static int LastEquipmentRebuilt { get; private set; }
+
+        /// <summary>
+        /// 【采集被体检门拦下的原因】（2026-09-25 新增）。非 null = 这次采集被拒收（坏数据），
+        /// 调用方据此给玩家一句**说清楚原因**的提示，而不是笼统的"捕获出错"。
+        /// </summary>
+        public static string LastCaptureReject { get; private set; }
+
+        /// <summary>
+        /// 【还原时发现快照坏数据】（2026-09-25 新增）。true = 快照的属性与熟练度同时全 0，
+        /// 已**跳过这两块覆盖**（保留英雄现值），调用方据此提示玩家。
+        /// </summary>
+        public static bool LastRestoreCorruptStats { get; private set; }
+
+        /// <summary>统计字典里非 0 的项数（体检用）</summary>
+        private static int CountNonZero(Dictionary<string, int> d)
+        {
+            if (d == null) return 0;
+            int n = 0;
+            foreach (KeyValuePair<string, int> kv in d) if (kv.Value != 0) n++;
+            return n;
+        }
 
         /// <summary>重建缓存：同配方只造一把，避免反复召唤累积垃圾物品（key = 配方指纹）</summary>
         private static readonly Dictionary<string, ItemObject> _rebuildCache = new Dictionary<string, ItemObject>();

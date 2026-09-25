@@ -929,6 +929,24 @@ namespace MeritMod.Core
                 SquireManager.EnsureSquireVeteranRecords();
                 // 旧档兼容：侍从已达成等阶静默初始化为当前阶（不补历史履历），须在补建档案之后
                 MeritDataManager.InitializeAchievedRanksSilently();
+
+                // 【熟练度镜像】（2026-09-25 新增，勿回退）：`CharacterObject.DefaultCharacterSkills`
+                //   既与**兵种模板共用实例**、又不是可存档字段（读档会被指回模板）⇒
+                //   必须**每次读档**把我们英雄的真实熟练度重新镜像一遍，界面里显示的数字才会对。
+                try { HeroSkillMirror.SyncAllOurHeroes(); }
+                catch (Exception mex) { MeritModSubModule.LogError("读档熟练度镜像异常", mex); }
+
+                // 【英灵名录自检】有坏档案就当场告诉玩家（这类条目召唤出来数值全空）
+                try
+                {
+                    if (ValhallaManager.CorruptNames != null && ValhallaManager.CorruptNames.Count > 0)
+                    {
+                        InformationManager.DisplayMessage(new InformationMessage(string.Format(
+                            "英灵殿有 {0} 份档案数据异常（属性与熟练度全为 0），请用「遣散英灵」删除后重新采集",
+                            ValhallaManager.CorruptNames.Count)));
+                    }
+                }
+                catch { }
             }
             catch (Exception ex)
             {

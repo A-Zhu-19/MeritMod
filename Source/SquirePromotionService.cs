@@ -419,6 +419,17 @@ namespace MeritMod.Core
 
                 MeritDebug.Log("晋升", string.Format("晋升完成: {0} {1} -> {2}", fullPrefix, suffix, SquireManager.GetIdentityName(identity)));
 
+                // 【熟练度镜像】（2026-09-25 新增，勿回退）：刚设好的熟练度只写在 `Hero._heroSkills` 上，
+                //   而**界面常读**另一份 `CharacterObject.DefaultCharacterSkills`（与兵种模板共用实例）
+                //   ⇒ 不镜像的话，新晋升的侍从在界面上显示的还是兵种模板那套数值（详见 `HeroSkillMirror`）。
+                try
+                {
+                    string mirrorDetail;
+                    HeroSkillMirror.Sync(hero, out mirrorDetail);
+                    MeritDebug.Log("晋升", "晋升后 " + (mirrorDetail ?? "(无详情)"));
+                }
+                catch (Exception mex) { MeritModSubModule.LogError("晋升后熟练度镜像异常", mex); }
+
                 // 触发游戏tick，完善角色信息
                 // 刚建立的侍从可能存在MemberRoster缓存未刷新、HeroObject引用未同步等问题
                 // 导致装备界面的_partyInitialEquipment没有记录侍从，Reset时装备消失

@@ -39,6 +39,9 @@ namespace MeritMod.Core
         /// <summary>英灵名录</summary>
         public static List<ValhallaHero> Heroes { get; private set; } = new List<ValhallaHero>();
 
+        /// <summary>【自检结果】属性与熟练度**同时全 0** 的坏档案描述（2026-09-25 新增，见 `RunStatsSelfCheck`）</summary>
+        public static List<string> CorruptNames { get; private set; } = new List<string>();
+
         /// <summary>
         /// 本档内嵌的那份名录 —— **只作迁移源与手工恢复备份，永不参与名录读取**。
         /// 读档时留一份副本，供两件事用：① 全局档案缺失时的首次迁移；② MCM「从当前存档恢复英灵名录」。
@@ -245,6 +248,11 @@ namespace MeritMod.Core
 
                 MeritModSubModule.LogInfo(string.Format(
                     "英灵殿载入（全局档案）：{0} 位英灵｜本档内嵌备份 {1} 位", Heroes.Count, _innerBackup.Count));
+
+                // 【名录自检】（2026-09-25 新增）：属性与熟练度**同时全 0** 的条目是坏数据
+                // （实测出现过：这种条目被反复召唤会把正常英雄也带成 0）⇒ 在载入时就报出来，
+                // 玩家用英灵殿的「遣散英灵」删掉后重新采集即可。
+                RunStatsSelfCheck();
             }
             catch (Exception ex)
             {
@@ -255,6 +263,54 @@ namespace MeritMod.Core
                 _suspendArchiveWrite = false;
                 if (migrated) SaveArchive();   // 迁移结果立刻落盘
             }
+        }
+
+        /// <summary>
+        /// 【名录自检】（2026-09-25 新增）：揪出"属性与熟练度同时全 0"的坏条目。
+        /// ⚠️ 为什么必须做：实测出现过这种坏条目（`英灵名录.json` 里一条 16 项非零、一条整片 0），
+        ///   它被反复收录/召唤后会把**本来正常的英雄也带成 0**（循环污染）。
+        ///   采集侧已加"体检门"不再收新的坏数据，这里负责把**已经在名录里的旧坏数据**报出来，
+        ///   玩家用英灵殿的「遣散英灵」删掉后重新采集即可。
+        /// </summary>
+        private static void RunStatsSelfCheck()
+        {
+            try
+            {
+                CorruptNames = new List<string>();
+                if (Heroes == null) return;
+                foreach (ValhallaHero h in Heroes)
+                {
+                    if (h == null) continue;
+                    int attr = CountNonZero(h.Attributes);
+                    int skill = CountNonZero(h.Skills);
+                    if (attr == 0 && skill == 0)
+                        CorruptNames.Add(string.Format("{0}（第 {1} 天收录，等级 {2}）", h.DisplayName, h.SavedDay, h.Level));
+                }
+                if (CorruptNames.Count > 0)
+                {
+                    MeritModSubModule.LogError(string.Format(
+                        "英灵名录自检：发现 {0} 份**属性与熟练度全为 0** 的坏档案 —— {1}。请用英灵殿「遣散英灵」删除后重新采集；直接召唤它们只会得到一个数值全空的人",
+                        CorruptNames.Count, string.Join("；", CorruptNames)),
+                        new InvalidOperationException("corrupt valhalla snapshots detected"));
+                }
+                else
+                {
+                    MeritModSubModule.LogInfo(string.Format("英灵名录自检：{0} 位英灵，属性/熟练度均正常", Heroes.Count));
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("ValhallaManager.RunStatsSelfCheck异常", ex);
+            }
+        }
+
+        /// <summary>统计字典里非 0 的项数</summary>
+        private static int CountNonZero(Dictionary<string, int> d)
+        {
+            if (d == null) return 0;
+            int n = 0;
+            foreach (KeyValuePair<string, int> kv in d) if (kv.Value != 0) n++;
+            return n;
         }
 
         /// <summary>解析每行一条紧凑 JSON 的名录（按 SnapshotId 去重 + 一律清空召唤状态）</summary>
@@ -431,6 +487,18 @@ namespace MeritMod.Core
         {
             if (hero == null || string.IsNullOrEmpty(hero.SnapshotId)) return false;
             if (Heroes.Any(h => h.SnapshotId == hero.SnapshotId)) return false;
+
+            // ⭐【第二道体检门】（2026-09-25 新增）：`Capture` 已拦过一次，这里再兜一次 ——
+            //   名录里任何一条"属性与熟练度同时全 0"的记录都会污染后续召唤（实测把它带成 0），
+            //   所以无论从哪条路进来都不许入库。
+            if (CountNonZero(hero.Attributes) == 0 && CountNonZero(hero.Skills) == 0)
+            {
+                MeritModSubModule.LogError(string.Format(
+                    "英灵收录被拒：{0} 的属性与熟练度**全为 0**（等级 {1}，源英雄 {2}）—— 这类坏档案会把正常英雄也带成 0，绝不允许入库",
+                    hero.DisplayName, hero.Level, hero.SourceHeroStringId),
+                    new InvalidOperationException("refused to add a zero-stats valhalla snapshot"));
+                return false;
+            }
 
             Heroes.Add(hero);
             MeritDebug.Log("英灵", string.Format("录入英灵：{0}（名录共 {1} 位）", hero.DisplayName, Heroes.Count));

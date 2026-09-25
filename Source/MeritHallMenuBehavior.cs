@@ -1141,7 +1141,10 @@ namespace MeritMod.Core
                     hero, record, (int)SquireManager.PromoteIdentity.Squire);
                 if (snap == null)
                 {
-                    InformationManager.DisplayMessage(new InformationMessage("安放失败：捕获快照出错（详见运行日志）"));
+                    // ⭐ 采集侧"体检门"拦下坏数据时，`LastCaptureReject` 里有**说清原因**的一句话（2026-09-25）
+                    string why = ValhallaSnapshotService.LastCaptureReject;
+                    InformationManager.DisplayMessage(new InformationMessage(
+                        string.IsNullOrEmpty(why) ? "安放失败：捕获快照出错（详见运行日志）" : ("安放失败：" + why)));
                     return;
                 }
 
