@@ -53,8 +53,15 @@ namespace MeritMod.Core
     /// </summary>
     internal static class MeritHallGarrisonService
     {
-        /// <summary>每多少名驻军每天消耗 1 单位食物（向上取整）</summary>
-        public const int TroopsPerFoodUnit = 10;
+        /// <summary>
+        /// 每多少名驻军每天消耗 1 单位食物（向上取整）。
+        /// ⚠️ **2026-09-25 维护者拍板：10 → 20** —— 与原生野战部队的口径对齐
+        /// （`DefaultMobilePartyFoodConsumptionModel.NumberOfMenOnMapToEatOneFood = 20`），
+        /// 让"村里的驻军"不再比"跟着你跑的野战部队"更能吃：
+        ///   旧口径 300 驻军 = 30 份/天，新口径 300 驻军 = **15 份/天**（满 600 驻军 = 30 份/天）。
+        /// ⚠️ 「口粮保护」用的也是这个常量（`NeededFoodPerDay`），所以保护门槛一起自动变松，无需另改。
+        /// </summary>
+        public const int TroopsPerFoodUnit = 20;
 
         /// <summary>优先消耗的谷物物品 id（原生物品 id 即 grain）</summary>
         private const string GrainItemId = "grain";

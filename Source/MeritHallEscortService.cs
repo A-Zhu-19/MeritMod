@@ -191,8 +191,12 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// 巡逻队的人数上限。取驻军上限的**一半**（下限 20）——
-        /// 因为驻军 + 巡逻队是两支独立部队，各给满额会让荣军院总兵力直接翻倍。
+        /// 巡逻队的人数上限 —— **按荣军院等级固定 25 / 50 / 100**（2026-09-25 维护者拍板削弱）。
+        /// ⚠️ 旧口径是「驻军上限的**一半**」（一级 50、二级 100、三级 150；三级带满 3 位贵族头人时高达 **300**）
+        ///   —— 太肥，维护者要求改成固定值，**且不再受贵族头人加成影响**（贵族头人只加驻军上限）。
+        /// ⚠️ **超编不裁现役**（维护者同日拍板）：已经超过新上限的队伍**不主动裁**，等自然损耗
+        ///   （阵亡 / 外派未归）降到上限以下；新招 / 拨兵一律按新上限卡（`MeritPartySizeLimitModel` 读的就是本方法）。
+        /// ⚠️ 连带影响：忠诚度那条「驻军 + 护民队每 100 人 +1、封顶 +6」里，护民队最多只能贡献 +1（旧口径最多 +3）。
         /// 供 `MeritPartySizeLimitModel` 调用（普通部队上限只有 20 上下，装不下巡逻队）。
         /// </summary>
         public static int GetEscortPartySizeLimit(MobileParty mp)
@@ -201,7 +205,7 @@ namespace MeritMod.Core
             {
                 if (mp == null || !mp.IsCustomParty) return 0;
                 // ⚠️ 必须先认标记：判定条件（custom party + 荣军院老家）与驻军**完全重合**，
-                //    不加这一行，驻军也会被算成"巡逻队"而拿到一半的上限。
+                //    不加这一行，驻军也会被算成"巡逻队"而拿到护民队的上限。
                 if (!HasEscortMark(mp)) return 0;
 
                 Settlement home = mp.HomeSettlement;
@@ -210,11 +214,17 @@ namespace MeritMod.Core
                 MeritHallRecord rec = MeritHallManager.FindHall(home);
                 if (rec == null) return 0;
 
-                int full = MeritHallGarrisonService.GetPartySizeLimit(rec.Level, MeritHallManager.CountNobleHeadmen(home));
-                int half = full / 2;
-                return half < 20 ? 20 : half;
+                return GetEscortTroopCap(rec.Level);
             }
             catch { return 0; }
+        }
+
+        /// <summary>各等级护民队编制上限：**一级 25 / 二级 50 / 三级 100**（2026-09-25 维护者拍板削弱）</summary>
+        public static int GetEscortTroopCap(int hallLevel)
+        {
+            if (hallLevel <= 1) return 25;
+            if (hallLevel == 2) return 50;
+            return 100;
         }
 
         // ───────────────────────────── 创建 / 拆除 ─────────────────────────────
