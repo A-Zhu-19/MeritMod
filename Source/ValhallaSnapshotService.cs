@@ -146,14 +146,16 @@ namespace MeritMod.Core
 
                 // ── 成长 ──
                 snap.Level = hero.Level;
-                foreach (CharacterAttribute a in AttributeList)
-                {
-                    if (a != null) snap.Attributes[a.StringId] = hero.GetAttributeValue(a);
-                }
-                foreach (SkillObject s in SkillList)
-                {
-                    if (s != null) snap.Skills[s.StringId] = hero.GetSkillValue(s);
-                }
+                // ⚠️⚠️ 【读值必须"跨实例归一"】（2026-09-25 第二轮修，勿回退）
+                //   同一个 StringId 的**技能 / 属性**在内存里可能是**两批不同实例**：
+                //     · 对象管理器那批（`Skills.All` / `Attributes.All`）—— **原生与界面读的是它**；
+                //     · `DefaultSkills` / `DefaultCharacterAttributes` 静态那批 —— 老代码写过的。
+                //   只按一批读，会把写在另一批上的真值读成 0（实测指纹：一个弓术 311 的英雄被采成 0）。
+                //   ⇒ 统一走 `HeroSkillMirror` 的归一读取（同 id 取非零那个）。
+                Dictionary<string, int> attrTruth = HeroSkillMirror.ReadAttributeTruth(hero);
+                foreach (KeyValuePair<string, int> kv in attrTruth) snap.Attributes[kv.Key] = kv.Value;
+                Dictionary<string, int> skillTruth = HeroSkillMirror.ReadSkillTruth(hero);
+                foreach (KeyValuePair<string, int> kv in skillTruth) snap.Skills[kv.Key] = kv.Value;
 
                 // ── ⭐【采集体检门】（2026-09-25 新增，勿回退）──
                 //   背景（实测事故）：曾出现"整条快照属性 + 熟练度全 0"的坏数据，被反复收录、反复召唤，
@@ -2135,6 +2137,9 @@ namespace MeritMod.Core
 
         private static CharacterAttribute FindAttribute(string id)
         {
+            // ⭐ 同 `FindSkill`：先走对象管理器那批（`Attributes.All`，界面/原生读的就是它），静态那批只当兜底
+            CharacterAttribute canonical = HeroSkillMirror.FindCanonicalAttribute(id);
+            if (canonical != null) return canonical;
             foreach (CharacterAttribute a in AttributeList)
             {
                 if (a != null && string.Equals(a.StringId, id, StringComparison.OrdinalIgnoreCase)) return a;
@@ -2144,6 +2149,10 @@ namespace MeritMod.Core
 
         private static SkillObject FindSkill(string id)
         {
+            // ⭐ 先走**对象管理器**（= `Skills.All` 那批，界面/原生读的就是它）——
+            //    2026-09-25 第二轮修：老代码只认 `DefaultSkills` 静态那批，写进去的值原生与界面都看不见。
+            SkillObject canonical = HeroSkillMirror.FindCanonicalSkill(id);
+            if (canonical != null) return canonical;
             foreach (SkillObject s in SkillList)
             {
                 if (s != null && string.Equals(s.StringId, id, StringComparison.OrdinalIgnoreCase)) return s;
