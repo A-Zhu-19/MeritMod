@@ -76,6 +76,38 @@ namespace MeritMod
                     InformationManager.DisplayMessage(new InformationMessage("清理残留名字失败：" + ex.Message));
                 }
             };
+
+            // 头衔机制（P2）测试按钮：给主队在役老兵随机授衔 / 清空，用于验收头顶标记与光环
+            GrantTitlesToAllVeterans = () =>
+            {
+                try
+                {
+                    int changed = MeritTitleService.GrantRandomToAll();
+                    InformationManager.DisplayMessage(new InformationMessage(changed > 0
+                        ? string.Format("已给 {0} 名老兵随机授衔（在役共 {1} 名有衔）—— 进战斗按住 Alt 看头顶标记",
+                            changed, MeritTitleService.CountTitledActive())
+                        : "没有可授衔的老兵（需在玩家主队里、在役且未晋升）"));
+                }
+                catch (Exception ex)
+                {
+                    InformationManager.DisplayMessage(new InformationMessage("授衔测试失败：" + ex.Message));
+                }
+            };
+
+            ClearAllTitles = () =>
+            {
+                try
+                {
+                    int changed = MeritTitleService.ClearAll();
+                    InformationManager.DisplayMessage(new InformationMessage(changed > 0
+                        ? string.Format("已清除 {0} 条头衔", changed)
+                        : "当前没有任何头衔需要清除"));
+                }
+                catch (Exception ex)
+                {
+                    InformationManager.DisplayMessage(new InformationMessage("清除头衔失败：" + ex.Message));
+                }
+            };
         }
 
         // ── 晋升设置 ──
@@ -383,6 +415,65 @@ namespace MeritMod
         // 错误日志（LogError）与生命周期/存读档摘要（LogInfo）**永远输出**，不受本组任何开关影响 —— 保证出问题时有据可查。
 
         private bool _debugLogMaster = false;
+
+        // ══════════════ 头衔机制（2026-09-25 新增；P2 = 头顶标记 + 范围光环）══════════════
+        // ⚠️ 5 个种类的**名字与数值都是占位**（等维护者定）：显示名在 `MeritTitleData.All`，
+        //    效果数值在 `MeritTitleAuraBehavior.MergeKind`，这里只放"系统级"开关。
+
+        [SettingPropertyBool(
+            "头衔系统总开关",
+            RequireRestart = false,
+            HintText = "开启后：战斗里按住 Alt 能看到老兵头顶的金色标记，有头衔的老兵会给身边友军加成。关闭等于本功能完全无痕。默认开启")]
+        [SettingPropertyGroup("头衔")]
+        public bool MeritTitleSystemEnabled { get; set; } = true;
+
+        [SettingPropertyInteger(
+            "每场最多标记的老兵数",
+            0,
+            50,
+            RequireRestart = false,
+            HintText = "每场战斗最多认出并标记多少名老兵（按战功从高到低取）。0 = 本功能停用。默认10，别调太高（标记与光环都有开销）")]
+        [SettingPropertyGroup("头衔")]
+        public int MeritTitleMaxVeteransPerBattle { get; set; } = 10;
+
+        [SettingPropertyBool(
+            "头衔光环加成",
+            RequireRestart = false,
+            HintText = "开启后，有头衔的老兵会给半径内的友军加成（效果见《头衔》说明）。默认开启；标记不受本开关影响")]
+        [SettingPropertyGroup("头衔")]
+        public bool MeritTitleAuraEnabled { get; set; } = true;
+
+        [SettingPropertyInteger(
+            "光环半径",
+            1,
+            15,
+            RequireRestart = false,
+            HintText = "老兵的光环生效半径（游戏内距离单位，约等于米）。原生军旗搜索半径是9、士气光环是4，可参考。默认5")]
+        [SettingPropertyGroup("头衔")]
+        public int MeritTitleAuraRadius { get; set; } = 5;
+
+        [SettingPropertyInteger(
+            "光环强度倍率",
+            0,
+            200,
+            RequireRestart = false,
+            HintText = "所有头衔效果的统一倍率（100% = 占位数值原样）。想整体调弱调强调这一个就行。默认100")]
+        [SettingPropertyGroup("头衔")]
+        public int MeritTitlePowerScale { get; set; } = 100;
+
+        [SettingPropertyButton(
+            "测试：给全体老兵随机授衔",
+            RequireRestart = false,
+            HintText = "把玩家主队里所有在役老兵随机分配一个头衔（仅用于验收头顶标记与光环；正式的授勋界面在下一批做）。结果同时打在屏幕与运行日志上")]
+        [SettingPropertyGroup("头衔")]
+        public Action GrantTitlesToAllVeterans { get; set; }
+
+        [SettingPropertyButton(
+            "测试：清除所有头衔",
+            RequireRestart = false,
+            HintText = "清空全部档案的头衔（含驻留在荣军院/城镇的老兵）。用于把验收环境恢复干净")]
+        [SettingPropertyGroup("头衔")]
+        public Action ClearAllTitles { get; set; }
 
         [SettingPropertyBool(
             "调试日志总开关",

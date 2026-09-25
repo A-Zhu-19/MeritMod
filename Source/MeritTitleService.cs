@@ -1,0 +1,146 @@
+using System;
+using System.Collections.Generic;
+using TaleWorlds.Library;
+
+namespace MeritMod.Core
+{
+    /// <summary>
+    /// 头衔的**唯一写入口**（授勋 / 撤销 / 批量测试都从这里走）。
+    ///
+    /// 【为什么单独一个服务】头衔种类要写进 `VeteranRecord.TitleKindId`，涉及"校验 id 合法性 / 只对可授勋的档案动手 /
+    ///   统一打日志"三件事；散在 MCM 按钮、面板 VM、对话里各写一份必然走样。
+    ///   P2 只用到批量测试入口（让光环能验收）；P3 的「授勋流程」会复用 `Grant`。
+    ///
+    /// 【可授勋的对象】= `IsAlive && !IsPromoted`（晋升成侍从/英雄的档案不再带队上阵，见 `IsPromoted` 的全项目语义）
+    ///   且 `LocationId == MeritDataManager.PlayerPartyLocation`（只给**在玩家主队里**的老兵授衔，
+    ///   驻留在荣军院/城镇的不会被算进来）。
+    /// </summary>
+    public static class MeritTitleService
+    {
+        /// <summary>给一名老兵授衔（`kind` 为 null ⇒ 拒绝并返回 false，**绝不写一个未知 id**）</summary>
+        public static bool Grant(VeteranRecord record, MeritTitleKind kind)
+        {
+            try
+            {
+                if (record == null || kind == null) return false;
+                if (!MeritTitleData.IsValidId(kind.Id)) return false;
+                record.TitleKindId = kind.Id;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("头衔：授衔异常", ex);
+                return false;
+            }
+        }
+
+        /// <summary>撤销一名老兵的头衔（置空 ⇒ 标记回到"只显示名字"，光环不再生效）</summary>
+        public static bool Revoke(VeteranRecord record)
+        {
+            try
+            {
+                if (record == null || string.IsNullOrEmpty(record.TitleKindId)) return false;
+                record.TitleKindId = null;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("头衔：撤销异常", ex);
+                return false;
+            }
+        }
+
+        /// <summary>取该档案当前头衔种类（未授衔返回 null）</summary>
+        public static MeritTitleKind GetKind(VeteranRecord record)
+        {
+            if (record == null) return null;
+            return MeritTitleData.Find(record.TitleKindId);
+        }
+
+        /// <summary>
+        /// 【测试入口·MCM 按钮】给玩家主队里**全部**在役老兵随机授衔（用于验收头顶标记与光环）。
+        /// 返回"实际改动了几条"。
+        /// </summary>
+        public static int GrantRandomToAll()
+        {
+            int changed = 0;
+            int scanned = 0;
+            try
+            {
+                List<VeteranRecord> all = MeritDataManager.Veterans;
+                if (all == null)
+                {
+                    MeritDebug.Log("头衔", "[头衔] 测试授衔：档案列表为空");
+                    return 0;
+                }
+
+                for (int i = 0; i < all.Count; i++)
+                {
+                    VeteranRecord v = all[i];
+                    if (v == null || !v.IsAlive || v.IsPromoted) continue;
+                    if (v.LocationId != MeritDataManager.PlayerPartyLocation) continue;
+                    scanned++;
+
+                    MeritTitleKind kind = MeritTitleData.PickRandom();
+                    if (kind == null) continue;
+                    if (v.TitleKindId == kind.Id) continue;   // 已经就是这个衔 ⇒ 不算改动
+                    v.TitleKindId = kind.Id;
+                    changed++;
+                }
+
+                MeritDebug.Log("头衔", string.Format("[头衔] 测试授衔完成：扫描主队在役老兵 {0} 名，改动 {1} 条", scanned, changed));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("头衔：批量授衔异常", ex);
+            }
+            return changed;
+        }
+
+        /// <summary>【测试入口·MCM 按钮】清掉全部头衔（含驻留部队的档案）</summary>
+        public static int ClearAll()
+        {
+            int changed = 0;
+            try
+            {
+                List<VeteranRecord> all = MeritDataManager.Veterans;
+                if (all == null) return 0;
+
+                for (int i = 0; i < all.Count; i++)
+                {
+                    VeteranRecord v = all[i];
+                    if (v == null || string.IsNullOrEmpty(v.TitleKindId)) continue;
+                    v.TitleKindId = null;
+                    changed++;
+                }
+
+                MeritDebug.Log("头衔", string.Format("[头衔] 已清除头衔 {0} 条", changed));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("头衔：清除异常", ex);
+            }
+            return changed;
+        }
+
+        /// <summary>已授衔、在役、在主队的老兵数（MCM 提示 / 日志用）</summary>
+        public static int CountTitledActive()
+        {
+            int n = 0;
+            try
+            {
+                List<VeteranRecord> all = MeritDataManager.Veterans;
+                if (all == null) return 0;
+                for (int i = 0; i < all.Count; i++)
+                {
+                    VeteranRecord v = all[i];
+                    if (v == null || !v.IsAlive || v.IsPromoted) continue;
+                    if (string.IsNullOrEmpty(v.TitleKindId)) continue;
+                    n++;
+                }
+            }
+            catch { }
+            return n;
+        }
+    }
+}

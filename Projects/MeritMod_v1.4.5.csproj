@@ -305,6 +305,13 @@
 
     <Compile Include="..\Source\MeritBattleObserver.cs" />
     <Compile Include="..\Source\MeritMissionBehavior.cs" />
+    <Compile Include="..\Source\MeritVeteranBinder.cs" />
+    <Compile Include="..\Source\MeritVeteranMarkerProvider.cs" />
+    <Compile Include="..\Source\MeritVeteranMarkerTargetVM.cs" />
+    <Compile Include="..\Source\MeritTitleData.cs" />
+    <Compile Include="..\Source\MeritTitleService.cs" />
+    <Compile Include="..\Source\MeritTitleAuraBehavior.cs" />
+    <Compile Include="..\Source\MeritAgentStatPatches.cs" />
     <Compile Include="..\Source\BattleSimulationPatch.cs" />
     <Compile Include="..\Source\GarrisonAndRescuePatches.cs" />
     <Compile Include="..\Source\PartyScreenSession.cs" />

@@ -1,0 +1,148 @@
+using System;
+using System.Reflection;
+using HarmonyLib;
+using TaleWorlds.MountAndBlade;
+
+namespace MeritMod.Core
+{
+    /// <summary>
+    /// 【光环属性的唯一写入口】Postfix 原生 `Agent.UpdateAgentStats()`。
+    ///
+    /// ⚠️⚠️ **为什么挂在这里，而不是挂 `SandboxAgentStatCalculateModel.UpdateAgentStats`**（反编译实证）：
+    /// · 属性是**整体重算**的：`Agent.UpdateAgentProperties()` → `AgentDrivenProperties.UpdateDrivenProperties(this)`
+    ///   → `MissionGameModels.Current.AgentStatCalculateModel.UpdateAgentStats(...)`（战役实现是 `SandboxAgentStatCalculateModel`，
+    ///   它最后一句是 `属性 = bonuses.ResultNumber`，把我们的写入整个盖掉）→ 再把数组推给 native。
+    /// · 而"哪个模型在跑"**可能被别的 mod 换掉**（本项目也换过一堆模型）⇒ 挂具体模型类会失效。
+    ///   `Agent.UpdateAgentStats()` 是**模型无关**的统一入口（`[MBCallback]`，native 侧重算也走它，
+    ///   v1.3.15 / v1.4.x 都存在同名同签名方法）。
+    /// · Postfix 跑在"重算 + 推送 native"之后 ⇒ 我们改完必须自己再 `UpdateCustomDrivenProperties()` 推一次。
+    ///
+    /// 【挂载时机（本项目铁律）】**绝不在模块加载期 patch 引擎热方法** —— 由 `MeritTitleAuraBehavior`
+    ///   在 `OnBehaviorInitialize` 挂、`OnRemoveBehavior`/`OnEndMissionInternal` 精确卸（`Detach` 幂等）。
+    ///   ⚠️ Patch 一律写**命名参数 `postfix:`**（历史上参数位置写错 ⇒ Postfix 被挂成 Prefix ⇒ 功能整条失效且零报错）。
+    ///
+    /// 【双加载防重】ModuleLoader 可能把本 dll 加载两份 ⇒ 两个程序集各挂一次 ⇒ **加成会被叠加两遍**。
+    ///   这里在挂之前查一次 Harmony 已有补丁：只要已经有一个**同名类型**（跨程序集用全名比对）的 Postfix，就跳过。
+    /// </summary>
+    public static class MeritAgentStatPatches
+    {
+        private static MethodInfo _target;
+        private static bool _attached;
+        private static bool _applying;   // 防重入（我们自己的写入触发不了重算，留个保险）
+
+        /// <summary>挂补丁（幂等；找不到目标方法时只打日志、绝不抛）</summary>
+        public static void Attach()
+        {
+            try
+            {
+                if (_attached) return;
+
+                Harmony harmony = MeritModSubModule.HarmonyInstance;
+                if (harmony == null)
+                {
+                    MeritModSubModule.LogError("[头衔] Harmony 实例为空，光环属性补丁未挂载", new Exception("HarmonyInstance == null"));
+                    return;
+                }
+
+                MethodInfo target = AccessTools.Method(typeof(Agent), "UpdateAgentStats", new Type[0]);
+                if (target == null)
+                {
+                    MeritModSubModule.LogError("[头衔] 找不到 Agent.UpdateAgentStats，光环属性补丁未挂载", new Exception("target == null"));
+                    return;
+                }
+
+                // 双加载防重：已经有一个"同名类型的 Postfix"（可能是另一个程序集实例挂的）⇒ 不重复挂
+                Patches info = Harmony.GetPatchInfo(target);
+                if (info != null && info.Postfixes != null)
+                {
+                    foreach (Patch patch in info.Postfixes)
+                    {
+                        if (patch.PatchMethod != null && patch.PatchMethod.DeclaringType != null
+                            && patch.PatchMethod.DeclaringType.FullName == typeof(MeritAgentStatPatches).FullName)
+                        {
+                            _target = target;
+                            _attached = true;
+                            MeritModSubModule.LogInfo("[头衔] 光环属性补丁已存在（同类型），跳过重复挂载");
+                            return;
+                        }
+                    }
+                }
+
+                HarmonyMethod postfix = new HarmonyMethod(typeof(MeritAgentStatPatches).GetMethod(nameof(Postfix)));
+                harmony.Patch(target, postfix: postfix);   // ⚠️ 必须命名参数
+
+                _target = target;
+                _attached = true;
+                MeritModSubModule.LogInfo("[头衔] 光环属性补丁已挂载：Agent.UpdateAgentStats");
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("[头衔] 光环属性补丁挂载失败", ex);
+            }
+        }
+
+        /// <summary>卸补丁（幂等）</summary>
+        public static void Detach(string source)
+        {
+            try
+            {
+                if (!_attached || _target == null) return;
+                Harmony harmony = MeritModSubModule.HarmonyInstance;
+                if (harmony != null)
+                {
+                    harmony.Unpatch(_target, HarmonyPatchType.Postfix, harmony.Id);
+                    MeritModSubModule.LogInfo("[头衔] 光环属性补丁已卸载（" + source + "）");
+                }
+                _attached = false;
+                _target = null;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("[头衔] 光环属性补丁卸载失败", ex);
+            }
+        }
+
+        /// <summary>
+        /// 属性刚刚被原生算完并推给 native ⇒ 这里按光环表**增量**叠加，再推一次。
+        /// ⚠️ 只做增量（`+=` / `*=`），绝不整体覆盖 —— 原生 perk / 队长 / 军旗本来就在写同一批字段。
+        /// </summary>
+        public static void Postfix(Agent __instance)
+        {
+            if (_applying || __instance == null) return;
+            try
+            {
+                if (!MeritTitleAuraState.HasAny) return;   // 便宜前置：没人在光环里就直接走
+
+                MeritTitleBuff buff;
+                if (!MeritTitleAuraState.TryGet(__instance, out buff) || buff == null || buff.IsEmpty) return;
+
+                AgentDrivenProperties props = __instance.AgentDrivenProperties;
+                if (props == null) return;                 // 原生会把它置 null（ResetAgentProperties），必须判空
+
+                if (buff.SpeedMult != 1f) props.MaxSpeedMultiplier *= buff.SpeedMult;
+                if (buff.MeleeDamageAdd != 0f) props.MeleeWeaponDamageMultiplierBonus += buff.MeleeDamageAdd;
+                if (buff.ArmorAdd != 0f)
+                {
+                    props.ArmorHead += buff.ArmorAdd;
+                    props.ArmorTorso += buff.ArmorAdd;
+                    props.ArmorLegs += buff.ArmorAdd;
+                    props.ArmorArms += buff.ArmorAdd;
+                }
+                if (buff.AccuracyMult != 1f) props.WeaponInaccuracy *= buff.AccuracyMult;
+                if (buff.ReloadMult != 1f) props.ReloadSpeed *= buff.ReloadMult;
+                if (buff.CourageAdd != 0f) props.AttributeCourage += buff.CourageAdd;
+
+                _applying = true;
+                __instance.UpdateCustomDrivenProperties();  // 推给 native（Postfix 跑在原生推送之后）
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("[头衔] 光环属性叠加异常", ex);
+            }
+            finally
+            {
+                _applying = false;
+            }
+        }
+    }
+}

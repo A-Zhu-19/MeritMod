@@ -1,10 +1,11 @@
-﻿using System;
+using System;
 using System.Linq;
 using System.Reflection;
 using Bannerlord.UIExtenderEx;
 using HarmonyLib;
 using MeritMod.Core;
 using MeritMod.UI;
+using SandBox.ViewModelCollection.Missions.NameMarker;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.ComponentInterfaces;
 using TaleWorlds.Core;
@@ -139,6 +140,20 @@ namespace MeritMod
                 LogError("Harmony 初始化失败", ex);
             }
 
+            // 1.5 注册「老兵头顶标记」的 provider（原生扩展点；战斗里按住 Alt 显示）
+            //     ⚠️ 原生自己也这么注册：SandBoxViewSubModule.cs:94 `MissionNameMarkerFactory.DefaultContext.AddProvider<...>()`
+            //     ⚠️ AddProvider 对"同类型重复注册"会 FailedAssert ⇒ 必须只做一次（本方法已有 _oneTimeInitDone 守卫），
+            //        另外 provider 内部还有一道"目标 VM 类型全名已出现就跳过"的双加载防重。
+            try
+            {
+                MissionNameMarkerFactory.DefaultContext.AddProvider<MeritVeteranMarkerProvider>();
+                LogInfo("老兵名牌 provider 已注册：MeritVeteranMarkerProvider（按住 Alt 显示老兵头顶标记）");
+            }
+            catch (Exception ex)
+            {
+                LogError("老兵名牌 provider 注册失败（标记功能不可用，其余功能不受影响）", ex);
+            }
+
             // 2. 初始化 UI 扩展系统
             try
             {
@@ -260,6 +275,9 @@ namespace MeritMod
 
                 // 注册荣誉系统MissionBehavior（运行时事件自行判断战斗场景，初始化不再硬挡战斗类型）
                 mission.AddMissionBehavior(new MeritMissionBehavior());
+                // 头衔光环：老兵按头衔给半径内友军加成（属性写入走 Postfix Agent.UpdateAgentStats，
+                // 由本行为在 OnBehaviorInitialize 挂、战后精确卸 —— 绝不在模块加载期挂引擎热方法）
+                mission.AddMissionBehavior(new MeritTitleAuraBehavior());
             }
             catch (Exception ex)
             {
