@@ -29,12 +29,16 @@ namespace MeritMod.Core
     {
         private const float DefaultIndependentMult = 1.2f;
         private const float DefaultFleeMult = 1.2f;
+        /// <summary>【荣军院村民】固定移速（维护者 2026-09-25 定：**固定 6、不做 MCM 滑块**）</summary>
+        private const float HallVillagerSpeed = 6f;
         private static bool _recursing;
         private static int _logFrameCounter;
 
         public static void Postfix(MobileParty __instance, ref float __result)
         {
             if (_recursing || __instance == null) return;
+            // 【荣军院村民】必须最先判：村民队**无队长**，不在这里接管就会掉到下面的募兵队分支去（判据完全不同）。
+            if (PostfixForHallVillager(__instance, ref __result)) return;
             Hero leader0 = __instance.LeaderHero;
             // 【专属募兵队】它**无队长**，所以下面那条侍从判据一句话就把它挡回去了；
             // 而它跟随用的 `SetMoveEscortParty` 只是原生护送指令、**本身不带任何速度**
@@ -121,6 +125,36 @@ namespace MeritMod.Core
             {
                 _recursing = false;
                 MeritModSubModule.LogError("SquireFollowSpeedPatch异常", ex);
+            }
+        }
+
+        /// <summary>
+        /// 【荣军院村民】把**荣军院所在村庄**的村民队移速固定成 `HallVillagerSpeed`（6）。
+        ///
+        /// <para>**为什么**：荣军院产出的那部分按比例投进村庄库房、由村民队拉去城里卖
+        /// （见 `MeritHallManager.DistributeOutputs`）⇒ 村民队的往返速度直接决定卖货回款的节奏，
+        /// 而原生村民队又慢又容易在野地里被绕。维护者定：**固定 6，不做 MCM 滑块**。</para>
+        ///
+        /// <para>**判据**：`IsVillager` + 家乡定居点本身是荣军院村（`MeritHallManager.IsMeritHall`）。
+        /// 只动我们自己村庄的村民队，别家的村民队一律不碰（返回 false ⇒ 照旧走后面的侍从/募兵队判据）。</para>
+        /// </summary>
+        private static bool PostfixForHallVillager(MobileParty mp, ref float __result)
+        {
+            try
+            {
+                if (!mp.IsVillager) return false;
+                Settlement home = mp.HomeSettlement;
+                if (home == null || home.Village == null) return false;
+                if (!MeritHallManager.IsMeritHall(home)) return false;
+
+                __result = HallVillagerSpeed;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                // 失败不静默；但要放行（返回 false ⇒ 原生速度照旧）
+                MeritModSubModule.LogError("SquireFollowSpeedPatch.荣军院村民速度异常", ex);
+                return false;
             }
         }
 
