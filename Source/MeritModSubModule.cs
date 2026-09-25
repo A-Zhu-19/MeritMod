@@ -140,19 +140,16 @@ namespace MeritMod
                 LogError("Harmony 初始化失败", ex);
             }
 
-            // 1.5 注册「老兵头顶标记」的 provider（原生扩展点；战斗里按住 Alt 显示）
-            //     ⚠️ 原生自己也这么注册：SandBoxViewSubModule.cs:94 `MissionNameMarkerFactory.DefaultContext.AddProvider<...>()`
-            //     ⚠️ AddProvider 对"同类型重复注册"会 FailedAssert ⇒ 必须只做一次（本方法已有 _oneTimeInitDone 守卫），
-            //        另外 provider 内部还有一道"目标 VM 类型全名已出现就跳过"的双加载防重。
-            try
-            {
-                MissionNameMarkerFactory.DefaultContext.AddProvider<MeritVeteranMarkerProvider>();
-                LogInfo("老兵名牌 provider 已注册：MeritVeteranMarkerProvider（按住 Alt 显示老兵头顶标记）");
-            }
-            catch (Exception ex)
-            {
-                LogError("老兵名牌 provider 注册失败（标记功能不可用，其余功能不受影响）", ex);
-            }
+            // 1.5 老兵头顶标记：**不再往原生名牌工厂注册 provider**（2026-09-25 实测改道）
+            //     ⚠️⚠️ 原因（反编译 + 实测双证）：原生的"个体名牌"层**只在城镇中心 / 酒馆 / 劫狱 / 村庄 /
+            //       退隐 / 城镇商人 / 藏身处伏击 / 跟踪 / 伪装** 这些任务里被创建
+            //       （`SandBoxMissionViews.cs` 里 `CreateMissionNameMarkerUIHandler` 的调用点），
+            //       **野战（OpenBattleMission）与攻城系全都没有它** ⇒ 注册了也不会被收集，
+            //       实测日志里连 provider 的初始化都没有、战斗里当然一个标记也没有。
+            //     ⇒ 现在改为**自己建一层**：`MeritVeteranMarkerOverlay`（自己 AddLayer + 仍然复用原生
+            //       的 `NameMarker` 母本与 `MissionNameMarkerVM`，只是不再依赖原生那层存在）。
+            //       注册代码保留在下面供参考，**不要打开**（打开反而会在藏身处伏击这类任务里出现双份标记）。
+            // try { MissionNameMarkerFactory.DefaultContext.AddProvider<MeritVeteranMarkerProvider>(); } catch { }
 
             // 2. 初始化 UI 扩展系统
             try

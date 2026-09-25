@@ -6,19 +6,23 @@ using TaleWorlds.MountAndBlade;
 namespace MeritMod.Core
 {
     /// <summary>
-    /// 【老兵头顶标记的 provider】原生扩展点：`MissionNameMarkerFactory.DefaultContext.AddProvider&lt;T&gt;()`
-    ///   （由 `MeritModSubModule.OnSubModuleLoad` 注册；原生自己也这么注册 —— `SandBoxViewSubModule.cs:94`）。
+    /// 【老兵头顶标记的数据源】—— 由 **我们自己的层** `MeritVeteranMarkerOverlay` 驱动（**不是**原生工厂）。
     ///
-    /// 【原生侧如何配合（反编译实证，勿凭猜）】
-    /// · `MissionGauntletNameMarkerView.OnMissionScreenInitialize` 调 `CollectProviders()` 收集全部 provider 并 `Initialize(mission, SetMarkersDirty)`；
-    /// · **按键**：同文件 `OnMissionScreenTick` 里 `Input.IsGameKeyDown(5) ? IsEnabled = true : false`
-    ///   —— 游戏键 5 = `ShowIndicators` = **左 Alt**（`GenericGameKeyContext.cs:55`）⇒ 与维护者"按住 Alt 才看到"的预期天然一致；
-    /// · **创建时机**：`MissionNameMarkerVM.Tick` 只在 `IsTargetsAdded == false` 时把所有 provider 的标记收进列表（合并去重），
-    ///   之后要重建必须由我们调 `SetMarkersDirty()` ⇒ 本类用**版本号 + 1 秒节流**探测绑定表变化。
+    /// ⚠️⚠️ **别再往 `MissionNameMarkerFactory` 注册本类**（2026-09-25 实测踩坑）：
+    ///   原生那套个体名牌层**只在城镇/村庄/酒馆/伪装等任务里被创建**，**野战与攻城里压根没有**
+    ///   （`SandBoxMissionViews.cs` 的 `CreateMissionNameMarkerUIHandler` 调用点里没有 `OpenBattleMission`）
+    ///   ⇒ 注册了也不会被收集，战斗里一个标记都不会有。
+    ///   ⇒ 现在由 `MeritVeteranMarkerOverlay` 自己 `AddLayer` + `LoadMovie("NameMarker", vm)`，
+    ///     并把本类作为**唯一 provider** 塞进 `MissionNameMarkerVM`（母本与 VM 仍然复用原生的）。
     ///
-    /// ⚠️ **双加载防重**：ModuleLoader 可能把本 dll 加载两份（两份静态数据、两个 provider 实例）⇒ 第二个实例
-    ///   往同一个 list 里再塞一遍会**出现双标记**。这里用"目标 VM 的类型全名是否已出现"来识别并跳过
-    ///   （类型全名跨程序集一致，`is` 判断则不行）。
+    /// 【原生侧配合（反编译实证）】
+    /// · **按键**：游戏键 5 = `ShowIndicators` = **左 Alt**（`GenericGameKeyContext.cs:55`）——
+    ///   原生用 `Input.IsGameKeyDown(5)`，我们的层用 `MissionScreen.SceneLayer.Input.IsGameKeyDown(5)`，同一处判据；
+    /// · **创建时机**：`MissionNameMarkerVM.Tick` 只在 `IsTargetsAdded == false` 时收一遍全部 provider 的标记，
+    ///   之后要重建必须有人喊脏 ⇒ 本层用**绑定表版本号**探测变化后 `SetMarkersDirty()`。
+    ///
+    /// ⚠️ **双加载防重**：ModuleLoader 可能把本 dll 加载两份 ⇒ 两个 provider 实例往同一个 list 里各塞一遍会**出现双标记**。
+    ///   这里用"目标 VM 的类型全名是否已出现"来识别并跳过（类型全名跨程序集一致，`is` 判断则不行）。
     /// </summary>
     public class MeritVeteranMarkerProvider : MissionNameMarkerProvider
     {

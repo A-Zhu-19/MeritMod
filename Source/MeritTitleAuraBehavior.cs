@@ -152,6 +152,23 @@ namespace MeritMod.Core
         {
             try
             {
+                // ① 老兵头顶标记层：**每帧**驱动（Alt 判据、屏幕坐标都要跟手，不能按秒节流）
+                //    ⚠️ 战斗里原生没有名牌层（`SandBoxMissionViews` 只在城镇/村庄等任务里创建它），
+                //       所以这一层是我们自己建的 —— 见 `MeritVeteranMarkerOverlay` 的头注。
+                try
+                {
+                    TaleWorlds.MountAndBlade.View.Screens.MissionScreen screen =
+                        TaleWorlds.ScreenSystem.ScreenManager.TopScreen
+                        as TaleWorlds.MountAndBlade.View.Screens.MissionScreen;
+                    if (screen != null) MeritVeteranMarkerOverlay.Tick(screen, dt);
+                    else MeritVeteranMarkerOverlay.Destroy("已不在战斗屏幕");
+                }
+                catch (Exception ex)
+                {
+                    MeritModSubModule.LogError("头衔标记层：驱动异常", ex);
+                }
+
+                // ② 光环：按秒重算（范围检索内部有全局锁，绝不能每帧跑）
                 _timer += dt;
                 if (_timer < RecalcInterval) return;
                 _timer = 0f;
@@ -161,6 +178,21 @@ namespace MeritMod.Core
             {
                 MeritModSubModule.LogError("头衔光环：tick 异常", ex);
             }
+        }
+
+        /// <summary>
+        /// 有 Agent 被生成（含我方增援）⇒ 唤醒身份层再扫一轮。
+        /// ⚠️ 必须在这里唤醒：身份层为了不每帧扫全场，连续几次没认出就会停下；
+        ///   而战场上 Agent 是在 `Mission.AfterStart` **之后**才逐个生成的（实测晚约 100ms~数秒）。
+        /// </summary>
+        public override void OnAgentBuild(Agent agent, Banner banner)
+        {
+            base.OnAgentBuild(agent, banner);
+            try
+            {
+                MeritVeteranBinder.NotifyAgentSpawned();
+            }
+            catch { }
         }
 
         public override void OnAgentRemoved(Agent affectedAgent, Agent affectorAgent, AgentState agentState, KillingBlow blow)
@@ -190,12 +222,13 @@ namespace MeritMod.Core
             base.OnEndMissionInternal();
         }
 
-        /// <summary>卸补丁 + 清状态（幂等：两个生命周期回调都会调）</summary>
+        /// <summary>卸补丁 + 拆标记层 + 清状态（幂等：两个生命周期回调都会调）</summary>
         private void Cleanup(string source)
         {
             try
             {
                 MeritAgentStatPatches.Detach(source);
+                MeritVeteranMarkerOverlay.Destroy(source);
                 MeritTitleAuraState.Clear();
                 _previous.Clear();
                 MeritVeteranBinder.Clear();

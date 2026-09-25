@@ -26,17 +26,39 @@ namespace MeritMod.Core
     ///
     /// 【生命周期】每场战斗建一次（`Mission` 实例作标记）；`OnAgentRemoved` 即时摘除单个；
     ///   战后由 `MeritTitleAuraBehavior` 统一 `Clear()`。**绝不跨场复用**（Agent 是每场新实例）。
+    ///
+    /// ⚠️⚠️ **必须"重试到成功"（2026-09-25 实测踩坑，勿回退）**：
+    ///   `Mission.AfterStart` 之后**约 1 秒内 Agent 还没生成**（实测指纹：我们扫的时候场上 0 人，
+    ///   引擎 100ms 后才开始 `GetRandomBodyPropertyForTroop::Unique troop index …`）
+    ///   ⇒ 第一版写成"建一次就记下 mission、失败也不重试"，结果**整场都认不出老兵**（标记与光环全空）。
+    ///   现在：每 1 秒重试一次，直到成功；连续 N 次没进展就停，`NotifyAgentSpawned()`（由行为的
+    ///   `OnAgentBuild` 调）会把它唤醒 ⇒ 后续增援/晚生成也能被认出来。
+    /// ⚠️ **可增长**：每次重试只绑"还没绑的 Agent + 还没用过的档案"，所以分批生成的部队会陆续被认出，
+    ///   不会因为第一次只看见 3 个人就永远只认 3 个。
     /// </summary>
     public static class MeritVeteranBinder
     {
         /// <summary>Agent → 老兵档案（每场战斗一份）</summary>
         private static readonly Dictionary<Agent, VeteranRecord> _bound = new Dictionary<Agent, VeteranRecord>();
 
-        /// <summary>集合版本号：绑定表任何变化都 +1（供名牌 provider 判断要不要重建标记，避免每帧比对）</summary>
+        /// <summary>已经用掉的档案（防止同一条档案被绑到两个兵身上）</summary>
+        private static readonly HashSet<VeteranRecord> _used = new HashSet<VeteranRecord>();
+
+        /// <summary>集合版本号：绑定表任何变化都 +1（供名牌层判断要不要重建标记，避免每帧比对）</summary>
         private static int _version;
 
         /// <summary>本表是为哪个 Mission 建的（Mission 实例变了 ⇒ 重建，天然支持连打两场）</summary>
         private static Mission _builtFor;
+
+        /// <summary>重试节流（毫秒）：Agent 生成前的那几秒**必须**反复试，但不能每帧扫全场</summary>
+        private const int RetryIntervalMs = 1000;
+
+        /// <summary>连续几次"一点都没认出来"就停止扫描（有兵生成时会被 `NotifyAgentSpawned` 唤醒）</summary>
+        private const int MaxIdleAttempts = 3;
+
+        private static int _lastAttemptTick;
+        private static int _idleAttempts;
+        private static bool _loggedNoAgents;
 
         /// <summary>只读遍历用（不要改它）</summary>
         public static Dictionary<Agent, VeteranRecord> Pairs
@@ -54,6 +76,13 @@ namespace MeritMod.Core
             get { return _version; }
         }
 
+        /// <summary>有新的 Agent 生成（由行为的 `OnAgentBuild` 调）⇒ 允许再扫一轮</summary>
+        public static void NotifyAgentSpawned()
+        {
+            _idleAttempts = 0;
+            _lastAttemptTick = 0;
+        }
+
         /// <summary>清空（战后 / 卸载时调；幂等）</summary>
         public static void Clear()
         {
@@ -61,10 +90,14 @@ namespace MeritMod.Core
             {
                 if (_bound.Count > 0)
                 {
-                    MeritDebug.Log("头衔", string.Format("[头衔] 身份层已清空（本场绑定过 {0} 名）", _bound.Count));
+                    MeritDebug.Log("头衔", string.Format("[头衔] 身份层已清空（本场认出过 {0} 位老兵）", _bound.Count));
                 }
                 _bound.Clear();
+                _used.Clear();
                 _builtFor = null;
+                _idleAttempts = 0;
+                _lastAttemptTick = 0;
+                _loggedNoAgents = false;
                 _version++;
             }
             catch (Exception ex)
@@ -111,28 +144,59 @@ namespace MeritMod.Core
                 Mission mission = Mission.Current;
                 if (mission == null) return false;
 
-                // 同一场只建一次（Mission 实例变了 = 新的一场 ⇒ 重建）
-                if (_builtFor == mission) return _bound.Count > 0;
+                // Mission 实例变了 = 新的一场 ⇒ 全部重置（天然支持连打两场）
+                if (_builtFor != mission)
+                {
+                    _bound.Clear();
+                    _used.Clear();
+                    _builtFor = mission;
+                    _idleAttempts = 0;
+                    _lastAttemptTick = 0;
+                    _loggedNoAgents = false;
+                    _version++;
+                }
 
-                _bound.Clear();
-                _builtFor = mission;
-                _version++;
+                // 已经稳定了（连续几次没进展）⇒ 不再扫；有兵生成时 `NotifyAgentSpawned` 会唤醒
+                if (_idleAttempts >= MaxIdleAttempts) return _bound.Count > 0;
+
+                // 重试节流：Agent 生成前那几秒要反复试，但不能每帧扫全场
+                int now = Environment.TickCount;
+                if (_lastAttemptTick != 0 && (now - _lastAttemptTick) < RetryIntervalMs)
+                    return _bound.Count > 0;
+                _lastAttemptTick = now;
 
                 // 只在战斗/部署里做（村庄、酒馆、藏身处这类场景没有"老兵上阵"可言）
                 if (mission.Mode != MissionMode.Battle && mission.Mode != MissionMode.Deployment)
-                    return false;
+                {
+                    _idleAttempts++;
+                    return _bound.Count > 0;
+                }
 
                 MeritMod.MeritModSettings cfg = MeritMod.MeritModSettings.Instance;
-                if (cfg != null && !cfg.MeritTitleSystemEnabled) return false;
+                if (cfg != null && !cfg.MeritTitleSystemEnabled)
+                {
+                    _idleAttempts++;
+                    return _bound.Count > 0;
+                }
 
                 int cap = cfg != null ? cfg.MeritTitleMaxVeteransPerBattle : 10;
-                if (cap <= 0) return false;
+                if (cap <= 0)
+                {
+                    _idleAttempts++;
+                    return _bound.Count > 0;
+                }
                 if (cap > 50) cap = 50;   // 硬上限：标记与光环都要控量，别让玩家把整队都标满
 
                 List<VeteranRecord> all = MeritDataManager.Veterans;
-                if (all == null || all.Count == 0) return false;
+                if (all == null || all.Count == 0)
+                {
+                    _idleAttempts++;
+                    return _bound.Count > 0;
+                }
 
-                // ① 收集场上**玩家主队**的普通兵 Agent，按兵种分组
+                int before = _bound.Count;
+
+                // ① 收集场上**玩家主队**、且**还没绑过**的普通兵 Agent，按兵种分组
                 //    ⚠️ Origin 有两种实现（单一部队 / 战斗编队），判据照抄 MeritMissionBehavior.GetTrackedPartyKey
                 Dictionary<string, List<Agent>> byTroop = new Dictionary<string, List<Agent>>();
                 var agents = mission.Agents;
@@ -141,6 +205,7 @@ namespace MeritMod.Core
                     Agent a = agents[i];
                     if (a == null || !a.IsActive() || !a.IsHuman) continue;
                     if (a.Character == null || a.Character.IsHero) continue;     // 英雄有自己的档案体系，不走这里
+                    if (_bound.ContainsKey(a)) continue;                        // 已经认过了（支持分批生成）
                     if (GetPlayerPartyKey(a) != MeritDataManager.PlayerPartyLocation) continue;
 
                     string troopId = a.Character.StringId;
@@ -154,24 +219,32 @@ namespace MeritMod.Core
                     }
                     list.Add(a);
                 }
+
                 if (byTroop.Count == 0)
                 {
-                    MeritDebug.Log("头衔", "[头衔] 本场没有属于玩家主队的普通兵 Agent，身份层为空");
-                    return false;
+                    // ⚠️ 只报一次：Agent 生成前的那几秒会连续走到这里，逐秒刷屏会把日志埋掉
+                    if (!_loggedNoAgents && _bound.Count == 0)
+                    {
+                        _loggedNoAgents = true;
+                        MeritDebug.Log("头衔", "[头衔] 场上暂时还没有我方普通兵（Agent 可能还在生成），1 秒后自动重试…");
+                    }
+                    _idleAttempts++;
+                    return _bound.Count > 0;
                 }
 
-                // ② 每个兵种按战功降序取（与结算池同序），最多 cap 名
-                int boundTotal = 0;
+                // ② 每个兵种按战功降序取（与结算池同序），总量不超过 cap
+                int newly = 0;
                 List<string> picked = new List<string>();
                 foreach (KeyValuePair<string, List<Agent>> kv in byTroop)
                 {
-                    if (boundTotal >= cap) break;
+                    if (before + newly >= cap) break;
 
                     string troopId = kv.Key;
                     List<VeteranRecord> pool = all
                         .Where(v => v != null && v.IsAlive && !v.IsPromoted
                                     && v.TroopId == troopId
-                                    && v.LocationId == MeritDataManager.PlayerPartyLocation)
+                                    && v.LocationId == MeritDataManager.PlayerPartyLocation
+                                    && !_used.Contains(v))          // 同一条档案不会绑到两个兵身上
                         .OrderByDescending(v => v.MeritScore)
                         .ThenByDescending(v => v.TotalKills)
                         .ToList();
@@ -179,32 +252,40 @@ namespace MeritMod.Core
 
                     int take = pool.Count;
                     if (take > kv.Value.Count) take = kv.Value.Count;
-                    if (take > cap - boundTotal) take = cap - boundTotal;
+                    if (take > cap - (before + newly)) take = cap - (before + newly);
                     if (take <= 0) continue;
 
                     for (int i = 0; i < take; i++)
                     {
                         _bound[kv.Value[i]] = pool[i];
-                        boundTotal++;
+                        _used.Add(pool[i]);
+                        newly++;
 
                         // 日志给人的看：头衔 + 称号/角色名 + 中文兵种名（而不是内部 id）
                         if (picked.Count < 12) picked.Add(MeritTitleService.DescribeVeteran(pool[i]));
                     }
                 }
 
-                _version++;
-                if (boundTotal <= 0)
+                if (newly <= 0)
                 {
-                    MeritDebug.Log("头衔", string.Format(
-                        "[头衔] 本场没认出老兵：场上主队有 {0} 个兵种，但档案里没有能对上的（在役、未晋升、位置=player_party）",
-                        byTroop.Count));
-                    return false;
+                    // 场上有我方兵、但档案池里没有能对上的（例如刚上任的新兵种还没建档）
+                    if (!_loggedNoAgents && _bound.Count == 0)
+                    {
+                        _loggedNoAgents = true;
+                        MeritDebug.Log("头衔", string.Format(
+                            "[头衔] 本场没认出老兵：场上我方有 {0} 个兵种，但档案里没有能对上的（需在役、未晋升、位置=主队）",
+                            byTroop.Count));
+                    }
+                    _idleAttempts++;
+                    return _bound.Count > 0;
                 }
 
+                _version++;
+                _idleAttempts = 0;
                 MeritDebug.Log("头衔", string.Format(
-                    "[头衔] 本场认出 {0} 位老兵（上限 {1}）：{2}{3}",
-                    boundTotal, cap, string.Join("、", picked.ToArray()),
-                    picked.Count < boundTotal ? "…" : ""));
+                    "[头衔] 认出 {0} 位老兵（本场累计 {1}/{2}）：{3}{4}",
+                    newly, _bound.Count, cap, string.Join("、", picked.ToArray()),
+                    picked.Count < newly ? "…" : ""));
                 return true;
             }
             catch (Exception ex)

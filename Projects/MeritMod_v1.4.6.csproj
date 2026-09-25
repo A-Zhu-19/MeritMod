@@ -306,6 +306,7 @@
     <Compile Include="..\Source\MeritBattleObserver.cs" />
     <Compile Include="..\Source\MeritMissionBehavior.cs" />
     <Compile Include="..\Source\MeritVeteranBinder.cs" />
+    <Compile Include="..\Source\MeritVeteranMarkerOverlay.cs" />
     <Compile Include="..\Source\MeritVeteranMarkerProvider.cs" />
     <Compile Include="..\Source\MeritVeteranMarkerTargetVM.cs" />
     <Compile Include="..\Source\MeritTitleData.cs" />
