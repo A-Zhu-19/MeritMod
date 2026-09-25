@@ -162,7 +162,7 @@ namespace MeritMod.Core
 
                 // ② 每个兵种按战功降序取（与结算池同序），最多 cap 名
                 int boundTotal = 0;
-                StringBuilder detail = new StringBuilder();
+                List<string> picked = new List<string>();
                 foreach (KeyValuePair<string, List<Agent>> kv in byTroop)
                 {
                     if (boundTotal >= cap) break;
@@ -186,16 +186,26 @@ namespace MeritMod.Core
                     {
                         _bound[kv.Value[i]] = pool[i];
                         boundTotal++;
+
+                        // 日志给人的看：头衔 + 称号/角色名 + 中文兵种名（而不是内部 id）
+                        if (picked.Count < 12) picked.Add(MeritTitleService.DescribeVeteran(pool[i]));
                     }
-                    detail.Append(troopId).Append('×').Append(take).Append(' ');
                 }
 
                 _version++;
+                if (boundTotal <= 0)
+                {
+                    MeritDebug.Log("头衔", string.Format(
+                        "[头衔] 本场没认出老兵：场上主队有 {0} 个兵种，但档案里没有能对上的（在役、未晋升、位置=player_party）",
+                        byTroop.Count));
+                    return false;
+                }
+
                 MeritDebug.Log("头衔", string.Format(
-                    "[头衔] 本场绑定老兵 {0} 名（上限 {1}）｜{2}｜场上主队兵种 {3} 种、档案池 {4} 条",
-                    boundTotal, cap, detail.Length > 0 ? detail.ToString().Trim() : "无",
-                    byTroop.Count, all.Count));
-                return boundTotal > 0;
+                    "[头衔] 本场认出 {0} 位老兵（上限 {1}）：{2}{3}",
+                    boundTotal, cap, string.Join("、", picked.ToArray()),
+                    picked.Count < boundTotal ? "…" : ""));
+                return true;
             }
             catch (Exception ex)
             {

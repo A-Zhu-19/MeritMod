@@ -66,6 +66,8 @@ namespace MeritMod.Core
         // ── 赐名记录字段 ──
         public string NamingPlayerName { get; set; }
         public string CustomName { get; set; }
+        /// <summary>赐名时选的头衔种类显示名（2026-09-25 头衔机制；老档案为 null ⇒ 履历文本与原来一字不差）</summary>
+        public string NamingTitleKindName { get; set; }
 
         // ── 遣散记录字段 ──
         /// <summary>遣散原因：null/空=普通遣散；"任务消耗"=定居点事件/任务交兵/暗巷驻守等消耗离队</summary>
@@ -104,15 +106,16 @@ namespace MeritMod.Core
             };
         }
 
-        /// <summary>创建赐名记录</summary>
-        public static VeteranHistoryEntry CreateNaming(int day, string playerName, string customName)
+        /// <summary>创建赐名记录（`titleKindName` = 头衔种类显示名，2026-09-25 头衔机制新增；老档案为 null ⇒ 文本与原样一致）</summary>
+        public static VeteranHistoryEntry CreateNaming(int day, string playerName, string customName, string titleKindName = null)
         {
             return new VeteranHistoryEntry
             {
                 EntryType = 2,
                 Day = day,
                 NamingPlayerName = playerName,
-                CustomName = customName
+                CustomName = customName,
+                NamingTitleKindName = titleKindName
             };
         }
 
@@ -160,6 +163,15 @@ namespace MeritMod.Core
 
             if (EntryType == 2)
             {
+                // 有头衔种类时一并写出来（形如「授予头衔「血蹄」（统帅）」）；老档案没有这个字段 ⇒ 文本与原来一致
+                if (!string.IsNullOrEmpty(NamingTitleKindName))
+                {
+                    return string.Format("在{0}，被{1}授予「{2}」（{3}）。",
+                        MeritDataManager.FormatDay(Day),
+                        NamingPlayerName ?? "玩家",
+                        CustomName ?? "",
+                        NamingTitleKindName);
+                }
                 return string.Format("在{0}，被{1}授予头衔「{2}」。",
                     MeritDataManager.FormatDay(Day),
                     NamingPlayerName ?? "玩家",

@@ -367,8 +367,8 @@ namespace MeritMod
                     }
 
                     MarkerStylesReady = true;
-                    MeritModSubModule.LogInfo("[头衔] 老兵标记样式已注入：图标 " + Core.MeritTitleData.IconTypeVeteran
-                        + "（金边 " + GoldOutlinePixels + "px）、名字 " + Core.MeritTitleData.NameTypeVeteran);
+                    MeritModSubModule.LogInfo("[头衔] 金色标记样式已就绪：图标＝原生素色徽记＋金色描边（外扩 "
+                        + GoldOutlinePixels + " 像素）、老兵名字＝金色＋黑描边 —— 战斗里按住 Alt 即可看到");
                 }
                 catch (Exception ex)
                 {

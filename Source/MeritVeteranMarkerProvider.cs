@@ -106,18 +106,22 @@ namespace MeritMod.Core
                 string nameType = MeritSpriteLoader.MarkerStylesReady ? MeritTitleData.NameTypeVeteran : "Friendly";
 
                 int added = 0;
+                List<string> sample = new List<string>();
                 foreach (KeyValuePair<Agent, VeteranRecord> kv in MeritVeteranBinder.Pairs)
                 {
                     Agent agent = kv.Key;
                     if (agent == null || !agent.IsActive()) continue;
                     markers.Add(new MeritVeteranMarkerTargetVM(agent, kv.Value, iconType, nameType));
                     added++;
+                    if (sample.Count < 10) sample.Add(MeritTitleService.DescribeVeteran(kv.Value));
                 }
 
                 if (!_loggedFirstBuild && added > 0)
                 {
                     _loggedFirstBuild = true;
-                    MeritDebug.Log("头衔", string.Format("[头衔] 老兵名牌已生成 {0} 个（按住 Alt 查看）", added));
+                    MeritDebug.Log("头衔", string.Format(
+                        "[头衔] 已给 {0} 位老兵挂上头顶标记（按住 Alt 查看）：{1}{2}",
+                        added, string.Join("、", sample.ToArray()), sample.Count < added ? "…" : ""));
                 }
             }
             catch (Exception ex)

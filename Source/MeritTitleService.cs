@@ -65,12 +65,13 @@ namespace MeritMod.Core
         {
             int changed = 0;
             int scanned = 0;
+            Dictionary<string, int> byKind = new Dictionary<string, int>();
             try
             {
                 List<VeteranRecord> all = MeritDataManager.Veterans;
                 if (all == null)
                 {
-                    MeritDebug.Log("头衔", "[头衔] 测试授衔：档案列表为空");
+                    MeritDebug.Log("头衔", "[头衔] 测试授衔：档案列表为空，没东西可授");
                     return 0;
                 }
 
@@ -86,15 +87,36 @@ namespace MeritMod.Core
                     if (v.TitleKindId == kind.Id) continue;   // 已经就是这个衔 ⇒ 不算改动
                     v.TitleKindId = kind.Id;
                     changed++;
+
+                    int n;
+                    byKind.TryGetValue(kind.Name, out n);
+                    byKind[kind.Name] = n + 1;
                 }
 
-                MeritDebug.Log("头衔", string.Format("[头衔] 测试授衔完成：扫描主队在役老兵 {0} 名，改动 {1} 条", scanned, changed));
+                MeritDebug.Log("头衔", string.Format(
+                    "[头衔] 测试授衔完成：主队在役老兵 {0} 位 ⇒ 授衔 {1} 位（{2}）",
+                    scanned, changed, DescribeKindCounts(byKind)));
             }
             catch (Exception ex)
             {
                 MeritModSubModule.LogError("头衔：批量授衔异常", ex);
             }
             return changed;
+        }
+
+        /// <summary>把「种类 → 数量」拼成一行人话：`统帅×3、先锋×2`（空时返回"无"）</summary>
+        private static string DescribeKindCounts(Dictionary<string, int> counts)
+        {
+            if (counts == null || counts.Count == 0) return "无";
+            List<string> parts = new List<string>();
+            for (int i = 0; i < MeritTitleData.All.Count; i++)
+            {
+                string name = MeritTitleData.All[i].Name;
+                int n;
+                if (counts.TryGetValue(name, out n) && n > 0)
+                    parts.Add(string.Format("{0}×{1}", name, n));
+            }
+            return parts.Count > 0 ? string.Join("、", parts.ToArray()) : "无";
         }
 
         /// <summary>【测试入口·MCM 按钮】清掉全部头衔（含驻留部队的档案）</summary>
@@ -114,7 +136,7 @@ namespace MeritMod.Core
                     changed++;
                 }
 
-                MeritDebug.Log("头衔", string.Format("[头衔] 已清除头衔 {0} 条", changed));
+                MeritDebug.Log("头衔", string.Format("[头衔] 已清除 {0} 位老兵的头衔（光环随之失效）", changed));
             }
             catch (Exception ex)
             {
@@ -141,6 +163,63 @@ namespace MeritMod.Core
             }
             catch { }
             return n;
+        }
+
+        // ───────────────────────── 日志用的「人话」描述（2026-09-25：维护者要求日志可读） ─────────────────────────
+        // ⚠️ 规矩：日志一律给**人能直接读懂的东西**（中文兵种名 / 头衔 / 称号 / 角色名），
+        //    不要把 `imp_heavy_infantry` 这种内部 id 直接甩出来 —— 出问题时维护者一眼看不出是谁。
+
+        /// <summary>兵种 id → 中文兵种名（取不到就退回 id，并保持可检索）</summary>
+        public static string DescribeTroop(string troopId)
+        {
+            if (string.IsNullOrEmpty(troopId)) return "未知兵种";
+            try
+            {
+                TaleWorlds.CampaignSystem.CharacterObject ch =
+                    TaleWorlds.ObjectSystem.MBObjectManager.Instance != null
+                        ? TaleWorlds.ObjectSystem.MBObjectManager.Instance.GetObject<TaleWorlds.CampaignSystem.CharacterObject>(troopId)
+                        : null;
+                if (ch != null && ch.Name != null)
+                {
+                    string name = ch.Name.ToString();
+                    if (!string.IsNullOrEmpty(name)) return name;
+                }
+            }
+            catch { }
+            return troopId;
+        }
+
+        /// <summary>
+        /// 档案 → 日志用的"人话"：`统帅「血蹄」（巴旦尼亚精锐弓手）` / 未授衔时 `「血蹄」（…）` / 连名字都没有时只留兵种。
+        /// </summary>
+        public static string DescribeVeteran(VeteranRecord record)
+        {
+            if (record == null) return "（空档案）";
+            string troop = DescribeTroop(record.TroopId);
+            string who = !string.IsNullOrEmpty(record.CustomName)
+                ? record.CustomName
+                : (!string.IsNullOrEmpty(record.GivenName) ? record.GivenName : null);
+            string title = MeritTitleData.GetName(record.TitleKindId);
+
+            string head;
+            if (!string.IsNullOrEmpty(title) && !string.IsNullOrEmpty(who)) head = title + "「" + who + "」";
+            else if (!string.IsNullOrEmpty(title)) head = title;
+            else if (!string.IsNullOrEmpty(who)) head = "「" + who + "」";
+            else return troop;
+
+            return head + "（" + troop + "）";
+        }
+
+        /// <summary>把一次授衔写成一句给玩家看的话（屏幕提示与日志共用同一句，避免两处口径不一）</summary>
+        public static string DescribeGrant(VeteranRecord record, MeritTitleKind kind, string customName)
+        {
+            string troop = record != null ? DescribeTroop(record.TroopId) : "未知兵种";
+            string title = kind != null ? kind.Name : "？";
+            string who = !string.IsNullOrEmpty(customName)
+                ? customName
+                : (record != null && !string.IsNullOrEmpty(record.GivenName) ? record.GivenName : null);
+            if (string.IsNullOrEmpty(who)) return string.Format("{0}（{1}）", title, troop);
+            return string.Format("{0}「{1}」（{2}）", title, who, troop);
         }
     }
 }

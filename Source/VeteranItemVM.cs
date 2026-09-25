@@ -95,24 +95,8 @@ namespace MeritMod.UI
             Character = character;
 
             Portrait = new CharacterImageIdentifierVM(CharacterCode.CreateFrom(character));
-            string baseName = character.Name?.ToString() ?? record.TroopId;
+            TroopName = BuildTroopName();
 
-            // 已晋升的侍从：**直接显示他的英雄名**（晋升时定下的「称号 + 角色名」）
-            // ⚠️ 绝不能再套「（兵种）」—— 那会变成「铁壁 李四（铁壁 李四）」这种自我重复
-            string squireName = (record.IsPromoted && !string.IsNullOrEmpty(record.BoundHeroStringId))
-                ? GetSquireName(record.BoundHeroStringId)
-                : null;
-
-            if (!string.IsNullOrEmpty(squireName))
-            {
-                TroopName = squireName;
-            }
-            else
-            {
-                TroopName = string.IsNullOrEmpty(record.DisplayName)
-                    ? baseName
-                    : string.Format("{0}（{1}）", record.DisplayName, baseName);
-            }
             // 「巨大战功」= 斩将 + 先登 + 陷阵 + 夺旗的**总次数**（明细在履历界面另起一行；此处宽度只有 ~236px，不能展开）
             KillText = string.Format("战功 {0} | 击杀 {1} 巨大战功 {2}", record.MeritScore, record.TotalKills, record.GreatMeritCount);
             ServiceText = string.Format("服役 {0} 天", record.ServiceDays);
@@ -132,24 +116,36 @@ namespace MeritMod.UI
         }
 
         /// <summary>
-        /// 从Record刷新显示（重命名后调用）
+        /// 拼列表里显示的名字。**两条刷新路径（构造 + `RefreshFromRecord`）共用这一处**，
+        /// 免得"授勋后列表不更新 / 两处格式不一致"。
+        /// 规则：侍从直接用自己的英雄名 → 否则「【头衔】称号 角色名（兵种）」→ 无头衔时与原来完全一致。
         /// </summary>
-        public void RefreshFromRecord()
+        private string BuildTroopName()
         {
-            string baseName = Character.Name?.ToString() ?? Record.TroopId;
+            string baseName = Character != null ? (Character.Name?.ToString() ?? Record.TroopId) : Record.TroopId;
+
+            // 已晋升的侍从：**直接显示他的英雄名**（晋升时定下的「称号 + 角色名」）
+            // ⚠️ 绝不能再套「（兵种）」—— 那会变成「铁壁 李四（铁壁 李四）」这种自我重复
             string squireName = (Record.IsPromoted && !string.IsNullOrEmpty(Record.BoundHeroStringId))
                 ? GetSquireName(Record.BoundHeroStringId)
                 : null;
+            if (!string.IsNullOrEmpty(squireName)) return squireName;
 
-            if (!string.IsNullOrEmpty(squireName))
-            {
-                TroopName = squireName;   // 侍从直接用自己的英雄名，不套括号
-                return;
-            }
-
-            TroopName = string.IsNullOrEmpty(Record.DisplayName)
+            string shown = string.IsNullOrEmpty(Record.DisplayName)
                 ? baseName
                 : string.Format("{0}（{1}）", Record.DisplayName, baseName);
+
+            // 头衔前缀（2026-09-25）：让玩家一眼看出这个兵带的是什么头衔
+            string title = MeritTitleData.GetName(Record.TitleKindId);
+            return string.IsNullOrEmpty(title) ? shown : string.Format("【{0}】{1}", title, shown);
+        }
+
+        /// <summary>
+        /// 从Record刷新显示（授勋 / 改名后调用）
+        /// </summary>
+        public void RefreshFromRecord()
+        {
+            TroopName = BuildTroopName();
         }
 
         /// <summary>通过StringId查找侍从Hero并返回名字</summary>

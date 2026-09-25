@@ -48,6 +48,12 @@ namespace MeritMod.UI
         private Dictionary<string, int> _pendingAllocations;   // 熟练度确认后、身份选择前暂存
         private Dictionary<string, int> _pendingRandomBase;    // 非三维技能随机底子，随晋升下传
 
+        // 授勋流程中间数据（2026-09-25）：第一步选完头衔种类后、第二步命名确认前暂存
+        // ⚠️ null 有语义：「还没选」（旧值已消费）与「玩家选了撤销头衔」共用 null，
+        //    因此两步之间的"已经选过"由 `_titleKindChosen` 标记，不能只看 null。
+        private MeritTitleKind _pendingTitleKind;
+        private bool _titleKindChosen;
+
         /// <summary>下拉框索引 → LocationId 映射</summary>
         private readonly List<string> _forceLocationIds = new List<string>();
 
@@ -769,7 +775,13 @@ namespace MeritMod.UI
         }
 
         /// <summary>
-        /// 重命名选中老兵（底部"重命名"按钮）
+        /// 授勋（底部「授予头衔」按钮）—— **两步走**（维护者 2026-09-25 拍板）：
+        /// ① 先用原生多选弹窗选**头衔种类**（5 选 1，决定战场上给身边友军的加成）；
+        /// ② 再用原生文本弹窗给这个兵**命名**（名字是玩家自己起的，与种类互不影响）。
+        ///
+        /// ⚠️ 为什么用原生弹窗而不是自建面板：`MBInformationManager.ShowMultiSelectionInquiry` **零面板改动**、v1.3.15/v1.4 都有，
+        ///   而且原生自己就这么用（`AlleyHelper` / `PrisonBreakCampaignBehavior`）。
+        /// ⚠️ 名字留空 = **只清掉称号、头衔种类保留**（与原「留空清除」的语义一致）。
         /// </summary>
         public void ExecuteRename()
         {
@@ -777,15 +789,63 @@ namespace MeritMod.UI
             var record = _selectedVeteran.Record;
             if (record == null || record.IsPromoted || !record.IsAlive)
             {
-                InformationManager.DisplayMessage(new InformationMessage("已晋升或阵亡的老兵无法赐予称号"));
+                InformationManager.DisplayMessage(new InformationMessage("已晋升或阵亡的老兵无法授予头衔"));
                 return;
             }
             try
             {
-                string currentName = _selectedVeteran.Record.CustomName ?? "";
+                // ① 选种类：5 个种类 + 一个「撤销头衔」（不给任何效果，名字保留）
+                var elements = new List<InquiryElement>();
+                for (int i = 0; i < MeritTitleData.All.Count; i++)
+                {
+                    MeritTitleKind kind = MeritTitleData.All[i];
+                    string hint = kind.Description;
+                    if (record.TitleKindId == kind.Id) hint = "【当前头衔】" + hint;
+                    elements.Add(new InquiryElement(kind, kind.Name, null, true, hint));
+                }
+                elements.Add(new InquiryElement(null, "撤销头衔",
+                    null, true, "清掉这个兵的头衔（战场上不再给身边友军加成），已经起的名字保留"));
+
+                string who = MeritTitleService.DescribeVeteran(record);
+                var data = new MultiSelectionInquiryData(
+                    titleText: "授予头衔",
+                    descriptionText: string.Format("给 {0} 选择头衔种类（下一步再命名）。\n头衔决定他在战场上给身边友军的加成。", who),
+                    inquiryElements: elements,
+                    isExitShown: true,
+                    minSelectableOptionCount: 1,
+                    maxSelectableOptionCount: 1,
+                    affirmativeText: "下一步：命名",
+                    negativeText: "取消",
+                    affirmativeAction: new Action<List<InquiryElement>>(OnTitleKindChosen),
+                    negativeAction: null,
+                    soundEventPath: "",
+                    isSeachAvailable: false);
+
+                MBInformationManager.ShowMultiSelectionInquiry(data, pauseGameActiveState: true, prioritize: false);
+                MeritDebug.Log("头衔", string.Format("[头衔] 授勋第一步：为 {0} 打开头衔种类选择（{1} 类 + 撤销）",
+                    who, MeritTitleData.All.Count));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("ExecuteRename异常", ex);
+            }
+        }
+
+        /// <summary>授勋第一步回调：选定种类 → 进第二步命名（identifier 为 null = 选的是「撤销头衔」）</summary>
+        private void OnTitleKindChosen(List<InquiryElement> chosen)
+        {
+            try
+            {
+                if (chosen == null || chosen.Count == 0 || _selectedVeteran == null) return;
+                MeritTitleKind kind = chosen[0].Identifier as MeritTitleKind;
+                _pendingTitleKind = kind;
+                _titleKindChosen = true;   // ⚠️ 与"还没选"区分开：玩家可能选的正是「撤销头衔」（identifier 为 null）
+
+                string currentName = _selectedVeteran.Record != null ? (_selectedVeteran.Record.CustomName ?? "") : "";
+                string titleHint = kind != null ? kind.Name : "撤销头衔";
                 var inquiryData = new TaleWorlds.Library.TextInquiryData(
-                    titleText: "赐予称号",
-                    text: "输入称号（留空清除）",
+                    titleText: "给这位老兵命名",
+                    text: string.Format("头衔：{0}\n输入他的名字（留空 = 只清除称号，头衔保留）", titleHint),
                     isAffirmativeOptionShown: true,
                     isNegativeOptionShown: true,
                     affirmativeText: "确定",
@@ -804,7 +864,7 @@ namespace MeritMod.UI
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("ExecuteRename异常", ex);
+                MeritModSubModule.LogError("OnTitleKindChosen异常", ex);
             }
         }
 
@@ -813,45 +873,83 @@ namespace MeritMod.UI
             try
             {
                 if (_selectedVeteran == null) return;
-                // 空字符串或纯空格视为清除命名
-                string trimmed = newName?.Trim();
-                string oldName = _selectedVeteran.Record.CustomName;
+                var record = _selectedVeteran.Record;
+                if (record == null) return;
 
-                // 防止刷屏：新旧名字相同（含都为null/空）时不做任何处理
-                bool oldEmpty = string.IsNullOrEmpty(oldName);
+                // 空字符串或纯空格视为清除称号
+                string trimmed = newName?.Trim();
                 bool newEmpty = string.IsNullOrEmpty(trimmed);
-                if (oldEmpty == newEmpty && (oldEmpty || oldName == trimmed))
+                string oldName = record.CustomName;
+                MeritTitleKind kind = _pendingTitleKind;
+                bool kindChosen = _titleKindChosen;
+                _pendingTitleKind = null;
+                _titleKindChosen = false;
+
+                // ① 先落实头衔种类（kindChosen 且 kind == null ⇒ 玩家选的是「撤销头衔」）
+                bool titleChanged = false;
+                if (kindChosen)
                 {
-                    MeritDebug.Log("重命名", string.Format(
-                        "老兵{0}名字未变化（{1}），跳过",
-                        _selectedVeteran.Record.TroopId, oldName ?? "(无)"));
+                    if (kind == null)
+                    {
+                        titleChanged = MeritTitleService.Revoke(record);
+                    }
+                    else
+                    {
+                        titleChanged = record.TitleKindId != kind.Id;
+                        MeritTitleService.Grant(record, kind);
+                    }
+                }
+
+                // ② 再落实名字（空 = 清除称号，与旧语义一致）
+                bool oldEmpty = string.IsNullOrEmpty(oldName);
+                bool nameChanged = !(oldEmpty == newEmpty && (oldEmpty || oldName == trimmed));
+                if (nameChanged)
+                {
+                    record.CustomName = newEmpty ? null : trimmed;
+                    record.IsNamed = !newEmpty;
+                    // ⚠️ 必须同步到侍从记录：`SquireInfo.CustomPrefix` 才是「称号」的权威源，
+                    //    不同步的话两处各说各话（英灵快照会取到过期的称号）
+                    SyncSquirePrefix(record, newEmpty ? null : trimmed);
+                }
+
+                if (!titleChanged && !nameChanged)
+                {
+                    MeritDebug.Log("头衔", string.Format("[头衔] 授勋：{0} 没有任何变化，跳过", MeritTitleService.DescribeVeteran(record)));
                     return;
                 }
 
-                _selectedVeteran.Record.CustomName = newEmpty ? null : trimmed;
-                _selectedVeteran.Record.IsNamed = !newEmpty;
-                // ⚠️ 必须同步到侍从记录：`SquireInfo.CustomPrefix` 才是「称号」的权威源，
-                //    不同步的话两处各说各话（英灵快照会取到过期的称号）
-                SyncSquirePrefix(_selectedVeteran.Record, newEmpty ? null : trimmed);
                 _selectedVeteran.RefreshFromRecord();
 
-                // 仅在设置了新名字时记录赐名履历（清除命名不记录）
+                // ③ 履历（只在"真的给了名字"时追加，与旧行为一致）
                 if (!newEmpty)
                 {
                     string playerName = TaleWorlds.CampaignSystem.Hero.MainHero?.Name?.ToString() ?? "玩家";
                     int day = MeritDataManager.GetCurrentDay();
-                    var entry = VeteranHistoryEntry.CreateNaming(day, playerName, trimmed);
-                    _selectedVeteran.Record.AddHistory(entry);
-                    MeritDebug.Log("重命名", string.Format(
-                        "老兵{0}被{1}赐名「{2}」，履历已追加",
-                        _selectedVeteran.Record.TroopId, playerName, trimmed));
+                    var entry = VeteranHistoryEntry.CreateNaming(day, playerName, trimmed,
+                        kind != null ? kind.Name : null);
+                    record.AddHistory(entry);
+                }
+
+                // ④ 给玩家一句说清结果的提示（与日志同一句话，避免两处口径不一）
+                string resultText;
+                if (!kindChosen)
+                {
+                    resultText = string.Format("{0}（只改了名字，头衔未变）", MeritTitleService.DescribeVeteran(record));
+                }
+                else if (kind != null)
+                {
+                    resultText = MeritTitleService.DescribeGrant(record, kind, trimmed);
                 }
                 else
                 {
-                    MeritDebug.Log("重命名", string.Format(
-                        "老兵{0}清除命名（原名: {1}）",
-                        _selectedVeteran.Record.TroopId, oldName ?? "(无)"));
+                    resultText = string.Format("{0}（头衔已撤销、名字保留）", MeritTitleService.DescribeVeteran(record));
                 }
+                InformationManager.DisplayMessage(new InformationMessage("已授勋：" + resultText));
+
+                MeritDebug.Log("头衔", string.Format("[头衔] 授勋完成：{0}｜头衔{1}、名字{2}",
+                    resultText,
+                    !kindChosen ? "未变" : (kind != null ? "设为「" + kind.Name + "」" : "已撤销"),
+                    newEmpty ? "清空" : "设为「" + trimmed + "」"));
             }
             catch (Exception ex)
             {

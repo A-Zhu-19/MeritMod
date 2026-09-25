@@ -210,7 +210,9 @@ namespace MeritMod.Core
         private void Recalculate()
         {
             Dictionary<Agent, MeritTitleBuff> next = new Dictionary<Agent, MeritTitleBuff>();
+            List<string> detailLines = new List<string>();   // 日志用：每位带衔老兵一句人话
             int titled = 0;
+            float radius = 5f;                               // 方法级：日志段也要用（try 里赋值）
 
             try
             {
@@ -220,7 +222,7 @@ namespace MeritMod.Core
                 MeritMod.MeritModSettings cfg = MeritMod.MeritModSettings.Instance;
                 bool auraOn = cfg == null || cfg.MeritTitleAuraEnabled;
                 float scale = cfg != null ? cfg.MeritTitlePowerScale / 100f : 1f;
-                float radius = cfg != null && cfg.MeritTitleAuraRadius > 0f ? cfg.MeritTitleAuraRadius : 5f;
+                if (cfg != null && cfg.MeritTitleAuraRadius > 0f) radius = cfg.MeritTitleAuraRadius;
 
                 Mission mission = Mission.Current;
                 if (auraOn && scale > 0f && mission != null)
@@ -250,6 +252,7 @@ namespace MeritMod.Core
                         }
                         if (allies == null) continue;
 
+                        int covered = 0;
                         for (int i = 0; i < allies.Count; i++)
                         {
                             Agent ally = allies[i];
@@ -262,6 +265,13 @@ namespace MeritMod.Core
                                 next[ally] = buff;
                             }
                             MergeKind(buff, kind, scale, rec);
+                            covered++;
+                        }
+
+                        if (covered > 0 && detailLines.Count < 12)
+                        {
+                            detailLines.Add(string.Format("{0} 笼罩 {1} 人（{2}）",
+                                MeritTitleService.DescribeVeteran(rec), covered, DescribeEffect(kind, scale)));
                         }
                     }
                 }
@@ -298,17 +308,39 @@ namespace MeritMod.Core
             _previous.Clear();
             foreach (KeyValuePair<Agent, MeritTitleBuff> kv in next) _previous[kv.Key] = kv.Value;
 
-            // 只在"覆盖人数或带衔老兵数变了"时打一行（本方法每秒跑一次，无条件打会刷爆日志）
+            // 只在"覆盖人数或带衔老兵数变了"时打日志（本方法每秒跑一次，无条件打会刷爆）
             if (next.Count != _lastLoggedAllies || titled != _lastLoggedTitled)
             {
                 _lastLoggedAllies = next.Count;
                 _lastLoggedTitled = titled;
-                MeritDebug.Log("头衔", string.Format(
-                    "[头衔] 光环重算：带衔老兵 {0} 名 ⇒ 覆盖友军 {1} 名（半径 {2:F1}、强度 {3}%）",
-                    titled, next.Count,
-                    MeritMod.MeritModSettings.Instance != null ? MeritMod.MeritModSettings.Instance.MeritTitleAuraRadius : 5f,
-                    MeritMod.MeritModSettings.Instance != null ? MeritMod.MeritModSettings.Instance.MeritTitlePowerScale : 100));
+
+                if (titled <= 0)
+                {
+                    MeritDebug.Log("头衔", "[头衔] 光环：本场没有带衔老兵，未加成任何人");
+                }
+                else if (next.Count <= 0)
+                {
+                    MeritDebug.Log("头衔", string.Format("[头衔] 光环：带衔老兵 {0} 位，但身边（半径 {1:F1}）暂时没有友军", titled, radius));
+                }
+                else
+                {
+                    MeritDebug.Log("头衔", string.Format("[头衔] 光环生效：带衔老兵 {0} 位 ⇒ 覆盖友军 {1} 人（半径 {2:F1}、强度 {3}%）｜{4}",
+                        titled, next.Count, radius,
+                        MeritMod.MeritModSettings.Instance != null ? MeritMod.MeritModSettings.Instance.MeritTitlePowerScale : 100,
+                        string.Join("；", detailLines.ToArray())));
+                }
             }
+        }
+
+        /// <summary>把该头衔的效果拼成人话（与 `MergeKind` 的数值一一对应，改数值记得一起改）</summary>
+        private static string DescribeEffect(MeritTitleKind kind, float scale)
+        {
+            if (kind == MeritTitleData.Command) return string.Format("移速 +{0:F0}%", 5f * scale);
+            if (kind == MeritTitleData.Vanguard) return string.Format("近战伤害 +{0:F2}", 0.10f * scale);
+            if (kind == MeritTitleData.Bulwark) return string.Format("护甲 +{0:F0}", 5f * scale);
+            if (kind == MeritTitleData.Marksman) return string.Format("散布 -{0:F0}%、装填 +{1:F0}%", 10f * scale, 10f * scale);
+            if (kind == MeritTitleData.Inspire) return string.Format("勇气 +{0:F0}", 5f * scale);
+            return "效果未知";
         }
 
         /// <summary>
