@@ -76,15 +76,14 @@ namespace MeritMod.Core
                     if (_layer == null) return;
                 }
 
-                // ① Alt 判据：与原生同一处（游戏键 5 = ShowIndicators）
-                bool alt = false;
-                try
-                {
-                    alt = screen.SceneLayer != null && screen.SceneLayer.Input != null
-                          && screen.SceneLayer.Input.IsGameKeyDown(5);
-                }
-                catch { }
-                _vm.IsEnabled = alt;
+                // ① **常显**（维护者 2026-09-26 改）：不再要求按住 Alt
+                //    —— 之前跟原生一样只在按住 Alt（游戏键 5 = ShowIndicators）时显示，维护者要"名字一直看得见"。
+                //    原逻辑保留成注释，万一以后想改回"按 Alt 才显示"，把这两行换回来即可：
+                //      bool alt = screen.SceneLayer != null && screen.SceneLayer.Input != null
+                //                 && screen.SceneLayer.Input.IsGameKeyDown(5);
+                //      _vm.IsEnabled = alt;
+                const bool alt = true;
+                _vm.IsEnabled = true;
 
                 // ② 绑定表变了（认出新老兵 / 有人阵亡 / 授衔改过）⇒ 让原生的 VM 重建标记列表
                 int version = MeritVeteranBinder.Version;
@@ -196,7 +195,7 @@ namespace MeritMod.Core
                 if (!_loggedCreate)
                 {
                     _loggedCreate = true;
-                    MeritModSubModule.LogInfo("[头衔] 老兵标记层已建立（复用原生名牌母本，按住 Alt 显示）");
+                    MeritModSubModule.LogInfo("[头衔] 老兵标记层已建立（复用原生名牌母本，**常显**、不需要按 Alt）");
                 }
             }
             catch (Exception ex)

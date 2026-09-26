@@ -42,7 +42,7 @@ namespace MeritMod.Core
         {
             base.OnInitialize(mission);
             _mission = mission;
-            MeritDebug.Log("头衔", "[头衔] 老兵名牌 provider 已初始化（按 Alt 显示）");
+            MeritDebug.Log("头衔", "[头衔] 老兵名牌数据源已就绪（标记由我们的层常显）");
         }
 
         protected override void OnDestroy(Mission mission)
@@ -107,7 +107,8 @@ namespace MeritMod.Core
                 //    绝不传一个不存在的样式名（那会落到隐藏默认层 ⇒ 图标/文字看不见，且零报错）
                 MeritSpriteLoader.EnsureMarkerStyles();
                 string iconType = MeritSpriteLoader.MarkerStylesReady ? MeritTitleData.IconTypeVeteran : "noble";
-                string nameType = MeritSpriteLoader.MarkerTextStyleReady ? MeritTitleData.NameTypeVeteran : "Friendly";
+                // ⚠️ 名字用**原生颜色**（维护者 2026-09-26 明确："不要金色名字，名字要正常的"）⇒ 我方绿字 `Friendly`
+                const string nameType = "Friendly";
 
                 int added = 0;
                 List<string> sample = new List<string>();
@@ -124,7 +125,7 @@ namespace MeritMod.Core
                 {
                     _loggedFirstBuild = true;
                     MeritDebug.Log("头衔", string.Format(
-                        "[头衔] 已给 {0} 位老兵挂上头顶标记（按住 Alt 查看）：{1}{2}",
+                        "[头衔] 已给 {0} 位老兵挂上头顶标记（常显）：{1}{2}",
                         added, string.Join("、", sample.ToArray()), sample.Count < added ? "…" : ""));
                 }
             }

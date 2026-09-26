@@ -113,6 +113,53 @@ namespace MeritMod
             }
         }
 
+        /// <summary>
+        /// **只取"引擎已登记"的精灵**：`SpriteData` 里有就返回，没有就返回 <c>null</c>。
+        ///
+        /// ⚠️⚠️ **绝不退回手动加载**（2026-09-26 实测代价）：`GUI\Sprites\*.png` 引擎**不会**自动登记，
+        /// 退回 `OpenGLTexture.FromFile` 手动加载出来的纹理**可能是黑的**（本项目旧注释早就写了这句，
+        /// 这次真踩到：日志 `手动Sprite注册成功 …（可能渲染为黑色）`，游戏里就是一个黑块）。
+        /// 所以这里宁可返回 null（由调用方改用**原生精灵**），也不用"可能是黑的"那张图。
+        /// </summary>
+        private static Sprite GetEngineRegisteredSprite(UIContext context, string spriteName, string pngPath, string[] resourceNames)
+        {
+            try
+            {
+                if (context.SpriteData.SpriteExists(spriteName)) return context.SpriteData.GetSprite(spriteName);
+
+                string altName = spriteName.Replace('\\', '/');
+                if (context.SpriteData.SpriteExists(altName)) return context.SpriteData.GetSprite(altName);
+
+                // 再按 ResourceDepot 的相对路径试几种写法（去掉扩展名、斜杠两种方向都试）
+                if (resourceNames != null)
+                {
+                    for (int i = 0; i < resourceNames.Length; i++)
+                    {
+                        string raw = resourceNames[i];
+                        if (string.IsNullOrEmpty(raw)) continue;
+                        string noExt = raw.EndsWith(".png", StringComparison.OrdinalIgnoreCase)
+                            ? raw.Substring(0, raw.Length - 4) : raw;
+                        string[] candidates = new string[]
+                        {
+                            noExt,
+                            noExt.Replace('/', '\\'),
+                            "GUI\\Sprites\\" + noExt.Replace('/', '\\')
+                        };
+                        for (int c = 0; c < candidates.Length; c++)
+                        {
+                            if (context.SpriteData.SpriteExists(candidates[c]))
+                                return context.SpriteData.GetSprite(candidates[c]);
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                SpriteDiag("[SpriteLoader] 查询已登记精灵失败(" + spriteName + "): " + ex.Message);
+            }
+            return null;
+        }
+
         /// <summary>优先获取游戏自动加载的sprite，手动加载仅作后备（`resourceNames` 为 ResourceDepot 里的候选相对路径）</summary>
         private static Sprite GetOrLoadSprite(UIContext context, string spriteName, string pngPath, string[] resourceNames = null)
         {
@@ -292,23 +339,45 @@ namespace MeritMod
                         return;
                     }
 
-                    // ① 图标精灵：优先自带的金色徽记 PNG（`GUI\Sprites\MeritMod\merit_veteran_icon.png`），
-                    //    取不到再退回原生贵族图标（标记仍能看见，只是不是金边）
+                    // ① 图标精灵：**只用"引擎已登记的精灵"**（原生精灵，或引擎自己登记过的自带图）。
+                    //    ⚠️⚠️ **绝不使用"手动加载"的结果**（2026-09-26 实测：`GUI\Sprites` 里的 PNG 引擎**没有**自动登记，
+                    //    退回 `OpenGLTexture.FromFile` 手动加载后日志自己都写着"可能渲染为黑色" ⇒ 维护者看到的是一个**黑块**）。
+                    //    优先级：自带的金色徽记（引擎登记过才用）→ 原生**圆形底图**（`FormationMarker.TeamType` 的
+                    //    `General\compass\target_background`，就是原生那个圆圈标识的底图，染成金色）→ 原生贵族图标。
                     Sprite iconSprite = null;
+                    string spriteSource = null;
+
                     try
                     {
                         string pngPath = Path.Combine(ModRoot(), "GUI", "Sprites", "MeritMod", "merit_veteran_icon.png");
-                        iconSprite = GetOrLoadSprite(context, "MeritMod\\merit_veteran_icon", pngPath,
+                        iconSprite = GetEngineRegisteredSprite(context, "MeritMod\\merit_veteran_icon", pngPath,
                             new string[]
                             {
                                 "MeritMod/GUI/Sprites/MeritMod/merit_veteran_icon.png",
                                 "GUI/Sprites/MeritMod/merit_veteran_icon.png",
                                 "merit_veteran_icon.png"
                             });
+                        if (iconSprite != null) spriteSource = "自带金色徽记图";
                     }
                     catch (Exception ex)
                     {
-                        SpriteDiag("[SpriteLoader] 加载老兵图标 PNG 失败: " + ex.Message);
+                        SpriteDiag("[SpriteLoader] 取自带徽记图失败: " + ex.Message);
+                    }
+
+                    if (iconSprite == null)
+                    {
+                        try
+                        {
+                            // 原生圆圈底图（编队标记那个圆圈用的就是它）—— 保证可用、形状就是"圆圈"
+                            Brush teamBrush = context.BrushFactory.GetBrush("FormationMarker.TeamType");
+                            BrushLayer circleLayer = teamBrush != null ? teamBrush.GetLayer("Default") : null;
+                            if (circleLayer != null) iconSprite = circleLayer.Sprite;
+                            if (iconSprite != null) spriteSource = "原生圆圈底图（染金）";
+                        }
+                        catch (Exception ex)
+                        {
+                            SpriteDiag("[SpriteLoader] 取原生圆圈底图失败: " + ex.Message);
+                        }
                     }
 
                     if (iconSprite == null)
@@ -317,8 +386,7 @@ namespace MeritMod
                         {
                             Style noble = visual.GetStyle("noble");
                             if (noble != null && noble.GetLayer(0) != null) iconSprite = noble.GetLayer(0).Sprite;
-                            if (iconSprite != null)
-                                MeritModSubModule.LogInfo("[头衔] 老兵图标 PNG 取不到，退回原生贵族图标（不是金边）");
+                            if (iconSprite != null) spriteSource = "原生贵族图标";
                         }
                         catch (Exception ex)
                         {
@@ -328,39 +396,29 @@ namespace MeritMod
 
                     if (iconSprite == null)
                     {
-                        MeritModSubModule.LogError("[头衔] 图标精灵取不到（自带 PNG 与原生 noble 均失败），金色标记样式未注入",
+                        MeritModSubModule.LogError("[头衔] 图标精灵取不到（自带图未登记、原生圆圈/贵族图标都取不到），金色标记样式未注入",
                             new Exception("iconSprite == null"));
                         return;
                     }
 
                     // ② 图标样式（单层）
-                    bool iconOk = EnsureIconStyle(visual, Core.MeritTitleData.IconTypeVeteran, iconSprite);
+                    //    ⚠️ 染色策略：**原生图标要染金**（它本身是素色/队伍色）；**自带金图不再染**（再乘一次金会发暗）
+                    TaleWorlds.Library.Color iconTint =
+                        spriteSource == "自带金色徽记图" ? new TaleWorlds.Library.Color(1f, 1f, 1f, 1f) : MarkerGold;
+                    bool iconOk = EnsureIconStyle(visual, Core.MeritTitleData.IconTypeVeteran, iconSprite, iconTint);
 
-                    // ③ 名字样式（金色 + 黑描边）—— 失败不影响图标，只是名字用原生颜色
+                    // ③ 名字样式：**不再注入**（维护者 2026-09-26 明确"名字用正常颜色"，别改成金色）
+                    //    返回 false ⇒ provider 会用原生 `Friendly`（我方绿字），与原生死死一致
                     bool textOk = false;
-                    try
-                    {
-                        Brush textBrush = context.BrushFactory.GetBrush("NameMarker.TextBrush");
-                        if (textBrush != null)
-                            textOk = EnsureTextStyle(textBrush, Core.MeritTitleData.NameTypeVeteran, MarkerGold);
-                        else
-                            MeritModSubModule.LogError("[头衔] 找不到 brush: NameMarker.TextBrush（名字将用原生颜色）",
-                                new Exception("GetBrush 返回 null"));
-                    }
-                    catch (Exception ex)
-                    {
-                        MeritModSubModule.LogError("[头衔] 注入名字样式失败（名字退回原生颜色）", ex);
-                    }
 
-                    // ⚠️ 图标成功才算"样式就绪"；名字样式单独一个标志，两者互不牵连
+                    // ⚠️ 图标成功才算"样式就绪"
                     MarkerStylesReady = iconOk;
                     MarkerTextStyleReady = textOk;
 
                     if (iconOk)
                     {
-                        MeritModSubModule.LogInfo("[头衔] 老兵标记样式已就绪：图标＝自带金色徽记"
-                            + (textOk ? "、老兵名字＝金色＋黑描边" : "（名字用原生颜色）")
-                            + " —— 战斗里按住 Alt 即可看到");
+                        MeritModSubModule.LogInfo("[头衔] 老兵标记样式已就绪：图标＝" + spriteSource
+                            + "（金色）、名字＝原生颜色 —— 标记**常显**，不必按 Alt");
                     }
                 }
                 catch (Exception ex)
@@ -386,7 +444,7 @@ namespace MeritMod
         ///    自己造一个叫 `gold` 的层名 ⇒ 克隆时 `KeyNotFoundException`。
         ///    ⇒ 所以**放弃"两层叠出金边"的做法**，改用**单层 + 自带金色徽记图**（视觉上就是金色图标）。
         /// </summary>
-        private static bool EnsureIconStyle(Brush brush, string styleName, Sprite sprite)
+        private static bool EnsureIconStyle(Brush brush, string styleName, Sprite sprite, TaleWorlds.Library.Color tint)
         {
             try
             {
@@ -395,7 +453,7 @@ namespace MeritMod
                 BrushLayer layer = new BrushLayer();
                 layer.Name = "Default";                     // ⚠️ 必须与 brush 自带层同名（约束 3）
                 layer.Sprite = sprite;
-                layer.Color = new TaleWorlds.Library.Color(1f, 1f, 1f, 1f);
+                layer.Color = tint;                         // 原生图标染金 / 自带金图保持原色
                 layer.ColorFactor = 1f;
                 layer.AlphaFactor = 1f;
                 layer.ImageFitType = ImageFit.ImageFitTypes.Contain;

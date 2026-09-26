@@ -133,6 +133,8 @@ namespace MeritMod.Core
         private float _timer = RecalcInterval;   // 进场立刻算一次（省得等 1 秒）
         private int _lastLoggedAllies = -1;
         private int _lastLoggedTitled = -1;
+        /// <summary>上次打光环日志的时刻（毫秒，Environment.TickCount）—— 用于降噪：最快 10 秒一行</summary>
+        private int _lastAuraLogTick;
 
         public override void OnBehaviorInitialize()
         {
@@ -352,11 +354,15 @@ namespace MeritMod.Core
             _previous.Clear();
             foreach (KeyValuePair<Agent, MeritTitleBuff> kv in next) _previous[kv.Key] = kv.Value;
 
-            // 只在"覆盖人数或带衔老兵数变了"时打日志（本方法每秒跑一次，无条件打会刷爆）
-            if (next.Count != _lastLoggedAllies || titled != _lastLoggedTitled)
+            // ⚠️ 日志降噪（2026-09-26 维护者反馈"每秒刷一行太吵"）：覆盖人数每帧都在抖（20→21→20…），
+            //    所以**只在"带衔老兵数变化"或"距上次 ≥10 秒"时**打一行，其余静默
+            bool titledChanged = titled != _lastLoggedTitled;
+            int nowTick = Environment.TickCount;
+            if (titledChanged || (nowTick - _lastAuraLogTick) >= 10000)
             {
-                _lastLoggedAllies = next.Count;
                 _lastLoggedTitled = titled;
+                _lastLoggedAllies = next.Count;
+                _lastAuraLogTick = nowTick;
 
                 if (titled <= 0)
                 {
