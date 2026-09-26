@@ -181,7 +181,19 @@ namespace MeritMod.Core
                     MeritModSubModule.LogError("头衔标记层：驱动异常", ex);
                 }
 
-                // ② 光环：按秒重算（范围检索内部有全局锁，绝不能每帧跑）
+                // ② 老兵头顶"旗帜牌"的金边：**这才是维护者说的那个圆圈**
+                //    （原生 `MissionAgentLabelView` 给每个友军造的牌子，我们只把它的边框贴图换成金框；
+                //      尺寸/位置/按住 Alt 的时机全部保持原生）—— 内部按秒节流
+                try
+                {
+                    MeritVeteranLabelPlate.Tick();
+                }
+                catch (Exception ex)
+                {
+                    MeritModSubModule.LogError("老兵金框：驱动异常", ex);
+                }
+
+                // ③ 光环：按秒重算（范围检索内部有全局锁，绝不能每帧跑）
                 _timer += dt;
                 if (_timer < RecalcInterval) return;
                 _timer = 0f;
@@ -204,6 +216,13 @@ namespace MeritMod.Core
             try
             {
                 MeritVeteranBinder.NotifyAgentSpawned();
+            }
+            catch { }
+            try
+            {
+                // 原生 `MissionAgentLabelView` 也在 OnAgentBuild 里给这个兵造牌子；
+                // 两个行为的回调先后不保证 ⇒ 这里立刻试一次，没赶上就交给每秒扫描兜底
+                MeritVeteranLabelPlate.TryGildOnSpawn(agent);
             }
             catch { }
         }
@@ -242,6 +261,7 @@ namespace MeritMod.Core
             {
                 MeritAgentStatPatches.Detach(source);
                 MeritVeteranMarkerOverlay.Destroy(source);
+                MeritVeteranLabelPlate.Reset(source);
                 MeritTitleAuraState.Clear();
                 _previous.Clear();
                 MeritVeteranBinder.Clear();

@@ -309,6 +309,7 @@
     <Compile Include="..\Source\MeritVeteranMarkerOverlay.cs" />
     <Compile Include="..\Source\MeritVeteranMarkerProvider.cs" />
     <Compile Include="..\Source\MeritVeteranMarkerTargetVM.cs" />
+    <Compile Include="..\Source\MeritVeteranLabelPlate.cs" />
     <Compile Include="..\Source\MeritTitleData.cs" />
     <Compile Include="..\Source\MeritTitleService.cs" />
     <Compile Include="..\Source\MeritTitleAuraBehavior.cs" />

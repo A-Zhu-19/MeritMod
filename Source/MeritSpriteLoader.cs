@@ -379,6 +379,9 @@ namespace MeritMod
                     }
 
                     // ② 圆圈样式（单层）：白色精灵 × 金色 = 金色外框
+                    //    ⚠️⚠️ **2026-09-26 第四轮：这一层现在**隐藏**了 —— 维护者指出头顶那个圆不是我们这套系统画的，
+                    //    原生真身是 `MissionAgentLabelView` 的"友军旗帜牌"（见 `MeritVeteranLabelPlate`）。
+                    //    自建 Gauntlet 层**只保留"名字"**（维护者说名字不错），不再画圆，免得头顶多出一个"不是原生的圆"。
                     bool iconOk = EnsureIconStyle(visual, Core.MeritTitleData.IconTypeVeteran, iconSprite, MarkerGold);
 
                     // ③ 名字样式：**不再注入**（维护者 2026-09-26 明确"名字用正常颜色"，别改成金色）
@@ -391,8 +394,9 @@ namespace MeritMod
 
                     if (iconOk)
                     {
-                        MeritModSubModule.LogInfo("[头衔] 老兵标记样式已就绪：" + spriteSource
-                            + "；名字＝原生颜色；标记**只在按住 Alt 时显示**（同原生）");
+                        MeritModSubModule.LogInfo("[头衔] 老兵名字样式已就绪（自建层只画名字、不再画圆）；"
+                            + "名字＝原生颜色、只在按住 Alt 时显示（同原生）。头顶那个圆的**真身**是原生友军旗帜牌，"
+                            + "金框由 MeritVeteranLabelPlate 负责（原图形来源=" + spriteSource + "，本层已隐藏）");
                     }
                 }
                 catch (Exception ex)
@@ -432,6 +436,9 @@ namespace MeritMod
                 layer.Color = tint;                         // 原生图标染金 / 自带金图保持原色
                 layer.ColorFactor = 1f;
                 layer.AlphaFactor = 1f;
+                // ⚠️⚠️ **2026-09-26 第四轮：这一层保持隐藏** —— 只留名字，不在头顶多画一个圆
+                //    （维护者要的那个"圆"是原生 `MissionAgentLabelView` 的旗帜牌，改它见 `MeritVeteranLabelPlate`）
+                layer.IsHidden = true;
                 layer.ImageFitType = ImageFit.ImageFitTypes.Contain;
                 layer.ImageFitHorizontalAlignment = ImageFit.ImageHorizontalAlignments.Center;
                 layer.ImageFitVerticalAlignment = ImageFit.ImageVerticalAlignments.Center;
