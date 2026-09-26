@@ -122,7 +122,13 @@ namespace MeritMod.Core
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("老兵标记层：tick 异常", ex);
+                // ⚠️⚠️ **自愈保险（2026-09-25 崩溃后加）**：标记层的异常大多来自"我们往原生 brush 里注入的样式"
+                //    （原生名牌面板每次设 `NameType` 都会 `Brush.Clone()` → 逐样式读写属性）。
+                //    一旦这里出错，就**立刻撤回注入的样式并收起这一层**，下一帧会用原生样式重建 ——
+                //    宁可"没有金边"，也绝不带着半坏的 UI 状态继续跑（实测那条路会 0xC0000005 崩游戏）。
+                MeritModSubModule.LogError("老兵标记层：tick 异常（已自愈：撤回样式并收起本层）", ex);
+                try { MeritSpriteLoader.InvalidateMarkerStyles("标记层 tick 异常"); } catch { }
+                Destroy("tick 异常自愈");
             }
         }
 

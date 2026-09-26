@@ -113,8 +113,8 @@ namespace MeritMod
             }
         }
 
-        /// <summary>优先获取游戏自动加载的sprite，手动加载仅作后备</summary>
-        private static Sprite GetOrLoadSprite(UIContext context, string spriteName, string pngPath)
+        /// <summary>优先获取游戏自动加载的sprite，手动加载仅作后备（`resourceNames` 为 ResourceDepot 里的候选相对路径）</summary>
+        private static Sprite GetOrLoadSprite(UIContext context, string spriteName, string pngPath, string[] resourceNames = null)
         {
             // 尝试1：反斜杠命名（游戏自动加载的sprite通常用这个格式）
             if (context.SpriteData.SpriteExists(spriteName))
@@ -142,13 +142,15 @@ namespace MeritMod
 
             // 优先用ResourceDepot加载（走游戏管线，会生成mipmap，不会黑）
             OpenGLTexture glTex = null;
-            string[] resourceNames = new string[]
-            {
-                "MeritMod/GUI/Sprites/MeritMod/merit_icon.png",
-                "GUI/Sprites/MeritMod/merit_icon.png",
-                "merit_icon.png"
-            };
-            foreach (string resName in resourceNames)
+            string[] names = resourceNames != null && resourceNames.Length > 0
+                ? resourceNames
+                : new string[]
+                {
+                    "MeritMod/GUI/Sprites/MeritMod/merit_icon.png",
+                    "GUI/Sprites/MeritMod/merit_icon.png",
+                    "merit_icon.png"
+                };
+            foreach (string resName in names)
             {
                 try
                 {
@@ -283,37 +285,6 @@ namespace MeritMod
                 if (MarkerStylesReady) return;
                 try
                 {
-                    // ① 取底图：优先原生 noble 图标（"给现有图标加金色轮廓"），取不到再退自带的占位 PNG
-                    Sprite baseSprite = null;
-                    try
-                    {
-                        Brush visual0 = context.BrushFactory.GetBrush("NameMarker.VisualBrush");
-                        Style noble = visual0 != null ? visual0.GetStyle("noble") : null;
-                        if (noble != null)
-                        {
-                            StyleLayer layer0 = noble.GetLayer(0);
-                            if (layer0 != null) baseSprite = layer0.Sprite;
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        SpriteDiag("[SpriteLoader] 取原生 noble 图标失败: " + ex.Message);
-                    }
-
-                    if (baseSprite == null)
-                    {
-                        string pngPath = Path.Combine(ModRoot(), "GUI", "Sprites", "MeritMod", "merit_veteran_icon.png");
-                        baseSprite = GetOrLoadSprite(context, "MeritMod\\merit_veteran_icon", pngPath);
-                    }
-
-                    if (baseSprite == null)
-                    {
-                        MeritModSubModule.LogError("[头衔] 图标精灵取不到（原生 noble 与自带 PNG 均失败），金色标记样式未注入",
-                            new Exception("baseSprite == null"));
-                        return;
-                    }
-
-                    // ② 图标样式：金色放大层（底） + 原图层（顶）
                     Brush visual = context.BrushFactory.GetBrush("NameMarker.VisualBrush");
                     if (visual == null)
                     {
@@ -321,59 +292,215 @@ namespace MeritMod
                         return;
                     }
 
-                    BrushLayer goldLayer = new BrushLayer();
-                    goldLayer.Name = "gold";
-                    goldLayer.Sprite = baseSprite;
-                    goldLayer.Color = MarkerGold;
-                    goldLayer.ColorFactor = 1f;
-                    goldLayer.AlphaFactor = 1f;
-                    goldLayer.ImageFitType = ImageFit.ImageFitTypes.Contain;
-                    goldLayer.ImageFitHorizontalAlignment = ImageFit.ImageHorizontalAlignments.Center;
-                    goldLayer.ImageFitVerticalAlignment = ImageFit.ImageVerticalAlignments.Center;
-                    goldLayer.ExtendLeft = -GoldOutlinePixels;
-                    goldLayer.ExtendRight = -GoldOutlinePixels;
-                    goldLayer.ExtendTop = -GoldOutlinePixels;
-                    goldLayer.ExtendBottom = -GoldOutlinePixels;
-
-                    BrushLayer mainLayer = new BrushLayer();
-                    mainLayer.Name = "Default";
-                    mainLayer.Sprite = baseSprite;
-                    mainLayer.Color = new TaleWorlds.Library.Color(1f, 1f, 1f, 1f);
-                    mainLayer.ColorFactor = 1f;
-                    mainLayer.AlphaFactor = 1f;
-                    mainLayer.ImageFitType = ImageFit.ImageFitTypes.Contain;
-                    mainLayer.ImageFitHorizontalAlignment = ImageFit.ImageHorizontalAlignments.Center;
-                    mainLayer.ImageFitVerticalAlignment = ImageFit.ImageVerticalAlignments.Center;
-
-                    Style iconStyle = new Style(new BrushLayer[] { goldLayer, mainLayer });
-                    iconStyle.Name = Core.MeritTitleData.IconTypeVeteran;
-                    visual.AddStyle(iconStyle);
-
-                    // ③ 名字样式：金色 + 黑描边
-                    Brush textBrush = context.BrushFactory.GetBrush("NameMarker.TextBrush");
-                    if (textBrush != null)
+                    // ① 图标精灵：优先自带的金色徽记 PNG（`GUI\Sprites\MeritMod\merit_veteran_icon.png`），
+                    //    取不到再退回原生贵族图标（标记仍能看见，只是不是金边）
+                    Sprite iconSprite = null;
+                    try
                     {
-                        Style textStyle = new Style(new BrushLayer[0]);
-                        textStyle.Name = Core.MeritTitleData.NameTypeVeteran;
-                        textStyle.FontColor = MarkerGold;
-                        textStyle.TextOutlineColor = new TaleWorlds.Library.Color(0f, 0f, 0f, 1f);
-                        textStyle.TextOutlineAmount = 0.8f;
-                        textBrush.AddStyle(textStyle);
+                        string pngPath = Path.Combine(ModRoot(), "GUI", "Sprites", "MeritMod", "merit_veteran_icon.png");
+                        iconSprite = GetOrLoadSprite(context, "MeritMod\\merit_veteran_icon", pngPath,
+                            new string[]
+                            {
+                                "MeritMod/GUI/Sprites/MeritMod/merit_veteran_icon.png",
+                                "GUI/Sprites/MeritMod/merit_veteran_icon.png",
+                                "merit_veteran_icon.png"
+                            });
                     }
-                    else
+                    catch (Exception ex)
                     {
-                        MeritModSubModule.LogError("[头衔] 找不到 brush: NameMarker.TextBrush（名字将用原生默认色）",
-                            new Exception("GetBrush 返回 null"));
+                        SpriteDiag("[SpriteLoader] 加载老兵图标 PNG 失败: " + ex.Message);
                     }
 
-                    MarkerStylesReady = true;
-                    MeritModSubModule.LogInfo("[头衔] 金色标记样式已就绪：图标＝原生素色徽记＋金色描边（外扩 "
-                        + GoldOutlinePixels + " 像素）、老兵名字＝金色＋黑描边 —— 战斗里按住 Alt 即可看到");
+                    if (iconSprite == null)
+                    {
+                        try
+                        {
+                            Style noble = visual.GetStyle("noble");
+                            if (noble != null && noble.GetLayer(0) != null) iconSprite = noble.GetLayer(0).Sprite;
+                            if (iconSprite != null)
+                                MeritModSubModule.LogInfo("[头衔] 老兵图标 PNG 取不到，退回原生贵族图标（不是金边）");
+                        }
+                        catch (Exception ex)
+                        {
+                            SpriteDiag("[SpriteLoader] 取原生 noble 图标失败: " + ex.Message);
+                        }
+                    }
+
+                    if (iconSprite == null)
+                    {
+                        MeritModSubModule.LogError("[头衔] 图标精灵取不到（自带 PNG 与原生 noble 均失败），金色标记样式未注入",
+                            new Exception("iconSprite == null"));
+                        return;
+                    }
+
+                    // ② 图标样式（单层）
+                    bool iconOk = EnsureIconStyle(visual, Core.MeritTitleData.IconTypeVeteran, iconSprite);
+
+                    // ③ 名字样式（金色 + 黑描边）—— 失败不影响图标，只是名字用原生颜色
+                    bool textOk = false;
+                    try
+                    {
+                        Brush textBrush = context.BrushFactory.GetBrush("NameMarker.TextBrush");
+                        if (textBrush != null)
+                            textOk = EnsureTextStyle(textBrush, Core.MeritTitleData.NameTypeVeteran, MarkerGold);
+                        else
+                            MeritModSubModule.LogError("[头衔] 找不到 brush: NameMarker.TextBrush（名字将用原生颜色）",
+                                new Exception("GetBrush 返回 null"));
+                    }
+                    catch (Exception ex)
+                    {
+                        MeritModSubModule.LogError("[头衔] 注入名字样式失败（名字退回原生颜色）", ex);
+                    }
+
+                    // ⚠️ 图标成功才算"样式就绪"；名字样式单独一个标志，两者互不牵连
+                    MarkerStylesReady = iconOk;
+                    MarkerTextStyleReady = textOk;
+
+                    if (iconOk)
+                    {
+                        MeritModSubModule.LogInfo("[头衔] 老兵标记样式已就绪：图标＝自带金色徽记"
+                            + (textOk ? "、老兵名字＝金色＋黑描边" : "（名字用原生颜色）")
+                            + " —— 战斗里按住 Alt 即可看到");
+                    }
                 }
                 catch (Exception ex)
                 {
-                    MeritModSubModule.LogError("[头衔] 注入老兵标记样式失败", ex);
+                    MeritModSubModule.LogError("[头衔] 注入老兵标记样式失败（退回原生样式）", ex);
+                    MarkerStylesReady = false;
+                    MarkerTextStyleReady = false;
                 }
+            }
+        }
+
+        /// <summary>
+        /// 注入**图标样式**（单层）。
+        ///
+        /// ⚠️⚠️ **三条硬约束（2026-09-25 实测崩溃换来的，改这里前先读完）**：
+        /// 1. **`style.DefaultStyle` 必须有值**：`Style.get_FontColor` 之类在"未显式设置"时是
+        ///    `return DefaultStyle.FontColor;`（`Style.cs:141-160`）⇒ 自造样式的 `DefaultStyle == null` 时**一读就 NRE**；
+        /// 2. 而原生名牌面板**每次设 `NameType` 都会 `Brush.Clone()` → `Brush.FillFrom` → 逐样式读写这些属性**
+        ///    （`BrushWidget.get_Brush`；`Brush.FillFrom:377-386`）⇒ 那个 NRE 会把整块名牌面板的绑定打坏，
+        ///    实测随后 **0xC0000005 崩游戏**；
+        /// 3. **样式里的层名必须是这个 brush 自带的层名**（`NameMarker.VisualBrush` 只自带一个 `Default`）：
+        ///    `FillFrom` 是**按层名逐层复制**的（`Style.FillFrom:587-590`，用 `_layers[name]` 索引）⇒
+        ///    自己造一个叫 `gold` 的层名 ⇒ 克隆时 `KeyNotFoundException`。
+        ///    ⇒ 所以**放弃"两层叠出金边"的做法**，改用**单层 + 自带金色徽记图**（视觉上就是金色图标）。
+        /// </summary>
+        private static bool EnsureIconStyle(Brush brush, string styleName, Sprite sprite)
+        {
+            try
+            {
+                if (brush.GetStyle(styleName) != null) return true;   // 幂等
+
+                BrushLayer layer = new BrushLayer();
+                layer.Name = "Default";                     // ⚠️ 必须与 brush 自带层同名（约束 3）
+                layer.Sprite = sprite;
+                layer.Color = new TaleWorlds.Library.Color(1f, 1f, 1f, 1f);
+                layer.ColorFactor = 1f;
+                layer.AlphaFactor = 1f;
+                layer.ImageFitType = ImageFit.ImageFitTypes.Contain;
+                layer.ImageFitHorizontalAlignment = ImageFit.ImageHorizontalAlignments.Center;
+                layer.ImageFitVerticalAlignment = ImageFit.ImageVerticalAlignments.Center;
+
+                Style style = new Style(new BrushLayer[] { layer });
+                style.DefaultStyle = brush.DefaultStyle;    // ⚠️ 约束 1：先给兜底，之后所有 getter 才安全
+                style.Name = styleName;
+
+                // 自证：属性读得出来才算好样式（读不出来立刻撤掉，绝不留下半坏样式污染 brush）
+                TaleWorlds.Library.Color probe = style.FontColor;
+                float probeSize = style.FontSize;
+
+                brush.AddStyle(style);
+
+                // 再加一道：从 brush 侧按名字取回来、把图标尺寸所需的那条路也走一遍
+                Style check = brush.GetStyle(styleName);
+                if (check == null || check.GetLayer(0) == null || check.GetLayer(0).Sprite == null)
+                {
+                    brush.RemoveStyle(styleName);
+                    MeritModSubModule.LogError("[头衔] 图标样式自证失败（已撤回）", new Exception("GetStyle/GetLayer(0)/Sprite 有空值"));
+                    return false;
+                }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                try { brush.RemoveStyle(styleName); } catch { }
+                MeritModSubModule.LogError("[头衔] 注入图标样式失败（已撤回，退回原生图标）", ex);
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 注入**名字样式**（金色 + 黑描边）。规则同上：`DefaultStyle` 必须指向 brush 的默认样式
+        /// （顺带把字体也继承过来，避免 `Font == null`），样式里**不放任何层**（原生文本样式也没有层）。
+        /// </summary>
+        private static bool EnsureTextStyle(Brush brush, string styleName, TaleWorlds.Library.Color gold)
+        {
+            try
+            {
+                if (brush.GetStyle(styleName) != null) return true;   // 幂等
+
+                Style style = new Style(new BrushLayer[0]);
+                style.DefaultStyle = brush.DefaultStyle;    // 字体/描边等未设置项回落到 brush 默认样式
+                style.Name = styleName;
+                style.FontColor = gold;
+                style.TextOutlineColor = new TaleWorlds.Library.Color(0f, 0f, 0f, 1f);
+                style.TextOutlineAmount = 0.8f;
+
+                if (style.Font == null)
+                {
+                    brush.RemoveStyle(styleName);
+                    MeritModSubModule.LogError("[头衔] 名字样式拿不到字体（已撤回，名字用原生颜色）", new Exception("style.Font == null"));
+                    return false;
+                }
+
+                brush.AddStyle(style);
+                if (brush.GetStyle(styleName) == null)
+                {
+                    MeritModSubModule.LogError("[头衔] 名字样式自证失败（已撤回）", new Exception("GetStyle 返回 null"));
+                    return false;
+                }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                try { brush.RemoveStyle(styleName); } catch { }
+                MeritModSubModule.LogError("[头衔] 注入名字样式失败（已撤回，名字用原生颜色）", ex);
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 把注入的样式**撤掉**（自愈用：标记层 tick 出错时调用，下一帧会用原生样式重建，避免带着坏样式继续跑）
+        /// </summary>
+        public static void InvalidateMarkerStyles(string reason)
+        {
+            try
+            {
+                UIContext context = CapturedUIContext;
+                if (context == null) return;
+                if (!MarkerStylesReady && !MarkerTextStyleReady) return;
+
+                try
+                {
+                    Brush visual = context.BrushFactory.GetBrush("NameMarker.VisualBrush");
+                    if (visual != null) visual.RemoveStyle(Core.MeritTitleData.IconTypeVeteran);
+                }
+                catch { }
+                try
+                {
+                    Brush text = context.BrushFactory.GetBrush("NameMarker.TextBrush");
+                    if (text != null) text.RemoveStyle(Core.MeritTitleData.NameTypeVeteran);
+                }
+                catch { }
+
+                MarkerStylesReady = false;
+                MarkerTextStyleReady = false;
+                MeritModSubModule.LogInfo("[头衔] 已撤回注入的标记样式（" + reason + "），下一帧改用原生样式重建");
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("[头衔] 撤回标记样式失败", ex);
             }
         }
 
@@ -385,6 +512,9 @@ namespace MeritMod
 
         /// <summary>老兵标记样式是否已注入（幂等标志）</summary>
         public static bool MarkerStylesReady { get; private set; }
+
+        /// <summary>金色名字样式是否已注入（与图标分开，互不牵连）</summary>
+        public static bool MarkerTextStyleReady { get; private set; }
 
         /// <summary>模组根目录（由 dll 路径上溯三级：bin\Win64_Shipping_Client\ → 模组根）</summary>
         private static string ModRoot()

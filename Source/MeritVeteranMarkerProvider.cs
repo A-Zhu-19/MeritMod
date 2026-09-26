@@ -107,7 +107,7 @@ namespace MeritMod.Core
                 //    绝不传一个不存在的样式名（那会落到隐藏默认层 ⇒ 图标/文字看不见，且零报错）
                 MeritSpriteLoader.EnsureMarkerStyles();
                 string iconType = MeritSpriteLoader.MarkerStylesReady ? MeritTitleData.IconTypeVeteran : "noble";
-                string nameType = MeritSpriteLoader.MarkerStylesReady ? MeritTitleData.NameTypeVeteran : "Friendly";
+                string nameType = MeritSpriteLoader.MarkerTextStyleReady ? MeritTitleData.NameTypeVeteran : "Friendly";
 
                 int added = 0;
                 List<string> sample = new List<string>();

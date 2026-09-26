@@ -140,7 +140,18 @@ namespace MeritMod.Core
             try
             {
                 // ⚠️ 属性补丁的挂载点：**绝不在模块加载期挂引擎热方法**（本项目踩过崩溃）
-                MeritAgentStatPatches.Attach();
+                // ⚠️ 光环开关关闭时就**完全不挂**这个补丁 —— 既是省开销，也是给维护者一个"分诊开关"：
+                //    万一怀疑属性叠加那条路有问题，把 MCM 的「头衔光环加成」关掉再进一场战斗即可隔离
+                //    （标记功能不受影响）。
+                MeritMod.MeritModSettings cfg = MeritMod.MeritModSettings.Instance;
+                if (cfg == null || cfg.MeritTitleAuraEnabled)
+                {
+                    MeritAgentStatPatches.Attach();
+                }
+                else
+                {
+                    MeritDebug.Log("头衔", "[头衔] 光环加成已关闭 ⇒ 本场不挂 Agent.UpdateAgentStats 补丁（标记照常显示）");
+                }
             }
             catch (Exception ex)
             {
