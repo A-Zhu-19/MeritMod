@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Text;
 using TaleWorlds.Engine;
 using TaleWorlds.MountAndBlade;
 using TaleWorlds.MountAndBlade.View.MissionViews;
@@ -10,32 +11,31 @@ using TaleWorlds.MountAndBlade.View.Screens;
 namespace MeritMod.Core
 {
     /// <summary>
-    /// 【老兵头顶"旗帜牌"的金边】—— **这才是维护者说的那个圆圈**。
+    /// 【老兵头顶"旗帜牌"的金边】—— **这才是维护者说的那个圆圈**（2026-09-26 第五轮定位）。
     ///
-    /// <para>⭐⭐ **真身（2026-09-26 反编译定位，勿再认错）**：战斗里"**每个友军头顶一个、带黑边的家族旗帜小牌**"
-    /// 来自原生 **`MissionAgentLabelView`**（`TaleWorlds.MountAndBlade.View`）：
+    /// <para>⭐⭐ **真身**：战斗里"每个友军头顶一块带黑边的家族旗帜小牌"来自原生 **`MissionAgentLabelView`**
+    /// （`TaleWorlds.MountAndBlade.View`）：
     /// · 每个兵生成时 `OnAgentBuild` → `InitAgentLabel(agent, banner)` 造一块牌 ——
     ///   `MetaMesh.GetCopy("troop_banner_selection")`（**牌子的网格**）+ 材质 `agent_label_with_tableau`，
-    ///   贴图 `DiffuseMap` = 该兵所属**家族旗帜（banner）**渲染出来的 tableau、`DiffuseMap2` = `banner_top_of_head`（**边框那张图**）；
-    /// · 挂在 `AgentVisuals` 的 `BodyMeshTypes.Label` 槽上，**头顶 +2 米**（`_meshOffset = (0,0,2f)`）；
-    /// · 显示时机 = `IndicatorsActive = _alwaysShowFriendlyTroopBanners || Input.IsGameKeyDown(5)`
-    ///   ⇒ **按住 Alt**（或开了「始终显示友军旗帜」选项）才出现；
-    /// · 牌子的尺寸/淡出由 `SetVectorArgument2(20, 0.4, 0.44, α)` 每帧推给 shader（0.4 = 旗面宽、0.44 = **含黑边的整牌宽**）。
-    /// </para>
+    ///   `DiffuseMap` = 该兵所属**家族旗帜（banner）**渲染出来的 tableau、`DiffuseMap2` = `banner_top_of_head`（边框那张图，512×512）；
+    /// · 挂在 `AgentVisuals` 的 `BodyMeshTypes.Label` 槽上、**头顶 +2 米**（`_meshOffset = (0,0,2f)`）；
+    /// · 显示时机 = `IndicatorsActive = _alwaysShowFriendlyTroopBanners || Input.IsGameKeyDown(5)` ⇒ **按住 Alt**；
+    /// · 尺寸/淡出由 `SetVectorArgument2(20f, 0.4f, 0.44f, α)` 每帧推给 shader（0.4 = 旗面宽、0.44 = 含黑边的整牌宽）。
+    /// ⚠️ **别再拿我们那套 `MissionNameMarker*`（个体名牌）当"那个圆"** —— 那是另一套系统（战斗里压根不创建），
+    /// 它现在**只画名字**（`IconType` 层已 `IsHidden`）。</para>
     ///
-    /// <para>⚠️⚠️ **别再用"自建 Gauntlet 层画头像标记"那条路去做"头顶的圆"** —— 那是**另一套系统**
-    /// （`MissionNameMarker*`，只在城镇/村庄等任务里创建，战斗里得我们自己建层），画出来的是**另一个圆**，
-    /// 维护者一眼就看出"跟原生那个不是一个"（原话："按 alt 后会显示两个⚪"）。
-    /// ⇒ 现在保留的那个自建层**只负责"名字"**（维护者说名字不错），**不再画圆圈**。</para>
+    /// <para>【本类做什么】**只把老兵那块牌子的"边框贴图"换成金色**：
+    /// 读原材料材质 → `CreateCopy()` → `SetTexture(DiffuseMap2, 金框贴图)` → `MetaMesh.SetMaterial(...)`。
+    /// 尺寸/位置/Alt 时机/淡出**全部保持原生**（我们一帧都不碰 mesh 的 vector 参数）。</para>
     ///
-    /// <para>【本类做什么】把**老兵的**那块牌子的**边框贴图**换成我们自己的**金色边框**：
-    /// 读原材料的材质 → `CreateCopy()` → `SetTexture(DiffuseMap2, 金框贴图)` → `MetaMesh.SetMaterial(...)`。
-    /// 尺寸、位置、Alt 时机、淡出**全部保持原生**（我们只换贴图，不碰 mesh 的 vector 参数）。</para>
+    /// <para>⭐⭐ 【金框贴图怎么来 —— 第六轮修正】**照原图改，不自己画**：
+    /// 先 `Texture.GetFromResource("banner_top_of_head").GetPixelData()` 把**原生那张原图读出来**，
+    /// 把**近黑像素重着色成金色**（其余字节、alpha、尺寸全保持原样），再用 `CreateFromByteArray` 造一张**同尺寸**的贴图。
+    /// ⚠️ 第五轮我是自己画了一张 128×128 的"金边方框" ⇒ 尺寸不同**把旗面缩小了**、而且黑边没变金
+    /// （说明那张图在 shader 里还兼作 alpha 遮罩）—— **同尺寸 + 只改颜色** 才安全。</para>
     ///
-    /// 【贴图从哪来】不新增任何资源文件：运行时用 `Texture.CreateFromByteArray` **现场画**一张
-    /// 中间透明、四周金边的方形贴图（失败再退 `CreateFromMemory`）；两条都失败会打 LogError（不静默）。
-    /// ⚠️ 首次运行还会把原生那张边框贴图 `banner_top_of_head` **导出**到 `Configs\MeritMod\dump\` 供比对
-    /// （只在第一场战斗做一次；导出失败只记一行日志）。
+    /// <para>【一次性诊断】进第一场战斗时会把原图**打成文字图**写进日志（16×32 的 `#`=近黑 / `O`=不透明 / `.`=透明
+    /// 示意图 + 像素统计 + 采样点原始字节）—— "那道黑边到底是不是这张贴图画出来的"，一眼可查。</para>
     /// </summary>
     public static class MeritVeteranLabelPlate
     {
@@ -43,29 +43,24 @@ namespace MeritMod.Core
         private const string LabelMaterialResource = "agent_label_with_tableau";
         private const string BorderTextureResource = "banner_top_of_head";
 
-        /// <summary>金框贴图边长（像素）</summary>
-        private const int FrameSize = 128;
-
-        /// <summary>金框厚度（像素，四周各这么宽；其余透明）</summary>
-        private const int FrameThickness = 11;
-
         /// <summary>扫描间隔（毫秒）—— 认老兵/补新生成的兵用；不参与 Alt 时机</summary>
         private const int SweepIntervalMs = 1000;
+
+        /// <summary>"近黑"判据（三个颜色通道都低于它 ⇒ 认为是那道黑边）</summary>
+        private const byte DarkThreshold = 64;
 
         private static Texture _goldFrame;
         private static bool _goldFrameTried;
         private static string _goldFrameSource;
+        private static bool _analysisLogged;
 
         private static FieldInfo _agentMeshesField;
         private static bool _fieldSearched;
 
-        /// <summary>已换过金框的牌子（Agent → 当前那块 MetaMesh）；⚠️ 防每秒重复 CreateCopy 造成材质泄漏</summary>
         private static readonly Dictionary<Agent, MetaMesh> _gilded = new Dictionary<Agent, MetaMesh>();
-
         private static long _lastSweepTick;
         private static int _gildedCount;
         private static bool _loggedReady;
-        private static bool _dumpTried;
 
         /// <summary>每场战斗开始/结束时清账</summary>
         public static void Reset(string reason)
@@ -73,13 +68,13 @@ namespace MeritMod.Core
             _goldFrame = null;
             _goldFrameTried = false;
             _goldFrameSource = null;
+            _analysisLogged = false;
             _fieldSearched = false;
             _agentMeshesField = null;
             _gilded.Clear();
             _lastSweepTick = 0;
             _gildedCount = 0;
             _loggedReady = false;
-            _dumpTried = false;
             MeritDebug.Log("头衔", "[头衔] 老兵金框：已复位（" + reason + "）");
         }
 
@@ -91,7 +86,7 @@ namespace MeritMod.Core
 
         /// <summary>
         /// 有 Agent 生成时立刻试一次（原生 `MissionAgentLabelView.OnAgentBuild` 会给它造牌，
-        /// 但两个行为的回调先后顺序不保证 ⇒ 这里试一次、扫描再兜底一次）。
+        /// 但两个行为的回调先后顺序不保证 ⇒ 这里试一次、每秒扫描再兜底）。
         /// </summary>
         public static void TryGildOnSpawn(Agent agent)
         {
@@ -126,8 +121,6 @@ namespace MeritMod.Core
                 if (_lastSweepTick != 0 && now - _lastSweepTick < SweepIntervalMs) return;
                 _lastSweepTick = now;
 
-                TryDumpBorderTexture();
-
                 MissionAgentLabelView view = GetLabelView();
                 if (view == null) return;
 
@@ -161,7 +154,7 @@ namespace MeritMod.Core
 
         // ---------------------------------------------------------------- 内部
 
-        /// <summary>把一名老兵的牌子换成"金框贴图"（幂等：贴图已是金框就跳过）</summary>
+        /// <summary>把一名老兵的牌子换成"金框贴图"（幂等）</summary>
         private static void Gild(Agent agent, MetaMesh mesh)
         {
             try
@@ -169,7 +162,7 @@ namespace MeritMod.Core
                 if (agent == null || mesh == null) return;
 
                 Texture frame = GetGoldFrame();
-                if (frame == null) return;   // 造不出来已经在 GetGoldFrame 里报过错，这里不重复刷屏
+                if (frame == null) return;   // 拿不到金框贴图 ⇒ 一个字节都不改，牌子保持原生（原因在 GetGoldFrame 里已打日志）
 
                 Material baseMaterial = null;
                 try
@@ -206,9 +199,8 @@ namespace MeritMod.Core
                 if (!_loggedReady)
                 {
                     _loggedReady = true;
-                    MeritModSubModule.LogInfo("[头衔] 老兵金框已生效：牌子边框贴图＝" + _goldFrameSource
-                        + "（" + FrameSize + "×" + FrameSize + "、边宽 " + FrameThickness + " 像素）；"
-                        + "尺寸/位置/按住 Alt 的时机全部保持原生");
+                    MeritModSubModule.LogInfo("[头衔] 老兵金框已生效：" + _goldFrameSource
+                        + "；尺寸/位置/按住 Alt 的时机全部保持原生");
                 }
                 else if (_gildedCount % 5 == 0)
                 {
@@ -221,7 +213,10 @@ namespace MeritMod.Core
             }
         }
 
-        /// <summary>现场画一张"四周金边、中间透明"的方形贴图（不新增资源文件）</summary>
+        /// <summary>
+        /// 造"金框贴图"：**读原生那张原图 → 近黑像素改金 → 同尺寸造一张新的**（不新增资源文件）。
+        /// 取不到就返回 null（调用方保持原生贴图；每一步失败都打日志，不静默）。
+        /// </summary>
         private static Texture GetGoldFrame()
         {
             if (_goldFrameTried) return _goldFrame;
@@ -229,67 +224,141 @@ namespace MeritMod.Core
 
             try
             {
-                byte[] pixels = BuildFramePixels(FrameSize, FrameThickness);
-
-                // ① 首选：原始像素数组（BGRA）
-                Texture tex = Texture.CreateFromByteArray(pixels, FrameSize, FrameSize);
-                if (tex != null && tex.IsLoaded())
+                Texture original = Texture.GetFromResource(BorderTextureResource);
+                if (original == null)
                 {
-                    _goldFrame = tex;
-                    _goldFrameSource = "运行时生成（CreateFromByteArray）";
+                    MeritModSubModule.LogError("[头衔] 老兵金框：取不到原生边框贴图 " + BorderTextureResource + "，本场不改贴图",
+                        new Exception("Texture.GetFromResource 返回 null"));
+                    return null;
+                }
+
+                int w = original.Width;
+                int h = original.Height;
+                if (w <= 0 || h <= 0)
+                {
+                    MeritModSubModule.LogError("[头衔] 老兵金框：原生贴图尺寸异常 " + w + "×" + h, new Exception("尺寸非法"));
+                    return null;
+                }
+
+                byte[] pixels = new byte[w * h * 4];
+                original.GetPixelData(pixels);
+
+                LogAnalysis(pixels, w, h);   // 一次性诊断（文字图 + 统计 + 采样字节）
+
+                int dark = 0;
+                for (int i = 0; i + 3 < pixels.Length; i += 4)
+                {
+                    byte a = pixels[i + 3];
+                    if (a <= 8) continue;
+                    if (pixels[i] < DarkThreshold && pixels[i + 1] < DarkThreshold && pixels[i + 2] < DarkThreshold)
+                    {
+                        // ⚠️ 按 BGRA 写入（若游戏里金边变蓝 ⇒ 实际是 RGBA，把这两行顺序换一下即可）
+                        pixels[i] = 64;        // B
+                        pixels[i + 1] = 205;   // G
+                        pixels[i + 2] = 255;   // R
+                        dark++;
+                    }
+                }
+
+                if (dark == 0)
+                {
+                    MeritModSubModule.LogInfo("[头衔] 老兵金框：原图里一个近黑像素都没有 ⇒ **那道黑边不是这张贴图画出来的**，"
+                        + "本次不改贴图（请看上面的文字图诊断）");
+                    return null;
+                }
+
+                Texture gold = Texture.CreateFromByteArray(pixels, w, h);
+                if (gold != null && gold.IsLoaded())
+                {
+                    _goldFrame = gold;
+                    _goldFrameSource = "原生边框贴图重着色（近黑→金 " + dark + " 像素，" + w + "×" + h + "，CreateFromByteArray）";
                     return _goldFrame;
                 }
 
-                MeritDebug.Log("头衔", "[头衔] 老兵金框：CreateFromByteArray 不可用，改试 CreateFromMemory");
-
-                // ② 次选：自己拼一份未压缩 DDS（BGRA8）交给引擎
-                byte[] dds = BuildDds(pixels, FrameSize, FrameSize);
-                Texture tex2 = Texture.CreateFromMemory(dds);
-                if (tex2 != null && tex2.IsLoaded())
+                MeritDebug.Log("头衔", "[头衔] 老兵金框：CreateFromByteArray 不可用，改试 CreateFromMemory(DDS)");
+                Texture gold2 = Texture.CreateFromMemory(BuildDds(pixels, w, h));
+                if (gold2 != null && gold2.IsLoaded())
                 {
-                    _goldFrame = tex2;
-                    _goldFrameSource = "运行时生成（CreateFromMemory/DDS）";
+                    _goldFrame = gold2;
+                    _goldFrameSource = "原生边框贴图重着色（近黑→金 " + dark + " 像素，" + w + "×" + h + "，CreateFromMemory/DDS）";
                     return _goldFrame;
                 }
 
-                MeritModSubModule.LogError("[头衔] 老兵金框：两种运行时造贴图都失败 ⇒ 老兵牌子仍是原生黑边",
+                MeritModSubModule.LogError("[头衔] 老兵金框：两种运行时造贴图都失败 ⇒ 牌子仍是原生黑边",
                     new Exception("CreateFromByteArray 与 CreateFromMemory 都不可用"));
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("[头衔] 老兵金框：造贴图异常", ex);
+                MeritModSubModule.LogError("[头衔] 老兵金框：造贴图异常（本场不改贴图）", ex);
             }
             return _goldFrame;
         }
 
-        /// <summary>金框像素：四周 <paramref name="thickness"/> 像素金边，中间透明</summary>
-        private static byte[] BuildFramePixels(int size, int thickness)
+        /// <summary>
+        /// 一次性诊断：把原生边框贴图打成**文字图**（我看不了图片，只能这样看）+ 像素统计 + 采样点原始字节。
+        /// `#` = 近黑不透明、`O` = 其它不透明、`.` = 透明。
+        /// </summary>
+        private static void LogAnalysis(byte[] px, int w, int h)
         {
-            byte[] px = new byte[size * size * 4];
-            for (int y = 0; y < size; y++)
+            if (_analysisLogged) return;
+            _analysisLogged = true;
+
+            try
             {
-                for (int x = 0; x < size; x++)
+                int dark = 0, opaque = 0, clear = 0;
+                for (int i = 0; i + 3 < px.Length; i += 4)
                 {
-                    bool border = x < thickness || y < thickness || x >= size - thickness || y >= size - thickness;
-                    int i = (y * size + x) * 4;
-                    if (border)
-                    {
-                        // BGRA：金 (R=255, G=205, B=64)
-                        px[i] = 64;
-                        px[i + 1] = 205;
-                        px[i + 2] = 255;
-                        px[i + 3] = 255;
-                    }
-                    else
-                    {
-                        px[i] = 0;
-                        px[i + 1] = 0;
-                        px[i + 2] = 0;
-                        px[i + 3] = 0;
-                    }
+                    byte a = px[i + 3];
+                    if (a <= 8) { clear++; continue; }
+                    opaque++;
+                    if (px[i] < DarkThreshold && px[i + 1] < DarkThreshold && px[i + 2] < DarkThreshold) dark++;
                 }
+
+                MeritModSubModule.LogInfo("[头衔] 边框贴图诊断（一次性）：" + w + "×" + h
+                    + "，近黑 " + dark + " px、不透明 " + opaque + " px、全透明 " + clear + " px"
+                    + "（下面 16×32 文字图：# = 近黑、O = 不透明、. = 透明）");
+
+                const int rows = 16;
+                const int cols = 32;
+                for (int r = 0; r < rows; r++)
+                {
+                    StringBuilder line = new StringBuilder(cols + 24);
+                    line.Append("[头衔] 边框贴图#").Append(r.ToString("00")).Append('|');
+                    for (int c = 0; c < cols; c++)
+                    {
+                        int x = (int)((c + 0.5) * w / cols);
+                        int y = (int)((r + 0.5) * h / rows);
+                        int i = (y * w + x) * 4;
+                        if (i + 3 >= px.Length) { line.Append('?'); continue; }
+                        byte a = px[i + 3];
+                        if (a <= 8) line.Append('.');
+                        else if (px[i] < DarkThreshold && px[i + 1] < DarkThreshold && px[i + 2] < DarkThreshold) line.Append('#');
+                        else line.Append('O');
+                    }
+                    line.Append('|');
+                    MeritModSubModule.LogInfo(line.ToString());
+                }
+
+                MeritModSubModule.LogInfo("[头衔] 边框贴图采样字节：正上=" + SampleBytes(px, w, h, w / 2, 2)
+                    + " 左上1/8=" + SampleBytes(px, w, h, w / 8, h / 8)
+                    + " 中心=" + SampleBytes(px, w, h, w / 2, h / 2));
             }
-            return px;
+            catch (Exception ex)
+            {
+                MeritDebug.Log("头衔", "[头衔] 边框贴图诊断失败（不影响功能）：" + ex.Message);
+            }
+        }
+
+        private static string SampleBytes(byte[] px, int w, int h, int x, int y)
+        {
+            try
+            {
+                if (x < 0 || y < 0 || x >= w || y >= h) return "越界";
+                int i = (y * w + x) * 4;
+                if (i + 3 >= px.Length) return "越界";
+                return "(" + px[i] + "," + px[i + 1] + "," + px[i + 2] + "," + px[i + 3] + ")";
+            }
+            catch { return "err"; }
         }
 
         /// <summary>把 BGRA 像素包成未压缩 DDS（`CreateFromMemory` 的兜底格式）</summary>
@@ -306,7 +375,6 @@ namespace MeritMod.Core
             WriteInt(dds, 20, width * 4);                // pitch
             WriteInt(dds, 24, 0);                        // depth
             WriteInt(dds, 28, 0);                        // mipmaps
-            // 32..75 reserved（全 0）
             WriteInt(dds, 76, 32);                       // ddspf.dwSize
             WriteInt(dds, 80, 0x1 | 0x40);               // DDPF_ALPHAPIXELS | DDPF_RGB
             WriteInt(dds, 84, 0);                        // fourCC
@@ -316,7 +384,6 @@ namespace MeritMod.Core
             WriteInt(dds, 100, 0x000000FF);              // B mask
             WriteInt(dds, 104, unchecked((int)0xFF000000));   // A mask
             WriteInt(dds, 108, 0x1000);                  // DDSCAPS_TEXTURE
-            // 112..127 reserved2
 
             Buffer.BlockCopy(pixels, 0, dds, headerSize, pixels.Length);
             return dds;
@@ -333,36 +400,6 @@ namespace MeritMod.Core
             buffer[offset + 1] = (byte)((value >> 8) & 0xFF);
             buffer[offset + 2] = (byte)((value >> 16) & 0xFF);
             buffer[offset + 3] = (byte)((value >> 24) & 0xFF);
-        }
-
-        /// <summary>取原生那块牌子的边框贴图原图（一次性导出，供比对金框粗细）</summary>
-        private static void TryDumpBorderTexture()
-        {
-            if (_dumpTried) return;
-            _dumpTried = true;
-
-            try
-            {
-                Texture original = Texture.GetFromResource(BorderTextureResource);
-                if (original == null)
-                {
-                    MeritDebug.Log("头衔", "[头衔] 老兵金框：原生边框贴图 " + BorderTextureResource + " 取不到，跳过导出");
-                    return;
-                }
-
-                string dir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Personal),
-                    "Mount and Blade II Bannerlord", "Configs", "MeritMod", "dump");
-                System.IO.Directory.CreateDirectory(dir);
-                string path = System.IO.Path.Combine(dir, BorderTextureResource + ".png");
-                original.SaveToFile(path, false);
-
-                MeritModSubModule.LogInfo("[头衔] 老兵金框：原生边框贴图已导出（比对用）→ " + path
-                    + "（原图 " + original.Width + "×" + original.Height + "）");
-            }
-            catch (Exception ex)
-            {
-                MeritDebug.Log("头衔", "[头衔] 老兵金框：导出原生边框贴图失败（不影响功能）：" + ex.Message);
-            }
         }
 
         private static MissionAgentLabelView GetLabelView()
