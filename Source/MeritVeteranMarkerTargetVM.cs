@@ -15,8 +15,10 @@ namespace MeritMod.Core
     ///   `MissionGauntletNameMarkerView.OnMissionScreenTick` 的 `Input.IsGameKeyDown(5)`）**是原生留了扩展点的**：
     ///   只要往 `MissionNameMarkerFactory.DefaultContext` 注册自己的 provider，我们的标记就会跟着 Alt 一起显示。
     ///
-    /// 【显示内容】金色轮廓图标（`MeritTitleData.IconTypeVeteran`，样式由 `MeritSpriteLoader.EnsureMarkerStyles` 注入）
-    ///   + 一行金色名字：「头衔 · 角色名」，未授衔时只显示角色名。
+    /// 【显示内容】**金色圆环（外框）**（`MeritTitleData.IconTypeVeteran`，样式由 `MeritSpriteLoader.EnsureMarkerStyles` 注入：
+    ///   原生白色圆环精灵 `BlankWhiteCircleOutlined` 染金，圈里**不放图标**）
+    ///   + 一行**原生颜色**的名字：「头衔 · 角色名」，未授衔时只显示角色名。
+    ///   ⚠️ 显示时机由 `MeritVeteranMarkerOverlay` 控制 = **按住 Alt**（同原生），不是常显。
     ///
     /// ⚠️ 基类 `MissionNameMarkerTargetVM&lt;Agent&gt;` 已经把母本要绑的属性全提供了
     ///   （`ScreenPosition / Name / IconType / NameType / Distance / IsEnabled / Quests…`），
@@ -36,7 +38,7 @@ namespace MeritMod.Core
         {
             _record = record;
 
-            IconType = string.IsNullOrEmpty(iconType) ? "noble" : iconType;
+            IconType = string.IsNullOrEmpty(iconType) ? "character" : iconType;
             NameType = string.IsNullOrEmpty(nameType) ? "Friendly" : nameType;
 
             RefreshValues();   // 基类实现 = Name = GetName().ToString()（原生 MissionAgentMarkerTargetVM 同款）

@@ -42,7 +42,7 @@ namespace MeritMod.Core
         {
             base.OnInitialize(mission);
             _mission = mission;
-            MeritDebug.Log("头衔", "[头衔] 老兵名牌数据源已就绪（标记由我们的层常显）");
+            MeritDebug.Log("头衔", "[头衔] 老兵名牌数据源已就绪（标记由我们的层显示，按住 Alt 可见）");
         }
 
         protected override void OnDestroy(Mission mission)
@@ -102,11 +102,11 @@ namespace MeritMod.Core
                 // 身份层可能还没建（provider 的 CreateMarkers 常常是本场最早的一次调用）
                 if (!MeritVeteranBinder.EnsureBuilt()) return;
 
-                // 金色轮廓图标 / 金色名字样式：注入到原生 brush（幂等）
-                // ⚠️ 注入失败 ⇒ **退回原生已有的样式名**（图标 noble、文字 Friendly），
+                // 金色圆环（外框）样式：注入到原生 brush（幂等；名字用原生颜色，不注入）
+                // ⚠️ 注入失败 ⇒ **退回原生已有的样式名**（图标 `character`、文字 `Friendly`），
                 //    绝不传一个不存在的样式名（那会落到隐藏默认层 ⇒ 图标/文字看不见，且零报错）
                 MeritSpriteLoader.EnsureMarkerStyles();
-                string iconType = MeritSpriteLoader.MarkerStylesReady ? MeritTitleData.IconTypeVeteran : "noble";
+                string iconType = MeritSpriteLoader.MarkerStylesReady ? MeritTitleData.IconTypeVeteran : "character";
                 // ⚠️ 名字用**原生颜色**（维护者 2026-09-26 明确："不要金色名字，名字要正常的"）⇒ 我方绿字 `Friendly`
                 const string nameType = "Friendly";
 
@@ -125,7 +125,7 @@ namespace MeritMod.Core
                 {
                     _loggedFirstBuild = true;
                     MeritDebug.Log("头衔", string.Format(
-                        "[头衔] 已给 {0} 位老兵挂上头顶标记（常显）：{1}{2}",
+                        "[头衔] 已给 {0} 位老兵挂上头顶标记（按住 Alt 可见）：{1}{2}",
                         added, string.Join("、", sample.ToArray()), sample.Count < added ? "…" : ""));
                 }
             }
