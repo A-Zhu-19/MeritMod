@@ -207,6 +207,13 @@ namespace MeritMod.Core
                 starter.AddGameMenuOption(TavernMenuId, "merit_hall_panel", "查看荣军院人手",
                     args => true, args => { MeritMod.UI.TavernPanelManager.Open(); });
 
+                // 【第四步】招募侍女（2026-09-27 维护者要求）：建一位**强制女性**的正式侍从，
+                //    模板 = 本院村庄文化的基础平民兵，熟练度 = 下三路九项共 600（三档 50/30/20），
+                //    招完自动驻留本院并把岗位指派成「侍女」（酒馆场景里会站在 sp_tavern_wench）。
+                //    ⚠️ 每座荣军院**永久只能一位** ⇒ 招过之后选项**灰显 + tooltip 写明原因**（不是移除，让玩家看得见为什么点不了）。
+                starter.AddGameMenuOption(TavernMenuId, "merit_hall_maid_recruit", "招募侍女",
+                    MeritHallMaidRecruitCondition, MeritHallMaidRecruitConsequence);
+
                 // 「返回村庄」不是"离开定居点"，所以用 SwitchToMenu 切回村庄菜单本身
                 // （⚠️ 千万别用 ExitToLast 去"离开村庄"——那是另一码事，见 LeaveSettlementLikeNative）
                 starter.AddGameMenuOption(TavernMenuId, "merit_hall_tavern_back", "返回村庄",
@@ -1025,6 +1032,60 @@ namespace MeritMod.Core
             catch (Exception ex)
             {
                 MeritModSubModule.LogError("MeritHallTavernEnterSceneConsequence异常", ex);
+            }
+        }
+
+        // ==================== 选项：招募侍女 ====================
+
+        /// <summary>
+        /// 条件：本院还能招侍女 ⇒ 可点；不能招（已招过 / 不是荣军院 / 总开关关）⇒ **灰显并写明原因**。
+        /// ⚠️ 用 `args.IsEnabled = false` + `args.Tooltip`（原生同款：`MenuHelper.cs` 多处这么写），
+        ///   **不是**把选项藏起来 —— 玩家点不了时得看得到"为什么"。
+        /// </summary>
+        private bool MeritHallMaidRecruitCondition(MenuCallbackArgs args)
+        {
+            try
+            {
+                Settlement hall = Settlement.CurrentSettlement;
+                string reason;
+                bool ok = MeritHallMaidService.CanRecruit(hall, out reason);
+                if (!ok)
+                {
+                    args.IsEnabled = false;
+                    if (!string.IsNullOrEmpty(reason)) args.Tooltip = new TextObject(reason, null);
+                }
+                return true;    // ⚠️ 恒返回 true：灰显由 IsEnabled 控制，返回 false 会连"为什么"都看不到
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHallMaidRecruitCondition异常", ex);
+                return false;
+            }
+        }
+
+        /// <summary>后果：招募一位侍女（成功/失败都给一句话，细节在运行日志）</summary>
+        private void MeritHallMaidRecruitConsequence(MenuCallbackArgs args)
+        {
+            try
+            {
+                Settlement hall = Settlement.CurrentSettlement;
+                string reason;
+                Hero maid = MeritHallMaidService.Recruit(hall, out reason);
+                if (maid == null)
+                {
+                    InformationManager.DisplayMessage(new InformationMessage(
+                        "招募侍女失败：" + (string.IsNullOrEmpty(reason) ? "原因见运行日志" : reason)));
+                    return;
+                }
+
+                // 菜单选项的条件是在**菜单打开时**求值的 ⇒ 招完这一项还会亮着，
+                // 重新进入本菜单让条件重算（CanRecruit 仍会兜住"重复点"）。
+                try { GameMenu.SwitchToMenu(TavernMenuId); }
+                catch (Exception sex) { MeritModSubModule.LogError("招募侍女后刷新菜单异常", sex); }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHallMaidRecruitConsequence异常", ex);
             }
         }
 

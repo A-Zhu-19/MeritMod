@@ -47,6 +47,15 @@ namespace MeritMod.Core
         ///   由 `ProduceDaily` 按"尚无产业"回退到村庄特产口径。
         /// </summary>
         public List<string> BuiltIndustries { get; set; } = new List<string>();
+
+        /// <summary>
+        /// 【侍女】本院招募到的那位侍女的 `Hero.StringId`（2026-09-27 新增）。
+        /// 空/null = 还没招 ⇒ 酒馆菜单的「招募侍女」可用。
+        /// ⚠️ 维护者拍板的口径：**每座荣军院永久只能一位** —— 她阵亡或离开也**不补位**，
+        ///   所以这里只判"有没有过"，不判"是否还活着"。
+        /// ⚠️ 同上：JSON 自动序列化（`SaveToStrings`），加字段**不需要改任何存档代码**，旧档读出为 null。
+        /// </summary>
+        public string MaidHeroStringId { get; set; }
     }
 
     /// <summary>

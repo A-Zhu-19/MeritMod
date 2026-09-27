@@ -34,7 +34,9 @@ namespace MeritMod.Core
             Dictionary<string, int> skillAllocations = null, string equipmentCode = null,
             SquireManager.PromoteIdentity identity = SquireManager.PromoteIdentity.Squire,
             Dictionary<string, int> randomBase = null,
-            Hero sourceHero = null)
+            Hero sourceHero = null,
+            bool? forceFemale = null,
+            bool consumeTroop = true)
         {
             if (veteran == null || veteran.IsPromoted || !veteran.IsAlive)
             {
@@ -89,6 +91,15 @@ namespace MeritMod.Core
                 }
                 // 设置副本的唯一StringId（Hero.StringId == CharacterObject.StringId）
                 try { independentChar.StringId = heroStringId; } catch { }
+
+                // 【强制性别】（2026-09-27 荣军院侍女专用）：模板是**男性平民兵** ⇒ 必须在**建人之前**把副本改成女性。
+                //   理由（反编译核实）：`Hero.SetCharacterObject` / `HeroInitializationArgs` 都从 CharacterObject 抄性别，
+                //   而脸型/发型/胡须/纹身是在 `DefaultHeroCreationModel.GetStaticBodyProperties` 里**按 hero.IsFemale 取**的
+                //   ⇒ 建完人再改，就只剩"性别标签对了、脸还是男人脸"。
+                if (forceFemale.HasValue)
+                {
+                    ForceCharacterGender(independentChar, forceFemale.Value);
+                }
 
                 // ⚠️ 模板是**英雄的 CharacterObject** 时，`CreateFrom` 会把副本的 `_originCharacter` 指向
                 //    **那个英雄**（`_originCharacter = character._originCharacter ?? character`，CharacterObject.cs:417）
@@ -149,6 +160,8 @@ namespace MeritMod.Core
                 // Step 4: 设置名字（前缀 + 后缀）
                 // 性别用兵种模板判断，双性别兵种随机（适配其他mod修改的性别比例）
                 bool isFemale = NameLibrary.DetermineGender(troopTemplate);
+                // ⚠️ 日志口径：强制性别时以强制值为准 —— 否则这行会打出"性别:男"，与事实相反（排查时会被自己骗）
+                if (forceFemale.HasValue) isFemale = forceFemale.Value;
                 // 后缀取值优先级：传入的 suffix → 士兵档案里的角色名 → 按兵种随机（统一走 NameLibrary）
                 string finalSuffix = !string.IsNullOrWhiteSpace(suffix)
                     ? suffix.Trim()
@@ -266,31 +279,41 @@ namespace MeritMod.Core
                     // 10b-2. 【满员修复】先消耗1个老兵腾出位置，再让侍从入队。
                     // 原顺序先加英雄后减老兵，满员时 AddHero 会让 TotalManCount 瞬时超过部队上限，
                     // 超员瞬间监听 roster 变更的系统可能把刚加入的侍从移除，导致英雄建成却不在部队。
-                    consumedTroopChar = FindCharacterObject(veteran.TroopId);
-                    // 【防呆】TroopId 指向英雄时绝不消耗：AddToCounts(英雄CO, -1) 只减名册条目、
-                    // 不解除 PartyBelongedTo，会把英雄变成"名册里没有、又不属于任何部队"的游离态
-                    // （家族界面显示"停留"且不可用）。召唤英灵的档案 TroopId 就是源英雄的 StringId，
-                    // 曾因此把母本英雄从主力里扣掉；连续第二次召唤因数量已是 0 才侥幸无事。
-                    if (consumedTroopChar != null && consumedTroopChar.IsHero)
+                    // ⚠️【招募类调用】`consumeTroop: false`（荣军院侍女）：她不是从队里某个兵升上来的，
+                    //    绝不能按 `veteran.TroopId` 去名册扣人 —— 那会**凭空扣掉玩家队里一名同兵种士兵**，
+                    //    还会被登记成"晋升腾位减员"，账目与人数一起错。
+                    if (!consumeTroop)
                     {
-                        MeritDebug.Log("晋升", string.Format(
-                            "拒绝消耗英雄腾位: {0} 指向英雄，跳过腾位（防游离）", veteran.TroopId));
-                        consumedTroopChar = null;
-                    }
-                    if (consumedTroopChar != null && mainRoster.GetTroopCount(consumedTroopChar) > 0)
-                    {
-                        mainRoster.AddToCounts(consumedTroopChar, -1, false);
-                        veteranConsumed = true;
-                        // 登记这笔面板内晋升腾位减员，供面板关闭精确转移时冲抵基线，避免再标一次遣散
-                        MeritDataManager.RecordPromotionConsume(veteran.TroopId, 1);
-                        MeritDebug.Log("晋升", string.Format(
-                            "入队前先消耗1个老兵腾出位置: {0}, 消耗后总人数={1}",
-                            veteran.TroopId, mainRoster.TotalManCount));
+                        MeritDebug.Log("晋升", "跳过入队前腾位：本次调用声明不消耗任何士兵（招募类，如荣军院侍女）");
                     }
                     else
                     {
-                        MeritDebug.Log("晋升", string.Format(
-                            "警告: 入队前主力未找到老兵兵种 {0}（数量0或解析失败），仍继续入队", veteran.TroopId));
+                        consumedTroopChar = FindCharacterObject(veteran.TroopId);
+                        // 【防呆】TroopId 指向英雄时绝不消耗：AddToCounts(英雄CO, -1) 只减名册条目、
+                        // 不解除 PartyBelongedTo，会把英雄变成"名册里没有、又不属于任何部队"的游离态
+                        // （家族界面显示"停留"且不可用）。召唤英灵的档案 TroopId 就是源英雄的 StringId，
+                        // 曾因此把母本英雄从主力里扣掉；连续第二次召唤因数量已是 0 才侥幸无事。
+                        if (consumedTroopChar != null && consumedTroopChar.IsHero)
+                        {
+                            MeritDebug.Log("晋升", string.Format(
+                                "拒绝消耗英雄腾位: {0} 指向英雄，跳过腾位（防游离）", veteran.TroopId));
+                            consumedTroopChar = null;
+                        }
+                        if (consumedTroopChar != null && mainRoster.GetTroopCount(consumedTroopChar) > 0)
+                        {
+                            mainRoster.AddToCounts(consumedTroopChar, -1, false);
+                            veteranConsumed = true;
+                            // 登记这笔面板内晋升腾位减员，供面板关闭精确转移时冲抵基线，避免再标一次遣散
+                            MeritDataManager.RecordPromotionConsume(veteran.TroopId, 1);
+                            MeritDebug.Log("晋升", string.Format(
+                                "入队前先消耗1个老兵腾出位置: {0}, 消耗后总人数={1}",
+                                veteran.TroopId, mainRoster.TotalManCount));
+                        }
+                        else
+                        {
+                            MeritDebug.Log("晋升", string.Format(
+                                "警告: 入队前主力未找到老兵兵种 {0}（数量0或解析失败），仍继续入队", veteran.TroopId));
+                        }
                     }
 
                     // 10c. 官方入队（showNotification=false，不弹原生"同伴加入"提示，因为侍从走Lord路线）
@@ -508,6 +531,38 @@ namespace MeritMod.Core
         }
 
         /// <summary>通过StringId查找CharacterObject（公开，供装备面板调用）</summary>
+        /// <summary>
+        /// 把 `CharacterObject` 副本的性别设成指定值（**必须在建人之前**调用）。
+        ///
+        /// ⚠️ 为什么不能直接赋值：`CharacterObject.IsFemale` 是 `BasicCharacterObject.IsFemale` 的
+        ///    **只读 override**（`CharacterObject.cs:274` 只有 getter）⇒ 编译期就写不进去。
+        ///    而它在 `HeroObject == null` 时返回 `base.IsFemale`（基类自动属性）⇒ **反射写后备字段即可生效**，
+        ///    且此时还没建人、HeroObject 必为 null，读回来能自证写进去了。
+        /// ⚠️ 绝不要改**模板本身**（模板是全文化共用的对象）⇒ 只能改 `CreateFrom` 出来的副本。
+        /// </summary>
+        private static void ForceCharacterGender(CharacterObject c, bool isFemale)
+        {
+            if (c == null) return;
+            try
+            {
+                FieldInfo f = typeof(BasicCharacterObject).GetField("<IsFemale>k__BackingField",
+                    BindingFlags.NonPublic | BindingFlags.Instance);
+                if (f == null)
+                {
+                    MeritDebug.Log("晋升", "强制性别：找不到 <IsFemale>k__BackingField（跳过，性别保持模板值）");
+                    return;
+                }
+                f.SetValue(c, isFemale);
+                MeritDebug.Log("晋升", string.Format(
+                    "强制性别：{0}（写后备字段后**回读** IsFemale={1}，副本={2}）",
+                    isFemale ? "女" : "男", c.IsFemale, c.StringId));
+            }
+            catch (Exception ex)
+            {
+                MeritDebug.Log("晋升", "强制性别异常: " + ex.Message);
+            }
+        }
+
         public static CharacterObject FindTroopTemplate(string stringId)
         {
             return FindCharacterObject(stringId);

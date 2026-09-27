@@ -389,6 +389,7 @@
     <Compile Include="..\Source\MeritHallStationService.cs" />
     <Compile Include="..\Source\MeritHallIssueBlocker.cs" />
     <Compile Include="..\Source\MeritHallTavernService.cs" />
+    <Compile Include="..\Source\MeritHallMaidService.cs" />
     <Compile Include="..\Source\TavernPanelVM.cs" />
     <Compile Include="..\Source\TavernPanelManager.cs" />
     <Compile Include="..\Source\MeritSquireGameModels.cs" />

@@ -428,6 +428,16 @@ namespace MeritMod
         [SettingPropertyGroup("荣军院功能")]
         public int MeritHallMarketSharePercent { get; set; } = 0;
 
+        /// <summary>招募侍女时分配给「下三路」九项技能的总熟练度（2026-09-27 新增，默认 600）。</summary>
+        [SettingPropertyInteger(
+            "侍女熟练度总池",
+            100,
+            2000,
+            RequireRestart = false,
+            HintText = "荣军院酒馆「招募侍女」时，分配给下三路九项技能（魅力/统御/交易/侦察/战术/流氓/管理/医疗/工程）的总熟练度：九项洗牌后每三项一档、按强 50%/中 30%/弱 20% 随机分配，单项上限 300（默认 600）")]
+        [SettingPropertyGroup("荣军院功能")]
+        public int MeritHallMaidProficiencyPool { get; set; } = 600;
+
         [SettingPropertyButton(
             "清理残留的荣军院名字（自愈）",
             RequireRestart = false,
