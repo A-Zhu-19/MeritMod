@@ -192,6 +192,7 @@ namespace MeritMod.Core
                 }
 
                 int before = _bound.Count;
+                int fieldSoldiers = 0;   // 场上我方普通兵 Agent 总数（日志用：说清"筛掉了多少还没到老兵门槛的兵"）
 
                 // ① 收集场上**玩家主队**、且**还没绑过**的普通兵 Agent，按兵种分组
                 //    ⚠️ Origin 有两种实现（单一部队 / 战斗编队），判据照抄 MeritMissionBehavior.GetTrackedPartyKey
@@ -235,6 +236,7 @@ namespace MeritMod.Core
                         byTroop[troopId] = list;
                     }
                     list.Add(a);
+                    fieldSoldiers++;
                 }
 
                 if (byTroop.Count == 0 && heroAgents.Count == 0)
@@ -257,8 +259,15 @@ namespace MeritMod.Core
                     if (before + newly >= SanityMaxBound) break;   // 保险丝（正常永不触发）
 
                     string troopId = kv.Key;
+                    // ⭐⭐ 2026-09-27 修（维护者报「所有士兵头上都有绿色圈」）：
+                    //    本层的判据是**照抄结算池**（`IsAlive && !IsPromoted && TroopId == x && LocationId == player_party`）的，
+                    //    但结算池的口径是「**全士兵建档**」（每个兵都有档案、战后按兵种随机撒战果）⇒ 直接拿来当"谁是老兵"用，
+                    //    结果就是**主队里每个兵都被认成老兵**、人人头上一个绿点。
+                    //    ⇒ 标记/光环要的是「**老兵**（`IsVeteran` = 战功 ≥ 1000）**或持衔者**」：
+                    //      · 老兵 ⇒ 绿点；· 持衔 ⇒ 金点（有衔的老兵/侍从就算战功不到 1000 也必须绑，否则授衔对他就静默失效）。
                     List<VeteranRecord> pool = all
                         .Where(v => v != null && v.IsAlive && !v.IsPromoted
+                                    && (v.IsVeteran || !string.IsNullOrEmpty(v.TitleKindId))
                                     && v.TroopId == troopId
                                     && v.LocationId == MeritDataManager.PlayerPartyLocation
                                     && !_used.Contains(v))          // 同一条档案不会绑到两个兵身上
@@ -337,8 +346,8 @@ namespace MeritMod.Core
                 if (newly > 0)
                 {
                     MeritDebug.Log("头衔", string.Format(
-                        "[头衔] 认出 {0} 位老兵（本场累计 {1}，数量不限）：{2}{3}",
-                        newly, _bound.Count, string.Join("、", picked.ToArray()),
+                        "[头衔] 认出 {0} 位老兵（本场累计 {1}；场上我方普通兵 {2} 位，其余还没到老兵门槛/没头衔）：{3}{4}",
+                        newly, _bound.Count, fieldSoldiers, string.Join("、", picked.ToArray()),
                         picked.Count < newly ? "…" : ""));
                 }
                 if (newlySquires > 0)
