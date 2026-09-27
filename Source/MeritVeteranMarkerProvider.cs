@@ -60,7 +60,7 @@ namespace MeritMod.Core
                 if (_timer < CheckInterval) return;
                 _timer = 0f;
 
-                bool enabled = IsSystemEnabled();
+                bool enabled = IsMarkerVisible();   // ⭐ 也吃 MCM「显示局内标识」（关闭时看作"没标记"）
                 int version = enabled ? MeritVeteranBinder.Version : -2;
                 int count = enabled ? MeritVeteranBinder.Count : -2;
                 if (version == _lastVersion && count == _lastCount)
@@ -90,7 +90,7 @@ namespace MeritMod.Core
             try
             {
                 if (markers == null) return;
-                if (!IsSystemEnabled()) return;
+                if (!IsMarkerVisible()) return;   // ⭐ 关掉「显示局内标识」时一个 target 都不产出
 
                 // 双加载防重：另一个程序集实例已经把目标塞进来了
                 for (int i = 0; i < markers.Count; i++)
@@ -150,6 +150,17 @@ namespace MeritMod.Core
         {
             MeritMod.MeritModSettings cfg = MeritMod.MeritModSettings.Instance;
             return cfg == null || cfg.MeritTitleSystemEnabled;
+        }
+
+        /// <summary>
+        /// 【是否显示局内标识】= 头衔系统总开关 **且** MCM「头衔功能 → 显示局内标识」。
+        /// ⚠️ 关闭时这里直接不产出任何标记 target ⇒ 我们的层里也就没有节点可画（层本身也会被 Overlay 收起）。
+        /// </summary>
+        private static bool IsMarkerVisible()
+        {
+            MeritMod.MeritModSettings cfg = MeritMod.MeritModSettings.Instance;
+            if (cfg == null) return true;
+            return cfg.MeritTitleSystemEnabled && cfg.MeritTitleMarkerEnabled;
         }
     }
 }

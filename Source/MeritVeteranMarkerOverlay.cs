@@ -58,9 +58,10 @@ namespace MeritMod.Core
             {
                 if (screen == null) return;
 
-                if (!IsSystemEnabled())
+                if (!IsMarkerVisible())
                 {
-                    Destroy("头衔系统开关关闭");
+                    // ⚠️ 两个开关用不同的收起原因，日志里才分得清是关的哪一个
+                    Destroy(IsSystemEnabled() ? "局内标识开关关闭" : "头衔系统开关关闭");
                     return;
                 }
 
@@ -217,10 +218,22 @@ namespace MeritMod.Core
             catch { }
         }
 
+        /// <summary>头衔系统总开关（读不到设置时按"开"）</summary>
         private static bool IsSystemEnabled()
         {
             MeritMod.MeritModSettings cfg = MeritMod.MeritModSettings.Instance;
             return cfg == null || cfg.MeritTitleSystemEnabled;
+        }
+
+        /// <summary>
+        /// 【是否显示局内标识】= 头衔系统总开关 **且** MCM「头衔功能 → 显示局内标识」
+        /// （2026-09-27 维护者加：单独给"头顶标识"一个开关，关掉只是不显示，光环与授勋照旧）。
+        /// </summary>
+        private static bool IsMarkerVisible()
+        {
+            MeritMod.MeritModSettings cfg = MeritMod.MeritModSettings.Instance;
+            if (cfg == null) return true;
+            return cfg.MeritTitleSystemEnabled && cfg.MeritTitleMarkerEnabled;
         }
     }
 }
