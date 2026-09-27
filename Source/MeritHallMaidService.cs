@@ -461,6 +461,29 @@ namespace MeritMod.Core
         public static bool IsHallMaid(Hero hero) { Settlement ignored; return IsHallMaid(hero, out ignored); }
 
         /// <summary>
+        /// 该档案是否**正在当值**的侍女（= 她是某院的侍女 **且** 确实驻留在那座院）。
+        ///
+        /// ⚠️⚠️ 只有"当值"时才把她算作**职位**（不算头人、统计里跳过、岗位锁死）；
+        ///   **玩家把她带在身边**（召回）之后她就只是**普通侍女侍从** ——
+        ///   不再跳过她（她要是再去驻留就是正常头人）、岗位也随便改
+        ///   （维护者 2026-09-27：「带走的话就取消一切限制，作为普通侍女侍从」）。
+        /// </summary>
+        public static bool IsActiveMaid(SquireInfo info)
+        {
+            try
+            {
+                if (info == null || string.IsNullOrEmpty(info.HeroStringId)) return false;
+                if (string.IsNullOrEmpty(info.StationedHallId)) return false;
+                Hero hero = MeritDataManager.FindBoundHero(info.HeroStringId);
+                if (hero == null) return false;
+                Settlement hall;
+                if (!IsHallMaid(hero, out hall) || hall == null) return false;
+                return hall.StringId == info.StationedHallId && IsPostActive(hall);
+            }
+            catch { return false; }
+        }
+
+        /// <summary>
         /// 本院**侍女职位是否在岗**（= 那位侍女还活着、且确实驻留在本院）。
         /// 这就是 +10% 酒馆收入的唯一判据 —— 她阵亡或不在了就不给（职位永久不补人，见 `CanRecruit`）。
         /// </summary>

@@ -189,15 +189,11 @@ namespace MeritMod.Core
                     if (info == null) continue;
                     if (!MeritHallStationService.IsStationed(info)) continue;
                     if (info.StationedHallId != s.StringId) continue;
-                    // ⚠️ 2026-09-27：**侍女不是头人**（她不设 Occupation.Headman、不占头人栏位、
+                    // ⚠️ 2026-09-27：**正在当值的侍女不是头人**（她不设 Occupation.Headman、不占头人栏位、
                     //    也不吃平民头人 +10% 产业）⇒ 在所有"头人"口径里统一排除她。
                     //    她的 +10% 是另一条线：酒馆日收入（`MeritTavernIncomeService` 显式 +1）。
-                    try
-                    {
-                        Hero mh = MeritDataManager.FindBoundHero(info.HeroStringId);
-                        if (mh != null && MeritHallMaidService.IsHallMaidOf(mh, s)) continue;
-                    }
-                    catch { }
+                    //    ⚠️ 被玩家**带走**（召回）后她就不算职位了 ⇒ 那时她再驻留就是正常头人，不再跳过。
+                    if (MeritHallMaidService.IsActiveMaid(info)) continue;
                     list.Add(info);
                 }
             }

@@ -97,16 +97,11 @@ namespace MeritMod.Core
             return n;
         }
 
-        /// <summary>该档案是不是某座荣军院的侍女（职位，不是头人）</summary>
+        /// <summary>该档案是不是"正在当值的侍女"（职位，不是头人）。
+        /// ⚠️ 被玩家带走后就不再算职位（见 `MeritHallMaidService.IsActiveMaid`）。</summary>
         private static bool IsMaidInfo(SquireInfo info)
         {
-            try
-            {
-                if (info == null || string.IsNullOrEmpty(info.HeroStringId)) return false;
-                Hero hero = MeritDataManager.FindBoundHero(info.HeroStringId);
-                return hero != null && MeritHallMaidService.IsHallMaid(hero);
-            }
-            catch { return false; }
+            return MeritHallMaidService.IsActiveMaid(info);
         }
 
         /// <summary>能否驻留。reason 为不能的原因（可直接给玩家看）</summary>
@@ -241,24 +236,29 @@ namespace MeritMod.Core
 
         /// <summary>召回：把驻留的侍从恢复成普通侍从（回到玩家队伍）。
         /// 反向执行：清头人身份 → 离开定居点 → 加回玩家队伍 → 落库 Follow。
-        /// ⚠️ `force`（2026-09-27 新增）：**荣军院搬迁/撤销**这类内部流程必须传 true ——
-        ///   侍女职位是终身的，玩家手动召回会被拒绝（否则职位永久悬空、+10% 再也回不来）。</summary>
+        /// ⚠️ 侍女也**允许被召回**（维护者 2026-09-27：「玩家也可以把她带在身边，带走的话就取消一切限制，
+        ///   作为普通侍女侍从」）⇒ 带走之后她不再当值：酒馆 +10% 与酒馆侍女位自动失效（判据都是
+        ///   `MeritHallMaidService.IsPostActive`），她也恢复成能带队/能跟随/能改派的普通侍从。
+        ///   唯一保留的一条：**那座院全局只出过这一位**（`MaidHeroStringId` 不因召回而清空 ⇒ 不会再招第二个）。
+        /// ⚠️ `force` 仍保留给**搬迁/撤销**这类内部流程（语义上等同普通召回，留参数是为了以后有特殊策略时不改签名）。</summary>
         public static bool Recall(Hero hero, out string reason, bool force = false)
         {
             reason = null;
             if (hero == null) { reason = "无效的侍从"; return false; }
             if (!IsStationed(hero)) { reason = "该侍从并未驻留荣军院"; return false; }
 
-            // ⚠️ 侍女不允许玩家手动召回：她的职位与那座院绑死（每院永久一位），召回 = 职位永远空着
-            if (!force && MeritHallMaidService.IsHallMaid(hero))
-            {
-                reason = "她是本院侍女，职位与荣军院绑在一起，不能召回";
-                MeritDebug.Log("侍从AI", "拒绝召回侍女（职位终身）：" + hero.StringId);
-                return false;
-            }
-
             SquireInfo info = SquireManager.GetSquireByHero(hero);
             if (info == null) { reason = "找不到该侍从的档案"; return false; }
+
+            // 侍女：带走 = 她不再当值（不留日志噪声，但留一行便于排查"她为什么没有 +10%"）
+            try
+            {
+                if (MeritHallMaidService.IsHallMaid(hero))
+                    MeritDebug.Log("侍从AI", string.Format(
+                        "侍女 {0} 已被召回 ⇒ 不再当值（本院酒馆 +10% 与侍女位随之失效；本院不会再出第二位）",
+                        hero.StringId));
+            }
+            catch { }
 
             try
             {

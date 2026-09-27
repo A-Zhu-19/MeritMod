@@ -295,10 +295,10 @@ namespace MeritMod.UI
                     return;
                 }
 
-                // ⚠️ 侍女职位的岗位锁死在「侍女」（维护者 2026-09-27 拍板：面板里不可改）——
-                //    她的 +10% 酒馆收入与这个职位绑定，改派别的岗位会让"侍女职位"变成空话。
-                Hero sel = MeritDataManager.FindBoundHero(info.HeroStringId);
-                if (sel != null && MeritHallMaidService.IsHallMaid(sel))
+                // ⚠️ **当值中**的侍女岗位锁死在「侍女」（维护者 2026-09-27 拍板：面板里不可改）——
+                //    她的 +10% 酒馆收入与这个职位绑定。⚠️ 但**被玩家带走后**（召回）她就只是普通侍女侍从，
+                //    那时不再限制（判据 = `IsActiveMaid`：她是否正驻留在自己那座院当值）。
+                if (MeritHallMaidService.IsActiveMaid(info))
                 {
                     InformationManager.DisplayMessage(new InformationMessage(
                         string.Format("{0} 是本院的侍女，职位固定，不能改派其它岗位。", _selectedRow.NameText)));
