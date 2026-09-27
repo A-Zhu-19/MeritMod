@@ -775,7 +775,7 @@ namespace MeritMod.UI
 
         /// <summary>
         /// 授勋（底部「授予头衔」按钮）—— **两步走**（维护者 2026-09-25 拍板）：
-        /// ① 先用原生多选弹窗选**头衔种类**（5 选 1，决定战场上给身边友军的加成）；
+        /// ① 先用原生多选弹窗选**头衔种类**（决定战场上给同一编队的友军加成）；
         /// ② 再用原生文本弹窗给这个兵**命名**（名字是玩家自己起的，与种类互不影响）。
         ///
         /// ⚠️ 为什么用原生弹窗而不是自建面板：`MBInformationManager.ShowMultiSelectionInquiry` **零面板改动**、v1.3.15/v1.4 都有，
@@ -819,12 +819,12 @@ namespace MeritMod.UI
                     elements.Add(new InquiryElement(kind, kind.Name, null, true, hint));
                 }
                 elements.Add(new InquiryElement(null, "撤销头衔",
-                    null, true, "清掉这个兵的头衔（战场上不再给身边友军加成），已经起的名字保留"));
+                    null, true, "清掉这个兵的头衔（战场上不再给同一编队的友军加成），已经起的名字保留"));
 
                 string who = MeritTitleService.DescribeVeteran(record);
                 var data = new MultiSelectionInquiryData(
                     titleText: "授予头衔",
-                    descriptionText: string.Format("给 {0} 选择头衔种类（下一步再命名）。\n头衔决定效果：多数给身边友军加成，标着「本人独享」的那几种只加他自己。", who),
+                    descriptionText: string.Format("给 {0} 选择头衔种类（下一步再命名）。\n头衔决定效果：多数给同一编队的友军加成，标着「本人独享」的那几种只加他自己。", who),
                     inquiryElements: elements,
                     isExitShown: true,
                     minSelectableOptionCount: 1,

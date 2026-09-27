@@ -448,7 +448,7 @@ namespace MeritMod
         [SettingPropertyBool(
             "头衔系统总开关",
             RequireRestart = false,
-            HintText = "开启后：战斗里按住 Alt 能看到老兵头顶的金色标记，有头衔的老兵会给身边友军加成。关闭等于本功能完全无痕。默认开启")]
+            HintText = "开启后：战斗里按住 Alt 能看到老兵头顶的金色标记，有头衔的老兵会给同一编队的友军加成。关闭等于本功能完全无痕。默认开启")]
         [SettingPropertyGroup("头衔功能")]
         public bool MeritTitleSystemEnabled { get; set; } = true;
 
