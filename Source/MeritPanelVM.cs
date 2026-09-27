@@ -387,6 +387,19 @@ namespace MeritMod.UI
         }
 
         /// <summary>
+        /// 「老兵」栏判据（2026-09-27 维护者要求）：**战功 ≥ 1000（`IsVeteran`）或 持有头衔**。
+        ///
+        /// ⚠️ 为什么头衔要算进来：授衔入口（`ExecuteRename`）只拦「已晋升 / 阵亡」，**没有老兵门槛**
+        ///    ⇒ 战功不够的普通兵也能被授衔；按旧判据（只看 `IsVeteran`）他的档案会一直留在「在役士兵」栏，
+        ///    表现就是「授了头衔却没进老兵」。现在左栏 = 战功 < 1000 **且没有头衔**。
+        /// ⚠️ 口径与 `MeritVeteranBinder`（战场标记 / 光环层）保持一字不差：「老兵 或 持衔者」。
+        /// </summary>
+        private static bool IsVeteranColumn(VeteranRecord v)
+        {
+            return v != null && (v.IsVeteran || !string.IsNullOrEmpty(v.TitleKindId));
+        }
+
+        /// <summary>
         /// 按位置和筛选条件刷新老兵和批次列表
         /// </summary>
         private void RefreshLists(string locationId)
@@ -407,15 +420,17 @@ namespace MeritMod.UI
                     .Where(v => !v.IsPromoted))
                     .ToList();
 
-                // 右边：老兵（战功>=1000）
-                foreach (var vet in allRecords.Where(v => v.IsVeteran))
+                // 右边：老兵 —— 判据 = 战功 ≥ 1000（`IsVeteran`）**或 持衔者**（2026-09-27 维护者要求：
+                //   「授予头衔后档案要放进老兵里，普通头衔也得放入」）⇒ 与标记层/光环层口径统一，
+                //   具体见下面的 `IsVeteranColumn`。
+                foreach (var vet in allRecords.Where(v => IsVeteranColumn(v)))
                 {
                     var character = GetCharacterObject(vet.TroopId);
                     if (character != null)
                         Veterans.Add(new VeteranItemVM(vet, character));
                 }
-                // 左边：炮灰（战功<1000）
-                foreach (var vet in allRecords.Where(v => !v.IsVeteran))
+                // 左边：炮灰（战功 < 1000 且没有头衔）
+                foreach (var vet in allRecords.Where(v => !IsVeteranColumn(v)))
                 {
                     var character = GetCharacterObject(vet.TroopId);
                     if (character != null)
@@ -442,6 +457,44 @@ namespace MeritMod.UI
             catch (Exception ex)
             {
                 MeritModSubModule.LogError("MeritPanelVM.RefreshLists异常", ex);
+            }
+        }
+
+        /// <summary>
+        /// 重刷两栏，并把选中项**保持在同一条档案上**（授勋 / 撤销头衔后调用）。
+        ///
+        /// ⚠️ 不能直接调 `RefreshLists`：它会清空选中并默认选中第一个老兵 ⇒ 玩家授完衔就"跳"到别人身上。
+        /// ⚠️ 找不到就直接放开选中（可能是"位置 / 生死"筛选把他挡在外面了），并留一行可检索日志 ——
+        ///    失败路径绝不静默。
+        /// </summary>
+        private void RefreshListsKeepingSelection(VeteranRecord record)
+        {
+            try
+            {
+                RefreshLists(_currentLocationId);
+                if (record == null) return;
+
+                var again = Veterans.FirstOrDefault(x => x != null && ReferenceEquals(x.Record, record));
+                bool inVeteranColumn = again != null;
+                if (again == null)
+                    again = Batches.FirstOrDefault(x => x != null && ReferenceEquals(x.Record, record));
+
+                if (again != null)
+                {
+                    SelectVeteran(again);
+                    MeritDebug.Log("头衔", string.Format("[头衔] 授勋后已重刷分栏：{0}｜现在位于「{1}」栏",
+                        MeritTitleService.DescribeVeteran(record),
+                        inVeteranColumn ? "百战精锐" : "在役士兵"));
+                }
+                else
+                {
+                    MeritDebug.Log("头衔", string.Format("[头衔] 授勋后重刷分栏：{0}｜不在当前筛选内（位置或生死筛选把他挡在外面）",
+                        MeritTitleService.DescribeVeteran(record)));
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("RefreshListsKeepingSelection异常", ex);
             }
         }
 
@@ -934,6 +987,10 @@ namespace MeritMod.UI
                 }
 
                 _selectedVeteran.RefreshFromRecord();
+
+                // ⭐ 分栏可能变了（授衔 ⇒ 从「在役士兵」搬进「百战精锐」；撤销 ⇒ 搬回去）
+                //    ⇒ 立刻重刷两栏并把选中项保持在这条档案上（否则要关掉面板重开才看得到搬家）
+                RefreshListsKeepingSelection(record);
 
                 // ③ 履历（只在"真的给了名字"时追加，与旧行为一致）
                 if (!newEmpty)
