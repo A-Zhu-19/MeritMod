@@ -17,10 +17,13 @@ namespace MeritMod.Core
     /// 【公式（维护者拍板）】
     ///   · 基础：村庄户数（`Village.Hearth`）× 1 第纳尔/户
     ///   · 加成：每名**工作人员 +10%** —— 工作人员 = 驻留头人（平民 + 贵族，走 CountStationed）
+    ///     **+ 侍女职位 1 位**（2026-09-27 维护者拍板：荣军院的「侍女」职位算一名工作人员 ⇒ **额外 +10% 税收**）
     ///   · 日收入 = 户数 × 1 × (1 + 0.1 × 工作人员数)
-    ///   例：500 户 + 3 名驻留头人 ⇒ 500 × 1.3 = 650 第纳尔/天
+    ///   例：500 户 + 3 名驻留头人 + 1 位侍女 ⇒ 500 × 1.4 = 700 第纳尔/天
     ///   · 村庄状态非正常（被劫掠/烧毁）⇒ **归零**（与原生村庄收入口径一致）
     ///   · **不参与**原生的收入平滑（`RevenueSmoothenFraction`），数字直观
+    /// ⚠️ 侍女**不算头人**（不占头人栏位、不给平民头人那份 +10% 产业）⇒ `CountStationed` 已把她排除，
+    ///    这里**显式 +1** 是唯一给她的加成点；她阵亡/不在岗时 `IsPostActive` 为假，加成随之消失。
     /// </summary>
     internal static class MeritTavernIncomeService
     {
@@ -50,6 +53,8 @@ namespace MeritMod.Core
 
             int w = 0;
             try { w = MeritHallStationService.CountStationed(s); } catch { }
+            // ⭐ 侍女职位：算 1 名工作人员 ⇒ 额外 +10%（唯一加成点，见类顶部说明）
+            try { if (MeritHallMaidService.IsPostActive(s)) w += 1; } catch { }
 
             hearths = h;
             workers = w;

@@ -189,6 +189,15 @@ namespace MeritMod.Core
                     if (info == null) continue;
                     if (!MeritHallStationService.IsStationed(info)) continue;
                     if (info.StationedHallId != s.StringId) continue;
+                    // ⚠️ 2026-09-27：**侍女不是头人**（她不设 Occupation.Headman、不占头人栏位、
+                    //    也不吃平民头人 +10% 产业）⇒ 在所有"头人"口径里统一排除她。
+                    //    她的 +10% 是另一条线：酒馆日收入（`MeritTavernIncomeService` 显式 +1）。
+                    try
+                    {
+                        Hero mh = MeritDataManager.FindBoundHero(info.HeroStringId);
+                        if (mh != null && MeritHallMaidService.IsHallMaidOf(mh, s)) continue;
+                    }
+                    catch { }
                     list.Add(info);
                 }
             }
@@ -196,7 +205,8 @@ namespace MeritMod.Core
             return list;
         }
 
-        /// <summary>平民头人数（= 该荣军院的生产增益来源，每人 +10%）</summary>
+        /// <summary>平民头人数（= 该荣军院的生产增益来源，每人 +10%）
+        /// ⚠️ 2026-09-27：侍女是**职位**不是头人 ⇒ 由 `GetStationedHeadmen` 统一排除，这里不用再判。</summary>
         public static int CountCommonerHeadmen(Settlement s)
         {
             int n = 0;
@@ -885,6 +895,27 @@ namespace MeritMod.Core
                     s.StringId, string.IsNullOrEmpty(rec.DisplayName) ? "-" : rec.DisplayName));
             }
 
+            // ⭐ 侍女（职位）：荣军院没了 ⇒ 让她回玩家队伍。
+            //    ⚠️ 不这么做的话她的 `StationedHallId` 会**悬空在一个已经没有荣军院的村里**
+            //    （`IsStationed` 恒真 ⇒ 每帧跟随/募兵永远跳过她，她就再也回不来了）。
+            //    用 `force: true` —— "侍女职位终身"只约束玩家手动召回，撤销/搬迁属于内部流程。
+            try
+            {
+                if (rec != null && !string.IsNullOrEmpty(rec.MaidHeroStringId))
+                {
+                    Hero maid = MeritDataManager.FindBoundHero(rec.MaidHeroStringId);
+                    if (maid != null && maid.IsAlive)
+                    {
+                        string mr;
+                        if (MeritHallStationService.Recall(maid, out mr, true))
+                            MeritDebug.Log("荣军院", string.Format("撤销：侍女 {0} 已回到玩家队伍（本院已不存在）", maid.StringId));
+                        else
+                            MeritDebug.Log("荣军院", string.Format("撤销：侍女 {0} 召回失败：{1}", maid.StringId, mr));
+                    }
+                }
+            }
+            catch (Exception mex) { MeritDebug.Log("荣军院", "撤销：召回侍女异常: " + mex.Message); }
+
             // ⚠️ 先回收**外派在村民队伍里**的护民队兵（2026-09-18 修，与搬迁同一个坑）：
             //   不先收回来就拆护民队的话，那些人会留在村民队伍里、而外派登记被当"悬空"销账
             //   ⇒ 档案销了、人还在（数据不一致）。先收回护民队，随后 `RemoveEscort` 会把他们一并解散 ——
@@ -1051,6 +1082,19 @@ namespace MeritMod.Core
             }
             catch (Exception hex) { MeritDebug.Log("荣军院", "搬迁：收集驻留头人异常: " + hex.Message); }
 
+            // 侍女（职位，不在头人之列）：搬迁也要带她走，否则她的 `StationedHallId` 会悬空在旧村
+            Hero maidToMove = null;
+            try
+            {
+                MeritHallRecord fromRec = FindHall(from);
+                if (fromRec != null && !string.IsNullOrEmpty(fromRec.MaidHeroStringId))
+                {
+                    Hero m = MeritDataManager.FindBoundHero(fromRec.MaidHeroStringId);
+                    if (m != null && m.IsAlive) maidToMove = m;
+                }
+            }
+            catch (Exception mex) { MeritDebug.Log("荣军院", "搬迁：收集侍女异常: " + mex.Message); }
+
             // 先把头人撤回玩家队伍（避免 StationedHallId 悬空）
             int recalled = 0;
             foreach (Hero h in headmen)
@@ -1062,6 +1106,17 @@ namespace MeritMod.Core
                     else MeritDebug.Log("荣军院", string.Format("搬迁：头人 {0} 撤回失败：{1}", h.StringId, r));
                 }
                 catch (Exception rex) { MeritDebug.Log("荣军院", "搬迁：撤回头人异常: " + rex.Message); }
+            }
+            // 侍女：同上（`force: true` —— 内部流程，玩家手动召回才受"职位终身"限制）
+            if (maidToMove != null)
+            {
+                try
+                {
+                    string mr;
+                    if (!MeritHallStationService.Recall(maidToMove, out mr, true))
+                        MeritDebug.Log("荣军院", string.Format("搬迁：侍女 {0} 撤回失败：{1}", maidToMove.StringId, mr));
+                }
+                catch (Exception mex) { MeritDebug.Log("荣军院", "搬迁：撤回侍女异常: " + mex.Message); }
             }
 
             // ══════════ ② 还原旧村 + 改造新村 ══════════
@@ -1117,6 +1172,27 @@ namespace MeritMod.Core
                     else MeritDebug.Log("荣军院", string.Format("搬迁：头人 {0} 派驻新村失败：{1}", h.StringId, r));
                 }
                 catch (Exception sex) { MeritDebug.Log("荣军院", "搬迁：派驻头人异常: " + sex.Message); }
+            }
+
+            // ══════════ ⑥-2 侍女职位跟着搬 ══════════
+            // ⚠️ 她**不走** `Station`（那条路会把她变成私人头人）⇒ 用 `TakePost` 落位，并把她写进新院的记录里；
+            //    否则新院 `MaidHeroStringId` 为空 ⇒ 菜单又能招一位（"每院永久一位"被绕过），她本人还留在旧村。
+            if (maidToMove != null)
+            {
+                try
+                {
+                    if (MeritHallMaidService.TakePost(maidToMove, to))
+                    {
+                        moved.MaidHeroStringId = maidToMove.StringId;
+                        MeritDebug.Log("荣军院", string.Format("搬迁：侍女 {0} 已随迁到 {1}",
+                            maidToMove.StringId, to.StringId));
+                    }
+                    else
+                    {
+                        MeritDebug.Log("荣军院", "搬迁：侍女随迁失败（新院侍女职位为空，但旧院记录已消失）");
+                    }
+                }
+                catch (Exception mex) { MeritDebug.Log("荣军院", "搬迁：侍女随迁异常: " + mex.Message); }
             }
 
             // ══════════ ⑦ 清理旧村 id 的残留登记 ══════════

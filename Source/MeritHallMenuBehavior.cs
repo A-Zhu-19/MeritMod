@@ -469,6 +469,15 @@ namespace MeritMod.Core
                 SquireInfo info = SquireManager.Squires.Find(x => x != null && x.HeroStringId == heroStringId);
                 if (info == null) return;
 
+                // ⚠️ 侍女是「职位」不是头人（她本来就不该出现在上面的头人列表里；这里是防回归的兜底）
+                Hero target = MeritDataManager.FindBoundHero(heroStringId);
+                if (target != null && MeritHallMaidService.IsHallMaid(target))
+                {
+                    InformationManager.DisplayMessage(new InformationMessage(
+                        "她是本院的侍女（职位），不属于头人身份，不能切换。"));
+                    return;
+                }
+
                 MeritHallRecord rec = MeritHallManager.FindHall(s);
                 if (rec == null) return;
 

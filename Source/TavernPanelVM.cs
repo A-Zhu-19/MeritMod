@@ -295,6 +295,17 @@ namespace MeritMod.UI
                     return;
                 }
 
+                // ⚠️ 侍女职位的岗位锁死在「侍女」（维护者 2026-09-27 拍板：面板里不可改）——
+                //    她的 +10% 酒馆收入与这个职位绑定，改派别的岗位会让"侍女职位"变成空话。
+                Hero sel = MeritDataManager.FindBoundHero(info.HeroStringId);
+                if (sel != null && MeritHallMaidService.IsHallMaid(sel))
+                {
+                    InformationManager.DisplayMessage(new InformationMessage(
+                        string.Format("{0} 是本院的侍女，职位固定，不能改派其它岗位。", _selectedRow.NameText)));
+                    MeritDebug.Log("荣军院", "拒绝改派侍女岗位：" + _selectedRow.NameText);
+                    return;
+                }
+
                 info.TavernRoleRaw = (int)role;
                 MeritDebug.Log("荣军院", string.Format("指派岗位：{0} → {1}",
                     _selectedRow.NameText, RoleName(info.TavernRoleRaw)));

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Actions;     // EnterSettlementAction / LeaveSettlementAction
 using TaleWorlds.CampaignSystem.Party;      // MobileParty（驻留前提判定用）
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Core;
@@ -174,6 +175,9 @@ namespace MeritMod.Core
                 MeritDataManager.Veterans.Add(record);
 
                 // ⑤ 建人（⚠️ 强制女性必须在建人之前；⚠️ consumeTroop:false ⇒ 绝不动玩家名册）
+                //    ⚠️ introOverride：她的百科**只要背景 + 一句侍女介绍**，不要"招募入队 / 服役X天 / 杀敌"那套入伍段
+                //    （维护者 2026-09-27：「侍女就不需要入伍的部分了，只有介绍」）
+                string intro = BuildMaidIntro(maidName, template.Culture, hall);
                 hero = SquirePromotionService.PromoteVeteran(
                     record, MaidTitle, maidName,
                     null,                                   // skillAllocations：不给自由点数（初始 0 战功 ⇒ 自由点也是 0）
@@ -182,7 +186,8 @@ namespace MeritMod.Core
                     skills,                                 // randomBase：我们的 600 点
                     null,                                   // sourceHero：无原件
                     true,                                   // forceFemale
-                    false);                                 // consumeTroop
+                    false,                                  // consumeTroop
+                    intro);                                 // introOverride：侍女版百科
 
                 if (hero == null)
                 {
@@ -202,13 +207,19 @@ namespace MeritMod.Core
                 // ⑥ 落库：标记本院已招（**先落库再驻留** —— 驻留失败也不允许重复招募）
                 hallRec.MaidHeroStringId = hero.StringId;
 
-                // ⑦ 驻留本院 + 岗位=侍女（酒馆场景里会站在 sp_tavern_wench）
-                StationAndAssignWench(hero, hall);
+                // ⑦ 落位：任本院侍女（**不做头人**：不设 Occupation.Headman、不进名流、不占头人栏位）
+                //    岗位锁定侍女 ⇒ 酒馆场景里她站 sp_tavern_wench；收益 = 本院酒馆日收入 +10%
+                if (!TakePost(hero, hall))
+                {
+                    // ⚠️ 失败路径**必须有日志**：她仍留在玩家队伍里，职位已占（不允许重复招募）
+                    MeritDebug.Log(LogTag, "落位失败（她暂留玩家队伍里，职位已占用）：" + hall.StringId);
+                    InformationManager.DisplayMessage(new InformationMessage(string.Format(
+                        "{0} 暂时没能安顿进荣军院，先留在你的队伍里。", hero.Name)));
+                }
 
                 // ⑧ 收尾
                 InformationManager.DisplayMessage(new InformationMessage(string.Format(
-                    "{0} 已在「{1}」安顿下来，往后就是这儿的侍女了。",
-                    hero.Name, hall.Name)));
+                    "{0} 已任「{1}」的侍女（本院酒馆日收入 +10%）。", hero.Name, hall.Name)));
                 MeritDebug.Log(LogTag, string.Format(
                     "招募完成：{0} 的侍女 = {1}（{2}；熟炼度 {3} 点已分配）",
                     hall.StringId, hero.Name, hero.StringId, pool));
@@ -400,45 +411,170 @@ namespace MeritMod.Core
             return result;
         }
 
-        /// <summary>驻留本院 + 岗位 = 侍女（两步都单独 try，任一步失败不影响"人已经招到"这个事实）</summary>
-        private static void StationAndAssignWench(Hero hero, Settlement hall)
+        // ═══════════════════════════ 侍女职位（荣军院的一个「非头人」岗位）═══════════════════════════
+        // 【定位】维护者 2026-09-27 拍板：「给头人加一个侍女职位」 —— 荣军院的**职位体系**里新增一个「侍女」职位，
+        //   与「平民头人 / 贵族头人」并列，但**她不是头人**：
+        //     · **不设** `Occupation.Headman` ⇒ 不进村庄名流（`Settlement.Notables`）、不占**头人栏位**（5/10/15）、
+        //       也不吃「平民头人每人 +10% 产业产出」与「贵族头人军事增益」；
+        //     · 她的职位收益 = **本院酒馆日收入 +10%**（算 1 名"工作人员"，与驻留头人同一条线，
+        //       见 `MeritTavernIncomeService.GetDailyIncomeFor`）；
+        //     · 岗位**锁定为侍女**（`TavernRoleRaw = Wench`，酒馆场景站 `sp_tavern_wench`），面板里不可改。
+        // ⚠️⚠️ 因此「数头人」的地方必须**跳过她**（`MeritHallStationService.CountStationed`、
+        //   `MeritHallManager.GetStationedHeadmen`），再由 `MeritTavernIncomeService` **显式 +1** ——
+        //   只有这一处加，避免"既算头人又算侍女"重复给加成。
+        // ⚠️ 但 `SquireInfo.StationedHallId` 仍要写：这样"驻留者别去动他"的那一整套逻辑
+        //   （每帧跟随 / 对话框 / 募兵 / 巡逻队）照旧生效，不用满项目加判断。
+
+        /// <summary>该英雄是不是**这座**荣军院的侍女</summary>
+        public static bool IsHallMaidOf(Hero hero, Settlement hall)
         {
             try
             {
-                string reason;
-                if (MeritHallStationService.Station(hero, hall, out reason))
-                {
-                    MeritDebug.Log(LogTag, string.Format("已驻留 {0}（成为本院私人头人）", hall.StringId));
-                }
-                else
-                {
-                    // ⚠️ 失败路径**必须有日志**（她仍留在玩家队伍里，玩家可自己在酒馆面板里指派）
-                    MeritDebug.Log(LogTag, string.Format(
-                        "驻留失败（她暂留在玩家队伍里）：{0}", reason ?? "(无原因)"));
-                    InformationManager.DisplayMessage(new InformationMessage(string.Format(
-                        "{0} 暂时没能驻留荣军院（{1}），先留在你的队伍里。", hero.Name, reason)));
-                }
+                if (hero == null || hall == null) return false;
+                MeritHallRecord rec = MeritHallManager.FindHall(hall);
+                return rec != null && !string.IsNullOrEmpty(rec.MaidHeroStringId)
+                    && rec.MaidHeroStringId == hero.StringId;
             }
-            catch (Exception ex)
-            {
-                MeritModSubModule.LogError("侍女：驻留异常", ex);
-            }
+            catch { return false; }
+        }
 
+        /// <summary>该英雄是不是**任何**一座荣军院的侍女；是则回传那座院</summary>
+        public static bool IsHallMaid(Hero hero, out Settlement hall)
+        {
+            hall = null;
             try
             {
+                if (hero == null || string.IsNullOrEmpty(hero.StringId)) return false;
+                if (MeritHallManager.Halls == null) return false;
+                for (int i = 0; i < MeritHallManager.Halls.Count; i++)
+                {
+                    MeritHallRecord rec = MeritHallManager.Halls[i];
+                    if (rec == null || rec.MaidHeroStringId != hero.StringId) continue;
+                    try { hall = Settlement.Find(rec.SettlementId); } catch { hall = null; }
+                    return true;
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        public static bool IsHallMaid(Hero hero) { Settlement ignored; return IsHallMaid(hero, out ignored); }
+
+        /// <summary>
+        /// 本院**侍女职位是否在岗**（= 那位侍女还活着、且确实驻留在本院）。
+        /// 这就是 +10% 酒馆收入的唯一判据 —— 她阵亡或不在了就不给（职位永久不补人，见 `CanRecruit`）。
+        /// </summary>
+        public static bool IsPostActive(Settlement hall)
+        {
+            try
+            {
+                if (hall == null) return false;
+                MeritHallRecord rec = MeritHallManager.FindHall(hall);
+                if (rec == null || string.IsNullOrEmpty(rec.MaidHeroStringId)) return false;
+                Hero maid = MeritDataManager.FindBoundHero(rec.MaidHeroStringId);
+                if (maid == null || !maid.IsAlive) return false;
+                SquireInfo info = SquireManager.GetSquireByHero(maid);
+                return info != null && info.StationedHallId == hall.StringId;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>
+        /// 【落位】把侍女安进本院：**不碰职业**（保持 Lord ⇒ 不是头人、不进名流），
+        /// 只做「移出玩家队伍 → 进本院定居点 → 落库为驻留 + 岗位锁定侍女」。
+        /// ⚠️ 与 `MeritHallStationService.Station` 的区别就在**第一件事**：那个会 `SetNewOccupation(Headman)`
+        ///   把侍从变成村庄名流（私人头人）；侍女不走那条路。
+        /// </summary>
+        public static bool TakePost(Hero hero, Settlement hall)
+        {
+            if (hero == null || hall == null) return false;
+            try
+            {
+                // ① 从玩家队伍移出（她本来就没有自己的部队）
+                try { MobileParty.MainParty.MemberRoster.RemoveTroop(hero.CharacterObject); } catch { }
+
+                // ② 进本院定居点（用官方 Action，定居点侧的英雄列表由原生维护）。
+                //    ⚠️ 侍女**不改职业** ⇒ 不会进 `Settlement.Notables`（那条路要求 `IsNotable`）。
+                EnterSettlementAction.ApplyForCharacterOnly(hero, hall);
+
+                // ③ 落库：驻留本院 + 岗位锁侍女 + 明确不是贵族头人
                 SquireInfo info = SquireManager.GetSquireByStringId(hero.StringId);
                 if (info == null)
                 {
-                    MeritDebug.Log(LogTag, "岗位指派失败：找不到侍从档案（请检查 SquireManager.RegisterSquire）");
-                    return;
+                    MeritDebug.Log(LogTag, "落位失败：找不到侍从档案（请检查 SquireManager.RegisterSquire）");
+                    return false;
                 }
+                info.StationedHallId = hall.StringId;
+                info.PartyModeRaw = (int)SquirePartyMode.Stationed;
+                info.IsNobleHeadman = false;
                 info.TavernRoleRaw = (int)MeritHallTavernRole.Wench;
-                MeritDebug.Log(LogTag, string.Format("岗位已指派：{0}（酒馆场景站位 sp_tavern_wench）",
-                    TavernRoleText(info.TavernRoleRaw)));
+
+                MeritDebug.Log(LogTag, string.Format(
+                    "已任本院侍女：{0}（Occupation={1}，非头人；岗位={2}；酒馆站位 sp_tavern_wench）",
+                    hall.StringId, hero.Occupation, TavernRoleText(info.TavernRoleRaw)));
+                return true;
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("侍女：指派岗位异常", ex);
+                MeritModSubModule.LogError("侍女：落位异常", ex);
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 【老档自愈】旧版本把侍女当"私人头人"驻留过（`Occupation.Headman` + 进了村庄名流）。
+        /// 发现这种状态就降回普通英雄：先还原职业，再走一次「离城 → 进城」把名流缓存重建掉。
+        /// 返回是否真的修了。
+        /// </summary>
+        public static bool DemoteHeadmanMaidIfNeeded(Settlement hall)
+        {
+            try
+            {
+                if (hall == null) return false;
+                MeritHallRecord rec = MeritHallManager.FindHall(hall);
+                if (rec == null || string.IsNullOrEmpty(rec.MaidHeroStringId)) return false;
+
+                Hero maid = MeritDataManager.FindBoundHero(rec.MaidHeroStringId);
+                if (maid == null || !maid.IsAlive) return false;
+                if (!maid.IsHeadman) return false;      // 已经是对的形态 ⇒ 零开销返回
+
+                maid.SetNewOccupation(Occupation.Lord);
+                // 名流缓存只在「加入/移出定居点」时重建 ⇒ 走一遍离城再进城，把她从 Notables 里摘掉
+                try { if (maid.StayingInSettlement != null) LeaveSettlementAction.ApplyForCharacterOnly(maid); } catch { }
+                EnterSettlementAction.ApplyForCharacterOnly(maid, hall);
+
+                MeritDebug.Log(LogTag, string.Format(
+                    "老档自愈：侍女 {0} 原是头人身份，已降回普通英雄（不再是村庄名流）",
+                    maid.Name != null ? maid.Name.ToString() : maid.StringId));
+                return true;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("侍女：老档自愈异常", ex);
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 侍女版百科的**介绍段**（背景段由 `SquirePromotionService.SetEncyclopediaText` 自动加在最前面）。
+        /// 维护者 2026-09-27 定稿：「侍女就不需要入伍的部分了，只有介绍」——
+        ///   ⇒ 不写「早年于X被招募入队 / 服役N天 / 阵前杀敌N人 / 被拔擢为侍从」那套军事履历。
+        /// </summary>
+        private static string BuildMaidIntro(string name, CultureObject culture, Settlement hall)
+        {
+            try
+            {
+                string cultureName = culture != null && culture.Name != null ? culture.Name.ToString() : "本地";
+                string hallName = hall != null && hall.Name != null ? hall.Name.ToString() : "荣军院";
+                return string.Format(
+                    "{0}，{1}人氏，家乡{2}。她如今在荣军院做侍女，平日里在酒馆招呼来客，也替院里照看些杂事。",
+                    name, cultureName, hallName);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("侍女：生成介绍异常", ex);
+                return string.Format("{0}是{1}的侍女。",
+                    name, hall != null && hall.Name != null ? hall.Name.ToString() : "荣军院");
             }
         }
 

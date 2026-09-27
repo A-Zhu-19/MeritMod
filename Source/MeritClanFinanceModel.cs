@@ -117,9 +117,12 @@ namespace MeritMod.Core
                     // ⚠️ 同上：只在数值变化时打日志
                     if (ShouldLog(_lastTavernLogged, s.StringId, income))
                     {
+                        // ⭐ 侍女职位也算 1 名工作人员（+10%）⇒ 日志里点名，方便一眼核对
+                        string maidNote = "";
+                        try { if (MeritHallMaidService.IsPostActive(s)) maidNote = "（含侍女 1 位）"; } catch { }
                         MeritDebug.Log("酒馆", string.Format(
-                            "[酒馆] {0} 日收入 {1}（户数 {2} × 1 + 工作人员 {3} 人 ×10%）| 计入后本家族收支合计={4}",
-                            s.StringId, income, hearths, workers, result.ResultNumber));
+                            "[酒馆] {0} 日收入 {1}（户数 {2} × 1 + 工作人员 {3} 人 ×10%{4}）| 计入后本家族收支合计={5}",
+                            s.StringId, income, hearths, workers, maidNote, result.ResultNumber));
                     }
                 }
             }

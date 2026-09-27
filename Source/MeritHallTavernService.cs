@@ -125,6 +125,11 @@ namespace MeritMod.Core
                     return false;
                 }
 
+                // 【老档自愈】（2026-09-27）：早期版本把侍女当"私人头人"驻留（Occupation.Headman + 进村庄名流）。
+                // 现在侍女是**职位**、不是头人 ⇒ 发现旧形态就降回普通英雄（顺带把名流缓存重建掉）。
+                try { MeritHallMaidService.DemoteHeadmanMaidIfNeeded(hall); }
+                catch (Exception dex) { MeritModSubModule.LogError("侍女老档自愈异常", dex); }
+
                 string scene = GetTavernScene(hall);
                 Location loc = BuildTavernLocation(hall, scene);
                 if (loc == null)

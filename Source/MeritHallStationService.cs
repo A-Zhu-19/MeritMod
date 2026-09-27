@@ -75,7 +75,9 @@ namespace MeritMod.Core
             catch { return false; }
         }
 
-        /// <summary>某荣军院（或全部，hall 传 null）当前驻留的侍从数</summary>
+        /// <summary>某荣军院（或全部，hall 传 null）当前驻留的侍从数。
+        /// ⚠️ 2026-09-27：**侍女不算头人** ⇒ 这里跳过她（她的 +10% 由 `MeritTavernIncomeService` 单独加，
+        ///    避免"既算头人又算侍女"重复给加成）。</summary>
         public static int CountStationed(Settlement hall = null)
         {
             int n = 0;
@@ -87,11 +89,24 @@ namespace MeritMod.Core
                     SquireInfo info = SquireManager.Squires[i];
                     if (info == null || string.IsNullOrEmpty(info.StationedHallId)) continue;
                     if (hall != null && info.StationedHallId != hall.StringId) continue;
+                    if (IsMaidInfo(info)) continue;        // 侍女是"职位"，不是头人
                     n++;
                 }
             }
             catch { }
             return n;
+        }
+
+        /// <summary>该档案是不是某座荣军院的侍女（职位，不是头人）</summary>
+        private static bool IsMaidInfo(SquireInfo info)
+        {
+            try
+            {
+                if (info == null || string.IsNullOrEmpty(info.HeroStringId)) return false;
+                Hero hero = MeritDataManager.FindBoundHero(info.HeroStringId);
+                return hero != null && MeritHallMaidService.IsHallMaid(hero);
+            }
+            catch { return false; }
         }
 
         /// <summary>能否驻留。reason 为不能的原因（可直接给玩家看）</summary>
@@ -131,6 +146,7 @@ namespace MeritMod.Core
                 foreach (SquireInfo info in SquireManager.Squires)
                 {
                     if (info == null || !IsStationed(info)) continue;
+                    if (IsMaidInfo(info)) continue;      // 侍女不是权贵，不参与"支持者"那套
                     Hero hero = MeritDataManager.FindBoundHero(info.HeroStringId);
                     if (hero == null || !hero.IsAlive) continue;
                     try
@@ -224,12 +240,22 @@ namespace MeritMod.Core
         }
 
         /// <summary>召回：把驻留的侍从恢复成普通侍从（回到玩家队伍）。
-        /// 反向执行：清头人身份 → 离开定居点 → 加回玩家队伍 → 落库 Follow。</summary>
-        public static bool Recall(Hero hero, out string reason)
+        /// 反向执行：清头人身份 → 离开定居点 → 加回玩家队伍 → 落库 Follow。
+        /// ⚠️ `force`（2026-09-27 新增）：**荣军院搬迁/撤销**这类内部流程必须传 true ——
+        ///   侍女职位是终身的，玩家手动召回会被拒绝（否则职位永久悬空、+10% 再也回不来）。</summary>
+        public static bool Recall(Hero hero, out string reason, bool force = false)
         {
             reason = null;
             if (hero == null) { reason = "无效的侍从"; return false; }
             if (!IsStationed(hero)) { reason = "该侍从并未驻留荣军院"; return false; }
+
+            // ⚠️ 侍女不允许玩家手动召回：她的职位与那座院绑死（每院永久一位），召回 = 职位永远空着
+            if (!force && MeritHallMaidService.IsHallMaid(hero))
+            {
+                reason = "她是本院侍女，职位与荣军院绑在一起，不能召回";
+                MeritDebug.Log("侍从AI", "拒绝召回侍女（职位终身）：" + hero.StringId);
+                return false;
+            }
 
             SquireInfo info = SquireManager.GetSquireByHero(hero);
             if (info == null) { reason = "找不到该侍从的档案"; return false; }

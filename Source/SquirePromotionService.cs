@@ -36,7 +36,8 @@ namespace MeritMod.Core
             Dictionary<string, int> randomBase = null,
             Hero sourceHero = null,
             bool? forceFemale = null,
-            bool consumeTroop = true)
+            bool consumeTroop = true,
+            string introOverride = null)
         {
             if (veteran == null || veteran.IsPromoted || !veteran.IsAlive)
             {
@@ -183,7 +184,7 @@ namespace MeritMod.Core
                 SetHeroSkills(hero, troopTemplate, veteran, skillAllocations, randomBase);
 
                 // Step 6: 设置百科介绍
-                SetEncyclopediaText(hero, veteran, fullPrefix, suffix, independentChar, currentDay);
+                SetEncyclopediaText(hero, veteran, fullPrefix, suffix, independentChar, currentDay, introOverride);
 
                 if (identity == SquireManager.PromoteIdentity.Companion)
                 {
@@ -1337,9 +1338,12 @@ namespace MeritMod.Core
             return "OneHanded";
         }
 
-        /// <summary>设置百科介绍</summary>
+        /// <summary>设置百科介绍。
+        /// ⚠️ `introOverride`（2026-09-27 新增，荣军院侍女用）：非空时**取代军事履历那一段**，
+        ///   只保留自动生成的背景段 + 传进来的那句介绍 —— 侍女没有"入伍/服役"这回事。</summary>
         private static void SetEncyclopediaText(Hero hero, VeteranRecord veteran,
-            string prefix, string suffix, CharacterObject troopChar, int promotionDay)
+            string prefix, string suffix, CharacterObject troopChar, int promotionDay,
+            string introOverride = null)
         {
             try
             {
@@ -1379,12 +1383,16 @@ namespace MeritMod.Core
                     namingCount > 0 ? string.Format("曾{0}次受主公赐名，最终获名\"{1}\"。\n", namingCount, prefix) : "",
                     promotionDate, playerName);
 
-                // 背景段生成失败时（保底 L3）只写军事记录，且不留多余空行
-                string bio = string.IsNullOrEmpty(bgText) ? recordText : bgText + "\n" + recordText;
+                // 背景段生成失败时（保底 L3）只写正文，且不留多余空行
+                // ⚠️ introOverride 非空 ⇒ 用调用方给的介绍**取代**军事履历段（侍女走这条）
+                string body = string.IsNullOrEmpty(introOverride) ? recordText : introOverride;
+                string bio = string.IsNullOrEmpty(bgText) ? body : bgText + "\n" + body;
 
                 hero.EncyclopediaText = new TextObject(bio, null);
                 SquireBackgroundGenerator.ApplyTraits(hero, bg);
-                MeritDebug.Log("晋升", "百科介绍已设置（含背景故事）");
+                MeritDebug.Log("晋升", string.IsNullOrEmpty(introOverride)
+                    ? "百科介绍已设置（含背景故事）"
+                    : "百科介绍已设置（含背景故事；正文用调用方给的介绍，无入伍段）");
             }
             catch (Exception ex)
             {

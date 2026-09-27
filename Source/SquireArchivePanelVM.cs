@@ -264,12 +264,19 @@ namespace MeritMod.UI
             else if (!hero.IsAlive) state = "已阵亡";
             else state = string.Format("等级 {0}", hero.CharacterObject != null ? hero.CharacterObject.Level : 0);
 
+            // ⭐ 侍女（荣军院职位）：她没有"入伍/服役"这回事（维护者 2026-09-27：「只有介绍」）
+            //   ⇒ 兵种那几行换成"侍女职位"，服役天数整行不显示。
+            bool isHallMaid = false;
+            try { isHallMaid = hero != null && MeritHallMaidService.IsHallMaid(hero); } catch { }
+
             var id = new StringBuilder();
             id.AppendLine(string.Format("姓名：{0}", _selectedSquire.TroopName));
             id.AppendLine();
             id.AppendLine(string.Format("侍从等级：{0}（战功 {1}）", SquireRank.GetRankTitleByMerit(r.MeritScore), r.MeritScore));
             id.AppendLine();
-            id.AppendLine(string.Format("晋升前兵种：{0}", beforeTroop));
+            id.AppendLine(isHallMaid
+                ? "职位：荣军院侍女（本院固定岗位，酒馆日收入 +10%）"
+                : string.Format("晋升前兵种：{0}", beforeTroop));
             id.AppendLine();
             id.AppendLine(string.Format("当前位置：{0}", loc));
             id.AppendLine();
@@ -277,8 +284,11 @@ namespace MeritMod.UI
             IdentityText = id.ToString();
 
             var cb = new StringBuilder();
-            cb.AppendLine(string.Format("服役天数：{0} 天", r.ServiceDays));
-            cb.AppendLine();
+            if (!isHallMaid)
+            {
+                cb.AppendLine(string.Format("服役天数：{0} 天", r.ServiceDays));
+                cb.AppendLine();
+            }
             cb.AppendLine("—— 个人 ——");
             cb.AppendLine(string.Format("总击杀：{0}", r.TotalKills));
             cb.AppendLine();
@@ -299,7 +309,10 @@ namespace MeritMod.UI
             CombatText = cb.ToString();
 
             var lf = new StringBuilder();
-            lf.AppendLine(string.Format("入伍来源：{0}", r.OriginText ?? "未知"));
+            // ⭐ 侍女只写"来历"，不写"入伍来源"（她没入伍）；其余侍从保持原文案，一字不改
+            lf.AppendLine(isHallMaid
+                ? string.Format("来历：{0}", r.OriginText ?? "荣军院招募的侍女")
+                : string.Format("入伍来源：{0}", r.OriginText ?? "未知"));
             if (r.PromotedDay.HasValue)
             {
                 lf.AppendLine();
