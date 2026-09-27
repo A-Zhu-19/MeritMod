@@ -35,6 +35,8 @@ namespace MeritMod.Core
     internal static class SquireFollowTickPatch
     {
         private static bool _disabled;
+        /// <summary>上一次看到的「侍从带队功能总开关」状态（只用于"状态变了才留一行日志"，热路径零成本）</summary>
+        private static bool _lastSquireOn = true;
 
         private static void Postfix()
         {
@@ -42,7 +44,16 @@ namespace MeritMod.Core
             try
             {
                 // ⭐【侍从带队功能总开关】关闭时不驱动（侍从不再跟随/巡逻/募兵/触发对话，保持原状）
-                if (!MeritModSettings.SquireSystemOn) return;
+                // ⚠️ 每帧只判一个 bool；只有**开关状态变化**那一次才拼字符串打日志（可检索证据，不刷屏）
+                bool squireOn = MeritModSettings.SquireSystemOn;
+                if (squireOn != _lastSquireOn)
+                {
+                    _lastSquireOn = squireOn;
+                    MeritDebug.Log("侍从", squireOn
+                        ? "[侍从] 带队功能总开关已开启：恢复每帧驱动"
+                        : "[侍从] 带队功能总开关已关闭：停止每帧驱动（侍从保持原状、不发军饷）");
+                }
+                if (!squireOn) return;
                 SquireFollowBehavior.DrivePerFrame();
             }
             catch (Exception ex)
