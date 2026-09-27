@@ -792,7 +792,7 @@ namespace MeritMod.UI
                 return;
             }
 
-            // ⭐ 名额（维护者 2026-09-26 拍板）：**上限 = 2 × 家族等级**。
+            // ⭐ 名额（维护者 2026-09-26 拍板）：**上限 = 2 × 家族等级**（在役老兵 + 继承头衔的侍从都占）。
             //    只对"还没头衔的"卡（换/重授不额外占名额）；满额**只挡新增**，已授的一个都不撤。
             if (string.IsNullOrEmpty(record.TitleKindId))
             {
@@ -801,7 +801,7 @@ namespace MeritMod.UI
                 if (used >= cap)
                 {
                     InformationManager.DisplayMessage(new InformationMessage(string.Format(
-                        "头衔名额已满：家族等级 {0} ⇒ 上限 {1} 个，现在已有 {2} 个（晋升/阵亡的旧头衔不占名额）",
+                        "头衔名额已满：家族等级 {0} ⇒ 上限 {1} 个，现在已有 {2} 个（含继承头衔的侍从；阵亡的不占名额）",
                         MeritTitleService.GetClanTier(), cap, used)));
                     MeritDebug.Log("头衔", string.Format("[头衔] 授勋被挡（名额已满）：上限 {0}、已授 {1}", cap, used));
                     return;

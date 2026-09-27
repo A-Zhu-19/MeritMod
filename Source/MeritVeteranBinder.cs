@@ -196,12 +196,32 @@ namespace MeritMod.Core
                 // ① 收集场上**玩家主队**、且**还没绑过**的普通兵 Agent，按兵种分组
                 //    ⚠️ Origin 有两种实现（单一部队 / 战斗编队），判据照抄 MeritMissionBehavior.GetTrackedPartyKey
                 Dictionary<string, List<Agent>> byTroop = new Dictionary<string, List<Agent>>();
+                // ⭐ 英雄 Agent（= 我们自己的侍从/英雄）：单独收一份，供下面"继承头衔的侍从"分支认人（2026-09-26 维护者拍板）
+                Dictionary<string, Agent> heroAgents = new Dictionary<string, Agent>();
                 var agents = mission.Agents;
                 for (int i = 0; i < agents.Count; i++)
                 {
                     Agent a = agents[i];
                     if (a == null || !a.IsActive() || !a.IsHuman) continue;
-                    if (a.Character == null || a.Character.IsHero) continue;     // 英雄有自己的档案体系，不走这里
+                    // 英雄不进普通兵那条路（他没有"兵种池"），但**要收进 heroAgents**：侍从继承的头衔靠他落地
+                    if (a.Character != null && a.Character.IsHero)
+                    {
+                        if (!_bound.ContainsKey(a))
+                        {
+                            string hid = a.Character.StringId;
+                            if (!string.IsNullOrEmpty(hid)) heroAgents[hid] = a;
+                            try
+                            {
+                                // ⚠️ `HeroObject` 在 `CharacterObject` 上（`BasicCharacterObject` 没有）⇒ 必须先转
+                                TaleWorlds.CampaignSystem.CharacterObject co = a.Character as TaleWorlds.CampaignSystem.CharacterObject;
+                                TaleWorlds.CampaignSystem.Hero hh = co != null ? co.HeroObject : null;
+                                if (hh != null && !string.IsNullOrEmpty(hh.StringId)) heroAgents[hh.StringId] = a;
+                            }
+                            catch { }
+                        }
+                        continue;
+                    }
+                    if (a.Character == null) continue;
                     if (_bound.ContainsKey(a)) continue;                        // 已经认过了（支持分批生成）
                     if (GetPlayerPartyKey(a) != MeritDataManager.PlayerPartyLocation) continue;
 
@@ -217,7 +237,7 @@ namespace MeritMod.Core
                     list.Add(a);
                 }
 
-                if (byTroop.Count == 0)
+                if (byTroop.Count == 0 && heroAgents.Count == 0)
                 {
                     // ⚠️ 只报一次：Agent 生成前的那几秒会连续走到这里，逐秒刷屏会把日志埋掉
                     if (!_loggedNoAgents && _bound.Count == 0)
@@ -273,15 +293,40 @@ namespace MeritMod.Core
                     }
                 }
 
-                if (newly <= 0)
+                // ③ ⭐ 侍从（已晋升的持衔者）：维护者 2026-09-26 拍板「晋升继承头衔 + 照常生效 + 照旧占名额」。
+                //    侍从在场上就是**英雄 Agent**，按 `BoundHeroStringId`（= 英雄自己的 StringId）认人。
+                //    ⚠️ 只绑"**带头衔**"的侍从：没头衔的侍从不挂标记、也不给光环（与在役老兵同一口径）。
+                int newlySquires = 0;
+                List<string> squirePicked = new List<string>();
+                for (int i = 0; i < all.Count; i++)
+                {
+                    if (before + newly + newlySquires >= SanityMaxBound) break;   // 保险丝
+                    VeteranRecord rec = all[i];
+                    if (rec == null || !rec.IsPromoted || !rec.IsAlive) continue;
+                    if (string.IsNullOrEmpty(rec.TitleKindId)) continue;          // 没头衔 ⇒ 不绑
+                    if (string.IsNullOrEmpty(rec.BoundHeroStringId)) continue;
+                    if (_used.Contains(rec)) continue;                            // 同一条档案只绑一个人
+
+                    Agent heroAgent;
+                    if (!heroAgents.TryGetValue(rec.BoundHeroStringId, out heroAgent)) continue;   // 本人不在场上
+                    if (heroAgent == null || !heroAgent.IsActive()) continue;
+                    if (_bound.ContainsKey(heroAgent)) continue;
+
+                    _bound[heroAgent] = rec;
+                    _used.Add(rec);
+                    newlySquires++;
+                    if (squirePicked.Count < 12) squirePicked.Add(MeritTitleService.DescribeVeteran(rec));
+                }
+
+                if (newly <= 0 && newlySquires <= 0)
                 {
                     // 场上有我方兵、但档案池里没有能对上的（例如刚上任的新兵种还没建档）
                     if (!_loggedNoAgents && _bound.Count == 0)
                     {
                         _loggedNoAgents = true;
                         MeritDebug.Log("头衔", string.Format(
-                            "[头衔] 本场没认出老兵：场上我方有 {0} 个兵种，但档案里没有能对上的（需在役、未晋升、位置=主队）",
-                            byTroop.Count));
+                            "[头衔] 本场没认出人：场上我方 {0} 个兵种、英雄 {1} 位，都没有能对上的档案（在役老兵需位置=主队；侍从需带衔且本人到场）",
+                            byTroop.Count, heroAgents.Count));
                     }
                     _idleAttempts++;
                     return _bound.Count > 0;
@@ -289,10 +334,19 @@ namespace MeritMod.Core
 
                 _version++;
                 _idleAttempts = 0;
-                MeritDebug.Log("头衔", string.Format(
-                    "[头衔] 认出 {0} 位老兵（本场累计 {1}，数量不限）：{2}{3}",
-                    newly, _bound.Count, string.Join("、", picked.ToArray()),
-                    picked.Count < newly ? "…" : ""));
+                if (newly > 0)
+                {
+                    MeritDebug.Log("头衔", string.Format(
+                        "[头衔] 认出 {0} 位老兵（本场累计 {1}，数量不限）：{2}{3}",
+                        newly, _bound.Count, string.Join("、", picked.ToArray()),
+                        picked.Count < newly ? "…" : ""));
+                }
+                if (newlySquires > 0)
+                {
+                    MeritDebug.Log("头衔", string.Format(
+                        "[头衔] 另有 {0} 位侍从**继承**了头衔并照常生效（本场累计绑定 {1} 人）：{2}",
+                        newlySquires, _bound.Count, string.Join("、", squirePicked.ToArray())));
+                }
                 return true;
             }
             catch (Exception ex)

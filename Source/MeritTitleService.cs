@@ -18,8 +18,9 @@ namespace MeritMod.Core
     public static class MeritTitleService
     {
         // ── ⭐ 头衔名额（维护者 2026-09-26 拍板）：**上限 = 2 × 家族等级**（等级 0~6 ⇒ 0~12 个）──
-        //    · 名额只数「**在役、存活、未晋升**」的持衔老兵（`CountTitledActive`）——
-        //      晋升成侍从/英雄的人**保留头衔但不占名额**（他已经不参战、也不吃光环了）；
+        //    · 名额数「**还活着的持衔者**」（`CountTitledActive`）：**在役老兵 + 已晋升的侍从**都算
+        //      （2026-09-26 维护者第二批拍板：侍从**继承**晋升前的头衔、**照常生效**、**照旧吃这个名额**）；
+        //      阵亡/失能的**不占名额**（`SyncPromotedSquires` 会跟着绑定英雄把档案标死）。
         //    · **只挡新增，已授的一个都不撤**（与荣军院护民队"超编不裁现役"同一个口径）。
         public const int TitleCapPerClanTier = 2;
 
@@ -62,7 +63,7 @@ namespace MeritMod.Core
                     if (used >= cap)
                     {
                         LastGrantReject = string.Format(
-                            "头衔名额已满：家族等级 {0} ⇒ 上限 {1} 个，现在已有 {2} 个（晋升或阵亡的旧头衔不占名额）",
+                            "头衔名额已满：家族等级 {0} ⇒ 上限 {1} 个，现在已有 {2} 个（含继承头衔的侍从；阵亡的不占名额）",
                             GetClanTier(), cap, used);
                         MeritModSubModule.LogInfo("[头衔] 授衔被拒（名额已满）：" + LastGrantReject);
                         return false;
@@ -193,7 +194,11 @@ namespace MeritMod.Core
             return changed;
         }
 
-        /// <summary>已授衔、在役、在主队的老兵数（MCM 提示 / 日志用）</summary>
+        /// <summary>
+        /// **占头衔名额的人数** = 已授衔且**还活着**的档案：**在役老兵 + 已晋升的侍从**（MCM 提示 / 授勋判定 / 日志用）。
+        /// ⚠️ 2026-09-26 维护者拍板：侍从继承晋升前的头衔、照常生效 ⇒ **也照旧吃这个名额**；
+        ///    阵亡/失能（`IsAlive == false`）的**不占**（腾出名额）。
+        /// </summary>
         public static int CountTitledActive()
         {
             int n = 0;
@@ -204,7 +209,7 @@ namespace MeritMod.Core
                 for (int i = 0; i < all.Count; i++)
                 {
                     VeteranRecord v = all[i];
-                    if (v == null || !v.IsAlive || v.IsPromoted) continue;
+                    if (v == null || !v.IsAlive) continue;
                     if (string.IsNullOrEmpty(v.TitleKindId)) continue;
                     n++;
                 }
