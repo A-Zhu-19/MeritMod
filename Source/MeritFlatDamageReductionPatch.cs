@@ -7,7 +7,11 @@ using TaleWorlds.MountAndBlade.ComponentInterfaces;
 namespace MeritMod.Core
 {
     /// <summary>
-    /// 【固定减伤】（2026-09-26 维护者拍板：把「鼓舞」（现名「护佑者」）从"勇气 +5"改成"固定减伤、初始 1"）。
+    /// ⛔ **已停用（2026-09-26）**：护佑者（原「鼓舞」）已从"固定减伤"改成"**加血量上限**"（见 `MeritTitleAuraBehavior.HealthAdd` +
+///    `MeritAgentStatPatches.ApplyHealthBonus`）⇒ **本类不再被挂载**，文件**保留不删**（静默归档，将来要用还能捡回来）。
+///   ⚠️ 停用原因：固定减伤是"把伤害抹成 0"，战功一高就"打不死"（模拟过：3 万战功 ⇒ 减伤 31 ⇒ 25 伤攻击全归零）；
+///   血量是有限资源，加多少都还能被打死。
+/// 以下是停用前的原始说明：【固定减伤】（2026-09-26 维护者拍板：把「鼓舞」（现名「护佑者」）从"勇气 +5"改成"固定减伤、初始 1"）。
     ///
     /// <para>⭐⭐ **为什么必须动这一层**：`AgentDrivenProperties` 那 98 个字段里**没有任何"固定减伤/承伤乘区"**
     /// （只有护甲、勇气、移速、伤害加成之类的**攻击侧**或非线性项）⇒ 想做到"每次挨打直接少 N 点"，
@@ -116,30 +120,25 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// 结算之后**直接扣掉固定点数**：`__result = max(0, 伤害 - 该单位的固定减伤)`。
-        /// ⚠️ 只在"受害者身上挂着带减伤的光环"时才动，其余一律原样放行（零改动）。
+        /// ⛔ **已停用（2026-09-26）**：原逻辑是 `__result = max(0, 伤害 − 固定减伤)`。
+        /// 护佑者改成"加血量上限"后**不再有"固定减伤"这个概念** ⇒ 这里改成**永不放行修改**：
+        /// 万一有人重新把这个补丁挂上去，它也只会**原样放行伤害**（绝不拿"血量加成"当减伤用，那是语义错误），
+        /// 并且**只在第一次**打一行警告，方便排查"为什么血量没生效"。
         /// </summary>
         private static void Postfix(ref AttackInformation attackInformation, ref float __result)
         {
             try
             {
-                if (__result <= 0f) return;
-                if (!MeritTitleAuraState.HasAny) return;   // 本场一条光环都没有 ⇒ 直接放行（最常见的情况）
-
-                Agent victim = attackInformation.VictimAgent;
-                if (victim == null) return;
-
-                MeritTitleBuff buff;
-                if (!MeritTitleAuraState.TryGet(victim, out buff) || buff == null) return;
-                if (buff.FlatDamageReduction <= 0f) return;
-
-                float after = __result - buff.FlatDamageReduction;
-                __result = after > 0f ? after : 0f;
+                if (_loggedDisabled) return;
+                _loggedDisabled = true;
+                MeritModSubModule.LogInfo("[头衔] 注意：固定减伤补丁已被调用，但它**已停用**（护佑者现在是加血量上限）⇒ 伤害原样放行");
             }
             catch
             {
-                // ⚠️ 热方法里绝不抛、也绝不刷屏：出错就地放行（伤害保持原值）
+                // 热方法里绝不抛、也绝不刷屏
             }
         }
+
+        private static bool _loggedDisabled;
     }
 }

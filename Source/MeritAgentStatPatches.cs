@@ -111,10 +111,18 @@ namespace MeritMod.Core
             if (_applying || __instance == null) return;
             try
             {
-                if (!MeritTitleAuraState.HasAny) return;   // 便宜前置：没人在光环里就直接走
+                MeritTitleBuff buff = null;
+                bool hasBuff = MeritTitleAuraState.HasAny
+                               && MeritTitleAuraState.TryGet(__instance, out buff)
+                               && buff != null && !buff.IsEmpty;
 
-                MeritTitleBuff buff;
-                if (!MeritTitleAuraState.TryGet(__instance, out buff) || buff == null || buff.IsEmpty) return;
+                // ⭐ 血量加成要**单独处理"加成被撤掉"**的情形（属性那部分靠重算覆盖，天然幂等；血量是直接写在 Agent 上的）
+                if (!hasBuff)
+                {
+                    if (MeritTitleAuraState.GetAppliedHealth(__instance) != 0f)
+                        ApplyHealthBonus(__instance, 0f);   // 光环没了 ⇒ 把血量上限加的那部分撤回去
+                    return;
+                }
 
                 AgentDrivenProperties props = __instance.AgentDrivenProperties;
                 if (props == null) return;                 // 原生会把它置 null（ResetAgentProperties），必须判空
@@ -130,7 +138,6 @@ namespace MeritMod.Core
                 }
                 if (buff.AccuracyMult != 1f) props.WeaponInaccuracy *= buff.AccuracyMult;
                 if (buff.ReloadMult != 1f) props.ReloadSpeed *= buff.ReloadMult;
-    
 
                 _applying = true;
                 __instance.UpdateCustomDrivenProperties();  // 推给 native（Postfix 跑在原生推送之后）
@@ -142,6 +149,49 @@ namespace MeritMod.Core
             finally
             {
                 _applying = false;
+            }
+        }
+
+        /// <summary>
+        /// 【护佑者】把某单位的**血量上限**调到"基础值 + 加成值"（维护者 2026-09-26：固定减伤改成"加 5 血量"）。
+        ///
+        /// ⚠️⚠️ 三条硬事实（反编译实证）：
+        /// · 血量**不在** `AgentDrivenProperties` 里（那 98 个字段没有 MaxHealth）⇒ 只能直接写 `Agent`：
+        ///   `BaseHealthLimit` / `HealthLimit` / `Health` 三个都是 **public get/set**（`Agent.cs:885/889/1477`）。
+        /// · **只补差值**（`want − applied`），绝不能每次重算都 `+=` —— `UpdateAgentStats` 会被反复调用，
+        ///   无脑累加等于**无限治疗**，那就又变回无敌了（本轮刚把减伤改成加血就是为了不无敌）。
+        /// · **撤销时只夹上限、绝不扣当前血量**：涨的时候把"新增的那部分"补进当前血量（否则新出生的兵会差一截），
+        ///   撤的时候只把当前血量夹到新上限以下，**不主动扣血**（撤加成不该把人撤死）。
+        /// </summary>
+        private static void ApplyHealthBonus(Agent agent, float want)
+        {
+            try
+            {
+                if (agent == null || !agent.IsActive()) return;
+
+                float applied = MeritTitleAuraState.GetAppliedHealth(agent);
+                float delta = want - applied;
+                if (delta == 0f) return;
+
+                agent.BaseHealthLimit += delta;
+                agent.HealthLimit += delta;
+                if (delta > 0f)
+                {
+                    agent.Health += delta;                       // 涨：把新增的补给当前血量
+                }
+                else if (agent.Health > agent.HealthLimit)
+                {
+                    agent.Health = agent.HealthLimit;            // 撤：只夹上限，不主动扣血
+                }
+
+                MeritTitleAuraState.SetAppliedHealth(agent, want);
+                MeritDebug.Log("头衔", string.Format(
+                    "[头衔] 血量上限调整：{0:+0.#;-0.#;0} 点 ⇒ 上限 {1:F0}、当前 {2:F0}（护佑者，累计加成 {3:F0}）",
+                    delta, agent.HealthLimit, agent.Health, want));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("[头衔] 血量加成异常", ex);
             }
         }
     }

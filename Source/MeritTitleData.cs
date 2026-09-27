@@ -60,7 +60,7 @@ namespace MeritMod.Core
         public static readonly MeritTitleKind Bulwark = new MeritTitleKind("bulwark", "盔甲工匠", "同一编队的友军护甲更厚");
         public static readonly MeritTitleKind Marksman = new MeritTitleKind("marksman", "弓弩匠", "同一编队的友军射得更准、装填更快");
         /// <summary>护佑者：2026-09-26 由「鼓舞 → 励军 → 护佑者」两次改名（id 仍是 `inspire`，老档不受影响）；效果 = 固定减伤</summary>
-        public static readonly MeritTitleKind Inspire = new MeritTitleKind("inspire", "护佑者", "同一编队的友军每次挨打少掉一些血");
+        public static readonly MeritTitleKind Inspire = new MeritTitleKind("inspire", "护佑者", "同一编队的友军血量上限更高");
 
         /// <summary>
         /// 【只加本人】战狂 / 冠军 / 神选：三者**效果完全一样**（本人独享全部五种加成 +

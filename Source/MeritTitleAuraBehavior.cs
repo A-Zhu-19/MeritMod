@@ -12,8 +12,8 @@ namespace MeritMod.Core
     /// ⭐ 【叠加规则（2026-09-26 维护者拍板定稿）】**同一属性只取最强的那一条，不叠加**：
     ///   编队里 1 个还是 12 个同类头衔，效果**完全一样**（`Accumulate` 里逐属性取最优，乘算项取更优的一侧）。
     ///   ⚠️ 为什么必须这样：旧实现是"同类相加 / 相乘"，模拟过 12 个同类同队的极端情形 ——
-    ///     速度能到 ×192、固定减伤 −132（对普通部队**完全免疫**）、散布 ×1e-12 ⇒ 直接无敌。
-    ///   不同属性之间**照旧各自生效**（移速 / 近战伤害 / 护甲 / 散布装填 / 固定减伤互不干扰）。
+    ///     速度能到 ×192、固定减伤 −132（对普通部队**完全免疫**）、散布 ×1e-12 ⇒ 直接无敌。（减伤后来已改成"加血量"，见下）
+    ///   不同属性之间**照旧各自生效**（移速 / 近战伤害 / 护甲 / 散布装填 / 血量上限互不干扰）。
     ///   数值本身在 `MergeKind` 里，全部乘 MCM 的「头衔强度倍率」。
     /// </summary>
     public sealed class MeritTitleBuff
@@ -28,8 +28,14 @@ namespace MeritMod.Core
         public float AccuracyMult = 1f;
         /// <summary>装填速度乘算</summary>
         public float ReloadMult = 1f;
-        /// <summary>【固定减伤】每次挨打直接扣掉的点数（鼓舞头衔；维护者 2026-09-26 定，基础 1）</summary>
-        public float FlatDamageReduction;
+        /// <summary>
+        /// 【血量上限加成】该单位血量上限 +N（护佑者头衔；维护者 2026-09-26 定：**基础 5 点 × 战功档**）。
+        /// ⚠️ 血量**不在** `AgentDrivenProperties` 里（那 98 个字段没有 MaxHealth）⇒ 由 `MeritAgentStatPatches`
+        ///   直接写 `Agent.BaseHealthLimit` / `HealthLimit`（**只补增量**，详见那里的 `ApplyHealthBonus`）。
+        /// ⚠️ 为什么把"固定减伤"换成"加血"：减伤是**把伤害抹成 0**，战功一高就"打不死"（模拟过：3 万战功 ⇒ 减伤 31
+        ///   ⇒ 25 伤的攻击全部归零）；血量是**有限资源**，加多少都还能被打死。
+        /// </summary>
+        public float HealthAdd;
         /// <summary>提供这条加成的老兵显示名（日志用）</summary>
         public string Source;
 
@@ -39,7 +45,7 @@ namespace MeritMod.Core
             get
             {
                 return SpeedMult == 1f && MeleeDamageAdd == 0f && ArmorAdd == 0f
-                       && AccuracyMult == 1f && ReloadMult == 1f && FlatDamageReduction == 0f;
+                       && AccuracyMult == 1f && ReloadMult == 1f && HealthAdd == 0f;
             }
         }
 
@@ -52,7 +58,7 @@ namespace MeritMod.Core
                    && ArmorAdd == other.ArmorAdd
                    && AccuracyMult == other.AccuracyMult
                    && ReloadMult == other.ReloadMult
-                   && FlatDamageReduction == other.FlatDamageReduction;
+                   && HealthAdd == other.HealthAdd;
         }
     }
 
@@ -91,6 +97,29 @@ namespace MeritMod.Core
         {
             if (agent == null) return;
             _buffs.Remove(agent);
+            _healthApplied.Remove(agent);
+        }
+
+        // ── 【血量加成的增量登记】⭐ 护佑者用 ──
+        //   ⚠️ 为什么必须单独记：属性（护甲/移速那些）每次重算都会被原生覆盖 ⇒ 我们的 Postfix 重新叠加即可，天然幂等；
+        //      而**血量上限是直接写在 Agent 上的**（`BaseHealthLimit` / `HealthLimit`），
+        //      如果每次重算都 `+=` 就会无限涨 —— 那就又变回无敌了。
+        //      ⇒ 这里只记"已经补了多少"，Postfix 里按 **差值** 补/撤。
+        private static readonly Dictionary<Agent, float> _healthApplied = new Dictionary<Agent, float>();
+
+        /// <summary>该单位当前已经吃到多少血量上限加成（没吃到返回 0）</summary>
+        public static float GetAppliedHealth(Agent agent)
+        {
+            if (agent == null) return 0f;
+            float v;
+            return _healthApplied.TryGetValue(agent, out v) ? v : 0f;
+        }
+
+        /// <summary>登记/更新"已经补了多少血量上限"</summary>
+        public static void SetAppliedHealth(Agent agent, float value)
+        {
+            if (agent == null) return;
+            _healthApplied[agent] = value;
         }
 
         public static void Clear()
@@ -100,6 +129,7 @@ namespace MeritMod.Core
                 MeritDebug.Log("头衔", string.Format("[头衔] 光环状态已清空（覆盖过 {0} 名友军）", _buffs.Count));
             }
             _buffs = new Dictionary<Agent, MeritTitleBuff>();
+            _healthApplied.Clear();
         }
     }
 
@@ -152,7 +182,8 @@ namespace MeritMod.Core
                 if (cfg == null || cfg.MeritTitleAuraEnabled)
                 {
                     MeritAgentStatPatches.Attach();
-                MeritFlatDamageReductionPatch.Attach();   // ⭐ 鼓舞＝固定减伤，挂在伤害结算入口（与属性补丁同生命周期）
+                // ⛔ `MeritFlatDamageReductionPatch` **已停用**（2026-09-26 维护者把护佑者从"固定减伤"改成"加血量上限"）
+                //    —— 文件保留不删（静默归档），这里不再挂它。
                 }
                 else
                 {
@@ -251,7 +282,7 @@ namespace MeritMod.Core
             try
             {
                 MeritAgentStatPatches.Detach(source);
-                MeritFlatDamageReductionPatch.Detach(source);
+                // ⛔ 伤害结算补丁已停用（见 OnBehaviorInitialize 里的说明），不再需要卸
                 MeritVeteranMarkerOverlay.Destroy(source);
 
                 MeritTitleAuraState.Clear();
@@ -435,7 +466,7 @@ namespace MeritMod.Core
             if (kind == MeritTitleData.Vanguard) return string.Format("近战伤害 +{0:F2}（战功档 {1} 倍）", 0.10f * f, factor);
             if (kind == MeritTitleData.Bulwark) return string.Format("四部位护甲各 +{0:F0}（战功档 {1} 倍）", 1f * f, factor);
             if (kind == MeritTitleData.Marksman) return string.Format("散布 -{0:F0}%、装填 +{1:F0}%（战功档 {2} 倍）", 10f * f, 10f * f, factor);
-            if (kind == MeritTitleData.Inspire) return string.Format("固定减伤 {0:F0}（战功档 {1} 倍）", 1f * f, factor);
+            if (kind == MeritTitleData.Inspire) return string.Format("血量上限 +{0:F0}（战功档 {1} 倍）", 5f * f, factor);
             if (kind.SelfOnly) return string.Format("本人五条全吃（战功档 {0} 倍）+ 上三路熟练度 +{1:F0}", factor, 10f * f);
             return "效果未知";
         }
@@ -470,7 +501,7 @@ namespace MeritMod.Core
             if (src.ArmorAdd > dst.ArmorAdd) { dst.ArmorAdd = src.ArmorAdd; srcWins = true; }
             if (src.AccuracyMult < dst.AccuracyMult) { dst.AccuracyMult = src.AccuracyMult; srcWins = true; }   // 散布：越小越强
             if (src.ReloadMult > dst.ReloadMult) { dst.ReloadMult = src.ReloadMult; srcWins = true; }
-            if (src.FlatDamageReduction > dst.FlatDamageReduction) { dst.FlatDamageReduction = src.FlatDamageReduction; srcWins = true; }
+            if (src.HealthAdd > dst.HealthAdd) { dst.HealthAdd = src.HealthAdd; srcWins = true; }
             if (srcWins && !string.IsNullOrEmpty(src.Source)) dst.Source = src.Source;
             else if (string.IsNullOrEmpty(dst.Source) && !string.IsNullOrEmpty(src.Source)) dst.Source = src.Source;
         }
@@ -528,9 +559,9 @@ namespace MeritMod.Core
                 buff.AccuracyMult *= acc;
                 buff.ReloadMult *= 1f + 0.10f * f;
             }
-            else if (kind == MeritTitleData.Inspire)         // 护佑者（id 仍是 inspire）：**固定减伤 1 × 战功档**（维护者 2026-09-26："固定减伤，初始为 1"）
+            else if (kind == MeritTitleData.Inspire)         // 护佑者（id 仍是 inspire）：**血量上限 +5 × 战功档**（维护者 2026-09-26："改为加 5 血量，这样就不是无敌了"）
             {
-                buff.FlatDamageReduction += 1f * f;
+                buff.HealthAdd += 5f * f;
             }
 
             if (!string.IsNullOrEmpty(who)) buff.Source = who;
