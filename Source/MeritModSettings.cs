@@ -427,14 +427,6 @@ namespace MeritMod
         [SettingPropertyGroup("头衔")]
         public bool MeritTitleSystemEnabled { get; set; } = true;
 
-        [SettingPropertyInteger(
-            "每场最多标记的老兵数",
-            0,
-            50,
-            RequireRestart = false,
-            HintText = "每场战斗最多认出并标记多少名老兵（按战功从高到低取）。0 = 本功能停用。默认10，别调太高（标记与光环都有开销）")]
-        [SettingPropertyGroup("头衔")]
-        public int MeritTitleMaxVeteransPerBattle { get; set; } = 10;
 
         [SettingPropertyBool(
             "头衔光环加成",

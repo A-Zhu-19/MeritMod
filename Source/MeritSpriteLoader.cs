@@ -346,14 +346,16 @@ namespace MeritMod
                     //    整张染金后就是一个**实心金圆**（维护者原话："为什么现在变成头顶一个常显示的金色圆？"）；
                     //    ⚠️ 也**绝不使用"手动加载"的结果**（`GUI\Sprites` 里的 PNG 引擎没有自动登记，
                     //    `OpenGLTexture.FromFile` 手动加载出来会渲染成**黑块**，见日志"可能渲染为黑色"）。
-                    Sprite iconSprite = GetSpriteByName(context, "BlankWhiteCircleOutlined");
-                    string spriteSource = iconSprite != null ? "原生白色圆环 BlankWhiteCircleOutlined（染金＝金色外框）" : null;
+                    // ⭐ 2026-09-26 维护者拍板：标记改成**点点**（老兵＝绿点、带头衔＝金点），不再折腾"金边/圆圈"那套。
+                    //    ⇒ 要的就是**实心白圆**（染什么色就是什么点）：`BlankWhiteCircle`（50×50）。
+                    Sprite iconSprite = GetSpriteByName(context, "BlankWhiteCircle");
+                    string spriteSource = iconSprite != null ? "原生白色实心圆 BlankWhiteCircle（染色＝点点）" : null;
 
                     if (iconSprite == null)
                     {
-                        // 退而求其次：原生白色实心圆（形状仍是圆，但中间不透明）
-                        iconSprite = GetSpriteByName(context, "BlankWhiteCircle");
-                        if (iconSprite != null) spriteSource = "原生白色实心圆 BlankWhiteCircle（染金；找不到圆环时的退路）";
+                        // 退而求其次：原生白色圆环（中间透明，染出来是个空心圈）
+                        iconSprite = GetSpriteByName(context, "BlankWhiteCircleOutlined");
+                        if (iconSprite != null) spriteSource = "原生白色圆环 BlankWhiteCircleOutlined（找不到实心圆时的退路）";
                     }
 
                     if (iconSprite == null)
@@ -378,11 +380,11 @@ namespace MeritMod
                         return;
                     }
 
-                    // ② 圆圈样式（单层）：白色精灵 × 金色 = 金色外框
-                    //    ⚠️⚠️ **2026-09-26 第四轮：这一层现在**隐藏**了 —— 维护者指出头顶那个圆不是我们这套系统画的，
-                    //    原生真身是 `MissionAgentLabelView` 的"友军旗帜牌"（见 `MeritVeteranLabelPlate`）。
-                    //    自建 Gauntlet 层**只保留"名字"**（维护者说名字不错），不再画圆，免得头顶多出一个"不是原生的圆"。
-                    bool iconOk = EnsureIconStyle(visual, Core.MeritTitleData.IconTypeVeteran, iconSprite, MarkerGold);
+                    // ② 两个点点样式（各一层）：**无头衔＝绿点**、**带头衔＝金点**
+                    //    ⚠️ 样式名各自独立 ⇒ provider 按"这个兵有没有头衔"挑一个传进 `IconType`
+                    bool plainOk = EnsureIconStyle(visual, Core.MeritTitleData.IconTypeVeteran, iconSprite, MarkerGreen);
+                    bool titledOk = EnsureIconStyle(visual, Core.MeritTitleData.IconTypeVeteranTitled, iconSprite, MarkerGold);
+                    bool iconOk = plainOk && titledOk;
 
                     // ③ 名字样式：**不再注入**（维护者 2026-09-26 明确"名字用正常颜色"，别改成金色）
                     //    返回 false ⇒ provider 会用原生 `Friendly`（我方绿字），与原生死死一致
@@ -394,9 +396,8 @@ namespace MeritMod
 
                     if (iconOk)
                     {
-                        MeritModSubModule.LogInfo("[头衔] 老兵名字样式已就绪（自建层只画名字、不再画圆）；"
-                            + "名字＝原生颜色、只在按住 Alt 时显示（同原生）。头顶那个圆的**真身**是原生友军旗帜牌，"
-                            + "金框由 MeritVeteranLabelPlate 负责（原图形来源=" + spriteSource + "，本层已隐藏）");
+                        MeritModSubModule.LogInfo("[头衔] 老兵点点样式已就绪：无头衔＝绿点、带头衔＝金点（" + spriteSource
+                                                + "，" + DotSize + "px）；名字＝原生颜色；按住 Alt 显示（同原生）");
                     }
                 }
                 catch (Exception ex)
@@ -436,9 +437,11 @@ namespace MeritMod
                 layer.Color = tint;                         // 原生图标染金 / 自带金图保持原色
                 layer.ColorFactor = 1f;
                 layer.AlphaFactor = 1f;
-                // ⚠️⚠️ **2026-09-26 第四轮：这一层保持隐藏** —— 只留名字，不在头顶多画一个圆
-                //    （维护者要的那个"圆"是原生 `MissionAgentLabelView` 的旗帜牌，改它见 `MeritVeteranLabelPlate`）
-                layer.IsHidden = true;
+                // ⭐ 点点尺寸：不要铺满整个名牌位（原生 `NameMarker` 的图标位约 40px），18px 的小圆点更清爽
+                layer.WidthPolicy = BrushLayerSizePolicy.Overriden;
+                layer.HeightPolicy = BrushLayerSizePolicy.Overriden;
+                layer.OverridenWidth = DotSize;
+                layer.OverridenHeight = DotSize;
                 layer.ImageFitType = ImageFit.ImageFitTypes.Contain;
                 layer.ImageFitHorizontalAlignment = ImageFit.ImageHorizontalAlignments.Center;
                 layer.ImageFitVerticalAlignment = ImageFit.ImageVerticalAlignments.Center;
@@ -525,7 +528,11 @@ namespace MeritMod
                 try
                 {
                     Brush visual = context.BrushFactory.GetBrush("NameMarker.VisualBrush");
-                    if (visual != null) visual.RemoveStyle(Core.MeritTitleData.IconTypeVeteran);
+                    if (visual != null)
+                    {
+                        visual.RemoveStyle(Core.MeritTitleData.IconTypeVeteran);
+                        visual.RemoveStyle(Core.MeritTitleData.IconTypeVeteranTitled);
+                    }
                 }
                 catch { }
                 try
@@ -569,8 +576,14 @@ namespace MeritMod
             return null;
         }
 
-        /// <summary>老兵标记的金色（金边 / 金色名字共用）</summary>
+        /// <summary>【老兵·无头衔】绿色点点（取原生友军绿 `#4EE04C` 的观感）</summary>
+        private static readonly TaleWorlds.Library.Color MarkerGreen = new TaleWorlds.Library.Color(0.31f, 0.88f, 0.30f, 1f);
+
+        /// <summary>【老兵·带头衔】金色点点</summary>
         private static readonly TaleWorlds.Library.Color MarkerGold = new TaleWorlds.Library.Color(1f, 0.82f, 0.25f, 1f);
+
+        /// <summary>点点直径（像素）</summary>
+        private const float DotSize = 18f;
 
         /// <summary>老兵标记样式是否已注入（幂等标志）</summary>
         public static bool MarkerStylesReady { get; private set; }

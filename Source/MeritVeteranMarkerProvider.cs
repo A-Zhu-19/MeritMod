@@ -106,16 +106,26 @@ namespace MeritMod.Core
                 // ⚠️ 注入失败 ⇒ **退回原生已有的样式名**（图标 `character`、文字 `Friendly`），
                 //    绝不传一个不存在的样式名（那会落到隐藏默认层 ⇒ 图标/文字看不见，且零报错）
                 MeritSpriteLoader.EnsureMarkerStyles();
-                string iconType = MeritSpriteLoader.MarkerStylesReady ? MeritTitleData.IconTypeVeteran : "character";
+                bool stylesReady = MeritSpriteLoader.MarkerStylesReady;
                 // ⚠️ 名字用**原生颜色**（维护者 2026-09-26 明确："不要金色名字，名字要正常的"）⇒ 我方绿字 `Friendly`
                 const string nameType = "Friendly";
 
                 int added = 0;
+                int greenDots = 0;
+                int goldDots = 0;
                 List<string> sample = new List<string>();
                 foreach (KeyValuePair<Agent, VeteranRecord> kv in MeritVeteranBinder.Pairs)
                 {
                     Agent agent = kv.Key;
                     if (agent == null || !agent.IsActive()) continue;
+
+                    // ⭐ 点点颜色：**有头衔＝金点**、**无头衔＝绿点**（维护者 2026-09-26 拍板）
+                    bool titled = !string.IsNullOrEmpty(kv.Value.TitleKindId);
+                    string iconType = stylesReady
+                        ? (titled ? MeritTitleData.IconTypeVeteranTitled : MeritTitleData.IconTypeVeteran)
+                        : "character";   // 样式没注入成功 ⇒ 退回原生图标（绝不传不存在的样式名）
+                    if (stylesReady) { if (titled) goldDots++; else greenDots++; }
+
                     markers.Add(new MeritVeteranMarkerTargetVM(agent, kv.Value, iconType, nameType));
                     added++;
                     if (sample.Count < 10) sample.Add(MeritTitleService.DescribeVeteran(kv.Value));
@@ -125,8 +135,8 @@ namespace MeritMod.Core
                 {
                     _loggedFirstBuild = true;
                     MeritDebug.Log("头衔", string.Format(
-                        "[头衔] 已给 {0} 位老兵挂上头顶标记（按住 Alt 可见）：{1}{2}",
-                        added, string.Join("、", sample.ToArray()), sample.Count < added ? "…" : ""));
+                        "[头衔] 已给 {0} 位老兵挂上头顶标记（绿点 {1}／金点 {2}；按住 Alt 可见）：{3}{4}",
+                        added, greenDots, goldDots, string.Join("、", sample.ToArray()), sample.Count < added ? "…" : ""));
                 }
             }
             catch (Exception ex)

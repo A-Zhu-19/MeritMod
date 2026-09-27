@@ -37,8 +37,11 @@ namespace MeritMod.Core
     public static class MeritTitleData
     {
         // ── 老兵头顶标记要用的图标 / 文字样式名（运行时注入原生 brush，见 MeritSpriteLoader）──
-        /// <summary>金色轮廓图标样式名（注入 `NameMarker.VisualBrush`）</summary>
+        /// <summary>【老兵·无头衔】绿色点点样式名（注入 `NameMarker.VisualBrush`）</summary>
         public const string IconTypeVeteran = "merit_veteran";
+
+        /// <summary>【老兵·带头衔】金色点点样式名（注入 `NameMarker.VisualBrush`）</summary>
+        public const string IconTypeVeteranTitled = "merit_veteran_titled";
 
         /// <summary>名字文字样式名（注入 `NameMarker.TextBrush`，金色）</summary>
         public const string NameTypeVeteran = "MeritVeteran";

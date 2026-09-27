@@ -17,6 +17,35 @@ namespace MeritMod.Core
     /// </summary>
     public static class MeritTitleService
     {
+        // ── ⭐ 头衔名额（维护者 2026-09-26 拍板）：**上限 = 2 × 家族等级**（等级 0~6 ⇒ 0~12 个）──
+        //    · 名额只数「**在役、存活、未晋升**」的持衔老兵（`CountTitledActive`）——
+        //      晋升成侍从/英雄的人**保留头衔但不占名额**（他已经不参战、也不吃光环了）；
+        //    · **只挡新增，已授的一个都不撤**（与荣军院护民队"超编不裁现役"同一个口径）。
+        public const int TitleCapPerClanTier = 2;
+
+        /// <summary>上一次授衔被拒的原因（给 UI 一句话说清；没被拒就是 null）</summary>
+        public static string LastGrantReject { get; private set; }
+
+        /// <summary>家族等级（取不到按 0）</summary>
+        public static int GetClanTier()
+        {
+            try
+            {
+                if (TaleWorlds.CampaignSystem.Clan.PlayerClan != null)
+                    return TaleWorlds.CampaignSystem.Clan.PlayerClan.Tier;
+                if (TaleWorlds.CampaignSystem.Hero.MainHero != null && TaleWorlds.CampaignSystem.Hero.MainHero.Clan != null)
+                    return TaleWorlds.CampaignSystem.Hero.MainHero.Clan.Tier;
+            }
+            catch { }
+            return 0;
+        }
+
+        /// <summary>当前头衔名额上限（家族等级 × 2）</summary>
+        public static int GetTitleCap()
+        {
+            return GetClanTier() * TitleCapPerClanTier;
+        }
+
         /// <summary>给一名老兵授衔（`kind` 为 null ⇒ 拒绝并返回 false，**绝不写一个未知 id**）</summary>
         public static bool Grant(VeteranRecord record, MeritTitleKind kind)
         {
@@ -24,6 +53,23 @@ namespace MeritMod.Core
             {
                 if (record == null || kind == null) return false;
                 if (!MeritTitleData.IsValidId(kind.Id)) return false;
+
+                // ⭐ 名额判定：只对"**还没头衔**"的档案卡（换头衔 / 重新授不额外占名额）
+                if (string.IsNullOrEmpty(record.TitleKindId))
+                {
+                    int cap = GetTitleCap();
+                    int used = CountTitledActive();
+                    if (used >= cap)
+                    {
+                        LastGrantReject = string.Format(
+                            "头衔名额已满：家族等级 {0} ⇒ 上限 {1} 个，现在已有 {2} 个（晋升或阵亡的旧头衔不占名额）",
+                            GetClanTier(), cap, used);
+                        MeritModSubModule.LogInfo("[头衔] 授衔被拒（名额已满）：" + LastGrantReject);
+                        return false;
+                    }
+                }
+
+                LastGrantReject = null;
                 record.TitleKindId = kind.Id;
                 return true;
             }
@@ -85,7 +131,8 @@ namespace MeritMod.Core
                     MeritTitleKind kind = MeritTitleData.PickRandom();
                     if (kind == null) continue;
                     if (v.TitleKindId == kind.Id) continue;   // 已经就是这个衔 ⇒ 不算改动
-                    v.TitleKindId = kind.Id;
+                    // ⭐ 必须走唯一写入口 ⇒ 才会吃"名额 = 2 × 家族等级"的判定（满额就停手）
+                    if (!Grant(v, kind)) break;
                     changed++;
 
                     int n;
@@ -94,8 +141,9 @@ namespace MeritMod.Core
                 }
 
                 MeritDebug.Log("头衔", string.Format(
-                    "[头衔] 测试授衔完成：主队在役老兵 {0} 位 ⇒ 授衔 {1} 位（{2}）",
-                    scanned, changed, DescribeKindCounts(byKind)));
+                    "[头衔] 测试授衔完成：主队在役老兵 {0} 位 ⇒ 授衔 {1} 位（{2}）；名额上限 {3}（家族等级 {4} × 2）{5}",
+                    scanned, changed, DescribeKindCounts(byKind), GetTitleCap(), GetClanTier(),
+                    string.IsNullOrEmpty(LastGrantReject) ? "" : "；已停手：" + LastGrantReject));
             }
             catch (Exception ex)
             {

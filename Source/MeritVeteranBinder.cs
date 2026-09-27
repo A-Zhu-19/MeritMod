@@ -59,6 +59,7 @@ namespace MeritMod.Core
         private static int _lastAttemptTick;
         private static int _idleAttempts;
         private static bool _loggedNoAgents;
+        private static bool _loggedSanityCap;
 
         /// <summary>只读遍历用（不要改它）</summary>
         public static Dictionary<Agent, VeteranRecord> Pairs
@@ -179,13 +180,9 @@ namespace MeritMod.Core
                     return _bound.Count > 0;
                 }
 
-                int cap = cfg != null ? cfg.MeritTitleMaxVeteransPerBattle : 10;
-                if (cap <= 0)
-                {
-                    _idleAttempts++;
-                    return _bound.Count > 0;
-                }
-                if (cap > 50) cap = 50;   // 硬上限：标记与光环都要控量，别让玩家把整队都标满
+                // ⭐ 2026-09-26 维护者拍板：「**老兵可以有无数个**」⇒ 这里不再有"每场最多标记的老兵数"上限，
+                //    场上**认得出多少就绑多少**（原来的 MCM 选项已删）。只留一条**保险丝**防极端情况：
+                const int SanityMaxBound = 400;
 
                 List<VeteranRecord> all = MeritDataManager.Veterans;
                 if (all == null || all.Count == 0)
@@ -232,12 +229,12 @@ namespace MeritMod.Core
                     return _bound.Count > 0;
                 }
 
-                // ② 每个兵种按战功降序取（与结算池同序），总量不超过 cap
+                // ② 每个兵种按战功降序取（与结算池同序）—— **数量不限**，只有保险丝 SanityMaxBound
                 int newly = 0;
                 List<string> picked = new List<string>();
                 foreach (KeyValuePair<string, List<Agent>> kv in byTroop)
                 {
-                    if (before + newly >= cap) break;
+                    if (before + newly >= SanityMaxBound) break;   // 保险丝（正常永不触发）
 
                     string troopId = kv.Key;
                     List<VeteranRecord> pool = all
@@ -252,8 +249,18 @@ namespace MeritMod.Core
 
                     int take = pool.Count;
                     if (take > kv.Value.Count) take = kv.Value.Count;
-                    if (take > cap - (before + newly)) take = cap - (before + newly);
-                    if (take <= 0) continue;
+                    int room = SanityMaxBound - (before + newly);   // 保险丝（正常情况下永远够用）
+                    if (take > room) take = room;
+                    if (take <= 0)
+                    {
+                        if (!_loggedSanityCap)
+                        {
+                            _loggedSanityCap = true;
+                            MeritModSubModule.LogInfo("[头衔] 老兵数量触到保险丝 " + SanityMaxBound
+                                + "（极罕见；本场只处理前 " + SanityMaxBound + " 位，标记与光环照常）");
+                        }
+                        break;
+                    }
 
                     for (int i = 0; i < take; i++)
                     {
@@ -283,8 +290,8 @@ namespace MeritMod.Core
                 _version++;
                 _idleAttempts = 0;
                 MeritDebug.Log("头衔", string.Format(
-                    "[头衔] 认出 {0} 位老兵（本场累计 {1}/{2}）：{3}{4}",
-                    newly, _bound.Count, cap, string.Join("、", picked.ToArray()),
+                    "[头衔] 认出 {0} 位老兵（本场累计 {1}，数量不限）：{2}{3}",
+                    newly, _bound.Count, string.Join("、", picked.ToArray()),
                     picked.Count < newly ? "…" : ""));
                 return true;
             }

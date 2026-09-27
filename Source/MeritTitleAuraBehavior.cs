@@ -181,17 +181,10 @@ namespace MeritMod.Core
                     MeritModSubModule.LogError("头衔标记层：驱动异常", ex);
                 }
 
-                // ② 老兵头顶"旗帜牌"的金边：**这才是维护者说的那个圆圈**
-                //    （原生 `MissionAgentLabelView` 给每个友军造的牌子，我们只把它的边框贴图换成金框；
-                //      尺寸/位置/按住 Alt 的时机全部保持原生）—— 内部按秒节流
-                try
-                {
-                    MeritVeteranLabelPlate.Tick();
-                }
-                catch (Exception ex)
-                {
-                    MeritModSubModule.LogError("老兵金框：驱动异常", ex);
-                }
+                // ② ⛔ **已停用（维护者 2026-09-26 拍板）**：不再去改原生那块"友军旗帜牌"的边框贴图
+                //    （`MeritVeteranLabelPlate` 那条路：换 `DiffuseMap2` 试了两轮，黑边始终没变金）
+                //    ⇒ 老兵标记改走"**绿点/金点**"（`MeritVeteranMarkerProvider` + `MeritSpriteLoader` 的样式负责）。
+                //    代码保留在 `MeritVeteranLabelPlate.cs`（含"原生贴图文字图诊断"），需要时再启用。
 
                 // ③ 光环：按秒重算（范围检索内部有全局锁，绝不能每帧跑）
                 _timer += dt;
@@ -218,13 +211,7 @@ namespace MeritMod.Core
                 MeritVeteranBinder.NotifyAgentSpawned();
             }
             catch { }
-            try
-            {
-                // 原生 `MissionAgentLabelView` 也在 OnAgentBuild 里给这个兵造牌子；
-                // 两个行为的回调先后不保证 ⇒ 这里立刻试一次，没赶上就交给每秒扫描兜底
-                MeritVeteranLabelPlate.TryGildOnSpawn(agent);
-            }
-            catch { }
+
         }
 
         public override void OnAgentRemoved(Agent affectedAgent, Agent affectorAgent, AgentState agentState, KillingBlow blow)
@@ -261,7 +248,7 @@ namespace MeritMod.Core
             {
                 MeritAgentStatPatches.Detach(source);
                 MeritVeteranMarkerOverlay.Destroy(source);
-                MeritVeteranLabelPlate.Reset(source);
+
                 MeritTitleAuraState.Clear();
                 _previous.Clear();
                 MeritVeteranBinder.Clear();
