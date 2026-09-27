@@ -425,7 +425,7 @@ namespace MeritMod.Core
             float f = factor * scale;
             if (kind == MeritTitleData.Command) return string.Format("移速 +{0:F0}%（战功档 {1} 倍）", 5f * f, factor);
             if (kind == MeritTitleData.Vanguard) return string.Format("近战伤害 +{0:F2}（战功档 {1} 倍）", 0.10f * f, factor);
-            if (kind == MeritTitleData.Bulwark) return string.Format("护甲 +{0:F0}（战功档 {1} 倍）", 5f * f, factor);
+            if (kind == MeritTitleData.Bulwark) return string.Format("四部位护甲各 +{0:F0}（战功档 {1} 倍）", 1f * f, factor);
             if (kind == MeritTitleData.Marksman) return string.Format("散布 -{0:F0}%、装填 +{1:F0}%（战功档 {2} 倍）", 10f * f, 10f * f, factor);
             if (kind == MeritTitleData.Inspire) return string.Format("固定减伤 {0:F0}（战功档 {1} 倍）", 1f * f, factor);
             if (kind.SelfOnly) return string.Format("本人五条全吃（战功档 {0} 倍）+ 上三路熟练度 +{1:F0}", factor, 10f * f);
@@ -499,9 +499,9 @@ namespace MeritMod.Core
             {
                 buff.MeleeDamageAdd += 0.10f * f;
             }
-            else if (kind == MeritTitleData.Bulwark)         // 铁壁：四部位护甲 +5 × 战功档
+            else if (kind == MeritTitleData.Bulwark)         // 铁壁：**四部位各 +1 × 战功档**（维护者 2026-09-26："+5 改为 +1"）
             {
-                buff.ArmorAdd += 5f * f;
+                buff.ArmorAdd += 1f * f;
             }
             else if (kind == MeritTitleData.Marksman)        // 神射：散布 -10%、装填 +10%（× 战功档）
             {
