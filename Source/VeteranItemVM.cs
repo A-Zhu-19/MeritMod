@@ -118,26 +118,36 @@ namespace MeritMod.UI
         /// <summary>
         /// 拼列表里显示的名字。**两条刷新路径（构造 + `RefreshFromRecord`）共用这一处**，
         /// 免得"授勋后列表不更新 / 两处格式不一致"。
-        /// 规则：侍从直接用自己的英雄名 → 否则「【头衔】称号 角色名（兵种）」→ 无头衔时与原来完全一致。
+        /// 规则（2026-09-27 维护者定）：**持衔且存活** ⇒ 名字前加【头衔】前缀（撤销头衔或本人阵亡后就不带）；
+        ///   前缀后面接：侍从 ⇒ 英雄名（晋升时定下的「前缀 + 角色名」）；
+        ///   其余 ⇒ 「称号 角色名（兵种）」（无头衔时与原样完全一致）。
         /// </summary>
         private string BuildTroopName()
         {
             string baseName = Character != null ? (Character.Name?.ToString() ?? Record.TroopId) : Record.TroopId;
+
+            // 战功头衔前缀：只有**本人还活着**才带 —— 撤销头衔（`TitleKindId` 变 null）或本人阵亡后都不再显示。
+            // ⚠️ 已晋升的侍从**同样要带**：旧实现里"已晋升"分支直接 return 英雄名 ⇒ 晋升后【头衔】凭空消失
+            //    （维护者 2026-09-27 报的那个冲突）。
+            string title = MeritTitleData.GetName(Record.TitleKindId);
+            string titlePrefix = (!string.IsNullOrEmpty(title) && Record.IsAlive)
+                ? string.Format("【{0}】", title)
+                : null;
 
             // 已晋升的侍从：**直接显示他的英雄名**（晋升时定下的「称号 + 角色名」）
             // ⚠️ 绝不能再套「（兵种）」—— 那会变成「盔甲工匠 李四（盔甲工匠 李四）」这种自我重复
             string squireName = (Record.IsPromoted && !string.IsNullOrEmpty(Record.BoundHeroStringId))
                 ? GetSquireName(Record.BoundHeroStringId)
                 : null;
-            if (!string.IsNullOrEmpty(squireName)) return squireName;
+            // ⚠️ 只加【头衔】前缀、绝不加（兵种）：侍从的 `Character.Name` 就是英雄名，套（兵种）会自我重复。
+            if (!string.IsNullOrEmpty(squireName))
+                return titlePrefix == null ? squireName : titlePrefix + squireName;
 
             string shown = string.IsNullOrEmpty(Record.DisplayName)
                 ? baseName
                 : string.Format("{0}（{1}）", Record.DisplayName, baseName);
 
-            // 头衔前缀（2026-09-25）：让玩家一眼看出这个兵带的是什么头衔
-            string title = MeritTitleData.GetName(Record.TitleKindId);
-            return string.IsNullOrEmpty(title) ? shown : string.Format("【{0}】{1}", title, shown);
+            return titlePrefix == null ? shown : titlePrefix + shown;
         }
 
         /// <summary>
