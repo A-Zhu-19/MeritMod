@@ -36,6 +36,14 @@ namespace MeritMod.Core
         ///   ⇒ 25 伤的攻击全部归零）；血量是**有限资源**，加多少都还能被打死。
         /// </summary>
         public float HealthAdd;
+        /// <summary>
+        /// 【骑乘速度乘算】掠袭者头衔（维护者 2026-09-27 加）：**马速与起步加速** 各乘一次（1 = 无加成）。
+        /// ⚠️ 马速在 `AgentDrivenProperties` 里是**独立字段** `MountSpeed`（`DrivenProperty.MountSpeed = 93`）
+        ///   与 `MountDashAccelerationMultiplier` —— 和步兵用的 `MaxSpeedMultiplier` **不是一回事**
+        ///   （骑乘时移动主要由马决定，`MaxSpeedMultiplier` 能不能传导到马速属 native 行为、无法从反编译证明）。
+        ///   所以想精确加速骑兵，就直接写这两个字段（见 `MeritAgentStatPatches`）。
+        /// </summary>
+        public float MountSpeedMult = 1f;
         /// <summary>提供这条加成的老兵显示名（日志用）</summary>
         public string Source;
 
@@ -45,7 +53,7 @@ namespace MeritMod.Core
             get
             {
                 return SpeedMult == 1f && MeleeDamageAdd == 0f && ArmorAdd == 0f
-                       && AccuracyMult == 1f && ReloadMult == 1f && HealthAdd == 0f;
+                       && AccuracyMult == 1f && ReloadMult == 1f && HealthAdd == 0f && MountSpeedMult == 1f;
             }
         }
 
@@ -58,7 +66,8 @@ namespace MeritMod.Core
                    && ArmorAdd == other.ArmorAdd
                    && AccuracyMult == other.AccuracyMult
                    && ReloadMult == other.ReloadMult
-                   && HealthAdd == other.HealthAdd;
+                   && HealthAdd == other.HealthAdd
+                   && MountSpeedMult == other.MountSpeedMult;
         }
     }
 
@@ -467,7 +476,8 @@ namespace MeritMod.Core
             if (kind == MeritTitleData.Bulwark) return string.Format("四部位护甲各 +{0:F0}（战功档 {1} 倍）", 1f * f, factor);
             if (kind == MeritTitleData.Marksman) return string.Format("散布 -{0:F0}%、装填 +{1:F0}%（战功档 {2} 倍）", 10f * f, 10f * f, factor);
             if (kind == MeritTitleData.Inspire) return string.Format("血量上限 +{0:F0}（战功档 {1} 倍）", 5f * f, factor);
-            if (kind.SelfOnly) return string.Format("本人五条全吃（战功档 {0} 倍）+ 上三路熟练度 +{1:F0}", factor, 10f * f);
+            if (kind == MeritTitleData.Raider) return string.Format("骑乘速度 ×{0:F2}（战功档 {1} 倍）", 1f + 0.05f * f, factor);
+            if (kind.SelfOnly) return string.Format("本人六条全吃（战功档 {0} 倍）+ 上三路熟练度 +{1:F0}", factor, 10f * f);
             return "效果未知";
         }
 
@@ -475,7 +485,7 @@ namespace MeritMod.Core
         /// ⭐ 随战功分档（维护者 2026-09-26 拍板）：**每 1000 战功，效果再 +100%**（加法，不是翻番）。
         ///   ⇒ 0 战功 = 1 倍（基础值）、1000 = 2 倍、2000 = 3 倍、3000 = 4 倍……**不封顶**。
         /// </summary>
-        private static int TierFactor(VeteranRecord rec)
+        public static int TierFactor(VeteranRecord rec)
         {
             if (rec == null) return 1;
             int tier = rec.MeritScore / 1000;
@@ -492,7 +502,7 @@ namespace MeritMod.Core
         ///     所以那三位**照旧吃得到**编队里更强的那些加成（谁的某项更强就用谁的）。
         ///   `Source`（谁给的加成）跟着"更强的那一条"走，日志才说得清是谁在起作用。
         /// </summary>
-        private static void Accumulate(MeritTitleBuff dst, MeritTitleBuff src)
+        public static void Accumulate(MeritTitleBuff dst, MeritTitleBuff src)
         {
             if (dst == null || src == null) return;
             bool srcWins = false;
@@ -502,12 +512,49 @@ namespace MeritMod.Core
             if (src.AccuracyMult < dst.AccuracyMult) { dst.AccuracyMult = src.AccuracyMult; srcWins = true; }   // 散布：越小越强
             if (src.ReloadMult > dst.ReloadMult) { dst.ReloadMult = src.ReloadMult; srcWins = true; }
             if (src.HealthAdd > dst.HealthAdd) { dst.HealthAdd = src.HealthAdd; srcWins = true; }
+            if (src.MountSpeedMult > dst.MountSpeedMult) { dst.MountSpeedMult = src.MountSpeedMult; srcWins = true; }
             if (srcWins && !string.IsNullOrEmpty(src.Source)) dst.Source = src.Source;
             else if (string.IsNullOrEmpty(dst.Source) && !string.IsNullOrEmpty(src.Source)) dst.Source = src.Source;
         }
 
         /// <summary>
-        /// 【只加本人·战狂 / 冠军 / 神选】前 5 条效果全给一遍 + **上三路熟练度等效**。
+        /// 【面板用】**单人单头衔**的加成（与战斗中完全同一算法 —— 面板显示 == 实战生效，别再另写一套）。
+        /// </summary>
+        public static MeritTitleBuff BuildSingleBuff(MeritTitleKind kind, int factor, float scale, VeteranRecord source)
+        {
+            MeritTitleBuff b = new MeritTitleBuff();
+            try
+            {
+                if (kind != null) MergeKind(b, kind, factor, scale, source);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("头衔总览：单人加成计算异常", ex);
+            }
+            return b;
+        }
+
+        /// <summary>【面板用】某个持衔者自己的效果文案（与战斗日志同一套描述）</summary>
+        public static string DescribeHolderEffect(VeteranRecord rec)
+        {
+            try
+            {
+                if (rec == null) return "—";
+                MeritTitleKind kind = MeritTitleData.Find(rec.TitleKindId);
+                if (kind == null) return "未授衔";
+                MeritMod.MeritModSettings cfg = MeritMod.MeritModSettings.Instance;
+                float scale = cfg != null ? cfg.MeritTitlePowerScale / 100f : 1f;
+                return DescribeEffect(kind, TierFactor(rec), scale);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("头衔总览：效果描述异常", ex);
+                return "—";
+            }
+        }
+
+        /// <summary>
+        /// 【只加本人·战狂 / 冠军 / 神选】前 6 条效果全给一遍 + **上三路熟练度等效**。
         /// ⚠️ 士兵的熟练度来自**兵种模板**（全世界共用 `CharacterObject`，就地改会污染所有同兵种、且读档留不下），
         ///   所以这里用**等效战斗属性**去逼近「活力/控制/耐力 三项属性下的熟练度 +10 × 战功档」：
         ///   · 活力（单手/双手/长杆）→ 近战伤害 +2%；· 控制（弓/弩/投掷）→ 散布 -2%、装填 +2%；· 耐力（骑术/运动/锻造）→ 移速 +1%。
@@ -520,6 +567,7 @@ namespace MeritMod.Core
             MergeKind(buff, MeritTitleData.Bulwark, factor, scale, source);
             MergeKind(buff, MeritTitleData.Marksman, factor, scale, source);
             MergeKind(buff, MeritTitleData.Inspire, factor, scale, source);
+            MergeKind(buff, MeritTitleData.Raider, factor, scale, source);
 
             float f = factor * scale;      // 熟练度也随战功档成长（+10 × 档数），**不封顶**
             buff.MeleeDamageAdd += 0.02f * f;
@@ -562,6 +610,10 @@ namespace MeritMod.Core
             else if (kind == MeritTitleData.Inspire)         // 护佑者（id 仍是 inspire）：**血量上限 +5 × 战功档**（维护者 2026-09-26："改为加 5 血量，这样就不是无敌了"）
             {
                 buff.HealthAdd += 5f * f;
+            }
+            else if (kind == MeritTitleData.Raider)          // 掠袭者（raider）：**骑乘速度 ×(1 + 5% × 战功档)**（维护者 2026-09-27："加一个掠袭者来增加骑兵速度"）
+            {
+                buff.MountSpeedMult *= 1f + 0.05f * f;
             }
 
             if (!string.IsNullOrEmpty(who)) buff.Source = who;

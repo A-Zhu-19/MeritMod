@@ -5,10 +5,10 @@ using Bannerlord.UIExtenderEx.Prefabs2;
 namespace MeritMod
 {
     /// <summary>
-    /// 在部队界面右面板的升级按钮所在水平容器最前面，一次并排插入三个按钮：
-    /// 左＝英雄功勋（ExecuteOpenHeroMerit，玩家/家族/同伴）、中＝侍从档案（ExecuteOpenSquireArchive）、
-    /// 右＝士兵功勋（ExecuteOpenMeritPanel）。
-    /// 用同一个Extension输出一个水平ListPanel，保证三按钮相对顺序100%确定
+    /// 在部队界面右面板的升级按钮所在水平容器最前面，一次并排插入四个按钮：
+    /// ① 英雄功勋（ExecuteOpenHeroMerit，玩家/家族/同伴）、② 侍从档案（ExecuteOpenSquireArchive）、
+    /// ③ 士兵功勋（ExecuteOpenMeritPanel）、④ 头衔总览（ExecuteOpenTitleOverview，2026-09-27 维护者要求「加一个头衔管理界面」）。
+    /// 用同一个Extension输出一个水平ListPanel，保证四按钮相对顺序100%确定
     /// （避免多个Extension都用Index=0时插入顺序不稳定）。
     /// </summary>
     [PrefabExtension("PartyScreen", "descendant::ListPanel[.//ButtonWidget[@Command.Click='ExecuteOpenUpgradePopUp']]/Children")]
@@ -78,6 +78,7 @@ namespace MeritMod
         HeightSizePolicy=""Fixed""
         SuggestedWidth=""80""
         SuggestedHeight=""40""
+        MarginRight=""4""
         Command.Click=""ExecuteOpenMeritPanel""
         Brush=""Inventory.Tuple.Extension.StockButton""
         UpdateChildrenStates=""true"">
@@ -89,6 +90,26 @@ namespace MeritMod
           Brush.TextHorizontalAlignment=""Center""
           Brush.TextVerticalAlignment=""Center""
           Text=""士兵功勋"" />
+      </Children>
+    </ButtonWidget>
+    <ButtonWidget
+        Id=""TitleOverviewButton""
+        DoNotPassEventsToChildren=""true""
+        WidthSizePolicy=""Fixed""
+        HeightSizePolicy=""Fixed""
+        SuggestedWidth=""80""
+        SuggestedHeight=""40""
+        Command.Click=""ExecuteOpenTitleOverview""
+        Brush=""Inventory.Tuple.Extension.StockButton""
+        UpdateChildrenStates=""true"">
+      <Children>
+        <TextWidget
+          WidthSizePolicy=""StretchToParent""
+          HeightSizePolicy=""StretchToParent""
+          Brush.FontSize=""16""
+          Brush.TextHorizontalAlignment=""Center""
+          Brush.TextVerticalAlignment=""Center""
+          Text=""头衔总览"" />
       </Children>
     </ButtonWidget>
   </Children>

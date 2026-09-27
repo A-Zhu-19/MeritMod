@@ -138,9 +138,24 @@ namespace MeritMod.Core
                 }
                 if (buff.AccuracyMult != 1f) props.WeaponInaccuracy *= buff.AccuracyMult;
                 if (buff.ReloadMult != 1f) props.ReloadSpeed *= buff.ReloadMult;
+                if (buff.MountSpeedMult != 1f)
+                {
+                    // ⭐ 掠袭者：**马速**与**起步加速**（骑乘时速度由马决定 ⇒ 写 `MountSpeed` 才是真加速；
+                    //   `MountSpeed` 是绝对值（由 stat 模型按马的速度算出）⇒ 乘 1.05 即"马速 +5%"）。
+                    //   ⚠️ 步战单位这两个字段无效/为 0，写入无害；每次重算原生会覆盖 ⇒ 我们的 Postfix 重新乘（幂等）。
+                    props.MountSpeed *= buff.MountSpeedMult;
+                    props.MountDashAccelerationMultiplier *= buff.MountSpeedMult;
+                }
 
                 _applying = true;
                 __instance.UpdateCustomDrivenProperties();  // 推给 native（Postfix 跑在原生推送之后）
+                _applying = false;
+
+                // ⭐【实装校验】2026-09-27 维护者问"属性是不是没生效" ⇒ 给一个**量具**：
+                //   只对**玩家本人**打一行，且**值变了才打**（不刷屏），把"写完之后的实际数值"摊开
+                //   —— 这样"到底写进去了没有、写了多少"在日志里一眼可查，不用靠感觉。
+                if (__instance.IsMainAgent) LogAppliedForPlayer(__instance, props, buff);
+                return;
             }
             catch (Exception ex)
             {
@@ -148,8 +163,41 @@ namespace MeritMod.Core
             }
             finally
             {
-                _applying = false;
+                _applying = false;   // 兜底（正常路径在上面就已经复位了）
             }
+        }
+
+        /// <summary>上一次给玩家打过的"实装校验"内容（值没变就不重复打）</summary>
+        private static string _lastAppliedLog;
+
+        /// <summary>
+        /// ⭐【实装校验】只对**玩家本人**、且**内容变了**才打一行：把光环写入后的实际数值摊开。
+        /// 用途：维护者不用靠"感觉"，日志里直接能看到 `移速 ×1.05 / 护甲 +1 / 近战 ×1.10 / 血量上限 +5` 这些有没有真写进去。
+        /// </summary>
+        private static void LogAppliedForPlayer(Agent agent, AgentDrivenProperties props, MeritTitleBuff buff)
+        {
+            try
+            {
+                if (!MeritDebug.MasterEnabled) return;      // 关着调试日志时一行都不产生（也不拼串）
+                string msg = string.Format(
+                    "[头衔] 光环实装校验（玩家本人）：移速 ×{0:F3}｜近战伤害 ×{1:F2}｜护甲 头/身/腿/臂 = {2:F0}/{3:F0}/{4:F0}/{5:F0}｜散布 ×{6:F3}｜装填 ×{7:F3}｜血量上限 {8:F0}（光环补血上限 +{9:F0}）",
+                    props.MaxSpeedMultiplier, 1f + props.MeleeWeaponDamageMultiplierBonus,
+                    props.ArmorHead, props.ArmorTorso, props.ArmorLegs, props.ArmorArms,
+                    props.WeaponInaccuracy, props.ReloadSpeed,
+                    agent.HealthLimit, MeritTitleAuraState.GetAppliedHealth(agent));
+                if (msg == _lastAppliedLog) return;         // 值没变 ⇒ 不重复
+                _lastAppliedLog = msg;
+                MeritDebug.Log("头衔", msg);
+            }
+            catch (Exception ex)
+            {
+                MeritMod_SafeLog(ex);
+            }
+        }
+
+        private static void MeritMod_SafeLog(Exception ex)
+        {
+            try { MeritModSubModule.LogError("[头衔] 实装校验日志异常", ex); } catch { }
         }
 
         /// <summary>

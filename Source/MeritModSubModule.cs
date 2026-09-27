@@ -303,6 +303,8 @@ namespace MeritMod
             HeroMeritPanelManager.Tick(dt);
             // 侍从档案面板ESC关闭
             SquireArchivePanelManager.Tick(dt);
+            // 头衔总览面板ESC关闭（2026-09-27 新增）
+            MeritTitlePanelManager.Tick(dt);
         }
 
         /// <summary>

@@ -11,7 +11,7 @@ namespace MeritMod.Core
     ///    **只有 `Id` 是契约**（存档里存的就是它），改显示名不影响老档，改 Id 会让老档的头衔失效。
     ///
     /// 【语义分工（勿混）】
-    /// · **种类**（本文件）：决定**效果**（光环 buff 打哪几个属性），8 选 1；
+    /// · **种类**（本文件）：决定**效果**（光环 buff 打哪几个属性），9 选 1；
     /// · **名字**：玩家自己命名，存在 `VeteranRecord.CustomName`（现有「授予头衔」流程）⇒ 与种类互不影响，
     ///   界面显示形如「武器工匠 · 血蹄」。
     /// </summary>
@@ -59,8 +59,15 @@ namespace MeritMod.Core
         public static readonly MeritTitleKind Vanguard = new MeritTitleKind("vanguard", "武器工匠", "同一编队的友军近战伤害更高");
         public static readonly MeritTitleKind Bulwark = new MeritTitleKind("bulwark", "盔甲工匠", "同一编队的友军护甲更厚");
         public static readonly MeritTitleKind Marksman = new MeritTitleKind("marksman", "弓弩匠", "同一编队的友军射得更准、装填更快");
-        /// <summary>护佑者：2026-09-26 由「鼓舞 → 励军 → 护佑者」两次改名（id 仍是 `inspire`，老档不受影响）；效果 = 固定减伤</summary>
+        /// <summary>护佑者：2026-09-26 由「鼓舞 → 励军 → 护佑者」两次改名（id 仍是 `inspire`，老档不受影响）；效果 = 加血量上限</summary>
         public static readonly MeritTitleKind Inspire = new MeritTitleKind("inspire", "护佑者", "同一编队的友军血量上限更高");
+
+        /// <summary>
+        /// 掠袭者（2026-09-27 维护者加）：**给同一编队的骑乘单位加速** —— 马速与起步加速。
+        /// ⚠️ 骑兵速度主要由**马**决定（`MountSpeed` 是独立字段），不是步兵用的 `MaxSpeedMultiplier`；
+        ///   所以本头衔专门写 `MountSpeed` / `MountDashAccelerationMultiplier`（步战单位写入无效果、无害）。
+        /// </summary>
+        public static readonly MeritTitleKind Raider = new MeritTitleKind("raider", "掠袭者", "同一编队的骑乘单位马匹更快（马速与起步）");
 
         /// <summary>
         /// 【只加本人】战狂 / 冠军 / 神选：三者**效果完全一样**（本人独享全部五种加成 +
@@ -75,7 +82,7 @@ namespace MeritMod.Core
         /// <summary>全部种类（顺序 = 授勋弹窗里的显示顺序）</summary>
         public static readonly List<MeritTitleKind> All = new List<MeritTitleKind>
         {
-            Command, Vanguard, Bulwark, Marksman, Inspire, Berserk, Champion, Chosen
+            Command, Vanguard, Bulwark, Marksman, Raider, Inspire, Berserk, Champion, Chosen
         };
 
         /// <summary>按 id 找种类；未授勋 / 未知 id 一律返回 <c>null</c>（**绝不编造一个默认种类**）</summary>
