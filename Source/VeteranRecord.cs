@@ -141,7 +141,7 @@ namespace MeritMod.Core
         /// **null / 空 = 未授衔**（老档读出来就是 null，行为与以前完全一致）。
         ///
         /// ⚠️ 与 `CustomName` 的分工：**种类决定效果**（光环 buff 打哪几个属性），**名字由玩家命名**（`CustomName`），
-        ///   两者互不影响 ⇒ 界面显示形如「先锋 · 血蹄」。
+        ///   两者互不影响 ⇒ 界面显示形如「武器工匠 · 血蹄」。
         /// ⚠️ **存档零改动**：`Veterans` 整条走 JSON 自动序列化（`MeritCampaignBehavior` → `MeritSaveCodec`），
         ///   加一个 string 字段自动跟随；只有需要给旧档补默认值时才碰 `EnsureDefaults`。
         /// </summary>

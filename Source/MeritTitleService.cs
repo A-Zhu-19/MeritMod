@@ -152,7 +152,7 @@ namespace MeritMod.Core
             return changed;
         }
 
-        /// <summary>把「种类 → 数量」拼成一行人话：`领阵×3、先锋×2`（空时返回"无"）</summary>
+        /// <summary>把「种类 → 数量」拼成一行人话：`冲锋者×3、武器工匠×2`（空时返回"无"）</summary>
         private static string DescribeKindCounts(Dictionary<string, int> counts)
         {
             if (counts == null || counts.Count == 0) return "无";

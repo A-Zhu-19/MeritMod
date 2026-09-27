@@ -13,7 +13,7 @@ namespace MeritMod.Core
     /// 【语义分工（勿混）】
     /// · **种类**（本文件）：决定**效果**（光环 buff 打哪几个属性），8 选 1；
     /// · **名字**：玩家自己命名，存在 `VeteranRecord.CustomName`（现有「授予头衔」流程）⇒ 与种类互不影响，
-    ///   界面显示形如「先锋 · 血蹄」。
+    ///   界面显示形如「武器工匠 · 血蹄」。
     /// </summary>
     public sealed class MeritTitleKind
     {
@@ -55,12 +55,12 @@ namespace MeritMod.Core
         public const string NameTypeVeteran = "MeritVeteran";
 
         // ── 8 个种类：5 个「发给编队」的光环 + 3 个「只加本人」的同效果称号 ──
-        public static readonly MeritTitleKind Command = new MeritTitleKind("command", "领阵", "身边的友军行军与冲锋更快");
-        public static readonly MeritTitleKind Vanguard = new MeritTitleKind("vanguard", "先锋", "身边的友军近战伤害更高");
-        public static readonly MeritTitleKind Bulwark = new MeritTitleKind("bulwark", "铁壁", "身边的友军护甲更厚");
-        public static readonly MeritTitleKind Marksman = new MeritTitleKind("marksman", "神射", "身边的友军射得更准、装填更快");
-        /// <summary>励军：2026-09-26 由「鼓舞」改名（id 仍是 `inspire`，老档不受影响）；效果 = 固定减伤，所以说明也一并改准</summary>
-        public static readonly MeritTitleKind Inspire = new MeritTitleKind("inspire", "励军", "本队的友军每次挨打少掉一些血");
+        public static readonly MeritTitleKind Command = new MeritTitleKind("command", "冲锋者", "身边的友军行军与冲锋更快");
+        public static readonly MeritTitleKind Vanguard = new MeritTitleKind("vanguard", "武器工匠", "身边的友军近战伤害更高");
+        public static readonly MeritTitleKind Bulwark = new MeritTitleKind("bulwark", "盔甲工匠", "身边的友军护甲更厚");
+        public static readonly MeritTitleKind Marksman = new MeritTitleKind("marksman", "弓弩匠", "身边的友军射得更准、装填更快");
+        /// <summary>护佑者：2026-09-26 由「鼓舞 → 励军 → 护佑者」两次改名（id 仍是 `inspire`，老档不受影响）；效果 = 固定减伤</summary>
+        public static readonly MeritTitleKind Inspire = new MeritTitleKind("inspire", "护佑者", "本队的友军每次挨打少掉一些血");
 
         /// <summary>
         /// 【只加本人】战狂 / 冠军 / 神选：三者**效果完全一样**（本人独享全部五种加成 +

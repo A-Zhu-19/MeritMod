@@ -125,7 +125,7 @@ namespace MeritMod.UI
             string baseName = Character != null ? (Character.Name?.ToString() ?? Record.TroopId) : Record.TroopId;
 
             // 已晋升的侍从：**直接显示他的英雄名**（晋升时定下的「称号 + 角色名」）
-            // ⚠️ 绝不能再套「（兵种）」—— 那会变成「铁壁 李四（铁壁 李四）」这种自我重复
+            // ⚠️ 绝不能再套「（兵种）」—— 那会变成「盔甲工匠 李四（盔甲工匠 李四）」这种自我重复
             string squireName = (Record.IsPromoted && !string.IsNullOrEmpty(Record.BoundHeroStringId))
                 ? GetSquireName(Record.BoundHeroStringId)
                 : null;

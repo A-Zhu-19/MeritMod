@@ -491,26 +491,26 @@ namespace MeritMod.Core
             string who = source != null ? (!string.IsNullOrEmpty(source.DisplayName) ? source.DisplayName : source.TroopId) : "?";
             float f = factor * scale;      // 战功档 × MCM「头衔强度倍率」
 
-            if (kind == MeritTitleData.Command)              // 领阵（id 仍是 command）：移速 +5% × 战功档（同类叠加）
+            if (kind == MeritTitleData.Command)              // 冲锋者（id 仍是 command）：移速 +5% × 战功档（同类叠加）
             {
                 buff.SpeedMult *= 1f + 0.05f * f;
             }
-            else if (kind == MeritTitleData.Vanguard)        // 先锋：近战伤害 +0.10 × 战功档
+            else if (kind == MeritTitleData.Vanguard)        // 武器工匠：近战伤害 +0.10 × 战功档
             {
                 buff.MeleeDamageAdd += 0.10f * f;
             }
-            else if (kind == MeritTitleData.Bulwark)         // 铁壁：**四部位各 +1 × 战功档**（维护者 2026-09-26："+5 改为 +1"）
+            else if (kind == MeritTitleData.Bulwark)         // 盔甲工匠：**四部位各 +1 × 战功档**（维护者 2026-09-26："+5 改为 +1"）
             {
                 buff.ArmorAdd += 1f * f;
             }
-            else if (kind == MeritTitleData.Marksman)        // 神射：散布 -10%、装填 +10%（× 战功档）
+            else if (kind == MeritTitleData.Marksman)        // 弓弩匠：散布 -10%、装填 +10%（× 战功档）
             {
                 float acc = 1f - 0.10f * f;
                 if (acc < 0.10f) acc = 0.10f;               // 守卫：再叠也不会叠到"零散布"
                 buff.AccuracyMult *= acc;
                 buff.ReloadMult *= 1f + 0.10f * f;
             }
-            else if (kind == MeritTitleData.Inspire)         // 励军（id 仍是 inspire）：**固定减伤 1 × 战功档**（维护者 2026-09-26："固定减伤，初始为 1"）
+            else if (kind == MeritTitleData.Inspire)         // 护佑者（id 仍是 inspire）：**固定减伤 1 × 战功档**（维护者 2026-09-26："固定减伤，初始为 1"）
             {
                 buff.FlatDamageReduction += 1f * f;
             }
