@@ -24,8 +24,8 @@ namespace MeritMod.Core
         public float AccuracyMult = 1f;
         /// <summary>装填速度乘算</summary>
         public float ReloadMult = 1f;
-        /// <summary>勇气加算</summary>
-        public float CourageAdd;
+        /// <summary>【固定减伤】每次挨打直接扣掉的点数（鼓舞头衔；维护者 2026-09-26 定，基础 1）</summary>
+        public float FlatDamageReduction;
         /// <summary>提供这条加成的老兵显示名（日志用）</summary>
         public string Source;
 
@@ -35,7 +35,7 @@ namespace MeritMod.Core
             get
             {
                 return SpeedMult == 1f && MeleeDamageAdd == 0f && ArmorAdd == 0f
-                       && AccuracyMult == 1f && ReloadMult == 1f && CourageAdd == 0f;
+                       && AccuracyMult == 1f && ReloadMult == 1f && FlatDamageReduction == 0f;
             }
         }
 
@@ -48,7 +48,7 @@ namespace MeritMod.Core
                    && ArmorAdd == other.ArmorAdd
                    && AccuracyMult == other.AccuracyMult
                    && ReloadMult == other.ReloadMult
-                   && CourageAdd == other.CourageAdd;
+                   && FlatDamageReduction == other.FlatDamageReduction;
         }
     }
 
@@ -148,6 +148,7 @@ namespace MeritMod.Core
                 if (cfg == null || cfg.MeritTitleAuraEnabled)
                 {
                     MeritAgentStatPatches.Attach();
+                MeritFlatDamageReductionPatch.Attach();   // ⭐ 鼓舞＝固定减伤，挂在伤害结算入口（与属性补丁同生命周期）
                 }
                 else
                 {
@@ -246,6 +247,7 @@ namespace MeritMod.Core
             try
             {
                 MeritAgentStatPatches.Detach(source);
+                MeritFlatDamageReductionPatch.Detach(source);
                 MeritVeteranMarkerOverlay.Destroy(source);
 
                 MeritTitleAuraState.Clear();
@@ -425,7 +427,7 @@ namespace MeritMod.Core
             if (kind == MeritTitleData.Vanguard) return string.Format("近战伤害 +{0:F2}（战功档 {1} 倍）", 0.10f * f, factor);
             if (kind == MeritTitleData.Bulwark) return string.Format("护甲 +{0:F0}（战功档 {1} 倍）", 5f * f, factor);
             if (kind == MeritTitleData.Marksman) return string.Format("散布 -{0:F0}%、装填 +{1:F0}%（战功档 {2} 倍）", 10f * f, 10f * f, factor);
-            if (kind == MeritTitleData.Inspire) return string.Format("勇气 +{0:F0}（战功档 {1} 倍）", 5f * f, factor);
+            if (kind == MeritTitleData.Inspire) return string.Format("固定减伤 {0:F0}（战功档 {1} 倍）", 1f * f, factor);
             if (kind == MeritTitleData.Berserk) return string.Format("本人五条全吃（战功档 {0} 倍）+ 上三路熟练度 +{1:F0}", factor, 10f * f);
             return "效果未知";
         }
@@ -451,7 +453,7 @@ namespace MeritMod.Core
             dst.ArmorAdd += src.ArmorAdd;
             dst.AccuracyMult *= src.AccuracyMult;
             dst.ReloadMult *= src.ReloadMult;
-            dst.CourageAdd += src.CourageAdd;
+            dst.FlatDamageReduction += src.FlatDamageReduction;
             if (!string.IsNullOrEmpty(src.Source)) dst.Source = src.Source;
         }
 
@@ -507,9 +509,9 @@ namespace MeritMod.Core
                 buff.AccuracyMult *= acc;
                 buff.ReloadMult *= 1f + 0.10f * f;
             }
-            else if (kind == MeritTitleData.Inspire)         // 鼓舞：勇气 +5 × 战功档
+            else if (kind == MeritTitleData.Inspire)         // 鼓舞：**固定减伤 1 × 战功档**（维护者 2026-09-26："固定减伤，初始为 1"）
             {
-                buff.CourageAdd += 5f * f;
+                buff.FlatDamageReduction += 1f * f;
             }
 
             if (!string.IsNullOrEmpty(who)) buff.Source = who;

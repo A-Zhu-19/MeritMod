@@ -130,7 +130,7 @@ namespace MeritMod.Core
                 }
                 if (buff.AccuracyMult != 1f) props.WeaponInaccuracy *= buff.AccuracyMult;
                 if (buff.ReloadMult != 1f) props.ReloadSpeed *= buff.ReloadMult;
-                if (buff.CourageAdd != 0f) props.AttributeCourage += buff.CourageAdd;
+    
 
                 _applying = true;
                 __instance.UpdateCustomDrivenProperties();  // 推给 native（Postfix 跑在原生推送之后）
