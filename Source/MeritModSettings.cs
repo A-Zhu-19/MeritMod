@@ -112,23 +112,18 @@ namespace MeritMod
 
         // ── 晋升设置 ──
 
-        [SettingPropertyInteger(
-            "每服役天数给自由熟练度",
-            0,
-            100,
-            RequireRestart = false,
-            HintText = "每服役1天获得的自由熟练度，默认1")]
-        [SettingPropertyGroup("基础功能/晋升设置/自由熟练度")]
-        public int ProficiencyPerServiceDay { get; set; } = 1;
+        // ⚠️ 2026-09-26 维护者拍板方案 A：**自由熟练度也改成按战功算** ⇒ 旧的
+        //    「每服役天数给自由熟练度」/「每击杀给自由熟练度」两个选项**已删除（静默归档）**，
+        //    它们只是不再被读取；玩家 JSON 里的残留键无害，不需要清理。
 
         [SettingPropertyInteger(
-            "每击杀给自由熟练度",
-            0,
-            100,
+            "每X战功给1自由熟练度",
+            1,
+            100000,
             RequireRestart = false,
-            HintText = "每击杀1人获得的自由熟练度，默认1")]
+            HintText = "晋升时每累计X战功给1点自由熟练度（玩家在熟练度面板自己分配），默认100")]
         [SettingPropertyGroup("基础功能/晋升设置/自由熟练度")]
-        public int ProficiencyPerKill { get; set; } = 1;
+        public int MeritPerProficiencyPoint { get; set; } = 100;
 
         [SettingPropertyInteger(
             "每X战功给1属性点",

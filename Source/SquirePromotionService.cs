@@ -786,12 +786,10 @@ namespace MeritMod.Core
             VeteranRecord veteran, Dictionary<string, int> allocations,
             Dictionary<string, int> randomBase = null)
         {
-            var settings = MeritModSettings.Instance;
-            int freeProficiency = veteran.ServiceDays * settings.ProficiencyPerServiceDay
-                                + veteran.TotalKills * settings.ProficiencyPerKill;
-            MeritDebug.Log("晋升", string.Format("自由熟练度: {0} (服役{1}×{2}+击杀{3}×{4}) - 不自动分配，留作自由点数",
-                freeProficiency, veteran.ServiceDays, settings.ProficiencyPerServiceDay,
-                veteran.TotalKills, settings.ProficiencyPerKill));
+            // ⭐ 维护者 2026-09-26 方案 A：自由熟练度**也按战功算**（旧口径"服役×系数+击杀×系数"已废弃）
+            int freeProficiency = MeritPromotionReward.FreeProficiency(veteran.MeritScore);
+            MeritDebug.Log("晋升", string.Format("自由熟练度: {0}（{1}）- 不自动分配，留作自由点数",
+                freeProficiency, MeritPromotionReward.Describe(veteran.MeritScore)));
 
             try
             {
@@ -901,11 +899,10 @@ namespace MeritMod.Core
         {
             try
             {
-                var settings = MeritModSettings.Instance;
-
                 int merit = veteran.MeritScore;
-                int attrPoints = merit / settings.MeritPerAttributePoint;
-                int focusPoints = merit / settings.MeritPerFocusPoint;
+                // ⭐ 与面板共用同一处算法（MeritPromotionReward）
+                int attrPoints = MeritPromotionReward.AttributePoints(merit);
+                int focusPoints = MeritPromotionReward.FocusPoints(merit);
 
                 if (hero.HeroDeveloper != null && (attrPoints > 0 || focusPoints > 0))
                 {
@@ -916,9 +913,8 @@ namespace MeritMod.Core
                     int afterAttr = hero.HeroDeveloper.UnspentAttributePoints;
                     int afterFocus = hero.HeroDeveloper.UnspentFocusPoints;
                     MeritDebug.Log("晋升", string.Format(
-                        "自由点数: 战功{0}, 属性{1}(/{2}), 专精{3}(/{4}), 属性{5}->{6}, 专精{7}->{8}",
-                        merit, attrPoints, settings.MeritPerAttributePoint,
-                        focusPoints, settings.MeritPerFocusPoint,
+                        "自由点数: {0}, 属性{1}->{2}, 专精{3}->{4}",
+                        MeritPromotionReward.Describe(merit),
                         beforeAttr, afterAttr, beforeFocus, afterFocus));
                 }
                 else

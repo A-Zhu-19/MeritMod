@@ -162,4 +162,67 @@ namespace MeritMod.Core
             catch { }
         }
     }
+
+    /// <summary>
+    /// ⭐ **晋升奖励的唯一算法**（维护者 2026-09-26 拍板方案 A：三样奖励**全部按战功**）。
+    ///
+    /// ⚠️ **面板显示的可分配预算**（`MeritPanelVM.OnEquipmentConfirmed`）与**真正发放**
+    ///   （`SquirePromotionService.SetHeroSkills` / `SetUnspentPoints`）**必须调同一处** ——
+    ///   以前公式在两边各写一遍，改一处就会变成"面板显示 100 点、实际只给 80 点"这种**零报错**的不一致。
+    ///
+    /// 公式（整数除法，除不尽向下取整）：
+    ///   · **属性点**     = 战功 / `MeritPerAttributePoint`（MCM，默认 100）
+    ///   · **专精点**     = 战功 / `MeritPerFocusPoint`（MCM，默认 100）
+    ///   · **自由熟练度** = 战功 / `MeritPerProficiencyPoint`（MCM，默认 100）
+    ///
+    /// ⚠️ 旧口径「自由熟练度 = 服役天数×系数 + 击杀×系数」**自本版起废弃**，MCM 那两个选项已删除；
+    ///   玩家 JSON 里残留的 `ProficiencyPerServiceDay` / `ProficiencyPerKill` 两个键**不会再被读取**
+    ///   （留着无害、也不会被写回，属于**静默归档**，不需要清理存档）。
+    /// </summary>
+    public static class MeritPromotionReward
+    {
+        public const int DefaultMeritPerAttributePoint = 100;
+        public const int DefaultMeritPerFocusPoint = 100;
+        public const int DefaultMeritPerProficiencyPoint = 100;
+
+        /// <summary>防御式整除：`per` 取不到 / 为 0（坏 JSON）时退回默认阈值，**绝不做除零**</summary>
+        private static int Div(int merit, int per, int fallback)
+        {
+            if (merit <= 0) return 0;
+            if (per <= 0) per = fallback;
+            int n = merit / per;
+            return n > 0 ? n : 0;
+        }
+
+        /// <summary>属性点 = 战功 / 阈值</summary>
+        public static int AttributePoints(int merit)
+        {
+            MeritModSettings s = MeritModSettings.Instance;
+            return Div(merit, s != null ? s.MeritPerAttributePoint : DefaultMeritPerAttributePoint,
+                DefaultMeritPerAttributePoint);
+        }
+
+        /// <summary>专精点 = 战功 / 阈值</summary>
+        public static int FocusPoints(int merit)
+        {
+            MeritModSettings s = MeritModSettings.Instance;
+            return Div(merit, s != null ? s.MeritPerFocusPoint : DefaultMeritPerFocusPoint,
+                DefaultMeritPerFocusPoint);
+        }
+
+        /// <summary>自由熟练度 = 战功 / 阈值（玩家在熟练度面板自己分配）</summary>
+        public static int FreeProficiency(int merit)
+        {
+            MeritModSettings s = MeritModSettings.Instance;
+            return Div(merit, s != null ? s.MeritPerProficiencyPoint : DefaultMeritPerProficiencyPoint,
+                DefaultMeritPerProficiencyPoint);
+        }
+
+        /// <summary>日志用一行（三样一起报，便于一眼对上"面板显示 = 实际发放"）</summary>
+        public static string Describe(int merit)
+        {
+            return string.Format("战功{0} ⇒ 属性点{1} / 专精点{2} / 自由熟练度{3}",
+                merit, AttributePoints(merit), FocusPoints(merit), FreeProficiency(merit));
+        }
+    }
 }

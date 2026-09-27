@@ -597,9 +597,8 @@ namespace MeritMod.UI
             if (record == null) return;
 
             _pendingEquipmentCode = equipmentCode;
-            var settings = MeritModSettings.Instance;
-            int freeProficiency = record.ServiceDays * settings.ProficiencyPerServiceDay
-                                + record.TotalKills * settings.ProficiencyPerKill;
+            // ⭐ 自由熟练度 = 战功 / 阈值（与真正发放同一处算法，别在这里另写一遍公式）
+            int freeProficiency = MeritPromotionReward.FreeProficiency(record.MeritScore);
             string troopName = record.DisplayName ?? _selectedVeteran.Character?.Name?.ToString() ?? record.TroopId;
 
             MeritDebug.Log("晋升", string.Format("装备确认: code={0}, 自由熟练度={1}", 
