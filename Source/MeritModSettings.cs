@@ -435,14 +435,6 @@ namespace MeritMod
         [SettingPropertyGroup("头衔")]
         public bool MeritTitleAuraEnabled { get; set; } = true;
 
-        [SettingPropertyInteger(
-            "光环半径",
-            1,
-            15,
-            RequireRestart = false,
-            HintText = "老兵的光环生效半径（游戏内距离单位，约等于米）。原生军旗搜索半径是9、士气光环是4，可参考。默认5")]
-        [SettingPropertyGroup("头衔")]
-        public int MeritTitleAuraRadius { get; set; } = 5;
 
         [SettingPropertyInteger(
             "光环强度倍率",

@@ -125,7 +125,6 @@ namespace MeritMod.Core
         private const float RecalcInterval = 1f;
 
         /// <summary>范围检索的复用容器（原生约定：调用方提供、被调方 Clear 后填充，**不要存引用**）</summary>
-        private readonly MBList<Agent> _allyCache = new MBList<Agent>();
 
         /// <summary>上一轮"谁吃到了加成"，用于检测进入/离开</summary>
         private readonly Dictionary<Agent, MeritTitleBuff> _previous = new Dictionary<Agent, MeritTitleBuff>();
@@ -265,7 +264,7 @@ namespace MeritMod.Core
             Dictionary<Agent, MeritTitleBuff> next = new Dictionary<Agent, MeritTitleBuff>();
             List<string> detailLines = new List<string>();   // 日志用：每位带衔老兵一句人话
             int titled = 0;
-            float radius = 5f;                               // 方法级：日志段也要用（try 里赋值）
+            float scaleForLog = 1f;                          // 方法级：日志段也要用（try 里赋值）
 
             try
             {
@@ -275,11 +274,18 @@ namespace MeritMod.Core
                 MeritMod.MeritModSettings cfg = MeritMod.MeritModSettings.Instance;
                 bool auraOn = cfg == null || cfg.MeritTitleAuraEnabled;
                 float scale = cfg != null ? cfg.MeritTitlePowerScale / 100f : 1f;
-                if (cfg != null && cfg.MeritTitleAuraRadius > 0f) radius = cfg.MeritTitleAuraRadius;
+                scaleForLog = scale;
 
                 Mission mission = Mission.Current;
                 if (auraOn && scale > 0f && mission != null)
                 {
+                    // ⭐【范围：按编队生效】（维护者 2026-09-26："就类似队长那种，只在一个队伍生效"）
+                    //   每位带衔老兵把加成并进**他自己所在的那个编队**（`veteran.Formation`）；
+                    //   同编队里多个老兵 ⇒ **同类相加**；**战狂（berserk）只加在自己一个人身上**、不发给编队。
+                    //   ⚠️ 战狂本人**照旧吃编队里其他老兵的光环**（他的自加成与编队加成在他身上叠加）。
+                    Dictionary<Formation, MeritTitleBuff> byFormation = new Dictionary<Formation, MeritTitleBuff>();
+                    Dictionary<Formation, List<string>> namesByFormation = new Dictionary<Formation, List<string>>();
+
                     foreach (KeyValuePair<Agent, VeteranRecord> kv in MeritVeteranBinder.Pairs)
                     {
                         Agent veteran = kv.Key;
@@ -290,41 +296,63 @@ namespace MeritMod.Core
                         if (kind == null) continue;      // 未授衔的老兵只挂标记、不给光环
                         titled++;
 
-                        Team team = veteran.Team;
-                        if (team == null) continue;
+                        int factor = TierFactor(rec);    // ⭐ 随战功分档：每 1000 战功，效果再 +100%
 
-                        MBList<Agent> allies;
-                        try
+                        // 战狂：五条效果全给 + 上三路熟练度等效 —— **只加在他自己身上**
+                        if (kind == MeritTitleData.Berserk)
                         {
-                            allies = mission.GetNearbyAllyAgents(veteran.Position.AsVec2, radius, team, _allyCache);
-                        }
-                        catch (Exception ex)
-                        {
-                            MeritModSubModule.LogError("头衔光环：范围检索异常", ex);
+                            MeritTitleBuff self;
+                            if (!next.TryGetValue(veteran, out self)) { self = new MeritTitleBuff(); next[veteran] = self; }
+                            MergeBerserkSelf(self, factor, scale, rec);
+                            if (detailLines.Count < 12)
+                            {
+                                detailLines.Add(string.Format("{0}（战狂·仅本人）：{1}",
+                                    MeritTitleService.DescribeVeteran(rec), DescribeEffect(kind, factor, scale)));
+                            }
                             continue;
                         }
-                        if (allies == null) continue;
 
-                        int covered = 0;
-                        for (int i = 0; i < allies.Count; i++)
+                        Formation formation = veteran.Formation;
+                        if (formation == null)
                         {
-                            Agent ally = allies[i];
-                            if (ally == null || !ally.IsActive() || !ally.IsHuman) continue;
-
-                            MeritTitleBuff buff;
-                            if (!next.TryGetValue(ally, out buff))
-                            {
-                                buff = new MeritTitleBuff();
-                                next[ally] = buff;
-                            }
-                            MergeKind(buff, kind, scale, rec);
-                            covered++;
+                            // 没有编队（落单等）⇒ 只加给自己
+                            MeritTitleBuff solo;
+                            if (!next.TryGetValue(veteran, out solo)) { solo = new MeritTitleBuff(); next[veteran] = solo; }
+                            MergeKind(solo, kind, factor, scale, rec);
+                            continue;
                         }
+
+                        MeritTitleBuff fb;
+                        if (!byFormation.TryGetValue(formation, out fb)) { fb = new MeritTitleBuff(); byFormation[formation] = fb; }
+                        MergeKind(fb, kind, factor, scale, rec);
+
+                        List<string> names;
+                        if (!namesByFormation.TryGetValue(formation, out names)) { names = new List<string>(); namesByFormation[formation] = names; }
+                        if (names.Count < 4) names.Add(MeritTitleService.DescribeVeteran(rec) + "（" + DescribeEffect(kind, factor, scale) + "）");
+                    }
+
+                    // 把每个编队的加成发给它的全体成员（编队里的战狂身上于是"自加成 + 编队加成"叠加）
+                    foreach (KeyValuePair<Formation, MeritTitleBuff> kv in byFormation)
+                    {
+                        Formation formation = kv.Key;
+                        MeritTitleBuff fb = kv.Value;
+                        int covered = 0;
+                        List<string> names;
+                        namesByFormation.TryGetValue(formation, out names);
+
+                        formation.ApplyActionOnEachUnit(delegate(Agent unit)
+                        {
+                            if (unit == null || !unit.IsActive() || !unit.IsHuman) return;
+                            MeritTitleBuff buff;
+                            if (!next.TryGetValue(unit, out buff)) { buff = new MeritTitleBuff(); next[unit] = buff; }
+                            Accumulate(buff, fb);
+                            covered++;
+                        });
 
                         if (covered > 0 && detailLines.Count < 12)
                         {
-                            detailLines.Add(string.Format("{0} 笼罩 {1} 人（{2}）",
-                                MeritTitleService.DescribeVeteran(rec), covered, DescribeEffect(kind, scale)));
+                            detailLines.Add(string.Format("{0}（{1} 人）：{2}", formation.FormationIndex, covered,
+                                names != null && names.Count > 0 ? string.Join("、", names.ToArray()) : "有带衔老兵"));
                         }
                     }
                 }
@@ -377,12 +405,12 @@ namespace MeritMod.Core
                 }
                 else if (next.Count <= 0)
                 {
-                    MeritDebug.Log("头衔", string.Format("[头衔] 光环：带衔老兵 {0} 位，但身边（半径 {1:F1}）暂时没有友军", titled, radius));
+                    MeritDebug.Log("头衔", string.Format("[头衔] 光环：带衔老兵 {0} 位，但暂时没有任何编队成员吃到加成（老兵可能还没进编队）", titled));
                 }
                 else
                 {
-                    MeritDebug.Log("头衔", string.Format("[头衔] 光环生效：带衔老兵 {0} 位 ⇒ 覆盖友军 {1} 人（半径 {2:F1}、强度 {3}%）｜{4}",
-                        titled, next.Count, radius,
+                    MeritDebug.Log("头衔", string.Format("[头衔] 光环生效：带衔老兵 {0} 位 ⇒ 覆盖我方 {1} 人（**按编队生效**、强度 {2}%）｜{3}",
+                        titled, next.Count,
                         MeritMod.MeritModSettings.Instance != null ? MeritMod.MeritModSettings.Instance.MeritTitlePowerScale : 100,
                         string.Join("；", detailLines.ToArray())));
                 }
@@ -390,52 +418,101 @@ namespace MeritMod.Core
         }
 
         /// <summary>把该头衔的效果拼成人话（与 `MergeKind` 的数值一一对应，改数值记得一起改）</summary>
-        private static string DescribeEffect(MeritTitleKind kind, float scale)
+        private static string DescribeEffect(MeritTitleKind kind, int factor, float scale)
         {
-            if (kind == MeritTitleData.Command) return string.Format("移速 +{0:F0}%", 5f * scale);
-            if (kind == MeritTitleData.Vanguard) return string.Format("近战伤害 +{0:F2}", 0.10f * scale);
-            if (kind == MeritTitleData.Bulwark) return string.Format("护甲 +{0:F0}", 5f * scale);
-            if (kind == MeritTitleData.Marksman) return string.Format("散布 -{0:F0}%、装填 +{1:F0}%", 10f * scale, 10f * scale);
-            if (kind == MeritTitleData.Inspire) return string.Format("勇气 +{0:F0}", 5f * scale);
+            float f = factor * scale;
+            if (kind == MeritTitleData.Command) return string.Format("移速 +{0:F0}%（战功档 {1} 倍）", 5f * f, factor);
+            if (kind == MeritTitleData.Vanguard) return string.Format("近战伤害 +{0:F2}（战功档 {1} 倍）", 0.10f * f, factor);
+            if (kind == MeritTitleData.Bulwark) return string.Format("护甲 +{0:F0}（战功档 {1} 倍）", 5f * f, factor);
+            if (kind == MeritTitleData.Marksman) return string.Format("散布 -{0:F0}%、装填 +{1:F0}%（战功档 {2} 倍）", 10f * f, 10f * f, factor);
+            if (kind == MeritTitleData.Inspire) return string.Format("勇气 +{0:F0}（战功档 {1} 倍）", 5f * f, factor);
+            if (kind == MeritTitleData.Berserk) return string.Format("本人五条全吃（战功档 {0} 倍）+ 上三路熟练度 +{1:F0}", factor, 10f * f);
             return "效果未知";
+        }
+
+        /// <summary>
+        /// ⭐ 随战功分档（维护者 2026-09-26 拍板）：**每 1000 战功，效果再 +100%**（加法，不是翻番）。
+        ///   ⇒ 0 战功 = 1 倍（基础值）、1000 = 2 倍、2000 = 3 倍、3000 = 4 倍……**不封顶**。
+        /// </summary>
+        private static int TierFactor(VeteranRecord rec)
+        {
+            if (rec == null) return 1;
+            int tier = rec.MeritScore / 1000;
+            if (tier < 0) tier = 0;
+            return 1 + tier;
+        }
+
+        /// <summary>把一条加成**并进**目标（同类相加：乘算项相乘、加算项相加）—— 编队里多个老兵、以及战狂的自加成，都走这里叠加</summary>
+        private static void Accumulate(MeritTitleBuff dst, MeritTitleBuff src)
+        {
+            if (dst == null || src == null) return;
+            dst.SpeedMult *= src.SpeedMult;
+            dst.MeleeDamageAdd += src.MeleeDamageAdd;
+            dst.ArmorAdd += src.ArmorAdd;
+            dst.AccuracyMult *= src.AccuracyMult;
+            dst.ReloadMult *= src.ReloadMult;
+            dst.CourageAdd += src.CourageAdd;
+            if (!string.IsNullOrEmpty(src.Source)) dst.Source = src.Source;
+        }
+
+        /// <summary>
+        /// 【战狂·只加本人】前 5 条效果全给一遍 + **上三路熟练度等效**。
+        /// ⚠️ 士兵的熟练度来自**兵种模板**（全世界共用 `CharacterObject`，就地改会污染所有同兵种、且读档留不下），
+        ///   所以这里用**等效战斗属性**去逼近「活力/控制/耐力 三项属性下的熟练度 +10 × 战功档」：
+        ///   · 活力（单手/双手/长杆）→ 近战伤害 +2%；· 控制（弓/弩/投掷）→ 散布 -2%、装填 +2%；· 耐力（骑术/运动/锻造）→ 移速 +1%。
+        /// </summary>
+        private static void MergeBerserkSelf(MeritTitleBuff buff, int factor, float scale, VeteranRecord source)
+        {
+            MergeKind(buff, MeritTitleData.Command, factor, scale, source);
+            MergeKind(buff, MeritTitleData.Vanguard, factor, scale, source);
+            MergeKind(buff, MeritTitleData.Bulwark, factor, scale, source);
+            MergeKind(buff, MeritTitleData.Marksman, factor, scale, source);
+            MergeKind(buff, MeritTitleData.Inspire, factor, scale, source);
+
+            float f = factor * scale;      // 熟练度也随战功档成长（+10 × 档数），**不封顶**
+            buff.MeleeDamageAdd += 0.02f * f;
+            float acc = 1f - 0.02f * f;
+            if (acc < 0.10f) acc = 0.10f;
+            buff.AccuracyMult *= acc;
+            buff.ReloadMult *= 1f + 0.02f * f;
+            buff.SpeedMult *= 1f + 0.01f * f;
+            if (source != null && !string.IsNullOrEmpty(source.DisplayName)) buff.Source = source.DisplayName;
         }
 
         /// <summary>
         /// 【占位数值，等维护者定】把某个种类的加成并进目标单位的 buff（同一属性只取最强的一个老兵）。
         /// 改数值只需要改这里；`scale` = MCM「头衔强度倍率」。
         /// </summary>
-        private static void MergeKind(MeritTitleBuff buff, MeritTitleKind kind, float scale, VeteranRecord source)
+        private static void MergeKind(MeritTitleBuff buff, MeritTitleKind kind, int factor, float scale, VeteranRecord source)
         {
             string who = source != null ? (!string.IsNullOrEmpty(source.DisplayName) ? source.DisplayName : source.TroopId) : "?";
+            float f = factor * scale;      // 战功档 × MCM「头衔强度倍率」
 
-            if (kind == MeritTitleData.Command)              // 统帅：移速 +5%
+            if (kind == MeritTitleData.Command)              // 统帅：移速 +5% × 战功档（同类叠加）
             {
-                float v = 1f + 0.05f * scale;
-                if (v > buff.SpeedMult) { buff.SpeedMult = v; buff.Source = who; }
+                buff.SpeedMult *= 1f + 0.05f * f;
             }
-            else if (kind == MeritTitleData.Vanguard)        // 先锋：近战伤害 +0.10
+            else if (kind == MeritTitleData.Vanguard)        // 先锋：近战伤害 +0.10 × 战功档
             {
-                float v = 0.10f * scale;
-                if (v > buff.MeleeDamageAdd) { buff.MeleeDamageAdd = v; buff.Source = who; }
+                buff.MeleeDamageAdd += 0.10f * f;
             }
-            else if (kind == MeritTitleData.Bulwark)         // 铁壁：四部位护甲 +5
+            else if (kind == MeritTitleData.Bulwark)         // 铁壁：四部位护甲 +5 × 战功档
             {
-                float v = 5f * scale;
-                if (v > buff.ArmorAdd) { buff.ArmorAdd = v; buff.Source = who; }
+                buff.ArmorAdd += 5f * f;
             }
-            else if (kind == MeritTitleData.Marksman)        // 神射：散布 ×0.9、装填 ×1.1
+            else if (kind == MeritTitleData.Marksman)        // 神射：散布 -10%、装填 +10%（× 战功档）
             {
-                float acc = 1f - 0.10f * scale;
-                if (acc < 0.10f) acc = 0.10f;
-                if (acc < buff.AccuracyMult) { buff.AccuracyMult = acc; buff.Source = who; }
-                float rel = 1f + 0.10f * scale;
-                if (rel > buff.ReloadMult) { buff.ReloadMult = rel; buff.Source = who; }
+                float acc = 1f - 0.10f * f;
+                if (acc < 0.10f) acc = 0.10f;               // 守卫：再叠也不会叠到"零散布"
+                buff.AccuracyMult *= acc;
+                buff.ReloadMult *= 1f + 0.10f * f;
             }
-            else if (kind == MeritTitleData.Inspire)         // 鼓舞：勇气 +5
+            else if (kind == MeritTitleData.Inspire)         // 鼓舞：勇气 +5 × 战功档
             {
-                float v = 5f * scale;
-                if (v > buff.CourageAdd) { buff.CourageAdd = v; buff.Source = who; }
+                buff.CourageAdd += 5f * f;
             }
+
+            if (!string.IsNullOrEmpty(who)) buff.Source = who;
         }
 
         /// <summary>

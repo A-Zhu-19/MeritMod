@@ -51,12 +51,15 @@ namespace MeritMod.Core
         public static readonly MeritTitleKind Vanguard = new MeritTitleKind("vanguard", "先锋", "身边的友军近战伤害更高");
         public static readonly MeritTitleKind Bulwark = new MeritTitleKind("bulwark", "铁壁", "身边的友军护甲更厚");
         public static readonly MeritTitleKind Marksman = new MeritTitleKind("marksman", "神射", "身边的友军射得更准、装填更快");
-        public static readonly MeritTitleKind Inspire = new MeritTitleKind("inspire", "鼓舞", "身边的友军更加无畏");
+        public static readonly MeritTitleKind Inspire = new MeritTitleKind("inspire", "鼓舞", "本队的友军更加无畏");
+
+        /// <summary>【第 6 种·只加本人】战狂：本人独享全部五种加成 + 上三路熟练度（活力/控制/耐力），且吃队友的光环</summary>
+        public static readonly MeritTitleKind Berserk = new MeritTitleKind("berserk", "战狂", "本人独享全部五种加成，上三路熟练度随战功成长（不封顶）");
 
         /// <summary>全部种类（顺序 = 授勋弹窗里的显示顺序）</summary>
         public static readonly List<MeritTitleKind> All = new List<MeritTitleKind>
         {
-            Command, Vanguard, Bulwark, Marksman, Inspire
+            Command, Vanguard, Bulwark, Marksman, Inspire, Berserk
         };
 
         /// <summary>按 id 找种类；未授勋 / 未知 id 一律返回 <c>null</c>（**绝不编造一个默认种类**）</summary>
