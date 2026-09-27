@@ -443,6 +443,90 @@ namespace MeritMod.Core
             return mode;
         }
 
+        /// <summary>
+        /// 跟随类模式的初始定向（**Follow / Returning / ReturnHome 共用**）。
+        ///
+        /// ⚠️⚠️ 玩家**在定居点内**时绝不能调 `SetMoveGoToPoint` —— 这是 2026-09-27 实测定位的
+        ///   「侍从被挤出城镇、不停进出」的真凶：`MobileParty.SetMoveGoToPoint`（`MobileParty.cs:3950`）
+        ///   内部先 `ResetAllMovementParameters()`，**并且显式** `Ai.AiBehaviorInteractable = null` ⇒
+        ///   `ShortTermTargetSettlement`（= `Ai.AiBehaviorPartyBase?.Settlement`，`MobileParty.cs:414`）变 null ⇒
+        ///   原生 `MobileParty.CheckExitingSettlementParallel`（`MobileParty.cs:4089`）那条免死判据
+        ///   `ShortTermTargetSettlement == CurrentSettlement` 不再成立 ⇒ **每帧巡检把侍从请出城**，
+        ///   下一个 AI tick 我们的跟随分支又把它塞回去 ⇒ 来回进出。
+        ///   （日志物证：17 秒里 19 次「一并进城」，每次都是「进前=野外, ShortTerm=GoToPoint」；
+        ///     而本方法被 `SquireFollowBehavior.RefreshAll` 的**每小时兜底**调用 ⇒ 每小时就撕一次金牌。）
+        ///
+        /// 正解 = 照抄原生蹲城的返回形态：`SetMoveGoToSettlement(玩家所在城, …, false)` ——
+        ///   它最后一行是 `DefaultBehavior = AiBehavior.GoToSettlement`，该 setter 会触发
+        ///   `RecalculateShortTermBehavior()` ⇒ `SetShortTermBehavior(GoToSettlement, TargetSettlement.Party)`
+        ///   ⇒ `AiBehaviorInteractable` **被重设成 `城.Party`** ⇒ 免死金牌持续有效。
+        /// 玩家在野外时**维持**原来的 `SetMoveGoToPoint`（那时不需要免死金牌）。
+        /// </summary>
+        private static void OrderFollowMove(MobileParty mp)
+        {
+            if (mp == null) return;
+            try
+            {
+                MobileParty main = MobileParty.MainParty;
+                Settlement mainStay = main != null ? main.CurrentSettlement : null;
+                if (mainStay != null)
+                {
+                    mp.SetMoveGoToSettlement(mainStay, MobileParty.NavigationType.All, false);
+                    return;
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("OrderFollowMove 判断玩家定居点异常", ex);
+            }
+            try
+            {
+                mp.SetMoveGoToPoint(MobileParty.MainParty.Position, MobileParty.NavigationType.All);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("OrderFollowMove 下发野外跟随点异常", ex);
+            }
+        }
+
+        /// <summary>
+        /// 【免死金牌自愈】若「侍从与玩家同在一座定居点内」但 `ShortTermTargetSettlement != 该城`
+        /// （说明有人/原生把 `Ai.AiBehaviorInteractable` 清掉了），立刻重新钉一次，避免被原生巡检请出城。
+        /// ⚠️ 只在**确实掉了**的时候动手（完好时立即返回，零开销、不干扰正常状态机）；
+        ///    日志按队伍 StringId 节流 30 秒一行（防每 tick 刷屏），字典超上限整体清空防长局膨胀。
+        /// </summary>
+        public static void EnsureStayExemptionPinned(MobileParty mp)
+        {
+            try
+            {
+                if (mp == null || mp.CurrentSettlement == null) return;
+                MobileParty main = MobileParty.MainParty;
+                Settlement stay = main != null ? main.CurrentSettlement : null;
+                if (stay == null || mp.CurrentSettlement != stay) return;    // 玩家不在城里 / 不是同一座城 ⇒ 不归本自愈管
+                if (mp.ShortTermTargetSettlement == stay) return;             // 金牌完好 ⇒ 什么都不做
+
+                mp.SetMoveGoToSettlement(stay, MobileParty.NavigationType.All, false);
+
+                string key = !string.IsNullOrEmpty(mp.StringId) ? mp.StringId : (mp.LeaderHero?.StringId ?? "?");
+                int now = Environment.TickCount;
+                int last;
+                if (_lastPinLogTick.TryGetValue(key, out last) && unchecked(now - last) < 30000) return;
+                if (_lastPinLogTick.Count > 64) _lastPinLogTick.Clear();
+                _lastPinLogTick[key] = now;
+
+                MeritDebug.Log("侍从AI", string.Format("免死金牌丢失，已重新钉住：{0}（{1}）",
+                    stay.Name?.ToString() ?? stay.StringId,
+                    mp.LeaderHero != null && mp.LeaderHero.Name != null ? mp.LeaderHero.Name.ToString() : mp.StringId));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("EnsureStayExemptionPinned异常", ex);
+            }
+        }
+
+        /// <summary>免死金牌自愈日志的节流表（队伍 StringId → 上次报过的 Environment.TickCount）</summary>
+        private static readonly Dictionary<string, int> _lastPinLogTick = new Dictionary<string, int>(StringComparer.Ordinal);
+
         /// <summary>按模式给部队下发一次移动指令（切换/读档/每小时兜底用）</summary>
         public static void ApplyModeOrder(MobileParty mp, SquirePartyMode mode, SquireInfo info = null)
         {
@@ -454,15 +538,17 @@ namespace MeritMod.Core
                 switch (mode)
                 {
                     case SquirePartyMode.Follow:
-                        mp.SetMoveGoToPoint(MobileParty.MainParty.Position, MobileParty.NavigationType.All);
+                        // ⚠️ 必须走 OrderFollowMove：玩家在城内时要下 GoToSettlement（保"免死金牌"），
+                        //    直接 SetMoveGoToPoint 会把侍从挤出城 ⇒ 来回进出（见 OrderFollowMove 注释）
+                        OrderFollowMove(mp);
                         break;
                     case SquirePartyMode.Returning:
                         // 返航初始定向到玩家；逐帧避敌由 DirectIndependentParty->DirectReturning 接管
-                        mp.SetMoveGoToPoint(MobileParty.MainParty.Position, MobileParty.NavigationType.All);
+                        OrderFollowMove(mp);
                         break;
                     case SquirePartyMode.ReturnHome:
                         // 返航初始定向到玩家；逐帧避敌由 DirectIndependentParty->DirectReturning(Returning/ReturnHome 共用) 接管
-                        mp.SetMoveGoToPoint(MobileParty.MainParty.Position, MobileParty.NavigationType.All);
+                        OrderFollowMove(mp);
                         break;
                     case SquirePartyMode.Patrol:
                     {
@@ -2500,26 +2586,65 @@ namespace MeritMod.Core
             if (main == null) return null;
             Settlement ps = main.CurrentSettlement;
             if (ps == null) { _followEnterAttempts = 0; return null; }   // 玩家在野外 → 交给编队跟随
-            if (mp.CurrentSettlement == ps) return ps;                   // 已在同一城内，保持不动
+            if (mp.CurrentSettlement == ps)
+            {
+                // ⭐ 已在同一城内 ⇒ 顺手确认"免死金牌"（`ShortTermTargetSettlement == 该城`）还在；
+                //    掉了就立刻重新钉住并打一行日志（2026-09-27 加的保险，防别处 SetMove* 清掉它）
+                EnsureStayExemptionPinned(mp);
+                return ps;
+            }
             if (mp.MapEvent != null || mp.SiegeEvent != null) return null;
             try
             {
                 _followEnterAttempts++;
                 // 诊断（2026-09-24）：这行是"侍从进不去/被踢出来"唯一的物证 ——
                 // 正常应只出现 1 次；若次数持续增长，说明又有人/原生把它请出城了。
+                // ⚠️ 2026-09-27 补量具：再加「短期目标城 / 目标城 / 交互点」三件套 ——
+                //    原生免死判据是 `ShortTermTargetSettlement == CurrentSettlement`，
+                //    而 `ShortTermTargetSettlement` 就是读「交互点」那个 PartyBase 的 Settlement
+                //    ⇒ 这三项一看就知道是不是被 `SetMoveGoToPoint`（它会把交互点置 null）清掉的。
                 string before = mp.CurrentSettlement != null ? (mp.CurrentSettlement.Name?.ToString() ?? "?") : "野外";
                 string st = mp.ShortTermBehavior.ToString();
                 string db = mp.DefaultBehavior.ToString();
                 bool aiOff = mp.Ai != null && mp.Ai.IsDisabled;
+                string stSettle = DescribeSettlement(mp.ShortTermTargetSettlement);
+                string tgSettle = DescribeSettlement(mp.TargetSettlement);
+                string ia = DescribeInteractable(mp.Ai != null ? mp.Ai.AiBehaviorInteractable : null);
                 EnterSettlementAction.ApplyForParty(mp, ps);
                 MeritDebug.Log("侍从AI", string.Format(
-                    "跟随：玩家在{0}内，侍从一并进城（第{1}次尝试；进前={2}, 进后={3}, ShortTerm={4}, Default={5}, AI禁用={6}）",
+                    "跟随：玩家在{0}内，侍从一并进城（第{1}次尝试；进前={2}, 进后={3}, ShortTerm={4}, Default={5}, AI禁用={6}, 短期目标城={7}, 目标城={8}, 交互点={9}）",
                     ps.Name?.ToString() ?? "?", _followEnterAttempts, before,
                     mp.CurrentSettlement != null ? (mp.CurrentSettlement.Name?.ToString() ?? "?") : "野外",
-                    st, db, aiOff));
+                    st, db, aiOff, stSettle, tgSettle, ia));
             }
             catch (Exception ex) { MeritModSubModule.LogError("EnsureFollowEnterSettlement异常", ex); }
             return ps;
+        }
+
+        /// <summary>诊断用：把一个 Settlement 打成"名字/空"（不打内部 id，日志给人看）</summary>
+        private static string DescribeSettlement(Settlement s)
+        {
+            if (s == null) return "null";
+            return s.Name != null ? s.Name.ToString() : s.StringId;
+        }
+
+        /// <summary>诊断用：把 AI 的「交互点」打成"是哪个城的 PartyBase / 哪个队的 PartyBase"</summary>
+        private static string DescribeInteractable(IInteractablePoint p)
+        {
+            if (p == null) return "null";
+            try
+            {
+                PartyBase pb = p as PartyBase;
+                if (pb != null)
+                {
+                    if (pb.Settlement != null) return "PartyBase(城=" + DescribeSettlement(pb.Settlement) + ")";
+                    if (pb.MobileParty != null)
+                        return "PartyBase(队=" + (pb.MobileParty.Name != null ? pb.MobileParty.Name.ToString() : pb.MobileParty.StringId) + ")";
+                    return "PartyBase(?)";
+                }
+                return p.GetType().Name;
+            }
+            catch { return "?"; }
         }
 
         public static AiDirective DirectIndependentParty(MobileParty mp, SquireInfo info)

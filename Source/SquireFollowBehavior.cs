@@ -221,8 +221,21 @@ namespace MeritMod.Core
                     if (info.PartyMode == SquirePartyMode.Raid)
                         SquirePartyBrain.RaidHourlyTick(mp, info);
                     else if (!SquirePartyBrain.TryAutoRecruit(mp, info))
+                    {
                         // Patrol/Harass/Idle 的实际移动由 GetBehaviors 每帧决策，这里仅每小时兜底重下一次模式指令
-                        SquirePartyBrain.ApplyModeOrder(mp, info.PartyMode, info);
+                        // ⚠️⚠️ 例外（2026-09-27 修「侍从被挤出城镇、不停进出」）：
+                        //    「玩家在定居点内、侍从也已在同一城内」时**什么都不要做** ——
+                        //    重下指令会走到 `SetMoveGoToPoint`，它内部 `Ai.AiBehaviorInteractable = null`
+                        //    ⇒ 原生免死判据 `ShortTermTargetSettlement == CurrentSettlement` 失效
+                        //    ⇒ 原生巡检把侍从请出城、下一个 AI tick 又塞回去 ⇒ 来回进出。
+                        //    这时只做"金牌自愈"（掉了才重新钉，完好则立即返回）。
+                        MobileParty mainParty = MobileParty.MainParty;
+                        bool insideSameSettlement = mainParty != null
+                            && mainParty.CurrentSettlement != null
+                            && mp.CurrentSettlement == mainParty.CurrentSettlement;
+                        if (insideSameSettlement) SquirePartyBrain.EnsureStayExemptionPinned(mp);
+                        else SquirePartyBrain.ApplyModeOrder(mp, info.PartyMode, info);
+                    }
                 }
             }
             catch (Exception ex)
