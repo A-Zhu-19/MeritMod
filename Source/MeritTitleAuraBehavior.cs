@@ -283,8 +283,8 @@ namespace MeritMod.Core
                 {
                     // ⭐【范围：按编队生效】（维护者 2026-09-26："就类似队长那种，只在一个队伍生效"）
                     //   每位带衔老兵把加成并进**他自己所在的那个编队**（`veteran.Formation`）；
-                    //   同编队里多个老兵 ⇒ **同类相加**；**战狂（berserk）只加在自己一个人身上**、不发给编队。
-                    //   ⚠️ 战狂本人**照旧吃编队里其他老兵的光环**（他的自加成与编队加成在他身上叠加）。
+                    //   同编队里多个老兵 ⇒ **同类相加**；**「只加本人」的种类（`kind.SelfOnly`：战狂 / 冠军 / 神选）只加在自己一个人身上**、不发给编队。
+                    //   ⚠️ 这类人**照旧吃编队里其他老兵的光环**（他的自加成与编队加成在他身上叠加）。
                     Dictionary<Formation, MeritTitleBuff> byFormation = new Dictionary<Formation, MeritTitleBuff>();
                     Dictionary<Formation, List<string>> namesByFormation = new Dictionary<Formation, List<string>>();
 
@@ -300,16 +300,16 @@ namespace MeritMod.Core
 
                         int factor = TierFactor(rec);    // ⭐ 随战功分档：每 1000 战功，效果再 +100%
 
-                        // 战狂：五条效果全给 + 上三路熟练度等效 —— **只加在他自己身上**
-                        if (kind == MeritTitleData.Berserk)
+                        // 只加本人的种类（战狂 / 冠军 / 神选）：五条效果全给 + 上三路熟练度等效 —— **只加在他自己身上**
+                        if (kind.SelfOnly)
                         {
                             MeritTitleBuff self;
                             if (!next.TryGetValue(veteran, out self)) { self = new MeritTitleBuff(); next[veteran] = self; }
                             MergeBerserkSelf(self, factor, scale, rec);
                             if (detailLines.Count < 12)
                             {
-                                detailLines.Add(string.Format("{0}（战狂·仅本人）：{1}",
-                                    MeritTitleService.DescribeVeteran(rec), DescribeEffect(kind, factor, scale)));
+                                detailLines.Add(string.Format("{0}（{1}·仅本人）：{2}",
+                                    MeritTitleService.DescribeVeteran(rec), kind.Name, DescribeEffect(kind, factor, scale)));
                             }
                             continue;
                         }
@@ -333,7 +333,7 @@ namespace MeritMod.Core
                         if (names.Count < 4) names.Add(MeritTitleService.DescribeVeteran(rec) + "（" + DescribeEffect(kind, factor, scale) + "）");
                     }
 
-                    // 把每个编队的加成发给它的全体成员（编队里的战狂身上于是"自加成 + 编队加成"叠加）
+                    // 把每个编队的加成发给它的全体成员（编队里"只加本人"的那几位身上于是"自加成 + 编队加成"叠加）
                     foreach (KeyValuePair<Formation, MeritTitleBuff> kv in byFormation)
                     {
                         Formation formation = kv.Key;
@@ -428,7 +428,7 @@ namespace MeritMod.Core
             if (kind == MeritTitleData.Bulwark) return string.Format("护甲 +{0:F0}（战功档 {1} 倍）", 5f * f, factor);
             if (kind == MeritTitleData.Marksman) return string.Format("散布 -{0:F0}%、装填 +{1:F0}%（战功档 {2} 倍）", 10f * f, 10f * f, factor);
             if (kind == MeritTitleData.Inspire) return string.Format("固定减伤 {0:F0}（战功档 {1} 倍）", 1f * f, factor);
-            if (kind == MeritTitleData.Berserk) return string.Format("本人五条全吃（战功档 {0} 倍）+ 上三路熟练度 +{1:F0}", factor, 10f * f);
+            if (kind.SelfOnly) return string.Format("本人五条全吃（战功档 {0} 倍）+ 上三路熟练度 +{1:F0}", factor, 10f * f);
             return "效果未知";
         }
 
@@ -444,7 +444,7 @@ namespace MeritMod.Core
             return 1 + tier;
         }
 
-        /// <summary>把一条加成**并进**目标（同类相加：乘算项相乘、加算项相加）—— 编队里多个老兵、以及战狂的自加成，都走这里叠加</summary>
+        /// <summary>把一条加成**并进**目标（同类相加：乘算项相乘、加算项相加）—— 编队里多个老兵、以及"只加本人"种类的自加成，都走这里叠加</summary>
         private static void Accumulate(MeritTitleBuff dst, MeritTitleBuff src)
         {
             if (dst == null || src == null) return;
@@ -458,11 +458,12 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// 【战狂·只加本人】前 5 条效果全给一遍 + **上三路熟练度等效**。
+        /// 【只加本人·战狂 / 冠军 / 神选】前 5 条效果全给一遍 + **上三路熟练度等效**。
         /// ⚠️ 士兵的熟练度来自**兵种模板**（全世界共用 `CharacterObject`，就地改会污染所有同兵种、且读档留不下），
         ///   所以这里用**等效战斗属性**去逼近「活力/控制/耐力 三项属性下的熟练度 +10 × 战功档」：
         ///   · 活力（单手/双手/长杆）→ 近战伤害 +2%；· 控制（弓/弩/投掷）→ 散布 -2%、装填 +2%；· 耐力（骑术/运动/锻造）→ 移速 +1%。
         /// </summary>
+        /// ⚠️ 战狂 / 冠军 / 神选三个种类**效果完全相同**，都走本方法（调用方判定入口是 `kind.SelfOnly`，别再按 id 判）。
         private static void MergeBerserkSelf(MeritTitleBuff buff, int factor, float scale, VeteranRecord source)
         {
             MergeKind(buff, MeritTitleData.Command, factor, scale, source);
@@ -490,7 +491,7 @@ namespace MeritMod.Core
             string who = source != null ? (!string.IsNullOrEmpty(source.DisplayName) ? source.DisplayName : source.TroopId) : "?";
             float f = factor * scale;      // 战功档 × MCM「头衔强度倍率」
 
-            if (kind == MeritTitleData.Command)              // 统帅：移速 +5% × 战功档（同类叠加）
+            if (kind == MeritTitleData.Command)              // 领阵（id 仍是 command）：移速 +5% × 战功档（同类叠加）
             {
                 buff.SpeedMult *= 1f + 0.05f * f;
             }
@@ -509,7 +510,7 @@ namespace MeritMod.Core
                 buff.AccuracyMult *= acc;
                 buff.ReloadMult *= 1f + 0.10f * f;
             }
-            else if (kind == MeritTitleData.Inspire)         // 鼓舞：**固定减伤 1 × 战功档**（维护者 2026-09-26："固定减伤，初始为 1"）
+            else if (kind == MeritTitleData.Inspire)         // 励军（id 仍是 inspire）：**固定减伤 1 × 战功档**（维护者 2026-09-26："固定减伤，初始为 1"）
             {
                 buff.FlatDamageReduction += 1f * f;
             }

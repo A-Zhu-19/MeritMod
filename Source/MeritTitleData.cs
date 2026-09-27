@@ -7,11 +7,11 @@ namespace MeritMod.Core
     /// <summary>
     /// 头衔**种类**定义。
     ///
-    /// ⚠️ **内容全是占位**（维护者 2026-09-25 明确："5 个种类和功能是占位符"）—— 名字、说明、数值都在等维护者定；
+    /// ⚠️ **具体数值仍在调**（维护者 2026-09-25 定"5 个种类和功能是占位符"，2026-09-26 已扩到 8 个并在改数值）；
     ///    **只有 `Id` 是契约**（存档里存的就是它），改显示名不影响老档，改 Id 会让老档的头衔失效。
     ///
     /// 【语义分工（勿混）】
-    /// · **种类**（本文件）：固定 5 选 1，决定**效果**（光环 buff 打哪几个属性）；
+    /// · **种类**（本文件）：决定**效果**（光环 buff 打哪几个属性），8 选 1；
     /// · **名字**：玩家自己命名，存在 `VeteranRecord.CustomName`（现有「授予头衔」流程）⇒ 与种类互不影响，
     ///   界面显示形如「先锋 · 血蹄」。
     /// </summary>
@@ -26,11 +26,19 @@ namespace MeritMod.Core
         /// <summary>一行说明（授勋弹窗里当 hint；**纯中文、不用 Markdown 记号**）</summary>
         public readonly string Description;
 
-        public MeritTitleKind(string id, string name, string description)
+        /// <summary>
+        /// 【只加本人】= 不发给编队，五条效果全给持衔者自己 + 上三路熟练度等效（战狂 / 冠军 / 神选）。
+        /// ⚠️ 效果判定一律读本字段，**不要**再写 `kind == MeritTitleData.Berserk` ——
+        ///    那种写法在新增"同效果的不同称号"时会漏（2026-09-26 加冠军 / 神选时就正踩在这上面）。
+        /// </summary>
+        public readonly bool SelfOnly;
+
+        public MeritTitleKind(string id, string name, string description, bool selfOnly = false)
         {
             Id = id;
             Name = name;
             Description = description;
+            SelfOnly = selfOnly;
         }
     }
 
@@ -46,20 +54,28 @@ namespace MeritMod.Core
         /// <summary>名字文字样式名（注入 `NameMarker.TextBrush`，金色）</summary>
         public const string NameTypeVeteran = "MeritVeteran";
 
-        // ── 【占位】5 个种类 ──
-        public static readonly MeritTitleKind Command = new MeritTitleKind("command", "统帅", "身边的友军行军与冲锋更快");
+        // ── 8 个种类：5 个「发给编队」的光环 + 3 个「只加本人」的同效果称号 ──
+        public static readonly MeritTitleKind Command = new MeritTitleKind("command", "领阵", "身边的友军行军与冲锋更快");
         public static readonly MeritTitleKind Vanguard = new MeritTitleKind("vanguard", "先锋", "身边的友军近战伤害更高");
         public static readonly MeritTitleKind Bulwark = new MeritTitleKind("bulwark", "铁壁", "身边的友军护甲更厚");
         public static readonly MeritTitleKind Marksman = new MeritTitleKind("marksman", "神射", "身边的友军射得更准、装填更快");
-        public static readonly MeritTitleKind Inspire = new MeritTitleKind("inspire", "鼓舞", "本队的友军更加无畏");
+        /// <summary>励军：2026-09-26 由「鼓舞」改名（id 仍是 `inspire`，老档不受影响）；效果 = 固定减伤，所以说明也一并改准</summary>
+        public static readonly MeritTitleKind Inspire = new MeritTitleKind("inspire", "励军", "本队的友军每次挨打少掉一些血");
 
-        /// <summary>【第 6 种·只加本人】战狂：本人独享全部五种加成 + 上三路熟练度（活力/控制/耐力），且吃队友的光环</summary>
-        public static readonly MeritTitleKind Berserk = new MeritTitleKind("berserk", "战狂", "本人独享全部五种加成，上三路熟练度随战功成长（不封顶）");
+        /// <summary>
+        /// 【只加本人】战狂 / 冠军 / 神选：三者**效果完全一样**（本人独享全部五种加成 +
+        /// 上三路熟练度随战功成长、不封顶），只是名字不同 ⇒ 授勋时按喜好挑一个即可。
+        /// </summary>
+        private const string SelfOnlyDescription = "本人独享全部五种加成，上三路熟练度随战功成长（不封顶）";
+
+        public static readonly MeritTitleKind Berserk = new MeritTitleKind("berserk", "战狂", SelfOnlyDescription, selfOnly: true);
+        public static readonly MeritTitleKind Champion = new MeritTitleKind("champion", "冠军", SelfOnlyDescription, selfOnly: true);
+        public static readonly MeritTitleKind Chosen = new MeritTitleKind("chosen", "神选", SelfOnlyDescription, selfOnly: true);
 
         /// <summary>全部种类（顺序 = 授勋弹窗里的显示顺序）</summary>
         public static readonly List<MeritTitleKind> All = new List<MeritTitleKind>
         {
-            Command, Vanguard, Bulwark, Marksman, Inspire, Berserk
+            Command, Vanguard, Bulwark, Marksman, Inspire, Berserk, Champion, Chosen
         };
 
         /// <summary>按 id 找种类；未授勋 / 未知 id 一律返回 <c>null</c>（**绝不编造一个默认种类**）</summary>

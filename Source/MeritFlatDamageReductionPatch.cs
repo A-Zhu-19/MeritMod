@@ -7,7 +7,7 @@ using TaleWorlds.MountAndBlade.ComponentInterfaces;
 namespace MeritMod.Core
 {
     /// <summary>
-    /// 【固定减伤】（2026-09-26 维护者拍板：把「鼓舞」从"勇气 +5"改成"固定减伤、初始 1"）。
+    /// 【固定减伤】（2026-09-26 维护者拍板：把「鼓舞」（现名「励军」）从"勇气 +5"改成"固定减伤、初始 1"）。
     ///
     /// <para>⭐⭐ **为什么必须动这一层**：`AgentDrivenProperties` 那 98 个字段里**没有任何"固定减伤/承伤乘区"**
     /// （只有护甲、勇气、移速、伤害加成之类的**攻击侧**或非线性项）⇒ 想做到"每次挨打直接少 N 点"，
@@ -83,7 +83,7 @@ namespace MeritMod.Core
 
                 _target = target;
                 _attached = true;
-                MeritModSubModule.LogInfo("[头衔] 固定减伤补丁已挂载：AgentApplyDamageModel.CalculateDamage（鼓舞头衔用）");
+                MeritModSubModule.LogInfo("[头衔] 固定减伤补丁已挂载：AgentApplyDamageModel.CalculateDamage（励军头衔用）");
             }
             catch (Exception ex)
             {

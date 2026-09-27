@@ -810,7 +810,7 @@ namespace MeritMod.UI
             }
             try
             {
-                // ① 选种类：5 个种类 + 一个「撤销头衔」（不给任何效果，名字保留）
+                // ① 选种类：`MeritTitleData.All` 全部种类（当前 8 个）+ 一个「撤销头衔」（不给任何效果，名字保留）
                 var elements = new List<InquiryElement>();
                 for (int i = 0; i < MeritTitleData.All.Count; i++)
                 {
@@ -825,7 +825,7 @@ namespace MeritMod.UI
                 string who = MeritTitleService.DescribeVeteran(record);
                 var data = new MultiSelectionInquiryData(
                     titleText: "授予头衔",
-                    descriptionText: string.Format("给 {0} 选择头衔种类（下一步再命名）。\n头衔决定他在战场上给身边友军的加成。", who),
+                    descriptionText: string.Format("给 {0} 选择头衔种类（下一步再命名）。\n头衔决定效果：多数给身边友军加成，标着「本人独享」的那几种只加他自己。", who),
                     inquiryElements: elements,
                     isExitShown: true,
                     minSelectableOptionCount: 1,
