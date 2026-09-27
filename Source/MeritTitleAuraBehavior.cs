@@ -9,7 +9,11 @@ namespace MeritMod.Core
     /// <summary>
     /// 一名友军身上**最终生效**的光环加成（由 `MeritTitleAuraBehavior` 每秒重算，由 `MeritAgentStatPatches` 读取后叠加）。
     ///
-    /// 【占位规则（等维护者定）】同一属性**只取最强的那一个老兵**，不叠加多名老兵 ⇒ 免得十个老兵把一队人变成超人；
+    /// ⭐ 【叠加规则（2026-09-26 维护者拍板定稿）】**同一属性只取最强的那一条，不叠加**：
+    ///   编队里 1 个还是 12 个同类头衔，效果**完全一样**（`Accumulate` 里逐属性取最优，乘算项取更优的一侧）。
+    ///   ⚠️ 为什么必须这样：旧实现是"同类相加 / 相乘"，模拟过 12 个同类同队的极端情形 ——
+    ///     速度能到 ×192、固定减伤 −132（对普通部队**完全免疫**）、散布 ×1e-12 ⇒ 直接无敌。
+    ///   不同属性之间**照旧各自生效**（移速 / 近战伤害 / 护甲 / 散布装填 / 固定减伤互不干扰）。
     ///   数值本身在 `MergeKind` 里，全部乘 MCM 的「头衔强度倍率」。
     /// </summary>
     public sealed class MeritTitleBuff
@@ -283,7 +287,7 @@ namespace MeritMod.Core
                 {
                     // ⭐【范围：按编队生效】（维护者 2026-09-26："就类似队长那种，只在一个队伍生效"）
                     //   每位带衔老兵把加成并进**他自己所在的那个编队**（`veteran.Formation`）；
-                    //   同编队里多个老兵 ⇒ **同类相加**；**「只加本人」的种类（`kind.SelfOnly`：战狂 / 冠军 / 神选）只加在自己一个人身上**、不发给编队。
+                    //   同编队里多个老兵 ⇒ **同一属性取最强、不叠加**；**「只加本人」的种类（`kind.SelfOnly`：战狂 / 冠军 / 神选）只加在自己一个人身上**、不发给编队。
                     //   ⚠️ 这类人**照旧吃编队里其他老兵的光环**（他的自加成与编队加成在他身上叠加）。
                     Dictionary<Formation, MeritTitleBuff> byFormation = new Dictionary<Formation, MeritTitleBuff>();
                     Dictionary<Formation, List<string>> namesByFormation = new Dictionary<Formation, List<string>>();
@@ -326,7 +330,11 @@ namespace MeritMod.Core
 
                         MeritTitleBuff fb;
                         if (!byFormation.TryGetValue(formation, out fb)) { fb = new MeritTitleBuff(); byFormation[formation] = fb; }
-                        MergeKind(fb, kind, factor, scale, rec);
+                        // ⭐ 先算成"这位老兵自己的一条"，再按"**同属性取最强、不叠加**"并进编队表
+                        //   （⚠️ 不能直接 MergeKind 进编队表 —— 那是 `+=` / `*=`，会把同编队多个老兵加在一起）
+                        MeritTitleBuff one = new MeritTitleBuff();
+                        MergeKind(one, kind, factor, scale, rec);
+                        Accumulate(fb, one);
 
                         List<string> names;
                         if (!namesByFormation.TryGetValue(formation, out names)) { names = new List<string>(); namesByFormation[formation] = names; }
@@ -411,7 +419,7 @@ namespace MeritMod.Core
                 }
                 else
                 {
-                    MeritDebug.Log("头衔", string.Format("[头衔] 光环生效：带衔老兵 {0} 位 ⇒ 覆盖我方 {1} 人（**按编队生效**、强度 {2}%）｜{3}",
+                    MeritDebug.Log("头衔", string.Format("[头衔] 光环生效：带衔老兵 {0} 位 ⇒ 覆盖我方 {1} 人（按编队生效、**同一属性取最强不叠加**、强度 {2}%）｜{3}",
                         titled, next.Count,
                         MeritMod.MeritModSettings.Instance != null ? MeritMod.MeritModSettings.Instance.MeritTitlePowerScale : 100,
                         string.Join("；", detailLines.ToArray())));
@@ -444,17 +452,27 @@ namespace MeritMod.Core
             return 1 + tier;
         }
 
-        /// <summary>把一条加成**并进**目标（同类相加：乘算项相乘、加算项相加）—— 编队里多个老兵、以及"只加本人"种类的自加成，都走这里叠加</summary>
+        /// <summary>
+        /// 把一条加成**并进**目标 —— ⭐ **同一属性取最强，不叠加**（维护者 2026-09-26 拍板）。
+        ///   · 乘算项：取"对单位更有利"的一侧（移速/装填取更大，散布取更小）；
+        ///   · 加算项：取更大的一方。
+        ///   ⇒ 编队里 N 个同类头衔 = **只按最强的那一个算**；不同属性互不干扰，照旧各自生效。
+        ///   ⚠️ 编队内老兵之间、以及"只加本人"种类（战狂/冠军/神选）与编队加成之间，都走这里 ——
+        ///     所以那三位**照旧吃得到**编队里更强的那些加成（谁的某项更强就用谁的）。
+        ///   `Source`（谁给的加成）跟着"更强的那一条"走，日志才说得清是谁在起作用。
+        /// </summary>
         private static void Accumulate(MeritTitleBuff dst, MeritTitleBuff src)
         {
             if (dst == null || src == null) return;
-            dst.SpeedMult *= src.SpeedMult;
-            dst.MeleeDamageAdd += src.MeleeDamageAdd;
-            dst.ArmorAdd += src.ArmorAdd;
-            dst.AccuracyMult *= src.AccuracyMult;
-            dst.ReloadMult *= src.ReloadMult;
-            dst.FlatDamageReduction += src.FlatDamageReduction;
-            if (!string.IsNullOrEmpty(src.Source)) dst.Source = src.Source;
+            bool srcWins = false;
+            if (src.SpeedMult > dst.SpeedMult) { dst.SpeedMult = src.SpeedMult; srcWins = true; }
+            if (src.MeleeDamageAdd > dst.MeleeDamageAdd) { dst.MeleeDamageAdd = src.MeleeDamageAdd; srcWins = true; }
+            if (src.ArmorAdd > dst.ArmorAdd) { dst.ArmorAdd = src.ArmorAdd; srcWins = true; }
+            if (src.AccuracyMult < dst.AccuracyMult) { dst.AccuracyMult = src.AccuracyMult; srcWins = true; }   // 散布：越小越强
+            if (src.ReloadMult > dst.ReloadMult) { dst.ReloadMult = src.ReloadMult; srcWins = true; }
+            if (src.FlatDamageReduction > dst.FlatDamageReduction) { dst.FlatDamageReduction = src.FlatDamageReduction; srcWins = true; }
+            if (srcWins && !string.IsNullOrEmpty(src.Source)) dst.Source = src.Source;
+            else if (string.IsNullOrEmpty(dst.Source) && !string.IsNullOrEmpty(src.Source)) dst.Source = src.Source;
         }
 
         /// <summary>
@@ -483,7 +501,7 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// 【占位数值，等维护者定】把某个种类的加成并进目标单位的 buff（同一属性只取最强的一个老兵）。
+        /// 【数值】把某个种类的加成并进目标单位的 buff（**同一属性取最强、不叠加**，见 `Accumulate`）。
         /// 改数值只需要改这里；`scale` = MCM「头衔强度倍率」。
         /// </summary>
         private static void MergeKind(MeritTitleBuff buff, MeritTitleKind kind, int factor, float scale, VeteranRecord source)
