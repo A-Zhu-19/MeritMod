@@ -226,14 +226,15 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// 【是否显示局内标识】= 头衔系统总开关 **且** MCM「头衔功能 → 显示局内标识」
-        /// （2026-09-27 维护者加：单独给"头顶标识"一个开关，关掉只是不显示，光环与授勋照旧）。
+        /// 【是否还要这一层】= 头衔系统总开关 且 **两个标识开关至少开一个**
+        /// （2026-09-27 维护者：拆成「显示老兵标识」/「显示头衔标识」两个；两个都关才收层，单关一种时层要留着）。
         /// </summary>
         private static bool IsMarkerVisible()
         {
             MeritMod.MeritModSettings cfg = MeritMod.MeritModSettings.Instance;
             if (cfg == null) return true;
-            return cfg.MeritTitleSystemEnabled && cfg.MeritTitleMarkerEnabled;
+            return cfg.MeritTitleSystemEnabled
+                   && (cfg.MeritVeteranMarkerEnabled || cfg.MeritTitledMarkerEnabled);
         }
     }
 }

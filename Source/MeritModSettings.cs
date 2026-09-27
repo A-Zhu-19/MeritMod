@@ -454,11 +454,19 @@ namespace MeritMod
 
 
         [SettingPropertyBool(
-            "显示局内标识",
+            "显示老兵标识",
             RequireRestart = false,
-            HintText = "关闭后战斗里按住 Alt 不再显示老兵头顶的标识（老兵绿点、带头衔金点＋名字）；只影响显示，光环加成与授勋照旧。默认开启")]
+            HintText = "老兵的绿色点点（按住 Alt 可见）。只影响显示，光环加成与授勋照旧。默认开启")]
         [SettingPropertyGroup("头衔功能")]
-        public bool MeritTitleMarkerEnabled { get; set; } = true;
+        public bool MeritVeteranMarkerEnabled { get; set; } = true;
+
+
+        [SettingPropertyBool(
+            "显示头衔标识",
+            RequireRestart = false,
+            HintText = "有头衔者的金色点点（按住 Alt 可见；老兵与侍从都算）。只影响显示，光环加成与授勋照旧。默认开启")]
+        [SettingPropertyGroup("头衔功能")]
+        public bool MeritTitledMarkerEnabled { get; set; } = true;
 
 
         [SettingPropertyBool(

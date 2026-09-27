@@ -102,6 +102,14 @@ namespace MeritMod.Core
                 // 身份层可能还没建（provider 的 CreateMarkers 常常是本场最早的一次调用）
                 if (!MeritVeteranBinder.EnsureBuilt()) return;
 
+                // ⭐⭐ 2026-09-27 维护者：标识拆成两个开关 —— **逐条**按"这条档案有没有头衔"决定要不要产出：
+                //    · 无头衔的老兵 ⇒ 吃「显示老兵标识」（绿点）
+                //    · 有头衔的（老兵或侍从）⇒ 吃「显示头衔标识」（金点）
+                //    ⚠️ 必须在**这里**逐条判，不能像以前那样在入口一刀切 —— 否则单关一种会把另一种也关掉。
+                MeritMod.MeritModSettings markerCfg = MeritMod.MeritModSettings.Instance;
+                bool showVeteranDots = markerCfg == null || markerCfg.MeritVeteranMarkerEnabled;
+                bool showTitledDots = markerCfg == null || markerCfg.MeritTitledMarkerEnabled;
+
                 // 金色圆环（外框）样式：注入到原生 brush（幂等；名字用原生颜色，不注入）
                 // ⚠️ 注入失败 ⇒ **退回原生已有的样式名**（图标 `character`、文字 `Friendly`），
                 //    绝不传一个不存在的样式名（那会落到隐藏默认层 ⇒ 图标/文字看不见，且零报错）
@@ -121,6 +129,8 @@ namespace MeritMod.Core
 
                     // ⭐ 点点颜色：**有头衔＝金点**、**无头衔＝绿点**（维护者 2026-09-26 拍板）
                     bool titled = !string.IsNullOrEmpty(kv.Value.TitleKindId);
+                    if (titled && !showTitledDots) continue;      // 关掉「显示头衔标识」⇒ 有头衔的一个都不画
+                    if (!titled && !showVeteranDots) continue;    // 关掉「显示老兵标识」⇒ 没头衔的一个都不画
                     string iconType = stylesReady
                         ? (titled ? MeritTitleData.IconTypeVeteranTitled : MeritTitleData.IconTypeVeteran)
                         : "character";   // 样式没注入成功 ⇒ 退回原生图标（绝不传不存在的样式名）
@@ -135,7 +145,7 @@ namespace MeritMod.Core
                 {
                     _loggedFirstBuild = true;
                     MeritDebug.Log("头衔", string.Format(
-                        "[头衔] 已给 {0} 位老兵挂上头顶标记（绿点 {1}／金点 {2}；按住 Alt 可见）：{3}{4}",
+                        "[头衔] 已给 {0} 人挂上头顶标记（绿点 {1}／金点 {2}；按住 Alt 可见；两种点各有 MCM 开关）：{3}{4}",
                         added, greenDots, goldDots, string.Join("、", sample.ToArray()), sample.Count < added ? "…" : ""));
                 }
             }
@@ -153,14 +163,15 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// 【是否显示局内标识】= 头衔系统总开关 **且** MCM「头衔功能 → 显示局内标识」。
-        /// ⚠️ 关闭时这里直接不产出任何标记 target ⇒ 我们的层里也就没有节点可画（层本身也会被 Overlay 收起）。
+        /// 【要不要产出标记】= 头衔系统总开关 且 **两个标识开关至少开一个**。
+        /// ⚠️ 具体某一条要不要画，由 `CreateMarkers` 里**逐条**判（老兵标识 / 头衔标识）。
         /// </summary>
         private static bool IsMarkerVisible()
         {
             MeritMod.MeritModSettings cfg = MeritMod.MeritModSettings.Instance;
             if (cfg == null) return true;
-            return cfg.MeritTitleSystemEnabled && cfg.MeritTitleMarkerEnabled;
+            return cfg.MeritTitleSystemEnabled
+                   && (cfg.MeritVeteranMarkerEnabled || cfg.MeritTitledMarkerEnabled);
         }
     }
 }
