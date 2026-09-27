@@ -232,7 +232,7 @@ namespace MeritMod.Core
     /// 恒返回 0，走 0 档只值 1 第纳尔（占位）。原生在算英雄战力时用「等效档位 = 等级/4 + 1」
     /// （见 CharacterObject.GetPowerImp），这里复用同一等效档位再查原生档位工资表。
     /// 仅对【玩家主力】中的侍从补薪；侍从自己带队时 IsMainParty=false，原生家族军费本就正常计薪，不重复补。
-    /// 可在 MCM「侍从设置 - 向侍从发放日薪」一键开关。
+    /// 可在 MCM「侍从带队功能 - 向侍从发放日薪」一键开关（「侍从带队功能」总开关关掉时一律不发）。
     /// 原生签名见 DefaultPartyWageModel.cs:43。
     /// </summary>
     public class MeritPartyWageModel : DefaultPartyWageModel
@@ -247,6 +247,8 @@ namespace MeritMod.Core
             try
             {
                 // MCM 总开关
+                // MCM 总开关（⭐【侍从带队功能总开关】关闭时整系统都不发军饷，这里一并生效）
+                if (!MeritModSettings.SquireSystemOn) return result;
                 if (MeritModSettings.Instance != null && !MeritModSettings.Instance.SquireWageEnabled) return result;
                 if (mobileParty == null || troopRoster == null) return result;
                 // 只补玩家主力被原生豁免的那部分；其它部队原生已正常计算

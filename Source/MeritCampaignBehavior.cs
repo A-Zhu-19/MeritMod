@@ -442,6 +442,30 @@ namespace MeritMod.Core
                 MeritDataManager.ReconcileOnLoad();
                 // 兜底：补激活旧版本遗留的NotSpawned侍从
                 SquireManager.EnsureSquiresActive();
+                // ⭐【荣军院功能总开关】关闭时整块跳过（产出/驻军维护/练兵/志愿兵池/状态快照都不跑）
+                if (MeritModSettings.HallSystemOn)
+                {
+                    HallDailyTick();
+                }
+                else
+                {
+                    MeritDebug.Log("荣军院", "[荣军院] 功能总开关已关闭，跳过全部每日流程");
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("OnDailyTick异常", ex);
+            }
+        }
+
+        /// <summary>
+        /// 荣军院功能的**每日流程**（原本内联在 `OnDailyTick`，抽出来是为了让 MCM「荣军院功能总开关」
+        /// 能整块跳过 —— 总开关关掉时这些系统一个都不该跑）。
+        /// </summary>
+        private void HallDailyTick()
+        {
+            try
+            {
                 // 兜底：驻留头人的支持者必须是玩家家族（原生每日 tick 会因关系/误点解除而清空）
                 MeritHallStationService.EnsureStationedSupporters();
                 // 模块B：荣军院田地的每日产出（进 Settlement.Stash，即荣军院自己的库房）
@@ -461,7 +485,7 @@ namespace MeritMod.Core
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("OnDailyTick异常", ex);
+                MeritModSubModule.LogError("HallDailyTick异常", ex);
             }
         }
 

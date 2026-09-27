@@ -110,6 +110,8 @@ namespace MeritMod.Core
         /// </summary>
         public override bool ShouldConsiderAttacking(MobileParty party, MobileParty targetParty)
         {
+            // ⭐【侍从带队功能总开关】关闭时不再收窄原生的攻击意愿判定
+            if (!MeritModSettings.SquireSystemOn) return base.ShouldConsiderAttacking(party, targetParty);
             try
             {
                 if (IsRecruiting(party)) return false;
@@ -127,6 +129,8 @@ namespace MeritMod.Core
         /// </summary>
         public override bool ShouldConsiderAvoiding(MobileParty party, MobileParty targetParty)
         {
+            // ⭐【侍从带队功能总开关】关闭时不再追加避战判定
+            if (!MeritModSettings.SquireSystemOn) return base.ShouldConsiderAvoiding(party, targetParty);
             try
             {
                 if (IsRecruiting(party) && !IsOverwhelminglyStronger(party, targetParty)) return true;
@@ -149,7 +153,9 @@ namespace MeritMod.Core
             bool result = base.ShouldPartyCheckInitiativeBehavior(mobileParty);
             try
             {
-                if (result && mobileParty != null && SquireFollowBehavior.IsFollowingParty(mobileParty)) return false;
+                // ⭐【侍从带队功能总开关】关闭时不锁自主决策（跟随中的侍从也照样重评主动性）
+                if (result && MeritModSettings.SquireSystemOn
+                    && mobileParty != null && SquireFollowBehavior.IsFollowingParty(mobileParty)) return false;
             }
             catch (Exception ex) { MeritModSubModule.LogError("ShouldPartyCheckInitiativeBehavior异常", ex); }
             return result;
@@ -167,6 +173,8 @@ namespace MeritMod.Core
         /// </summary>
         public override float GetPatrolRadius(MobileParty mobileParty, CampaignVec2 patrolPoint)
         {
+            // ⭐【侍从带队功能总开关】关闭时巡逻半径完全走原生
+            if (!MeritModSettings.SquireSystemOn) return base.GetPatrolRadius(mobileParty, patrolPoint);
             try
             {
                 if (mobileParty == null) return base.GetPatrolRadius(mobileParty, patrolPoint);
@@ -196,6 +204,9 @@ namespace MeritMod.Core
         {
             base.GetBestInitiativeBehavior(mobileParty, out bestInitiativeBehavior,
                 out bestInitiativeTargetParty, out bestInitiativeBehaviorScore, out averageEnemyVec);
+
+            // ⭐【侍从带队功能总开关】关闭时不接管主动性行为（原生的 out 参数已由 base 填好，直接返回）
+            if (!MeritModSettings.SquireSystemOn) return;
 
             // 【领地清剿】「有敌军→战斗，没敌军→原生巡逻」，并带「强锁定」兜底。
             // 规则（2026-09-12 维护者定稿）：
@@ -250,7 +261,7 @@ namespace MeritMod.Core
             catch (Exception ex) { MeritModSubModule.LogError("领地清剿异常", ex); }
 
             // 热路径纪律：开关判定与部队过滤，一律放在任何字符串拼接之前。
-            // MasterEnabled 背后是 MCM「开发者选项 → 调试日志总开关」，默认关闭时这里直接返回，零拼接。
+            // MasterEnabled 背后是 MCM「基础功能/开发者选项 → 调试日志总开关」，默认关闭时这里直接返回，零拼接。
             if (!MeritDebug.MasterEnabled || mobileParty == null) return;
 
             bool isSquire;

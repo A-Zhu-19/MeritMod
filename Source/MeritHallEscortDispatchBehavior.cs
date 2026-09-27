@@ -212,6 +212,9 @@ namespace MeritMod.Core
         {
             try
             {
+                // ⭐【荣军院功能总开关】关闭时护民队状态机整体停摆
+                //   （⚠️ 每日巡检 OnDailySweep **照旧跑**：它只管把悬空登记收回/销账，关掉会让存档留脏账）
+                if (!MeritModSettings.HallSystemOn) return;
                 if (mp == null || !mp.IsActive || !mp.IsVillager) return;
 
                 Settlement home = null;

@@ -257,7 +257,7 @@ namespace MeritMod.UI
             }
 
             // 【藏兵洞】纯数据仓库，不依附任何定居点 ⇒ 单独列一个条目。
-            // 受 MCM「启用藏兵洞（作弊）」开关控制：关着就不占下拉位。
+            // 受 MCM「基础功能/开发者选项/作弊 → 启用藏兵洞」开关控制：关着就不占下拉位。
             try
             {
                 if (MeritModSettings.Instance != null && MeritModSettings.Instance.EnableHideout)

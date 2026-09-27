@@ -43,6 +43,8 @@ namespace MeritMod.Core
             // 【专属募兵队】它**无队长**，所以下面那条侍从判据一句话就把它挡回去了；
             // 而它跟随用的 `SetMoveEscortParty` 只是原生护送指令、**本身不带任何速度**
             // ⇒ 必然被要跟的队伍甩开。单独走一条分支（判据是它身上的募兵队标记，不看队长）。
+            // ⭐【侍从带队功能总开关】关闭时侍从队/专属募兵队一律不吃速度接管（走原生速度）
+            if (!MeritModSettings.SquireSystemOn) return;
             if (leader0 == null)
             {
                 PostfixForRecruitParty(__instance, ref __result);
@@ -142,6 +144,8 @@ namespace MeritMod.Core
         {
             try
             {
+                // ⭐【荣军院功能总开关】关闭时村民移速不再接管（走原生速度）
+                if (!MeritModSettings.HallSystemOn) return false;
                 if (!mp.IsVillager) return false;
                 Settlement home = mp.HomeSettlement;
                 if (home == null || home.Village == null) return false;
@@ -254,6 +258,15 @@ namespace MeritMod.Core
             out IInteractablePoint behaviorObject,
             out CampaignVec2 bestTargetPoint)
         {
+            // ⭐【侍从带队功能总开关】关闭时完全放行原生 AI（连诊断日志一并停掉）
+            if (!MeritModSettings.SquireSystemOn)
+            {
+                bestAiBehavior = AiBehavior.Hold;
+                behaviorObject = null;
+                bestTargetPoint = CampaignVec2.Zero;
+                return true;
+            }
+
             MobileParty mp = SquireAiFieldCache.GetParty(__instance);
             // 【募兵诊断】每帧路过这里的证据，并**当场把后面分流要用的判据全打出来**
             //（只对正在跑募兵任务的侍从输出；节流按阶段独立，不会被后续分支日志吞掉）

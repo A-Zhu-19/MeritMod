@@ -34,6 +34,13 @@ namespace MeritMod.Core
         {
             try
             {
+                // ⭐【荣军院功能总开关】关闭时不注册子菜单（村庄菜单里的入口也已一并停注册）
+                if (!MeritModSettings.HallSystemOn)
+                {
+                    MeritDebug.Log("荣军院", "[荣军院] 功能总开关已关闭，「荣军院调整」子菜单未注册");
+                    return;
+                }
+
                 starter.AddGameMenu(MenuId, "荣军院调整", null, GameMenu.MenuOverlayType.SettlementWithBoth);
 
                 // ① 改名（只在「这里是荣军院」时出现）

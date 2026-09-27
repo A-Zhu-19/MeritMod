@@ -41,6 +41,8 @@ namespace MeritMod.Core
             if (_disabled) return;
             try
             {
+                // ⭐【侍从带队功能总开关】关闭时不驱动（侍从不再跟随/巡逻/募兵/触发对话，保持原状）
+                if (!MeritModSettings.SquireSystemOn) return;
                 SquireFollowBehavior.DrivePerFrame();
             }
             catch (Exception ex)

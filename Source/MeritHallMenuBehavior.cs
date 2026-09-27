@@ -86,6 +86,13 @@ namespace MeritMod.Core
         {
             try
             {
+                // ⭐【荣军院功能总开关】关闭时一个入口都不注册（村庄菜单保持原生：含英灵殿/酒馆入口）
+                if (!MeritModSettings.HallSystemOn)
+                {
+                    MeritDebug.Log("荣军院", "[荣军院] 功能总开关已关闭，未注册任何荣军院菜单入口");
+                    return;
+                }
+
                 // ① 改造为荣军院（只在「还不是荣军院」时出现）
                 starter.AddGameMenuOption(MenuId, "merit_hall_convert", "改造为荣军院",
                     MeritHallConvertCondition, MeritHallConvertConsequence);
@@ -252,7 +259,9 @@ namespace MeritMod.Core
                 if (menu == null || menu.StringId != MenuId) return;   // 只关心村庄菜单，其余零开销返回
 
                 Settlement s = Settlement.CurrentSettlement;
-                bool isHall = IsCurrentHall(s);
+                // ⭐【荣军院功能总开关】关闭时一律按「不是荣军院」处理
+                //   ⇒ 标题/选项文案全还原成原生、原生选项门控照旧、村庄场景巡逻队清场
+                bool isHall = MeritModSettings.HallSystemOn && IsCurrentHall(s);
 
                 ApplyMenuTitle(menu, s, isHall);
                 ApplyOptionTexts(menu, isHall);

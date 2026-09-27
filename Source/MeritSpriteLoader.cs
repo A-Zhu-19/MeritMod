@@ -34,7 +34,7 @@ namespace MeritMod
 
         /// <summary>
         /// 加载期诊断日志（列 sprite / ResourceDepot 命中情况，排错用）。
-        /// 受 MCM「开发者选项 → 调试日志总开关」控制，关闭时一行也不产生。
+        /// 受 MCM「基础功能/开发者选项 → 调试日志总开关」控制，关闭时一行也不产生。
         /// </summary>
         private static void SpriteDiag(string message)
         {

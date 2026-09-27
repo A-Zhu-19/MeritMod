@@ -121,7 +121,7 @@ namespace MeritMod.Core
 
                 _lastSettlementId = s.StringId;
                 MeritDebug.Log("荣军院", string.Format(
-                    "{0} 村庄场景巡逻队：{1} 支小队，共放置 {2} 人 | 行为=OutdoorWanderer（村民同款）| tag={3} | 队形/整齐度见 MCM「荣军院/巡逻队」",
+                    "{0} 村庄场景巡逻队：{1} 支小队，共放置 {2} 人 | 行为=OutdoorWanderer（村民同款）| tag={3} | 队形/整齐度见 MCM「荣军院功能/巡逻队」",
                     s.StringId, squads, placed, PatrolSpawnTag));
             }
             catch (Exception ex)

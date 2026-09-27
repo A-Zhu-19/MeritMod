@@ -6,7 +6,7 @@ namespace MeritMod.Core
     /// <summary>
     /// 荣誉MOD调试日志系统（统一日志门面）。
     ///
-    /// 总开关：MCM「开发者选项 → 调试日志总开关」（MeritModSettings.DebugLogMaster，默认关闭）。
+    /// 总开关：MCM「基础功能/开发者选项 → 调试日志总开关」（MeritModSettings.DebugLogMaster，默认关闭）。
     /// 本门面**只管"开不开"**，不影响任何游戏功能。
     ///
     /// 【分级约定】（照抄 SmithMod 的 DebugLog / ProwessMod 的 ProwessDebugLog 范式，三 Mod 统一）
@@ -53,7 +53,7 @@ namespace MeritMod.Core
         // ---------- 门控（供调用方在拼接字符串前短路） ----------
 
         /// <summary>
-        /// 调试日志总开关（MCM 开发者选项 →「调试日志总开关」）。
+        /// 调试日志总开关（MCM 基础功能/开发者选项 →「调试日志总开关」）。
         /// 开启后本门面的所有调试输出才产生；关闭时零输出、零拼接。
         /// </summary>
         public static bool MasterEnabled

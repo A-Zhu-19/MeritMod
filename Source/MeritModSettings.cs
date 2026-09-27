@@ -118,7 +118,7 @@ namespace MeritMod
             100,
             RequireRestart = false,
             HintText = "每服役1天获得的自由熟练度，默认1")]
-        [SettingPropertyGroup("晋升设置/自由熟练度")]
+        [SettingPropertyGroup("基础功能/晋升设置/自由熟练度")]
         public int ProficiencyPerServiceDay { get; set; } = 1;
 
         [SettingPropertyInteger(
@@ -127,7 +127,7 @@ namespace MeritMod
             100,
             RequireRestart = false,
             HintText = "每击杀1人获得的自由熟练度，默认1")]
-        [SettingPropertyGroup("晋升设置/自由熟练度")]
+        [SettingPropertyGroup("基础功能/晋升设置/自由熟练度")]
         public int ProficiencyPerKill { get; set; } = 1;
 
         [SettingPropertyInteger(
@@ -136,7 +136,7 @@ namespace MeritMod
             100000,
             RequireRestart = false,
             HintText = "晋升时每累计X战功给1点自由属性点，默认100")]
-        [SettingPropertyGroup("晋升设置/属性点")]
+        [SettingPropertyGroup("基础功能/晋升设置/属性点")]
         public int MeritPerAttributePoint { get; set; } = 100;
 
         [SettingPropertyInteger(
@@ -145,7 +145,7 @@ namespace MeritMod
             100000,
             RequireRestart = false,
             HintText = "晋升时每累计X战功给1点自由专精点，默认100")]
-        [SettingPropertyGroup("晋升设置/专精点")]
+        [SettingPropertyGroup("基础功能/晋升设置/专精点")]
         public int MeritPerFocusPoint { get; set; } = 100;
 
         // ── 战斗统计设置（双互斥开关：恒有且仅有一个为true）──
@@ -157,7 +157,7 @@ namespace MeritMod
             "真实击杀分配（默认）",
             RequireRestart = false,
             HintText = "同兵种老兵随机均分击杀、斩将随机归属，不跨兵种树抢功；无同兵种老兵则击杀浪费。与经典模式互斥")]
-        [SettingPropertyGroup("战斗统计/击杀分配")]
+        [SettingPropertyGroup("基础功能/战斗统计/击杀分配")]
         public bool UseRealisticDistribution
         {
             get => _useRealisticDistribution;
@@ -176,7 +176,7 @@ namespace MeritMod
             "经典抢功模式",
             RequireRestart = false,
             HintText = "少数最强老兵吃全部击杀、斩将归最强者，无老兵时击杀按1/10分给同升级树。与真实模式互斥")]
-        [SettingPropertyGroup("战斗统计/击杀分配")]
+        [SettingPropertyGroup("基础功能/战斗统计/击杀分配")]
         public bool UseClassicDistribution
         {
             get => _useClassicDistribution;
@@ -203,7 +203,7 @@ namespace MeritMod
             100,
             RequireRestart = false,
             HintText = "每服役 1 天给多少战功。默认 5（骑砍一年 84 天，按 365 天口径折算 ≈×4.35）。改它会让所有历史档案的战功立刻重算")]
-        [SettingPropertyGroup("战斗统计/战功权重")]
+        [SettingPropertyGroup("基础功能/战斗统计/战功权重")]
         public int MeritWeightServiceDay { get; set; } = 5;
 
         [SettingPropertyInteger(
@@ -212,7 +212,7 @@ namespace MeritMod
             100,
             RequireRestart = false,
             HintText = "每参加 1 场战斗给多少战功（有没有击杀都算）。默认 5")]
-        [SettingPropertyGroup("战斗统计/战功权重")]
+        [SettingPropertyGroup("基础功能/战斗统计/战功权重")]
         public int MeritWeightBattle { get; set; } = 5;
 
         [SettingPropertyInteger(
@@ -221,7 +221,7 @@ namespace MeritMod
             100,
             RequireRestart = false,
             HintText = "阵斩敌方英雄（领主/族长等）每次给多少战功。默认 10")]
-        [SettingPropertyGroup("战斗统计/战功权重")]
+        [SettingPropertyGroup("基础功能/战斗统计/战功权重")]
         public int MeritWeightLordKill { get; set; } = 10;
 
         [SettingPropertyInteger(
@@ -230,7 +230,7 @@ namespace MeritMod
             100,
             RequireRestart = false,
             HintText = "攻城战里我方第一个攻进城内的普通兵记一次先登。默认 15，一场最多 1 人")]
-        [SettingPropertyGroup("战斗统计/战功权重")]
+        [SettingPropertyGroup("基础功能/战斗统计/战功权重")]
         public int MeritWeightFirstOverWall { get; set; } = 15;
 
         [SettingPropertyInteger(
@@ -239,7 +239,7 @@ namespace MeritMod
             100,
             RequireRestart = false,
             HintText = "一名士兵单场个人击杀达到下面那个阈值即记一次陷阵。默认 15，一场战斗可多人获得")]
-        [SettingPropertyGroup("战斗统计/战功权重")]
+        [SettingPropertyGroup("基础功能/战斗统计/战功权重")]
         public int MeritWeightBreakFormation { get; set; } = 15;
 
         [SettingPropertyInteger(
@@ -248,7 +248,7 @@ namespace MeritMod
             100,
             RequireRestart = false,
             HintText = "阵斩敌方掌旗官（扛军旗的兵）每次给多少战功。默认 10，英雄不扛旗")]
-        [SettingPropertyGroup("战斗统计/战功权重")]
+        [SettingPropertyGroup("基础功能/战斗统计/战功权重")]
         public int MeritWeightCaptureBanner { get; set; } = 10;
 
         [SettingPropertyInteger(
@@ -257,7 +257,7 @@ namespace MeritMod
             100,
             RequireRestart = false,
             HintText = "一名士兵在一场战斗里个人击杀达到这个数就记一次陷阵。默认 10（调低更容易拿到）")]
-        [SettingPropertyGroup("战斗统计/战功权重")]
+        [SettingPropertyGroup("基础功能/战斗统计/战功权重")]
         public int MeritBreakFormationKillThreshold { get; set; } = 10;
 
         [SettingPropertyFloatingInteger(
@@ -267,7 +267,7 @@ namespace MeritMod
             "0.00",
             RequireRestart = false,
             HintText = "最后再乘一遍的总倍率，用来整体调整战功获取速度（默认 1.00）。改它会让所有档案的战功立刻重算")]
-        [SettingPropertyGroup("战斗统计/战功权重")]
+        [SettingPropertyGroup("基础功能/战斗统计/战功权重")]
         public float MeritGlobalMultiplier { get; set; } = 1f;
 
         // ── 作弊功能（2026-09-16）──
@@ -278,7 +278,7 @@ namespace MeritMod
             "启用藏兵洞（作弊）",
             RequireRestart = false,
             HintText = "开启后在地图上按 Alt+P 打开藏兵洞：一个不分位置、容量无限的兵员仓库，可任意存取士兵，且接入侍从士兵功勋档案。默认关闭")]
-        [SettingPropertyGroup("作弊")]
+        [SettingPropertyGroup("基础功能/开发者选项/作弊")]
         public bool EnableHideout
         {
             get => _enableHideout;
@@ -290,13 +290,35 @@ namespace MeritMod
             }
         }
 
-        // ── 侍从设置 ──
+        // ═══════ 功能总开关的**统一读取口**（设置对象取不到时一律按「开启」处理）═══════
+
+        /// <summary>荣军院功能总开关。关闭 ⇒ 荣军院每日产出/驻军维护/练兵/巡逻队/护民队/村民移速/菜单入口全部停用。</summary>
+        public static bool HallSystemOn
+        {
+            get { MeritModSettings s = Instance; return s == null || s.MeritHallSystemEnabled; }
+        }
+
+        /// <summary>侍从带队功能总开关。关闭 ⇒ 侍从不再独立带队（不跟随、不接管AI、不募兵不劫掠、不发军饷）。</summary>
+        public static bool SquireSystemOn
+        {
+            get { MeritModSettings s = Instance; return s == null || s.SquirePartySystemEnabled; }
+        }
+
+        // ── 侍从带队功能 ──
+
+        [SettingPropertyBool(
+            "侍从带队功能总开关",
+            RequireRestart = false,
+            HintText = "关闭后侍从不再跟随与接管AI、不募兵不劫掠、不发军饷。默认开启")]
+
+        [SettingPropertyGroup("侍从带队功能")]
+        public bool SquirePartySystemEnabled { get; set; } = true;
 
         [SettingPropertyBool(
             "向侍从发放日薪",
             RequireRestart = false,
             HintText = "玩家部队中的侍从每日按等级领军饷，默认开启")]
-        [SettingPropertyGroup("侍从设置")]
+        [SettingPropertyGroup("侍从带队功能")]
         public bool SquireWageEnabled { get; set; } = true;
 
         [SettingPropertyFloatingInteger(
@@ -304,23 +326,31 @@ namespace MeritMod
             1.0f, 3.0f, "0.00",
             RequireRestart = false,
             HintText = "侍从执行巡逻/驻守/烧村/待命等独立任务时的速度=玩家速度×此倍率，默认1.20")]
-        [SettingPropertyGroup("侍从设置/部队移速")]
+        [SettingPropertyGroup("侍从带队功能/部队移速")]
         public float SquireIndependentSpeedMult { get; set; } = 1.2f;
 
         // ───────────────── 荣军院 · 巡逻队（模块 H-3）─────────────────
+
+        [SettingPropertyBool(
+            "荣军院功能总开关",
+            RequireRestart = false,
+            HintText = "关闭后荣军院的每日产出、驻军维护、练兵、巡逻队、护民队与菜单入口（含英灵殿）全部停用。默认开启")]
+
+        [SettingPropertyGroup("荣军院功能")]
+        public bool MeritHallSystemEnabled { get; set; } = true;
 
         [SettingPropertyInteger(
             "巡逻队队形", 0, 1, "0",
             RequireRestart = false,
             HintText = "0 = 2×2 尾随（队长排头，4 人两排两列跟在后头）；1 = 两前两后（2 人护在队长前侧、2 人在后侧）")]
-        [SettingPropertyGroup("荣军院/巡逻队")]
+        [SettingPropertyGroup("荣军院功能/巡逻队")]
         public int PatrolFormation { get; set; } = 0;
 
         [SettingPropertyFloatingInteger(
             "巡逻队整齐度", 0f, 1f, "0.00",
             RequireRestart = false,
             HintText = "0 = 完全一致（队形严丝合缝、步调统一）；1 = 默认差距（位置随机微抖 ±0.3m、各人速度差约 5%，看起来更自然）")]
-        [SettingPropertyGroup("荣军院/巡逻队")]
+        [SettingPropertyGroup("荣军院功能/巡逻队")]
         public float PatrolTidiness { get; set; } = 1f;
 
         [SettingPropertyFloatingInteger(
@@ -328,7 +358,7 @@ namespace MeritMod
             1.0f, 4.0f, "0.00",
             RequireRestart = false,
             HintText = "烧村时遭遇压倒性敌军、或独立行动中逃跑时的速度=玩家速度×此倍率，默认1.20")]
-        [SettingPropertyGroup("侍从设置/部队移速")]
+        [SettingPropertyGroup("侍从带队功能/部队移速")]
         public float SquireFleeSpeedMult { get; set; } = 1.2f;
 
         [SettingPropertyFloatingInteger(
@@ -336,7 +366,7 @@ namespace MeritMod
             0.3f, 0.8f, "0.00",
             RequireRestart = false,
             HintText = "烧村中可参战兵员/总兵力低于此值时提前回撤汇报，默认0.50")]
-        [SettingPropertyGroup("侍从设置/劫掠AI")]
+        [SettingPropertyGroup("侍从带队功能/劫掠AI")]
         public float SquireRaidRetreatRatio { get; set; } = 0.5f;
 
         [SettingPropertyFloatingInteger(
@@ -344,7 +374,7 @@ namespace MeritMod
             0.5f, 1.0f, "0.00",
             RequireRestart = false,
             HintText = "自动募兵招到部队上限×此比例即停，默认0.80")]
-        [SettingPropertyGroup("侍从设置/自动募兵")]
+        [SettingPropertyGroup("侍从带队功能/自动募兵")]
         public float SquireRecruitTargetRatio { get; set; } = 0.8f;
 
         // ── 名字库设置 ──
@@ -353,7 +383,7 @@ namespace MeritMod
             "重新导出原生名字库",
             RequireRestart = false,
             HintText = "导出各文化原生名字并合并到custom.txt，玩家自填名字保留")]
-        [SettingPropertyGroup("名字库设置")]
+        [SettingPropertyGroup("基础功能/名字库")]
         public Action ExportNameLibrary { get; set; }
 
         // ── 英灵殿（阶段 1 自检）──
@@ -362,21 +392,21 @@ namespace MeritMod
             "英灵殿自检（快照往返）",
             RequireRestart = false,
             HintText = "取一名已晋升侍从做快照捕获+JSON往返+逐字段比对，结果打在运行日志与屏幕消息上；不改动任何英雄，可反复点")]
-        [SettingPropertyGroup("英灵殿")]
+        [SettingPropertyGroup("基础功能/英灵殿")]
         public Action RunValhallaSelfTest { get; set; }
 
         [SettingPropertyButton(
             "从当前存档恢复英灵名录",
             RequireRestart = false,
             HintText = "英灵名录是跨存档共用的全局档案（Configs\\MeritMod\\valhalla\\英灵名录.json）；万一该文件被误删或损坏，点这里用当前存档里的内嵌备份把名录补回来")]
-        [SettingPropertyGroup("英灵殿")]
+        [SettingPropertyGroup("基础功能/英灵殿")]
         public Action RestoreValhallaFromSave { get; set; }
 
         [SettingPropertyButton(
             "英灵快照体检（字段覆盖审计）",
             RequireRestart = false,
             HintText = "反射枚举英雄身上所有可存档字段，报告快照覆盖了多少、还漏了哪些。原生升级新增字段后点一下即可发现缺口；结果同时打在运行日志与屏幕消息上")]
-        [SettingPropertyGroup("英灵殿")]
+        [SettingPropertyGroup("基础功能/英灵殿")]
         public Action RunValhallaCoverageAudit { get; set; }
 
         // ── 荣军院产出交给村民售卖 ──
@@ -400,14 +430,14 @@ namespace MeritMod
             100,
             RequireRestart = false,
             HintText = "每日荣军院产出按此比例投进村庄库房，由村民队拉到城里自行出售，卖得的钱按原生村庄税收计入家族收入（面板里显示为村名那一行）；其余进贮藏处。0 = 全部进贮藏处（默认）。贮藏处粮食低于驻军 3 天口粮时，食物类不会交给村民")]
-        [SettingPropertyGroup("荣军院")]
+        [SettingPropertyGroup("荣军院功能")]
         public int MeritHallMarketSharePercent { get; set; } = 0;
 
         [SettingPropertyButton(
             "清理残留的荣军院名字（自愈）",
             RequireRestart = false,
             HintText = "只清理「有自己的名字、但查不到荣军院记录」的自家村庄：这类村通常是记录损坏/丢了之后留下的残留，靠菜单进不去、没有别的界面路径能救。只动村庄、只动自己家族的，其余一律不动；结果打在运行日志与屏幕消息上")]
-        [SettingPropertyGroup("荣军院")]
+        [SettingPropertyGroup("荣军院功能")]
         public Action PurgeOrphanHallNames { get; set; }
 
         // ===== 开发者选项 =====
@@ -424,7 +454,7 @@ namespace MeritMod
             "头衔系统总开关",
             RequireRestart = false,
             HintText = "开启后：战斗里按住 Alt 能看到老兵头顶的金色标记，有头衔的老兵会给身边友军加成。关闭等于本功能完全无痕。默认开启")]
-        [SettingPropertyGroup("头衔")]
+        [SettingPropertyGroup("头衔功能")]
         public bool MeritTitleSystemEnabled { get; set; } = true;
 
 
@@ -432,7 +462,7 @@ namespace MeritMod
             "头衔光环加成",
             RequireRestart = false,
             HintText = "开启后，有头衔的老兵会给半径内的友军加成（效果见《头衔》说明）。默认开启；标记不受本开关影响")]
-        [SettingPropertyGroup("头衔")]
+        [SettingPropertyGroup("头衔功能")]
         public bool MeritTitleAuraEnabled { get; set; } = true;
 
 
@@ -442,28 +472,28 @@ namespace MeritMod
             200,
             RequireRestart = false,
             HintText = "所有头衔效果的统一倍率（100% = 占位数值原样）。想整体调弱调强调这一个就行。默认100")]
-        [SettingPropertyGroup("头衔")]
+        [SettingPropertyGroup("头衔功能")]
         public int MeritTitlePowerScale { get; set; } = 100;
 
         [SettingPropertyButton(
             "测试：给全体老兵随机授衔",
             RequireRestart = false,
             HintText = "把玩家主队里所有在役老兵随机分配一个头衔（仅用于验收头顶标记与光环；正式的授勋界面在下一批做）。结果同时打在屏幕与运行日志上")]
-        [SettingPropertyGroup("头衔")]
+        [SettingPropertyGroup("头衔功能")]
         public Action GrantTitlesToAllVeterans { get; set; }
 
         [SettingPropertyButton(
             "测试：清除所有头衔",
             RequireRestart = false,
             HintText = "清空全部档案的头衔（含驻留在荣军院/城镇的老兵）。用于把验收环境恢复干净")]
-        [SettingPropertyGroup("头衔")]
+        [SettingPropertyGroup("头衔功能")]
         public Action ClearAllTitles { get; set; }
 
         [SettingPropertyBool(
             "调试日志总开关",
             RequireRestart = false,
             HintText = "开启后才会输出各功能模块的详细调试日志（TaleWorlds Debug.Print 运行日志）；关闭时只保留错误日志与生命周期摘要。默认关闭")]
-        [SettingPropertyGroup("开发者选项")]
+        [SettingPropertyGroup("基础功能/开发者选项")]
         public bool DebugLogMaster
         {
             get => _debugLogMaster;

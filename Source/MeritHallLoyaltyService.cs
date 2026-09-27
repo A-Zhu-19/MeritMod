@@ -88,6 +88,8 @@ namespace MeritMod.Core
             try
             {
                 if (town == null || town.Settlement == null) return 0;
+                // ⭐【荣军院功能总开关】关闭时忠诚度修正恒为 0（顺带停掉缓存重建，UI 每帧调用也只走这里）
+                if (!MeritModSettings.HallSystemOn) return 0;
 
                 EnsureFresh();
 
