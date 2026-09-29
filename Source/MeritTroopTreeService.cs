@@ -30,7 +30,7 @@ namespace MeritMod.Core
     /// </summary>
     internal static class MeritTroopTreeService
     {
-        private static Dictionary<string, CharacterObject> _parentOf;
+        private static Dictionary<string, List<CharacterObject>> _parentOf;   // 子 → 父们（多父有向图，见 ResolveLineRoot）
         private static Dictionary<string, CharacterObject> _rootOf;
         private static readonly HashSet<string> _loggedHeroes = new HashSet<string>();
         private static readonly HashSet<string> _loggedMiss = new HashSet<string>();
@@ -46,8 +46,15 @@ namespace MeritMod.Core
 
         /// <summary>
         /// 兵种 → 它那条线的**一级兵**（`IsBasicTroop` 的那个）。
-        /// 做法：沿「子 → 父」一路向上走到没有父指针的兵种，再确认它是不是一级兵。
-        /// 拿不到 / 线头没标一级兵 ⇒ 返回 **null**（调用方走原生口径）。
+        ///
+        /// ⭐ 2026-09-29 修（第一版在真数据上翻车）：升级图**不是一棵树，而是多父有向图** ——
+        ///   原生的"支线入口"全都连到正规兵线上，实测（v1.4.8 + DLC）：
+        ///     `villager_empire → imperial_recruit`、`looter → imperial_infantryman`、
+        ///     `deserter → imperial_trained_infantryman`。
+        ///   ⇒ 第一版「一路向上走到没有父就停、再多父取层级低的」会一路爬到 `villager_empire`
+        ///     （它不是一级兵）然后整个返回 null（日志指纹：`回溯到线头 villager_empire，但它没标 is_basic_troop`）。
+        ///   现行规则：向上**收集所有 `IsBasicTroop == true` 的祖先**，优先**同文化**，
+        ///   其次取 **Tier 更高**（= 离本人更近的那条线的入口），都没有才返回 null（交给原生）。
         /// </summary>
         public static CharacterObject ResolveLineRoot(CharacterObject troop)
         {
@@ -60,27 +67,48 @@ namespace MeritMod.Core
                 CharacterObject cached;
                 if (_rootOf.TryGetValue(troop.StringId, out cached)) return cached;
 
-                CharacterObject cur = troop;
-                int guard = 0;
-                while (cur != null && guard++ < 32)
+                // 本身就是一级兵（基础兵种）⇒ 自己就是入口
+                if (troop.IsBasicTroop)
                 {
-                    CharacterObject parent;
-                    if (string.IsNullOrEmpty(cur.StringId)) break;
-                    if (!_parentOf.TryGetValue(cur.StringId, out parent) || parent == null) break;
-                    cur = parent;
+                    _rootOf[troop.StringId] = troop;
+                    return troop;
                 }
 
-                if (cur != null && cur.IsBasicTroop)
+                CharacterObject best = null;
+                var visited = new HashSet<string>();
+                var stack = new Stack<CharacterObject>();
+                stack.Push(troop);
+                int guard = 0;
+                while (stack.Count > 0 && guard++ < 4096)     // 防环 + 防病态图
                 {
-                    _rootOf[troop.StringId] = cur;
-                    return cur;
+                    CharacterObject cur = stack.Pop();
+                    if (cur == null || string.IsNullOrEmpty(cur.StringId)) continue;
+                    if (!visited.Add(cur.StringId)) continue;
+
+                    List<CharacterObject> parents;
+                    if (!_parentOf.TryGetValue(cur.StringId, out parents) || parents == null) continue;
+                    for (int i = 0; i < parents.Count; i++)
+                    {
+                        CharacterObject p = parents[i];
+                        if (p == null) continue;
+                        if (p.IsBasicTroop && IsBetterRoot(p, best, troop)) best = p;
+                        stack.Push(p);
+                    }
                 }
-                // 走到线头却不是一级兵（雇佣兵 / 民兵这类没标 is_basic_troop 的线）⇒ 不猜，交给原生
+
+                if (best != null)
+                {
+                    _rootOf[troop.StringId] = best;
+                    MeritDebug.Log("兵种树", string.Format("[兵种树] {0}(T{1}) ⇒ 入口兵 {2}(T{3})",
+                        troop.StringId, troop.Tier, best.StringId, best.Tier));
+                    return best;
+                }
+
                 if (_loggedMiss.Add(troop.StringId))
                 {
                     MeritDebug.Log("兵种树", string.Format(
-                        "[兵种树] {0}(T{1}) 回溯到线头 {2}，但它没标 is_basic_troop ⇒ 本兵种按原生口径（不动池子）",
-                        troop.StringId, troop.Tier, cur != null ? cur.StringId : "null"));
+                        "[兵种树] {0}(T{1}) 向上找不到任何一级兵祖先（IsBasicTroop）⇒ 本兵种按原生口径（不动池子）",
+                        troop.StringId, troop.Tier));
                 }
                 return null;
             }
@@ -89,6 +117,19 @@ namespace MeritMod.Core
                 MeritModSubModule.LogError("MeritTroopTreeService.ResolveLineRoot异常", ex);
                 return null;
             }
+        }
+
+        /// <summary>候选入口兵择优：先**同文化**，再取 **Tier 更高**的那个（离本人更近的那条线的入口）</summary>
+        private static bool IsBetterRoot(CharacterObject candidate, CharacterObject current, CharacterObject troop)
+        {
+            if (candidate == null) return false;
+            if (current == null) return true;
+            bool candSame = candidate.Culture != null && troop.Culture != null
+                            && candidate.Culture.StringId == troop.Culture.StringId;
+            bool curSame = current.Culture != null && troop.Culture != null
+                           && current.Culture.StringId == troop.Culture.StringId;
+            if (candSame != curSame) return candSame;
+            return candidate.Tier > current.Tier;
         }
 
         /// <summary>驻留头人 → 他这条线的一级兵（拿不到返回 null）</summary>
@@ -172,7 +213,7 @@ namespace MeritMod.Core
         private static void EnsureBuilt()
         {
             if (_parentOf != null && _rootOf != null) return;
-            var parent = new Dictionary<string, CharacterObject>();
+            var parent = new Dictionary<string, List<CharacterObject>>();
             var root = new Dictionary<string, CharacterObject>();
             try
             {
@@ -198,11 +239,15 @@ namespace MeritMod.Core
                     {
                         CharacterObject u = targets[k];
                         if (u == null || string.IsNullOrEmpty(u.StringId)) continue;
-                        CharacterObject exist;
-                        // 多父（少见）：保留层级更低、更靠近线头的那个，保证向上回溯不会跳支
-                        if (parent.TryGetValue(u.StringId, out exist) && exist != null && exist.Tier <= t.Tier) continue;
-                        parent[u.StringId] = t;
-                        links++;
+                        // ⚠️ **保留全部父**（升级图是多父有向图：villager→新兵 / looter→步兵 / deserter→训练步兵）
+                        //    —— 第一版"只留一个父"就是这里翻的车，见 ResolveLineRoot 的说明。
+                        List<CharacterObject> list;
+                        if (!parent.TryGetValue(u.StringId, out list) || list == null)
+                        {
+                            list = new List<CharacterObject>();
+                            parent[u.StringId] = list;
+                        }
+                        if (!list.Contains(t)) { list.Add(t); links++; }
                     }
                 }
 
