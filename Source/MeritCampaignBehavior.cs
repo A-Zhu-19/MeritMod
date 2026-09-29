@@ -476,10 +476,11 @@ namespace MeritMod.Core
                 MeritHallGarrisonService.PayWagesDaily();
                 // 贵族头人给驻军 / 护民队带练兵（每人每天 500 经验，满了自动升级，档案跟着走）
                 MeritHallTroopTraining.DailyTick();
-                // 模块E-2 补全：三级荣军院贵族头人的志愿兵池，直接补成该头人文化的贵族兵
-                // （模块 E-2 只改「空槽填充」；池里已躺着的平民兵只会沿平民线往上爬、永远变不成贵族兵
-                //   ⇒ 不开这一层，「贵族头人产贵族兵」要等那些兵被逐个招走才生效，慢到等于没有）
-                MeritHallNobleVolunteerService.DailyTick();
+                // ⚠️ 2026-09-27 停用：`MeritHallNobleVolunteerService.DailyTick()`（原「整池换成贵族基础兵」）。
+                //    维护者改口径：池子刷新时按原生填「**他兵种树的一级兵**」，之后由头人增益驱动原生逐级升级
+                //    ⇒ 不再需要整池改写（那反而会打断原生节奏）。文件保留不删（静默归档），要回滚把本行恢复即可。
+                //    口径证据（每日每院一行）：驻留头人 / 贵族数 / 练兵倍率 / 各头人的入口兵。
+                MeritTroopTreeService.LogDailySourceSummary();
                 // 运行日志：荣军院状态快照（数量/等级/田地/驻留/库房/升级等待）
                 MeritHallManager.DumpHallStatus();
             }
@@ -915,6 +916,7 @@ namespace MeritMod.Core
                 MeritHallEscortDispatchBehavior.Clear();         // 护民队外派登记
                 MeritHallVillageOutputCopyBehavior.Clear();      // 村庄产出汇总（键含旧档村 id）
                 SquirePartyBrain.ClearRuntimeState();            // 侍从AI：以 MobileParty 为 key 的避敌滞回 + 各冷却/节流字典
+                MeritTroopTreeService.Invalidate();              // 兵种树索引（CharacterObject 每次开档都会重建）
 
                 MeritModSubModule.LogInfo("新游戏，荣誉MOD数据已初始化");
             }
@@ -933,6 +935,8 @@ namespace MeritMod.Core
 
                 // 读档清理底层兵变会话，杜绝跨档残留
                 RosterChangeTracker.ClearSession();
+                // 兵种树索引：CharacterObject 由对象管理器持有、每次读档都会重建 ⇒ 缓存必须作废
+                MeritTroopTreeService.Invalidate();
                 // 首次加载时扫描玩家部队
                 MeritDataManager.ScanPlayerPartyOnFirstLoad();
 

@@ -412,6 +412,7 @@
     <Compile Include="..\Source\EquipmentSelectPanelVM.cs" />
     <Compile Include="..\Source\ProficiencyAllocPanelVM.cs" />
     <Compile Include="..\Source\MeritSpriteLoader.cs" />
+    <Compile Include="..\Source\MeritTroopTreeService.cs" />
     <Compile Include="..\Source\PartyScreenVMMixin.cs" />
     <Compile Include="..\Source\PartyScreenMeritButtonExtension.cs" />
   </ItemGroup>

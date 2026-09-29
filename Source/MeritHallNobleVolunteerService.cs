@@ -7,6 +7,12 @@ using TaleWorlds.Core;
 namespace MeritMod.Core
 {
     /// <summary>
+    /// ⛔ **已停用（2026-09-27，维护者改口径）**：本服务原来是「每天把三级院贵族头人的志愿兵池整池换成贵族基础兵」。
+    ///    新口径 = 池子刷新时按原生填「**他兵种树的一级兵**」，之后交给头人增益驱动原生逐级升级
+    ///    （见 `MeritVolunteerModel.GetBasicVolunteer` / `MaxVolunteerTier` + `MeritTroopTreeService`）
+    ///    ⇒ 整池改写反而会打断原生节奏，所以 `MeritCampaignBehavior` 里的每日调用**已停掉**。
+    ///    文件保留不删（静默归档）；要回滚只需把那一行恢复。
+    ///
     /// 【荣军院贵族头人的兵源补全】—— 配合 `MeritVolunteerModel` 的模块 E-2。
     ///
     /// <para>**为什么必须补这一层**：模块 E-2 只改 `VolunteerModel.GetBasicVolunteer`，

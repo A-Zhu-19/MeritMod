@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.GameComponents;
 using TaleWorlds.CampaignSystem.Party;
@@ -25,7 +26,10 @@ namespace MeritMod.Core
     /// 原生签名见 DefaultClanTierModel.cs:117。
     /// </summary>
     /// <summary>
-    /// 荣军院**贵族头人的军事增益**（模块 C）：本村志愿兵的产出概率每人 +10%。
+    /// 荣军院头人的**兵源与练兵**（原模块 C / E-2）—— 2026-09-27 维护者改口径后的三条：
+    ///   ① 池子的兵 = **驻留头人自己兵种树的一级兵**（不再看院等级、不再看贵族标记，见 `GetBasicVolunteer`）；
+    ///   ② 练兵速度 = 每个**贵族头人** +100%（1 / 2 / 3 个 ⇒ 2 / 3 / 4 倍，见 `GetDailyVolunteerProductionProbability`）；
+    ///   ③ **解除原生 T4 上限**（见 `MaxVolunteerTier`）。
     ///
     /// 走官方扩展点 `VolunteerModel`（同文件其它 Model 的做法），不拦 `Default*` 的方法体 ——
     /// 绑定 ComponentInterfaces 的抽象接口，跨版本更稳。
@@ -42,7 +46,11 @@ namespace MeritMod.Core
                 if (settlement == null || settlement.Village == null) return result;
 
                 int nobles = MeritHallManager.CountNobleHeadmen(settlement);
-                if (nobles > 0) result *= 1f + 0.10f * nobles;   // 贵族每人 +10%
+                // 2026-09-27 维护者定：「每个（贵族）头人加一倍」⇒ 1 个 2×、2 个 3×、3 个 4×（原为每人 +10%）。
+                // 这个概率就是原生每天"这一格有没有机会填 / 往上升"的判据（`RecruitmentCampaignBehavior.cs:231`）
+                // ⇒ 也就是维护者说的"练兵速度"。**只算贵族头人**；数值证据看每日那行
+                // `[荣军院] 兵源口径（院等级 N）：… 贵族 Y ⇒ 练兵×{1+Y}`（`MeritTroopTreeService.LogDailySourceSummary`）。
+                if (nobles > 0) result *= 1f + 1f * nobles;
             }
             catch { }
             return result;
@@ -75,38 +83,68 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// 【模块E-2】三级荣军院的贵族头人，其权贵志愿兵池出**贵族兵**。
-        /// 照抄原生同款先例（`DefaultVolunteerModel.cs:111`）：
-        ///   城堡附属村庄的乡村权贵 → `Culture.EliteBasicTroop`，否则 → `Culture.BasicTroop`。
+        /// <summary>
+        /// 【兵种树兵源】2026-09-27 维护者改口径 —— **所有等级的荣军院、所有驻留头人（不再看贵族标记）**，
+        /// 池子里的兵一律换成「**他本人兵种那条线的一级兵**」，再交给原生按 `UpgradeTargets` 逐级往上练。
+        ///
+        /// 维护者原话：「读取角色兵种树，然后放他的兵种树士兵，而不依赖是否为贵族头人」+
+        ///           「刷新后按原生填为一级兵，然后像原生一样由头人增益作用下升级到更高级别」。
         /// ⚠️ 生效时机：`GetBasicVolunteer` 全项目只在 `RecruitmentCampaignBehavior.cs:228` 一处被调用
-        ///   （权贵**志愿兵池填充**时）⇒ **不是立刻生效，要等池子刷新**。
-        /// ⚠️ 文化没有贵族兵（`EliteBasicTroop == null`）时回退原生结果，不崩。
+        ///   （**权贵志愿兵池填空槽**时）⇒ 老档里已经躺着的旧兵**不动**（维护者 2026-09-27 定），
+        ///   只有被招空 / 新刷出来的格子才走新口径。
+        /// ⚠️ 取不到兵种树（雇佣兵 / 民兵这类没标一级兵的线）⇒ 回退原生，不崩、不猜。
         /// </summary>
         public override CharacterObject GetBasicVolunteer(Hero sellerHero)
         {
             try
             {
-                string sid; int nobles, level;
-                if (TryGetNobleHeadmanHall(sellerHero, out sid, out nobles, out level) && level >= 3)
+                if (IsOurStationedHeadman(sellerHero))
                 {
-                    CharacterObject elite = sellerHero.Culture != null ? sellerHero.Culture.EliteBasicTroop : null;
-                    if (elite != null)
-                    {
-                        MeritDebug.Log("荣军院", string.Format("{0}（三级）贵族头人 {1} → 志愿兵池改用贵族兵 {2}",
-                            sid, sellerHero.StringId, elite.StringId));
-                        return elite;
-                    }
+                    CharacterObject entry = MeritTroopTreeService.ResolveHeadmanEntryTroop(sellerHero);
+                    if (entry != null) return entry;
                 }
             }
-            catch (Exception ex) { MeritModSubModule.LogError("MeritVolunteerModel.贵族兵异常", ex); }
+            catch (Exception ex) { MeritModSubModule.LogError("MeritVolunteerModel.兵种树兵源异常", ex); }
             return base.GetBasicVolunteer(sellerHero);
         }
+
+        /// <summary>
+        /// 【解除 T4 上限】原生 `DefaultVolunteerModel.MaxVolunteerTier =&gt; 4`，全项目只被
+        /// `RecruitmentCampaignBehavior.cs:241` 读（"池子里的兵还能不能继续往上升"）。
+        /// 维护者 2026-09-27 拍板**全局解除**（已知连带影响：全世界权贵的池子也会慢慢爬到 T5/T6）
+        /// ⇒ 改成 6（= `CharacterStatsModel.MaxCharacterTier`）：T5 还能升到 T6，T6 自然停。
+        /// </summary>
+        public override int MaxVolunteerTier => 6;
 
         /// <summary>
         /// 该权贵是不是**荣军院的贵族头人**：是则返回他所在的荣军院记录，否则 null。
         /// ⚠️ 判定要便宜并**宽松早退** —— `GetDailyVolunteerProductionProbability` 每天对**所有权贵**调用，
         ///   所以先用 `CurrentSettlement?.Village != null` 挡掉绝大多数（城镇/城堡权贵、无据点英雄）。
         /// </summary>
+        /// <summary>
+        /// 这个英雄是不是「**我们荣军院的驻留头人**」—— **不判院等级、不判贵族标记**（维护者 2026-09-27 定）。
+        /// ⚠️ 用 `GetStationedHeadmen`（而不是裸 `IsHallHeadman`）才能一起排除：
+        ///    · 「正在当值的侍女」（她不是头人，`GetStationedHeadmen` 已跳过）；
+        ///    · 只是路过我们村的其它头人；
+        ///    · 已晋升但没驻留的侍从（不在名单里）。
+        /// </summary>
+        private static bool IsOurStationedHeadman(Hero hero)
+        {
+            if (hero == null) return false;
+            Settlement s = hero.CurrentSettlement;
+            if (s == null || s.Village == null) return false;
+            if (MeritHallManager.FindHall(s) == null) return false;
+
+            List<SquireInfo> list = MeritHallManager.GetStationedHeadmen(s);
+            if (list == null) return false;
+            for (int i = 0; i < list.Count; i++)
+            {
+                SquireInfo info = list[i];
+                if (info != null && info.HeroStringId == hero.StringId) return true;
+            }
+            return false;
+        }
+
         private static bool TryGetNobleHeadmanHall(Hero hero, out string settlementId, out int nobleCount, out int level)
         {
             settlementId = null; nobleCount = 0; level = 0;
