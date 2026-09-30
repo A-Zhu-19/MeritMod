@@ -165,13 +165,13 @@ namespace MeritMod.Core
         /// <summary>
         /// 【要不要产出标记】= 头衔系统总开关 且 **两个标识开关至少开一个**。
         /// ⚠️ 具体某一条要不要画，由 `CreateMarkers` 里**逐条**判（老兵标识 / 头衔标识）。
+        /// ⚠️ 指纹判据的**唯一出口**在 `MeritVeteranMarkerOverlay.ComputeDotMask()`（这里转调它，别再各写一份）。
+        /// ⚠️ 开关被改动时的**重建**由 `MeritVeteranMarkerOverlay.Tick` 负责（它的变化探测里带了开关指纹）；
+        ///    本类的 `OnTick` 只探 `Version`/`Count`，**不负责**开关变化（2026-09-30 修）。
         /// </summary>
         private static bool IsMarkerVisible()
         {
-            MeritMod.MeritModSettings cfg = MeritMod.MeritModSettings.Instance;
-            if (cfg == null) return true;
-            return cfg.MeritTitleSystemEnabled
-                   && (cfg.MeritVeteranMarkerEnabled || cfg.MeritTitledMarkerEnabled);
+            return MeritVeteranMarkerOverlay.ComputeDotMask() != 0;
         }
     }
 }

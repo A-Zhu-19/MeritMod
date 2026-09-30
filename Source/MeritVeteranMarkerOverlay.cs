@@ -37,6 +37,12 @@ namespace MeritMod.Core
         /// <summary>原生名牌母本名（`Native\GUI\Prefabs\Mission\NameMarker.xml`）</summary>
         private const string MovieName = "NameMarker";
 
+        /// <summary>标识开关指纹：bit0 = 显示老兵标识（绿点）</summary>
+        private const int DotMaskVeteran = 1;
+
+        /// <summary>标识开关指纹：bit1 = 显示头衔标识（金点）</summary>
+        private const int DotMaskTitled = 2;
+
         private static GauntletLayer _layer;
         private static MissionNameMarkerVM _vm;
         private static readonly List<MissionNameMarkerProvider> _providers = new List<MissionNameMarkerProvider>();
@@ -44,6 +50,8 @@ namespace MeritMod.Core
         private static MissionScreen _screen;
         private static int _lastVersion = -1;
         private static int _lastCount = -1;
+        /// <summary>上一次看到的标识开关指纹（-1 = 还没记录过）</summary>
+        private static int _lastDotMask = -1;
         private static bool _loggedCreate;
 
         public static bool IsActive
@@ -88,14 +96,30 @@ namespace MeritMod.Core
                            && screen.SceneLayer.Input.IsGameKeyDown(5);
                 _vm.IsEnabled = alt;
 
-                // ② 绑定表变了（认出新老兵 / 有人阵亡 / 授衔改过）⇒ 让原生的 VM 重建标记列表
+                // ② 绑定表 / 标识开关变了 ⇒ 让原生的 VM 重建标记列表（原生做差集：不再产出的点就地摘掉）
+                // ⭐⭐ 2026-09-30 修（维护者报「局内关掉『显示老兵标识』后场上绿点还在，没变化」）：
+                //    开关**不体现在** `Binder.Version` / `Count` 上 ⇒ 以前关开关**根本不触发重建**，
+                //    已经产出的绿点 target 原封不动留在 `_vm.Targets` 里、按住 Alt 照旧显示。
+                //    ⇒ 把**开关指纹**并进这一处变化探测（**唯一出口** `ComputeDotMask()`）。
+                //    ⚠️ 只关一种时**绝不能收层**（另一种还要显示）⇒ 只能走"重建 + 差集"，别在 `IsMarkerVisible` 里动手。
                 int version = MeritVeteranBinder.Version;
                 int count = MeritVeteranBinder.Count;
-                if (version != _lastVersion || count != _lastCount)
+                int dotMask = ComputeDotMask();
+                if (version != _lastVersion || count != _lastCount || dotMask != _lastDotMask)
                 {
+                    // 第一次记录（或层刚重建）不算"开关被改过"，不打日志，免得刷屏
+                    bool maskChanged = _lastDotMask >= 0 && dotMask != _lastDotMask;
                     _lastVersion = version;
                     _lastCount = count;
+                    _lastDotMask = dotMask;
                     _vm.SetTargetsDirty();
+                    if (maskChanged)
+                    {
+                        MeritDebug.Log("头衔", "[头衔] 标识开关已变化（老兵绿点="
+                            + (((dotMask & DotMaskVeteran) != 0) ? "开" : "关")
+                            + "、头衔金点=" + (((dotMask & DotMaskTitled) != 0) ? "开" : "关")
+                            + "）⇒ 已重建头顶标记（按住 Alt 可见的那批点已按新开关重算）");
+                    }
                 }
 
                 // ③ 金色样式：还没注入就再试一次（幂等、命中即返回）；**刚注入成功时重建标记**，
@@ -160,6 +184,7 @@ namespace MeritMod.Core
                 _screen = null;
                 _lastVersion = -1;
                 _lastCount = -1;
+                _lastDotMask = -1;
                 _loggedCreate = false;
 
                 MeritDebug.Log("头衔", "[头衔] 老兵标记层已收起（" + reason + "）");
@@ -194,6 +219,7 @@ namespace MeritMod.Core
                 _screen = screen;
                 _lastVersion = -1;
                 _lastCount = -1;
+                _lastDotMask = -1;
 
                 if (!_loggedCreate)
                 {
@@ -226,15 +252,29 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// 【是否还要这一层】= 头衔系统总开关 且 **两个标识开关至少开一个**
+        /// 【标识开关指纹】—— ⭐ **唯一出口**（本层可见性 / 重建探测 / provider 逐条判定都读它，别再各写一份）：
+        ///   bit0 = 显示老兵标识（绿点）、bit1 = 显示头衔标识（金点）；头衔系统总开关关着 ⇒ 0。
+        /// </summary>
+        internal static int ComputeDotMask()
+        {
+            MeritMod.MeritModSettings cfg = MeritMod.MeritModSettings.Instance;
+            if (cfg == null) return DotMaskVeteran | DotMaskTitled;   // 读不到设置 ⇒ 按"都开"（与以往行为一致）
+            if (!cfg.MeritTitleSystemEnabled) return 0;
+
+            int mask = 0;
+            if (cfg.MeritVeteranMarkerEnabled) mask |= DotMaskVeteran;
+            if (cfg.MeritTitledMarkerEnabled) mask |= DotMaskTitled;
+            return mask;
+        }
+
+        /// <summary>
+        /// 【是否还要这一层】= 指纹非 0（头衔系统总开关开 且 **两个标识开关至少开一个**）
         /// （2026-09-27 维护者：拆成「显示老兵标识」/「显示头衔标识」两个；两个都关才收层，单关一种时层要留着）。
+        /// ⚠️ 正因如此，**单关一种不会收层** ⇒ 那批点必须靠 ② 里的"重建 + 差集"摘掉（2026-09-30 修）。
         /// </summary>
         private static bool IsMarkerVisible()
         {
-            MeritMod.MeritModSettings cfg = MeritMod.MeritModSettings.Instance;
-            if (cfg == null) return true;
-            return cfg.MeritTitleSystemEnabled
-                   && (cfg.MeritVeteranMarkerEnabled || cfg.MeritTitledMarkerEnabled);
+            return ComputeDotMask() != 0;
         }
     }
 }
