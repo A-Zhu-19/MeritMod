@@ -35,7 +35,7 @@ namespace MeritMod
         /// <summary>
         /// 模组版本号，用于日志追踪与问题排查
         /// </summary>
-        public const string ModVersion = "0.4.3";
+        public const string ModVersion = "0.4.4";
 
         /// <summary>
         /// Harmony 全局实例，供所有补丁类统一使用
