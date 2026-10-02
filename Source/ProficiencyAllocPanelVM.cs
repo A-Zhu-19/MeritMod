@@ -371,6 +371,14 @@ namespace MeritMod.Core
 
         public void ExecuteDecrease()
         {
+            // ⭐ 2026-10-02 补（维护者报「Ctrl 全放入没提示，而且 Ctrl+减不能全撤回」）：
+            //    Ctrl+减 = **一次把本技能已分配的全部退回** —— 与 `ExecuteIncrease` 的「Ctrl+加：一次加满」对称。
+            //    ⚠️ 原来这里只认 Shift(+10) / 普通(+1) 两档 ⇒ Ctrl 加满之后**没法一键退回去**（只能一路按回去）。
+            if (Input.IsKeyDown(InputKey.LeftControl) || Input.IsKeyDown(InputKey.RightControl))
+            {
+                _owner?.Deallocate(_skillId, _allocated);
+                return;
+            }
             int step = (Input.IsKeyDown(InputKey.LeftShift) || Input.IsKeyDown(InputKey.RightShift))
                 ? ProficiencyAllocPanelVM.ShiftStep : ProficiencyAllocPanelVM.NormalStep;
             _owner?.Deallocate(_skillId, step);

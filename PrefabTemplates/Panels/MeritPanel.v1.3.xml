@@ -698,7 +698,7 @@
                       </Children>
                     </Widget>
 
-                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="20" VerticalAlignment="Bottom" MarginBottom="70" HorizontalAlignment="Center" Brush.FontSize="12" Brush.TextHorizontalAlignment="Center" Text="按住Shift一次调整10点" Brush.FontColor="#FFAAAAAA" />
+                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="20" VerticalAlignment="Bottom" MarginBottom="70" HorizontalAlignment="Center" Brush.FontSize="12" Brush.TextHorizontalAlignment="Center" Text="Shift+加/减：一次10点 | Ctrl+加：加满本技能 | Ctrl+减：清空本技能" Brush.FontColor="#FFAAAAAA" />
                     <ListPanel WidthSizePolicy="CoverChildren" HeightSizePolicy="Fixed" SuggestedHeight="40" VerticalAlignment="Bottom" MarginBottom="20" HorizontalAlignment="Center" StackLayout.LayoutMethod="HorizontalLeftToRight">
                       <Children>
                         <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="120" MarginRight="20" Command.Click="ExecuteCancel" Brush="ButtonBrush3">
