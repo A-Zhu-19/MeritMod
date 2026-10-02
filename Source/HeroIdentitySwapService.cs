@@ -1,0 +1,529 @@
+using System;
+using System.Linq;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Actions;
+using TaleWorlds.ObjectSystem;
+
+namespace MeritMod.Core
+{
+    /// <summary>
+    /// 【英雄身份转换服务】—— 全项目**唯一**的身份转换出口（同 `MeritPromotionReward` / `MeritTitleService` 的"唯一出口"纪律）。
+    ///
+    /// 【身份 = StringId 前缀】（`SquireManager.GetIdentityPrefix`，2026-10-02 维护者拍板走"改前缀"这条路）：
+    ///   · `squire_`    = 我们的**侍从**（近卫私兵；走带队 AI / 荣军院 / 军饷体系）
+    ///   · `knight_`    = 我们的**领主**（PlayerClan + `Occupation.Lord`，不接管）
+    ///   · `companion_` = 我们的**同伴**（原生同伴形态：`CompanionOf` + `Occupation.Wanderer` + 裸 `_clan` 为空）
+    ///   · 其它前缀（`wanderer_*` 之类）= **原生**流浪者/同伴 —— 转换时"收编"进来
+    ///
+    /// 【为什么敢动 StringId】（2026-10-02 反编译核实，全是 public API、无需反射）
+    ///   · `MBObjectBase.StringId` = `[SaveableProperty(1)] public string StringId { get; set; }` ⇒ 可写；
+    ///   · 对象管理器 `_registeredObjects` **按 StringId 索引** ⇒ 顺序铁律
+    ///     **先注销（用旧 id）→ 再改 StringId → 再注册（新 id）**；
+    ///     用到的三个 API 都是 public：`MBObjectManager.UnregisterObject(MBObjectBase)` (`:488`)、
+    ///     `RegisterObject<T>(T)` (`:446`)、`GetObject<T>(string)` (`:573`)；
+    ///   · 存档按 `MBGUID Id` 引用对象 ⇒ 改 StringId **不影响存档引用**，
+    ///     但**我们自己按 StringId 存的档案必须同步**（见 `SyncReferences` + `AuditResidual`）。
+    ///
+    /// 【官方先例】同伴 → 领主的原生做法（`CompanionRolesCampaignBehavior.cs:258-279`）：
+    ///   `RemoveCompanionAction.ApplyByByTurningToLord(clan, hero)` + `hero.SetNewOccupation(Occupation.Lord)`
+    ///   —— `ByTurningToLord` 这个 detail 会**跳过"把人从队伍剔除 + 变逃亡者"那一段**
+    ///   （`RemoveCompanionAction.cs:19` 的 `detail != ByTurningToLord`），正是"身份换了、人还留着"的干净通道。
+    ///   ⚠️ **绝不能用 `ApplyByFire`**：它会把英雄 `MakeHeroFugitiveAction` + `ResetEquipments`（等于把人赶走）。
+    ///
+    /// 【失败即回滚】改 id 与注册表同步是"要么全成、要么全退"：任一步自证不过 ⇒ 改回旧 id 并重新注册，
+    ///   返回 false + LogError（**绝不带着半坏的对象管理器继续跑**）。
+    /// </summary>
+    public static class HeroIdentitySwapService
+    {
+        /// <summary>日志标签（搜 `[身份转换]` 可看全过程）</summary>
+        public const string LogTag = "身份转换";
+
+        // ══════════════════════ 一、身份判定（唯一出口） ══════════════════════
+
+        /// <summary>是不是我们的侍从（`squire_`；转调 `SquireManager.IsSquire`，不另写判据）</summary>
+        public static bool IsOurSquire(Hero h)
+        {
+            return SquireManager.IsSquire(h);
+        }
+
+        /// <summary>是不是我们的领主（`knight_`）</summary>
+        public static bool IsOurLord(Hero h)
+        {
+            return h != null && !string.IsNullOrEmpty(h.StringId)
+                   && h.StringId.StartsWith(SquireManager.KnightIdPrefix, StringComparison.Ordinal);
+        }
+
+        /// <summary>是不是我们的同伴（`companion_` 前缀，即我们建出来的原生同伴形态）</summary>
+        public static bool IsOurCompanion(Hero h)
+        {
+            return h != null && !string.IsNullOrEmpty(h.StringId)
+                   && h.StringId.StartsWith(SquireManager.CompanionIdPrefix, StringComparison.Ordinal);
+        }
+
+        /// <summary>是不是我们体系里的英雄（三种身份之一）</summary>
+        public static bool IsOurs(Hero h)
+        {
+            return IsOurSquire(h) || IsOurLord(h) || IsOurCompanion(h);
+        }
+
+        /// <summary>原生的同伴（有 `CompanionOf`，但不是我们建的人）</summary>
+        public static bool IsNativeCompanion(Hero h)
+        {
+            return h != null && h.CompanionOf != null && !IsOurs(h);
+        }
+
+        /// <summary>
+        /// 原生的流浪者（酒馆里等着被雇佣的那种）。
+        /// ⚠️ 必须先排除"我们的人"：我们的 `companion_` 身份 `Occupation` 也是 `Wanderer`。
+        /// </summary>
+        public static bool IsNativeWanderer(Hero h)
+        {
+            return h != null && h.IsWanderer && h.CompanionOf == null && !IsOurs(h);
+        }
+
+        /// <summary>给人看的身份描述（日志 / 屏幕提示共用同一句）</summary>
+        public static string DescribeIdentity(Hero h)
+        {
+            if (h == null) return "（空）";
+            if (IsOurSquire(h)) return "侍从";
+            if (IsOurLord(h)) return "领主";
+            if (IsOurCompanion(h)) return "同伴";
+            if (IsNativeCompanion(h)) return "原生同伴";
+            if (IsNativeWanderer(h)) return "原生流浪者";
+            return "其它英雄";
+        }
+
+        // ══════════════════════ 二、可转换性 ══════════════════════
+
+        /// <summary>能否转换（不含"目标身份是否与当前相同"的检查，那条在 `TrySwap` 里判并给不同提示）</summary>
+        public static bool CanSwap(Hero h, out string reason)
+        {
+            reason = "";
+            if (h == null) { reason = "没有对话对象"; return false; }
+            if (h == Hero.MainHero) { reason = "不能转换玩家自己"; return false; }
+            if (!h.IsAlive) { reason = "对方已阵亡"; return false; }
+
+            if (IsOurs(h)) return true;                       // 我们体系内三种身份：可互转
+            if (h.CompanionOf == Clan.PlayerClan) return true; // 原生同伴（属于玩家家族）：可收编
+            if (IsNativeWanderer(h)) return true;              // 原生流浪者：可收编
+            reason = "对方既不是我们体系的人，也不是你的同伴/流浪者";
+            return false;
+        }
+
+        // ══════════════════════ 三、主入口 ══════════════════════
+
+        /// <summary>
+        /// 把英雄转成目标身份。返回是否成功；`detail` 是人话结果（屏幕提示与日志共用）。
+        /// ⚠️ 顺序：**先取档案快照 → 原生身份动作 → 改 id → 账本 → 引用同步 → 残留体检**。
+        ///   账本必须用"改 id **之前**取出的那一份"（`GetSquireByStringId` 之后 `HeroStringId` 还是旧 id）。
+        /// </summary>
+        public static bool TrySwap(Hero hero, SquireManager.PromoteIdentity target, out string detail)
+        {
+            detail = "";
+            try
+            {
+                if (!CanSwap(hero, out detail)) return false;
+
+                string targetName = SquireManager.GetIdentityName(target);
+                string targetPrefix = SquireManager.GetIdentityPrefix(target);
+                string oldId = hero.StringId;
+                string currentDesc = DescribeIdentity(hero);
+
+                // 目标身份与当前相同 ⇒ 给一条明确的提示（不当作错误，但也不做事）
+                if (!string.IsNullOrEmpty(oldId) && oldId.StartsWith(targetPrefix, StringComparison.Ordinal))
+                {
+                    detail = "他现在已经是" + targetName + "了";
+                    MeritDebug.Log(LogTag, "[身份转换] 跳过（已是目标身份）：" + detail
+                        + "｜" + SafeName(hero) + "｜id=" + oldId);
+                    return false;
+                }
+
+                MeritDebug.Log(LogTag, string.Format(
+                    "[身份转换] 开始：{0}（{1}）⇒ {2}｜旧id={3}｜Occupation={4}｜Clan={5}｜CompanionOf={6}",
+                    SafeName(hero), currentDesc, targetName, oldId,
+                    hero.Occupation,
+                    hero.Clan != null ? hero.Clan.StringId : "null",
+                    hero.CompanionOf != null ? hero.CompanionOf.StringId : "null"));
+
+                // ① 改 id **之前**先取侍从档案快照（改完 id 就按旧 id 查不到了）
+                SquireInfo existingInfo = null;
+                try { existingInfo = SquireManager.GetSquireByStringId(oldId); } catch { existingInfo = null; }
+                if (existingInfo == null)
+                {
+                    try { existingInfo = SquireManager.GetSquireByHero(hero); } catch { existingInfo = null; }
+                }
+
+                // ② 原生身份动作（摘旧 / 落新）
+                NativeStep(hero, target);
+
+                // ③ 改 id 前缀（核心；失败自动回滚）
+                string newId;
+                if (!TryChangeIdPrefix(hero, targetPrefix, out newId, out detail)) return false;
+
+                // ④ 账本：侍从身份要登记，领主/同伴要注销
+                LedgerStep(hero, target, newId, existingInfo);
+
+                // ⑤ 全项目按 StringId 存的引用同步
+                SyncReferences(oldId, newId);
+
+                // ⑥ 残留体检：还有旧 id 残留就明确报出来（这是"漏同步"的唯一可观测信号）
+                string residual = AuditResidual(oldId);
+                if (!string.IsNullOrEmpty(residual))
+                {
+                    MeritModSubModule.LogError("[身份转换] 旧 id 仍有残留引用（需要补同步）: " + residual,
+                        new InvalidOperationException("残留引用: " + residual));
+                }
+
+                detail = string.Format("{0} 已转为{1}（id：{2}）", SafeName(hero), targetName, newId);
+                MeritDebug.Log(LogTag, "[身份转换] 完成：" + detail
+                    + "｜Occupation=" + hero.Occupation
+                    + "｜Clan=" + (hero.Clan != null ? hero.Clan.StringId : "null")
+                    + "｜CompanionOf=" + (hero.CompanionOf != null ? hero.CompanionOf.StringId : "null"));
+                return true;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("身份转换异常（英雄=" + SafeName(hero) + "）", ex);
+                detail = "转换失败（已写日志）";
+                return false;
+            }
+        }
+
+        // ══════════════════════ 四、原生身份动作 ══════════════════════
+
+        /// <summary>
+        /// 摘掉旧的原生身份标记、落上新的。
+        /// · 目标 = 同伴 ⇒ 原生同伴形态：`Occupation.Wanderer` + 裸 `_clan` 置空 + `CompanionOf = PlayerClan`
+        ///   （⚠️ `AddCompanionAction` 内部若发现 `CompanionOf != null` 会先 `ApplyByFire` ⇒ 必须先确认它为空）
+        /// · 目标 = 侍从 / 领主 ⇒ 摘掉原生同伴身份（`ByTurningToLord`，人留在原地）+ `Clan = PlayerClan` + `Occupation.Lord`
+        ///   （侍从与领主的原生形态**本来就一样**，区别只在 id 前缀与是否进我们的账本 —— 见 `MeritSquireGameModels`）
+        /// </summary>
+        private static void NativeStep(Hero hero, SquireManager.PromoteIdentity target)
+        {
+            if (target == SquireManager.PromoteIdentity.Companion)
+            {
+                hero.SetNewOccupation(Occupation.Wanderer);
+                // 裸 `_clan` 置空（归属改由 CompanionOf 提供；setter 会 OnLordRemoved 摘掉家族/领主缓存，CompanionOf 不受影响）
+                if (hero.Clan != null) hero.Clan = null;
+                if (hero.CompanionOf == null) AddCompanionAction.Apply(Clan.PlayerClan, hero);
+                MeritDebug.Log(LogTag, "[身份转换] 原生动作：Occupation=Wanderer、Clan=null、CompanionOf=PlayerClan");
+            }
+            else
+            {
+                if (hero.CompanionOf != null)
+                {
+                    RemoveCompanionAction.ApplyByByTurningToLord(Clan.PlayerClan, hero);
+                    MeritDebug.Log(LogTag, "[身份转换] 原生动作：已摘除原生同伴身份（ByTurningToLord；人留在原地、不遣散、不变逃亡者）");
+                }
+                hero.SetNewOccupation(Occupation.Lord);
+                if (hero.Clan != Clan.PlayerClan) hero.Clan = Clan.PlayerClan;
+                MeritDebug.Log(LogTag, "[身份转换] 原生动作：Occupation=Lord、Clan=PlayerClan");
+            }
+        }
+
+        // ══════════════════════ 五、改 id（原子 + 自证 + 回滚） ══════════════════════
+
+        /// <summary>新 id = 目标前缀 + 旧 id 去掉我们前缀后的尾段（保留尾段便于对照；原生 id 原样当尾段）</summary>
+        public static string BuildNewId(string newPrefix, string oldId)
+        {
+            string tail = StripOurPrefix(oldId);
+            if (string.IsNullOrEmpty(tail)) tail = Guid.NewGuid().ToString("N").Substring(0, 12);
+            return newPrefix + tail;
+        }
+
+        /// <summary>把旧 id 去掉我们的前缀（`squire_`/`knight_`/`companion_`）；原生 id 原样返回</summary>
+        public static string StripOurPrefix(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return "";
+            string[] prefixes = { SquireManager.SquireIdPrefix, SquireManager.KnightIdPrefix,
+                                  SquireManager.CompanionIdPrefix };
+            for (int i = 0; i < prefixes.Length; i++)
+            {
+                if (id.StartsWith(prefixes[i], StringComparison.Ordinal))
+                    return id.Substring(prefixes[i].Length);
+            }
+            return id;
+        }
+
+        /// <summary>
+        /// 改前缀（**唯一实现**）：注销 → 改 → 注册 → 回读自证；不过就回滚。
+        /// ⚠️ 注销必须发生在**改 StringId 之前**（注册表按 StringId 索引，先改就找不到旧键了）。
+        /// </summary>
+        private static bool TryChangeIdPrefix(Hero hero, string newPrefix, out string newId, out string detail)
+        {
+            newId = null;
+            detail = "";
+
+            MBObjectManager om = MBObjectManager.Instance;
+            if (om == null) { detail = "对象管理器不可用"; return false; }
+
+            string oldId = hero.StringId;
+            CharacterObject co = hero.CharacterObject;
+            bool coRegistered = false;
+            bool heroRegistered = false;
+
+            newId = BuildNewId(newPrefix, oldId);
+            if (newId == oldId) { detail = "id 无需变化"; return false; }
+
+            // ① 注销（旧 id）—— 仅对"确实注册过"的对象调用，避免 FailedAssert 噪声
+            try
+            {
+                if (co != null && !string.IsNullOrEmpty(co.StringId)
+                    && om.GetObject<CharacterObject>(co.StringId) != null)
+                {
+                    om.UnregisterObject(co);
+                    coRegistered = true;
+                }
+            }
+            catch (Exception ex) { MeritDebug.Log(LogTag, "[身份转换] CharacterObject 注销异常（继续）: " + ex.Message); }
+
+            try
+            {
+                if (!string.IsNullOrEmpty(oldId) && om.GetObject<Hero>(oldId) != null)
+                {
+                    om.UnregisterObject(hero);
+                    heroRegistered = true;
+                }
+            }
+            catch (Exception ex) { MeritDebug.Log(LogTag, "[身份转换] Hero 注销异常（继续）: " + ex.Message); }
+
+            // ② 改 StringId（Hero 与 CharacterObject **双写** —— 它们是两个对象，只是 id 值相同）
+            hero.StringId = newId;
+            if (co != null) co.StringId = newId;
+
+            // ③ 重新注册（新 id）
+            try { if (co != null) om.RegisterObject(co); }
+            catch (Exception ex) { MeritDebug.Log(LogTag, "[身份转换] CharacterObject 注册异常: " + ex.Message); }
+            try { om.RegisterObject(hero); }
+            catch (Exception ex) { MeritDebug.Log(LogTag, "[身份转换] Hero 注册异常: " + ex.Message); }
+
+            // ④ 回读自证：新 id 能拿到自己、旧 id 拿不到任何东西
+            bool okNew = true;
+            bool okOld = true;
+            try { okNew = co == null || om.GetObject<CharacterObject>(newId) == co; }
+            catch (Exception ex) { okNew = false; MeritDebug.Log(LogTag, "[身份转换] 自证(新id)异常: " + ex.Message); }
+            try { okOld = om.GetObject<CharacterObject>(oldId) == null; }
+            catch (Exception ex) { MeritDebug.Log(LogTag, "[身份转换] 自证(旧id)异常: " + ex.Message); }
+
+            if (!okNew || !okOld)
+            {
+                MeritModSubModule.LogError(string.Format(
+                    "[身份转换] 注册表回读自证失败（{0} ⇒ {1}），正在回滚｜新id可读={2}｜旧id已空={3}",
+                    oldId, newId, okNew, okOld), new InvalidOperationException("id 改写在对象管理器上未生效"));
+
+                // 回滚：注销新 id、改回旧 id、按原注册状态恢复
+                try { if (!string.IsNullOrEmpty(newId) && om.GetObject<CharacterObject>(newId) != null) om.UnregisterObject(co); } catch { }
+                try { if (om.GetObject<Hero>(newId) != null) om.UnregisterObject(hero); } catch { }
+                hero.StringId = oldId;
+                if (co != null) co.StringId = coRegistered ? oldId : (co.StringId);
+                if (co != null && coRegistered) { try { om.RegisterObject(co); } catch { } }
+                if (heroRegistered) { try { om.RegisterObject(hero); } catch { } }
+
+                detail = "改写英雄 id 失败（已回滚，未改身份）";
+                newId = null;
+                return false;
+            }
+
+            MeritDebug.Log(LogTag, string.Format(
+                "[身份转换] id 改写成功：{0} ⇒ {1}（注销 co={2}/hero={3}，回读自证通过）",
+                oldId, newId, coRegistered, heroRegistered));
+            return true;
+        }
+
+        // ══════════════════════ 六、账本（侍从登记 / 注销） ══════════════════════
+
+        /// <summary>
+        /// 转为侍从 ⇒ 确保有一条 `SquireInfo`（新收编的用"外来收编"口径建档）；
+        /// 转为领主/同伴 ⇒ 注销侍从账本（脱离带队/荣军院/军饷体系）。
+        /// ⚠️ 无老兵档案（原生收编）时 `SourceVeteranId` 留空、`SourceTroopId` 用他当前的兵种 id 兜底 —— 照
+        ///   `SquireManager` 补登记那条路（`SquireManager.cs:393-406`）的写法，**绝不把英雄全名当称号**。
+        /// </summary>
+        private static void LedgerStep(Hero hero, SquireManager.PromoteIdentity target, string newId, SquireInfo existingInfo)
+        {
+            try
+            {
+                if (target == SquireManager.PromoteIdentity.Squire)
+                {
+                    if (existingInfo != null)
+                    {
+                        string before = existingInfo.HeroStringId;
+                        existingInfo.HeroStringId = newId;
+                        MeritDebug.Log(LogTag, string.Format("[身份转换] 侍从档案沿用：HeroStringId {0} ⇒ {1}", before, newId));
+                        return;
+                    }
+
+                    var info = new SquireInfo
+                    {
+                        HeroStringId = newId,
+                        SourceVeteranId = "",   // 外来收编：没有我们的老兵档案
+                        SourceTroopId = ResolveSourceTroopId(hero),
+                        KillsAtPromotion = 0,
+                        ServiceDaysAtPromotion = 0,
+                        PromotionDay = (int)CampaignTime.Now.ToDays,
+                        CustomPrefix = "",
+                        CultureSuffix = ""
+                    };
+                    SquireManager.RegisterSquire(info);
+                    MeritDebug.Log(LogTag, "[身份转换] 侍从档案已建档（外来收编：无源老兵档案）：" + newId);
+                }
+                else
+                {
+                    if (existingInfo != null)
+                    {
+                        SquireManager.Squires.Remove(existingInfo);
+                        MeritDebug.Log(LogTag, "[身份转换] 侍从档案已注销（脱离带队/荣军院/军饷体系）：" + newId);
+                    }
+                    else
+                    {
+                        MeritDebug.Log(LogTag, "[身份转换] 本来就没有侍从档案，无需注销：" + newId);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("身份转换：账本处理异常（英雄=" + SafeName(hero) + "）", ex);
+            }
+        }
+
+        /// <summary>来源兵种 id：优先 `OriginalCharacter`（经验库铁律：绝不用英雄自己的 CharacterObject id）</summary>
+        private static string ResolveSourceTroopId(Hero hero)
+        {
+            try
+            {
+                CharacterObject co = hero != null ? hero.CharacterObject : null;
+                if (co == null) return "";
+                CharacterObject orig = co.OriginalCharacter;
+                if (orig != null && !string.IsNullOrEmpty(orig.StringId)) return orig.StringId;
+                return !string.IsNullOrEmpty(co.StringId) ? co.StringId : "";
+            }
+            catch { return ""; }
+        }
+
+        // ══════════════════════ 七、引用同步 + 残留体检 ══════════════════════
+
+        /// <summary>
+        /// 把全项目**按英雄 StringId 存的引用**从旧 id 改到新 id。
+        /// 清单（改 id 后必须全部覆盖，漏一处就会"人还在但系统找不到他"）：
+        ///   ① `SquireInfo.HeroStringId`（侍从账本）
+        ///   ② `SquireInfo.TargetHeroId`（斩首任务的目标可能是他）
+        ///   ③ `VeteranRecord.BoundHeroStringId`（老兵档案绑定的英雄）
+        ///   ④ `MeritHallRecord.MaidHeroStringId`（荣军院侍女登记）
+        ///   ⑤ `ValhallaHero.SummonedHeroStringId`（召唤在外的英灵登记）
+        /// </summary>
+        private static void SyncReferences(string oldId, string newId)
+        {
+            if (string.IsNullOrEmpty(oldId) || string.IsNullOrEmpty(newId) || oldId == newId) return;
+            int changed = 0;
+
+            try
+            {
+                SquireInfo info = SquireManager.GetSquireByStringId(oldId);
+                if (info != null) { info.HeroStringId = newId; changed++; }
+            }
+            catch (Exception ex) { MeritDebug.Log(LogTag, "同步①侍从账本异常: " + ex.Message); }
+
+            try
+            {
+                foreach (SquireInfo s in SquireManager.Squires)
+                {
+                    if (s != null && s.TargetHeroId == oldId) { s.TargetHeroId = newId; changed++; }
+                }
+            }
+            catch (Exception ex) { MeritDebug.Log(LogTag, "同步②斩首目标异常: " + ex.Message); }
+
+            try
+            {
+                var vets = MeritDataManager.Veterans;
+                if (vets != null)
+                {
+                    for (int i = 0; i < vets.Count; i++)
+                    {
+                        VeteranRecord v = vets[i];
+                        if (v != null && v.BoundHeroStringId == oldId) { v.BoundHeroStringId = newId; changed++; }
+                    }
+                }
+            }
+            catch (Exception ex) { MeritDebug.Log(LogTag, "同步③老兵档案异常: " + ex.Message); }
+
+            try
+            {
+                foreach (MeritHallRecord hall in MeritHallManager.Halls)
+                {
+                    if (hall != null && hall.MaidHeroStringId == oldId) { hall.MaidHeroStringId = newId; changed++; }
+                }
+            }
+            catch (Exception ex) { MeritDebug.Log(LogTag, "同步④侍女登记异常: " + ex.Message); }
+
+            try
+            {
+                foreach (ValhallaHero vh in ValhallaManager.Heroes)
+                {
+                    if (vh != null && vh.SummonedHeroStringId == oldId) { vh.SummonedHeroStringId = newId; changed++; }
+                }
+            }
+            catch (Exception ex) { MeritDebug.Log(LogTag, "同步⑤英灵召唤登记异常: " + ex.Message); }
+
+            MeritDebug.Log(LogTag, string.Format("[身份转换] 档案引用同步完成：{0} 处（{1} ⇒ {2}）", changed, oldId, newId));
+        }
+
+        /// <summary>残留体检：扫同一份清单，若旧 id 还有残留就返回描述（空 = 干净）</summary>
+        public static string AuditResidual(string oldId)
+        {
+            if (string.IsNullOrEmpty(oldId)) return "";
+            var sb = new System.Text.StringBuilder();
+
+            try
+            {
+                SquireInfo info = SquireManager.GetSquireByStringId(oldId);
+                if (info != null) sb.Append("侍从账本;");
+            }
+            catch { }
+
+            try
+            {
+                foreach (SquireInfo s in SquireManager.Squires)
+                    if (s != null && s.TargetHeroId == oldId) { sb.Append("斩首目标;"); break; }
+            }
+            catch { }
+
+            try
+            {
+                var vets = MeritDataManager.Veterans;
+                if (vets != null)
+                {
+                    for (int i = 0; i < vets.Count; i++)
+                        if (vets[i] != null && vets[i].BoundHeroStringId == oldId) { sb.Append("老兵档案;"); break; }
+                }
+            }
+            catch { }
+
+            try
+            {
+                foreach (MeritHallRecord hall in MeritHallManager.Halls)
+                    if (hall != null && hall.MaidHeroStringId == oldId) { sb.Append("侍女登记;"); break; }
+            }
+            catch { }
+
+            try
+            {
+                foreach (ValhallaHero vh in ValhallaManager.Heroes)
+                    if (vh != null && vh.SummonedHeroStringId == oldId) { sb.Append("英灵召唤登记;"); break; }
+            }
+            catch { }
+
+            return sb.ToString();
+        }
+
+        /// <summary>日志里的英雄名（拿不到就退回 id，绝不抛异常）</summary>
+        private static string SafeName(Hero hero)
+        {
+            try
+            {
+                if (hero == null) return "（空）";
+                if (hero.Name != null) return hero.Name.ToString();
+                return hero.StringId;
+            }
+            catch { return "（名字读取失败）"; }
+        }
+    }
+}

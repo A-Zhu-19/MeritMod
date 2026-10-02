@@ -207,6 +207,7 @@ namespace MeritMod
                 {
                     campaignStarter.AddBehavior(new MeritCampaignBehavior());
                     campaignStarter.AddBehavior(new SquireDialogCampaignBehavior()); // 侍从专属对话
+                    campaignStarter.AddBehavior(new IdentityConvertDialogBehavior()); // 身份转换对话（原生同伴/流浪者 ⇄ 侍从 ⇄ 领主 ⇄ 同伴）
                     campaignStarter.AddBehavior(new SquireFollowBehavior()); // 侍从跟随玩家
                     campaignStarter.AddBehavior(new MeritHallMenuBehavior()); // 荣军院：村庄菜单加「改造为荣军院」
                     campaignStarter.AddBehavior(new MeritHallIssueBlocker()); // 荣军院私人头人：禁止被发原生任务
