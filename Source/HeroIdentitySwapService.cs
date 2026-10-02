@@ -103,10 +103,13 @@ namespace MeritMod.Core
             if (h == Hero.MainHero) { reason = "不能转换玩家自己"; return false; }
             if (!h.IsAlive) { reason = "对方已阵亡"; return false; }
 
-            if (IsOurs(h)) return true;                       // 我们体系内三种身份：可互转
-            if (h.CompanionOf == Clan.PlayerClan) return true; // 原生同伴（属于玩家家族）：可收编
-            if (IsNativeWanderer(h)) return true;              // 原生流浪者：可收编
-            reason = "对方既不是我们体系的人，也不是你的同伴/流浪者";
+            if (IsOurs(h)) return true;                        // 我们体系内三种身份：可互转
+            if (h.CompanionOf == Clan.PlayerClan) return true;  // 原生同伴（已经在你家族里）：可收编
+            // ⚠️ 2026-10-02 维护者实测反馈：「有一个酒馆流浪者也有对话（不需要）」
+            //    ⇒ **酒馆里还没入队的流浪者不再提供入口**，只对"已经是你的人"开放转换
+            //      （判据 = 已在玩家家族；`Hero.Clan` 的 getter 是 `CompanionOf ?? _clan`，所以上面那条同伴情形也覆盖在内）。
+            if (h.Clan == Clan.PlayerClan) return true;
+            reason = "对方还不是你的人（酒馆里没入队的流浪者不再提供转换入口）";
             return false;
         }
 
@@ -120,6 +123,10 @@ namespace MeritMod.Core
         public static bool TrySwap(Hero hero, SquireManager.PromoteIdentity target, out string detail)
         {
             detail = "";
+            // 原生身份快照（异常时回滚用；为什么需要它 —— 见 catch 里的说明）
+            Clan snapCompanionOf = null;
+            Clan snapClan = null;
+            bool snapTaken = false;
             try
             {
                 if (!CanSwap(hero, out detail)) return false;
@@ -154,6 +161,12 @@ namespace MeritMod.Core
                 }
 
                 // ② 原生身份动作（摘旧 / 落新）
+                //    ⚠️ 先拍"原生身份快照"，供异常时回滚 —— 2026-10-02 实测过"半改状态"的代价：
+                //      转领主失败那次，`CompanionOf` 已被原生置空、而 id 还没改 ⇒ 他卡在
+                //      "我们前缀的同伴、却没有同伴身份" 的中间态，两套系统都不认。
+                snapCompanionOf = hero.CompanionOf;
+                snapClan = hero.Clan;
+                snapTaken = true;
                 NativeStep(hero, target);
 
                 // ③ 改 id 前缀（核心；失败自动回滚）
@@ -183,6 +196,23 @@ namespace MeritMod.Core
             }
             catch (Exception ex)
             {
+                // 【失败回滚】把原生身份字段还原回转换前的样子，**绝不留半改状态**。
+                // ⚠️ 为什么必须有这一步：2026-10-02 实测（转领主 NRE 那次），`RemoveCompanionAction` 内部
+                //    已经先把 `CompanionOf` 置了 null、异常才抛出 ⇒ 人卡在"我们前缀的同伴、但没有同伴身份"，
+                //    既不是同伴也不是侍从/领主（后续 id/账本/引用同步全没执行）。
+                if (snapTaken && hero != null)
+                {
+                    try
+                    {
+                        if (hero.CompanionOf != snapCompanionOf) hero.CompanionOf = snapCompanionOf;
+                        if (hero.Clan != snapClan) hero.Clan = snapClan;
+                        MeritDebug.Log(LogTag, "[身份转换] 失败回滚：原生身份字段已还原（CompanionOf / Clan）");
+                    }
+                    catch (Exception rex)
+                    {
+                        MeritDebug.Log(LogTag, "[身份转换] 回滚时又出异常（请把日志发给助手）: " + rex.Message);
+                    }
+                }
                 MeritModSubModule.LogError("身份转换异常（英雄=" + SafeName(hero) + "）", ex);
                 detail = "转换失败（已写日志）";
                 return false;
@@ -212,8 +242,33 @@ namespace MeritMod.Core
             {
                 if (hero.CompanionOf != null)
                 {
-                    RemoveCompanionAction.ApplyByByTurningToLord(Clan.PlayerClan, hero);
-                    MeritDebug.Log(LogTag, "[身份转换] 原生动作：已摘除原生同伴身份（ByTurningToLord；人留在原地、不遣散、不变逃亡者）");
+                    // ⚠️⚠️ 2026-10-02 实测修正（维护者报「变成领主都失败了」，日志给了确凿堆栈）：
+                    //   **不能用 `RemoveCompanionAction.ApplyByByTurningToLord`** ——
+                    //   它在派发 `CompanionRemoved` 事件时会走到原生那条「同伴离队通知」
+                    //   （`SandBox.CampaignBehaviors.DefaultNotificationsCampaignBehavior.OnCompanionRemoved`），
+                    //   而那句通知里**写死了 `Clan.PlayerClan.Kingdom.Name`** ⇒
+                    //   **玩家家族不属于任何王国时必 NRE**（实测堆栈原文：
+                    //   `at SandBox.CampaignBehaviors.DefaultNotificationsCampaignBehavior.OnCompanionRemoved`）。
+                    //   而且**语义也不对**：官方那条路的语义是"同伴变成独立领主、离开玩家队伍"，
+                    //   我们要的是"身份换了、人还留着"。
+                    //   ⇒ 改为**直接置 `CompanionOf = null`**（public setter；其内部会调 `Clan.OnCompanionRemoved`
+                    //     完成 `_companionsCache.Remove` + `OnHeroRemoved` 的家族缓存清理 —— 这才是我们真正需要的那部分），
+                    //     并手动补上 Action 里原本会做的两件清理（总督位 / 场景角色）。
+                    try { hero.CompanionOf = null; }
+                    catch (Exception ex) { MeritDebug.Log(LogTag, "[身份转换] 置空 CompanionOf 异常: " + ex.Message); }
+
+                    try { if (hero.GovernorOf != null) ChangeGovernorAction.RemoveGovernorOf(hero); }
+                    catch (Exception ex) { MeritDebug.Log(LogTag, "[身份转换] 清总督位异常（可忽略）: " + ex.Message); }
+
+                    try
+                    {
+                        var loc = TaleWorlds.CampaignSystem.Settlements.Locations.LocationComplex.Current;
+                        if (loc != null) loc.RemoveCharacterIfExists(hero);
+                    }
+                    catch (Exception ex) { MeritDebug.Log(LogTag, "[身份转换] 移出场景角色异常（可忽略）: " + ex.Message); }
+
+                    MeritDebug.Log(LogTag,
+                        "[身份转换] 原生动作：已摘除同伴身份（直接置 CompanionOf=null，绕开原生 ByTurningToLord 通知 —— 它在该家族无王国时必 NRE；人留在原地）");
                 }
                 hero.SetNewOccupation(Occupation.Lord);
                 if (hero.Clan != Clan.PlayerClan) hero.Clan = Clan.PlayerClan;
