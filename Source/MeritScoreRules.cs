@@ -170,21 +170,29 @@ namespace MeritMod.Core
     ///   （`SquirePromotionService.SetHeroSkills` / `SetUnspentPoints`）**必须调同一处** ——
     ///   以前公式在两边各写一遍，改一处就会变成"面板显示 100 点、实际只给 80 点"这种**零报错**的不一致。
     ///
-    /// 公式（整数除法，除不尽向下取整）：
-    ///   · **属性点**     = 战功 / `MeritPerAttributePoint`（MCM，默认 100）
-    ///   · **专精点**     = 战功 / `MeritPerFocusPoint`（MCM，默认 100）
-    ///   · **自由熟练度** = 战功 / `MeritPerFreeProficiencyPoint`（MCM，**默认 1**）
+    /// 公式：
+    ///   · **属性点**     = 战功 / `MeritPerAttributePoint`（MCM，默认 100 —— **除法**）
+    ///   · **专精点**     = 战功 / `MeritPerFocusPoint`（MCM，默认 100 —— **除法**）
+    ///   · **自由熟练度** = **战功 × `MeritFreeProficiencyPerMerit`**（MCM，**默认 1** —— **乘法**）
     ///
-    /// ⭐ **2026-10-02 维护者改口径：自由熟练度改成 1:1**（每 1 点战功给 1 点熟练度）——
-    ///   原来默认 100（每 100 战功 1 点），玩家看到"战功 665 只给 6 点"就以为丢了点数
-    ///   （维护者转述的现象："战功显示 300、自由熟练度只有 2~3"，根子就是这个 **100:1 的换算从没在界面上露出来**）。
-    ///   ⚠️ **属性点 / 专精点仍是 100:1**（维护者 2026-10-02 明确只改熟练度这一个）。
-    ///   ⚠️⚠️ **属性名同时从 `MeritPerProficiencyPoint` 改成 `MeritPerFreeProficiencyPoint`，这是有意为之、别改回去**：
-    ///     MCM 的 JSON 是**按属性名存值**的（实测玩家存档里就是 `"MeritPerProficiencyPoint": 100`）⇒
-    ///     **只改默认值而不改名 = 老玩家 JSON 里那个 100 会被读回来、新默认值压根不生效**；
-    ///     改了名 ⇒ 新键在 JSON 里不存在 ⇒ 走 C# 里的新默认值。MCM 读档时只按定义逐个取值、**多余键直接忽略且不报错**
+    /// ⭐ **2026-10-02 维护者改口径：自由熟练度改成 1:1，而且选项语义改成"乘法"**
+    ///   （MCM 标题 =「每1战功给X点自由熟练度」，X 默认 1）。
+    ///   · 起因：原来默认 100（每 100 战功给 1 点），玩家看到"战功 665 只给 6 点"就以为丢了点数
+    ///     （维护者转述："战功显示 300、自由熟练度只有 2~3"，根子就是这个 **100:1 的换算从没在界面上露出来**）。
+    ///   · ⚠️ **为什么这一项是乘法、上面两项是除法**：标题写「每1战功给X点」⇒ 玩家读到的就是"X 越大给得越多"；
+    ///     内部若仍写成"战功 ÷ X"，玩家把 X 调大反而点数变少 —— **标题与行为反着走**，必被投诉。
+    ///     所以这一项 = `战功 × X`。⚠️ **X = 1 时与上一版（除法、默认 1）完全等价**（战功 665 仍给 665 点）。
+    ///   · ⚠️ **属性点 / 专精点仍是「每X战功给1点」（除法、默认 100）** —— 维护者明确只改熟练度这一个，别顺手统一。
+    ///
+    ///   ⚠️⚠️ **属性名一路改过两次，两次都是"刷新老玩家默认值"的必要手段，别改回去**：
+    ///     MCM 的 JSON **按属性名存值**（实测玩家存档里就是 `"MeritPerProficiencyPoint": 100`）⇒
+    ///     **只改默认值、或只改显示名，老玩家 JSON 里的旧值照旧被读回来，新默认值永不生效**；
+    ///     改了名 ⇒ 新键在 JSON 里不存在 ⇒ 走 C# 里的新默认值。MCM 读档只按定义逐个取值、**多余键直接忽略且不报错**
     ///     （`BaseSettingsJsonConverter.cs:60-67`），写回时只写当前定义 ⇒ **旧键会在下次保存时自动清掉**，不会残留。
-    ///     ⇒ 代价：老玩家**自己调过**的这个值会被重置为新默认 1（这正是"刷新默认值"要达到的效果）。
+    ///     · 第 1 次：`MeritPerProficiencyPoint` → `MeritPerFreeProficiencyPoint`（让旧值 100 失效、默认变 1）；
+    ///     · 第 2 次：`MeritPerFreeProficiencyPoint` → `MeritFreeProficiencyPerMerit`（这次**语义从"除法阈值"变成"乘法系数"，
+    ///       名字含义也变了** ⇒ 必须换名，否则「每5战功1点」的旧值会被当「每战功5点」读进来 —— 点数直接暴涨 25 倍）。
+    ///     ⇒ 代价：老玩家自己调过的这个值会被重置为新默认 1（这正是"刷默认值"要达到的效果）。
     ///
     /// ⚠️ 旧口径「自由熟练度 = 服役天数×系数 + 击杀×系数」**自本版起废弃**，MCM 那两个选项已删除；
     ///   玩家 JSON 里残留的 `ProficiencyPerServiceDay` / `ProficiencyPerKill` 两个键**不会再被读取**
@@ -194,10 +202,9 @@ namespace MeritMod.Core
     {
         public const int DefaultMeritPerAttributePoint = 100;
         public const int DefaultMeritPerFocusPoint = 100;
-        /// <summary>自由熟练度默认 **1**（= 每 1 点战功给 1 点熟练度，维护者 2026-10-02 定的 1:1）。
-        /// ⚠️ 常量名与 MCM 属性名保持同名（虽不含 "Free" 也不参与 JSON 键，但避免以后搜索时把
-        ///    它误当成"MCM 那个旧属性名还在"）</summary>
-        public const int DefaultMeritPerFreeProficiencyPoint = 1;
+        /// <summary>自由熟练度默认系数 **1** = 每 1 点战功给 1 点（⚠️ 这是**乘法系数**，不是"多少战功换 1 点"的阈值；维护者 2026-10-02 定）。
+        /// 常量名与 MCM 属性名保持同名（免得以后搜索时把它误当成"旧属性名还在"）</summary>
+        public const int DefaultMeritFreeProficiencyPerMerit = 1;
 
         /// <summary>防御式整除：`per` 取不到 / 为 0（坏 JSON）时退回默认阈值，**绝不做除零**</summary>
         private static int Div(int merit, int per, int fallback)
@@ -225,16 +232,19 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// 自由熟练度 = 战功 / 阈值（玩家在熟练度面板自己分配）。
-        /// ⚠️ 阈值来自 MCM `MeritPerFreeProficiencyPoint`（**2026-10-02 起默认 1 = 1:1**；
-        ///    属性名从 `MeritPerProficiencyPoint` 换过，**改名是为了让老玩家 JSON 里的旧值 100 失效**，
-        ///    详见本类头部注释 —— 别"顺手改回旧名"）。
+        /// 自由熟练度 = **战功 × 系数**（MCM `MeritFreeProficiencyPerMerit`，默认 1 ⇒ 每 1 战功给 1 点；
+        /// 玩家在熟练度面板自己分配）。
+        /// ⚠️ 这一项是**乘法**（因为选项标题是「每1战功给X点」），与上面两项的除法口径**方向相反**，别照抄着改。
+        /// ⚠️ 系数属性 2026-10-02 换过两次名字（见本类头部注释），**别改回旧名** —— 换名是刷老玩家默认值的唯一手段。
         /// </summary>
         public static int FreeProficiency(int merit)
         {
+            if (merit <= 0) return 0;
             MeritModSettings s = MeritModSettings.Instance;
-            return Div(merit, s != null ? s.MeritPerFreeProficiencyPoint : DefaultMeritPerFreeProficiencyPoint,
-                DefaultMeritPerFreeProficiencyPoint);
+            int per = s != null ? s.MeritFreeProficiencyPerMerit : DefaultMeritFreeProficiencyPerMerit;
+            // 防御：坏 JSON / 手改出 0 或负数 ⇒ 退回默认，绝不给出 0 点或负点数
+            if (per <= 0) per = DefaultMeritFreeProficiencyPerMerit;
+            return merit * per;
         }
 
         /// <summary>日志用一行（三样一起报，便于一眼对上"面板显示 = 实际发放"）</summary>
