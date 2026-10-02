@@ -173,7 +173,18 @@ namespace MeritMod.Core
     /// 公式（整数除法，除不尽向下取整）：
     ///   · **属性点**     = 战功 / `MeritPerAttributePoint`（MCM，默认 100）
     ///   · **专精点**     = 战功 / `MeritPerFocusPoint`（MCM，默认 100）
-    ///   · **自由熟练度** = 战功 / `MeritPerProficiencyPoint`（MCM，默认 100）
+    ///   · **自由熟练度** = 战功 / `MeritPerFreeProficiencyPoint`（MCM，**默认 1**）
+    ///
+    /// ⭐ **2026-10-02 维护者改口径：自由熟练度改成 1:1**（每 1 点战功给 1 点熟练度）——
+    ///   原来默认 100（每 100 战功 1 点），玩家看到"战功 665 只给 6 点"就以为丢了点数
+    ///   （维护者转述的现象："战功显示 300、自由熟练度只有 2~3"，根子就是这个 **100:1 的换算从没在界面上露出来**）。
+    ///   ⚠️ **属性点 / 专精点仍是 100:1**（维护者 2026-10-02 明确只改熟练度这一个）。
+    ///   ⚠️⚠️ **属性名同时从 `MeritPerProficiencyPoint` 改成 `MeritPerFreeProficiencyPoint`，这是有意为之、别改回去**：
+    ///     MCM 的 JSON 是**按属性名存值**的（实测玩家存档里就是 `"MeritPerProficiencyPoint": 100`）⇒
+    ///     **只改默认值而不改名 = 老玩家 JSON 里那个 100 会被读回来、新默认值压根不生效**；
+    ///     改了名 ⇒ 新键在 JSON 里不存在 ⇒ 走 C# 里的新默认值。MCM 读档时只按定义逐个取值、**多余键直接忽略且不报错**
+    ///     （`BaseSettingsJsonConverter.cs:60-67`），写回时只写当前定义 ⇒ **旧键会在下次保存时自动清掉**，不会残留。
+    ///     ⇒ 代价：老玩家**自己调过**的这个值会被重置为新默认 1（这正是"刷新默认值"要达到的效果）。
     ///
     /// ⚠️ 旧口径「自由熟练度 = 服役天数×系数 + 击杀×系数」**自本版起废弃**，MCM 那两个选项已删除；
     ///   玩家 JSON 里残留的 `ProficiencyPerServiceDay` / `ProficiencyPerKill` 两个键**不会再被读取**
@@ -183,7 +194,10 @@ namespace MeritMod.Core
     {
         public const int DefaultMeritPerAttributePoint = 100;
         public const int DefaultMeritPerFocusPoint = 100;
-        public const int DefaultMeritPerProficiencyPoint = 100;
+        /// <summary>自由熟练度默认 **1**（= 每 1 点战功给 1 点熟练度，维护者 2026-10-02 定的 1:1）。
+        /// ⚠️ 常量名与 MCM 属性名保持同名（虽不含 "Free" 也不参与 JSON 键，但避免以后搜索时把
+        ///    它误当成"MCM 那个旧属性名还在"）</summary>
+        public const int DefaultMeritPerFreeProficiencyPoint = 1;
 
         /// <summary>防御式整除：`per` 取不到 / 为 0（坏 JSON）时退回默认阈值，**绝不做除零**</summary>
         private static int Div(int merit, int per, int fallback)
@@ -210,12 +224,17 @@ namespace MeritMod.Core
                 DefaultMeritPerFocusPoint);
         }
 
-        /// <summary>自由熟练度 = 战功 / 阈值（玩家在熟练度面板自己分配）</summary>
+        /// <summary>
+        /// 自由熟练度 = 战功 / 阈值（玩家在熟练度面板自己分配）。
+        /// ⚠️ 阈值来自 MCM `MeritPerFreeProficiencyPoint`（**2026-10-02 起默认 1 = 1:1**；
+        ///    属性名从 `MeritPerProficiencyPoint` 换过，**改名是为了让老玩家 JSON 里的旧值 100 失效**，
+        ///    详见本类头部注释 —— 别"顺手改回旧名"）。
+        /// </summary>
         public static int FreeProficiency(int merit)
         {
             MeritModSettings s = MeritModSettings.Instance;
-            return Div(merit, s != null ? s.MeritPerProficiencyPoint : DefaultMeritPerProficiencyPoint,
-                DefaultMeritPerProficiencyPoint);
+            return Div(merit, s != null ? s.MeritPerFreeProficiencyPoint : DefaultMeritPerFreeProficiencyPoint,
+                DefaultMeritPerFreeProficiencyPoint);
         }
 
         /// <summary>日志用一行（三样一起报，便于一眼对上"面板显示 = 实际发放"）</summary>

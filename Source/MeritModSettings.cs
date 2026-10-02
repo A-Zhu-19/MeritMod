@@ -116,14 +116,22 @@ namespace MeritMod
         //    「每服役天数给自由熟练度」/「每击杀给自由熟练度」两个选项**已删除（静默归档）**，
         //    它们只是不再被读取；玩家 JSON 里的残留键无害，不需要清理。
 
+        // ⭐⭐ 2026-10-02 维护者拍板：**自由熟练度改成 1:1**（每 1 点战功给 1 点），默认 100 → **1**。
+        //    ⚠️⚠️ **属性名同时改掉了**（`MeritPerProficiencyPoint` → `MeritPerFreeProficiencyPoint`）——
+        //    这是"刷新老玩家默认值"的**唯一手段**，不是手滑，**别再改回旧名**：
+        //      · MCM 的 JSON **按属性名存值**（实测玩家存档里就是 `"MeritPerProficiencyPoint": 100`）
+        //        ⇒ 只改默认值而不改名，旧值 100 会被原样读回来、新默认值**永远不生效**；
+        //      · 改名后 JSON 里没有新键 ⇒ 走 C# 里的新默认值；MCM 读档只按定义逐个取值、**多余键忽略且不报错**
+        //        （`BaseSettingsJsonConverter.cs:60-67`），写回时只写当前定义 ⇒ **旧键下次保存自动清掉**；
+        //      · 代价 = 老玩家**自己调过**的这个值会被重置为新默认 1，这正是本意。
         [SettingPropertyInteger(
-            "每X战功给1自由熟练度",
+            "每X战功给1点自由熟练度",
             1,
             100000,
             RequireRestart = false,
-            HintText = "晋升时每累计X战功给1点自由熟练度（玩家在熟练度面板自己分配），默认100")]
+            HintText = "晋升时每累计X战功给1点自由熟练度（玩家在熟练度面板自己分配）。默认 1，即每 1 点战功给 1 点熟练度（1:1）")]
         [SettingPropertyGroup("基础功能/晋升设置/自由熟练度")]
-        public int MeritPerProficiencyPoint { get; set; } = 100;
+        public int MeritPerFreeProficiencyPoint { get; set; } = 1;
 
         [SettingPropertyInteger(
             "每X战功给1属性点",
