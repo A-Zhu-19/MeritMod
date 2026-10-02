@@ -224,6 +224,15 @@ namespace MeritMod.Core
             List<string> hallMove = MeritHallManager.SaveMoveToStrings();
             ds.SyncData(MeritHallManager.SaveKeyMove, ref hallMove);
 
+            // 附庸家族 / 骑士领（2026-10-02 新功能）：同样走【独立键】+ 逐条 JSON（每条一个字符串），
+            // ⚠️ 逐条而非整表塞一个 JSON —— 原生存档器对**单个字符串**有 32767 字节上限（经验库 §一）。
+            // 旧档没有这两个键 ⇒ SyncData 回填 null ⇒ 读侧按空列表处理，天然向后兼容（不动 Merit_Ver）。
+            List<string> vassals = VassalClanManager.SaveVassalsToStrings();
+            ds.SyncData(VassalClanManager.SaveKeyVassals, ref vassals);
+
+            List<string> knightEstates = VassalClanManager.SaveEstatesToStrings();
+            ds.SyncData(VassalClanManager.SaveKeyEstates, ref knightEstates);
+
             // 英灵殿名录：内嵌这份是**纯备份**（全局档案才是唯一真源），同样走独立键
             List<string> valhallas = ValhallaManager.SaveToStrings();
             ds.SyncData(ValhallaManager.SaveKey, ref valhallas);
@@ -330,6 +339,18 @@ namespace MeritMod.Core
             List<string> halls = null;
             ds.SyncData(MeritHallManager.SaveKey, ref halls);
             MeritHallManager.LoadFromStrings(halls);
+
+            // 附庸家族 / 骑士领（独立键；旧档无此键 → null → 空列表，天然向后兼容）
+            List<string> vassals = null;
+            ds.SyncData(VassalClanManager.SaveKeyVassals, ref vassals);
+            VassalClanManager.LoadVassalsFromStrings(vassals);
+
+            List<string> knightEstates = null;
+            ds.SyncData(VassalClanManager.SaveKeyEstates, ref knightEstates);
+            VassalClanManager.LoadEstatesFromStrings(knightEstates);
+
+            // 读档体检：家族 / 村庄没了 ⇒ 记录标记作废（只标记不删，打日志）
+            VassalClanManager.ValidateAndHeal();
 
             // 荣军院「待搬迁源」（独立键；旧档无此键 → null → 没有进行中的搬迁）
             List<string> hallMove = null;
@@ -908,6 +929,7 @@ namespace MeritMod.Core
                 // `MeritClanFinanceModel.CalculateClanIncome` 正是照它算酒馆收入的。
                 // ⚠️ 这几个类的 `Clear()` 内部都各自 try-catch + 打日志，单个失败不影响其余。
                 MeritHallManager.Clear();                        // 荣军院（本次问题根因）
+                VassalClanManager.Clear();                       // 附庸家族 / 骑士领（静态列表，键含旧档家族/村 id）
                 MeritHallLoyaltyService.Clear();                 // 忠诚度修正缓存（键是镇 id，同样会串档）
                 SquirePromotionService.ClearPendingThanks();     // 晋升感谢对话队列（静态，键是 Hero）
                 MeritClanFinanceModel.ClearLogCache();           // 财务模型日志去重表（静态，键是村 id）

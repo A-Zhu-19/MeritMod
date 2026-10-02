@@ -1,0 +1,346 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Newtonsoft.Json;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Settlements;
+
+namespace MeritMod.Core
+{
+    /// <summary>
+    /// 【附庸家族】—— 由受封的**见习骑士**（三级侍从）建立的独立 Clan，宗主 = 玩家家族。
+    /// 数据本体在 `VassalClanRecord`（本文件底部），**不进 `Merit_Ver` 载荷**，走独立存档键
+    /// （照 `MeritHallManager.SaveKey` / `SquireManager.SaveToStrings` 的既有模式）。
+    ///
+    /// ⚠️ 设计依据：`内部资料` §1.3（数据结构）+ §2（分封流程）。
+    /// ⚠️ **本版（MVP 第一阶段）只做"能封出去 + 能存读 + 能看到"**；纳贡 / 继承 / 叛乱属后续阶段。
+    /// </summary>
+    [Serializable]
+    public class VassalClanRecord
+    {
+        /// <summary>附庸家族的 `Clan.StringId`（**主键**；家族对象丢了 ⇒ 本条作废）</summary>
+        public string ClanId { get; set; }
+
+        /// <summary>宗主家族（= 玩家家族 `Clan.PlayerClan.StringId`）</summary>
+        public string SuzerainClanId { get; set; }
+
+        /// <summary>始祖（原见习骑士）的 `Hero.StringId`（⚠️ 他改身份后 id 会变 ⇒ 由身份转换的引用同步兜住）</summary>
+        public string FounderHeroId { get; set; }
+
+        /// <summary>骑士领所在村庄 `Settlement.StringId`（**村庄归属不变**，只是"绑在家族身上"）</summary>
+        public string EstateVillageId { get; set; }
+
+        /// <summary>纳贡比例（默认 0.1；MVP 阶段只记录不结算）</summary>
+        public float TributeRatio { get; set; } = 0.1f;
+
+        /// <summary>是否有效（家族灭亡 / 被玩家撤销 ⇒ false）</summary>
+        public bool IsActive { get; set; } = true;
+
+        /// <summary>受封日（游戏天数）</summary>
+        public int EnfeoffDay { get; set; }
+
+        /// <summary>家族名快照（Clan 对象在时以它为准；用于家族丢失时的展示与日志）</summary>
+        public string ClanNameSnapshot { get; set; }
+
+        /// <summary>始祖名快照（同上，日志/面板用，免得每次去解 Hero）</summary>
+        public string FounderNameSnapshot { get; set; }
+
+        /// <summary>家族战功（= 成员个人战功之和；MVP 阶段每日重算一次）</summary>
+        public int FamilyMerit { get; set; }
+
+        public void EnsureDefaults()
+        {
+            if (string.IsNullOrEmpty(ClanNameSnapshot)) ClanNameSnapshot = "（未命名家族）";
+            if (string.IsNullOrEmpty(FounderNameSnapshot)) FounderNameSnapshot = "（未知始祖）";
+            if (TributeRatio <= 0f || TributeRatio > 1f) TributeRatio = 0.1f;
+        }
+    }
+
+    /// <summary>
+    /// 【骑士领】—— 附庸家族在**某个村庄**上建立的私人设施，功能对标荣军院（经济 + 驻军），
+    /// 但上限更低（驻军 50/100/150、产业槽 2 级起 1 个 / 3 级 2 个）。
+    ///
+    /// ⚠️⚠️ **村庄归属不变**（2026-10-02 维护者定）：只把村庄**绑在家族身上**（观感上是分封），
+    ///   **绝不调用** `ChangeOwnerOfSettlementAction` —— 那是原生 `Clan.CreateCompanionToLordClan`
+    ///   的最后一步（`Clan.cs:1352`），会把整村主权送出去，与"村庄行政上仍属原城镇/城堡"的设计冲突。
+    /// </summary>
+    [Serializable]
+    public class KnightEstateRecord
+    {
+        /// <summary>所在村庄 `Settlement.StringId`（**主键**）</summary>
+        public string VillageId { get; set; }
+
+        /// <summary>归属附庸家族 `Clan.StringId`</summary>
+        public string VassalClanId { get; set; }
+
+        /// <summary>骑士领名称（默认「XX家族领」，玩家可在受封时改，限 8 字）</summary>
+        public string DisplayName { get; set; }
+
+        /// <summary>等级 1~3（受封时为 1）</summary>
+        public int Level { get; set; } = 1;
+
+        /// <summary>建立日（游戏天数）</summary>
+        public int BuiltDay { get; set; }
+
+        /// <summary>上次升级日</summary>
+        public int LastUpgradeDay { get; set; }
+
+        /// <summary>已建产业（MVP 阶段留空，第二阶段才用）</summary>
+        public List<string> BuiltIndustries { get; set; } = new List<string>();
+
+        public void EnsureDefaults()
+        {
+            if (Level < 1) Level = 1;
+            if (Level > 3) Level = 3;
+            if (BuiltIndustries == null) BuiltIndustries = new List<string>();
+            if (string.IsNullOrEmpty(DisplayName)) DisplayName = "骑士领";
+        }
+    }
+
+    /// <summary>
+    /// 附庸家族 / 骑士领的**唯一管理出口**（列表、存读、查询、读档自愈都在这里；别的文件不许自己存一份）。
+    ///
+    /// 【存档契约】（照 `SquireManager` / `MeritHallManager` 的既有做法，**不改 `Merit_Ver`**）
+    ///   · 存：每条记录一个 JSON 字符串 ⇒ `List<string>` ⇒ `ds.SyncData("<独立键>", ref list)`；
+    ///     ⚠️ **必须逐条**：原生存档器对**单个字符串**有 32767 字节上限（`WriteShort`），
+    ///     整表塞成一个 JSON 迟早会超（经验库 §一）。
+    ///   · 读：独立键在旧档里不存在 ⇒ `SyncData` 回填 `null` ⇒ 按空列表处理 ⇒ **天然向后兼容**。
+    ///   · 坏条跳过、不连累全档（与 `SquireManager.LoadFromStrings` 同款）。
+    ///   · 读档后 `ValidateAndHeal()`：家族 / 村庄 / 英雄任一不存在 ⇒ 记录作废并打日志（绝不静默留脏数据）。
+    /// </summary>
+    public static class VassalClanManager
+    {
+        /// <summary>附庸家族记录的存档键（独立键，不进 `Merit_Ver` 载荷）</summary>
+        public const string SaveKeyVassals = "Merit_VassalClans";
+
+        /// <summary>骑士领记录的存档键</summary>
+        public const string SaveKeyEstates = "Merit_KnightEstates";
+
+        /// <summary>附庸家族列表</summary>
+        public static List<VassalClanRecord> Vassals { get; private set; } = new List<VassalClanRecord>();
+
+        /// <summary>骑士领列表（一个家族一个，键是村庄 id）</summary>
+        public static List<KnightEstateRecord> Estates { get; private set; } = new List<KnightEstateRecord>();
+
+        /// <summary>日志标签（搜 `[附庸]` 可看全过程）</summary>
+        public const string LogTag = "附庸";
+
+        // ══════════════════════ 存 / 读 ══════════════════════
+
+        public static List<string> SaveVassalsToStrings()
+        {
+            try
+            {
+                return Vassals.Select(v => JsonConvert.SerializeObject(v, Formatting.None)).ToList();
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("VassalClanManager.SaveVassalsToStrings异常", ex);
+                return new List<string>();
+            }
+        }
+
+        public static List<string> SaveEstatesToStrings()
+        {
+            try
+            {
+                return Estates.Select(e => JsonConvert.SerializeObject(e, Formatting.None)).ToList();
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("VassalClanManager.SaveEstatesToStrings异常", ex);
+                return new List<string>();
+            }
+        }
+
+        public static void LoadVassalsFromStrings(List<string> strings)
+        {
+            Vassals = new List<VassalClanRecord>();
+            int bad = 0;
+            if (strings != null)
+            {
+                foreach (string s in strings)
+                {
+                    try
+                    {
+                        var rec = JsonConvert.DeserializeObject<VassalClanRecord>(s);
+                        if (rec != null && !string.IsNullOrEmpty(rec.ClanId))
+                        {
+                            rec.EnsureDefaults();
+                            Vassals.Add(rec);
+                        }
+                        else bad++;
+                    }
+                    catch { bad++; }
+                }
+            }
+            MeritDebug.Log(LogTag, string.Format("内嵌附庸家族加载：{0} 个（坏条跳过 {1}）", Vassals.Count, bad));
+        }
+
+        public static void LoadEstatesFromStrings(List<string> strings)
+        {
+            Estates = new List<KnightEstateRecord>();
+            int bad = 0;
+            if (strings != null)
+            {
+                foreach (string s in strings)
+                {
+                    try
+                    {
+                        var rec = JsonConvert.DeserializeObject<KnightEstateRecord>(s);
+                        if (rec != null && !string.IsNullOrEmpty(rec.VillageId))
+                        {
+                            rec.EnsureDefaults();
+                            Estates.Add(rec);
+                        }
+                        else bad++;
+                    }
+                    catch { bad++; }
+                }
+            }
+            MeritDebug.Log(LogTag, string.Format("内嵌骑士领加载：{0} 个（坏条跳过 {1}）", Estates.Count, bad));
+        }
+
+        /// <summary>开新战役时清空（照 `MeritHallManager` 的做法，必须挂到 `OnNewGame`）</summary>
+        public static void Clear()
+        {
+            Vassals = new List<VassalClanRecord>();
+            Estates = new List<KnightEstateRecord>();
+            MeritDebug.Log(LogTag, "已清空（新战役）");
+        }
+
+        // ══════════════════════ 查询 ══════════════════════
+
+        public static VassalClanRecord FindByClanId(string clanId)
+        {
+            if (string.IsNullOrEmpty(clanId)) return null;
+            return Vassals.FirstOrDefault(v => v != null && v.ClanId == clanId);
+        }
+
+        public static VassalClanRecord FindByFounder(string heroId)
+        {
+            if (string.IsNullOrEmpty(heroId)) return null;
+            return Vassals.FirstOrDefault(v => v != null && v.FounderHeroId == heroId);
+        }
+
+        /// <summary>这个家族是不是我们的附庸家族（做别的逻辑的门控时用这一处）</summary>
+        public static bool IsVassalClan(Clan clan)
+        {
+            if (clan == null) return false;
+            var rec = FindByClanId(clan.StringId);
+            return rec != null && rec.IsActive;
+        }
+
+        /// <summary>这个英雄所在的家族是不是附庸家族（含非始祖成员）</summary>
+        public static VassalClanRecord FindByHero(Hero hero)
+        {
+            try
+            {
+                if (hero == null || hero.Clan == null) return null;
+                return FindByClanId(hero.Clan.StringId);
+            }
+            catch { return null; }
+        }
+
+        public static KnightEstateRecord FindEstateByVillage(string villageId)
+        {
+            if (string.IsNullOrEmpty(villageId)) return null;
+            return Estates.FirstOrDefault(e => e != null && e.VillageId == villageId);
+        }
+
+        public static KnightEstateRecord FindEstateByClan(string clanId)
+        {
+            if (string.IsNullOrEmpty(clanId)) return null;
+            return Estates.FirstOrDefault(e => e != null && e.VassalClanId == clanId);
+        }
+
+        /// <summary>有效的附庸家族数（做"家族等级×2"上限判断时用它）</summary>
+        public static int CountActive()
+        {
+            return Vassals.Count(v => v != null && v.IsActive && ResolveClan(v.ClanId) != null);
+        }
+
+        // ══════════════════════ 解析（拿回原生对象） ══════════════════════
+
+        public static Clan ResolveClan(string clanId)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(clanId)) return null;
+                return Clan.All.FirstOrDefault(c => c != null && c.StringId == clanId);
+            }
+            catch { return null; }
+        }
+
+        public static Settlement ResolveVillage(string villageId)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(villageId)) return null;
+                return Settlement.Find(villageId);
+            }
+            catch { return null; }
+        }
+
+        public static Hero ResolveHero(string heroId)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(heroId)) return null;
+                return Hero.FindFirst(h => h != null && h.StringId == heroId);
+            }
+            catch { return null; }
+        }
+
+        // ══════════════════════ 读档自愈 ══════════════════════
+
+        /// <summary>
+        /// 读档后体检：家族 / 村庄 / 英雄任一不存在 ⇒ 该记录作废（`IsActive=false`）并打日志。
+        /// ⚠️ **只标记、不删除**：附庸家族的历史（战功/纳贡）在后续阶段还要用，删了不可恢复；
+        ///   而且"作废了但仍留在列表里"能让玩家在面板上看到"这个家族没了"，比静默消失好。
+        /// </summary>
+        public static void ValidateAndHeal()
+        {
+            try
+            {
+                int dead = 0;
+                foreach (var v in Vassals)
+                {
+                    if (v == null || !v.IsActive) continue;
+                    bool clanAlive = ResolveClan(v.ClanId) != null;
+                    bool villageAlive = string.IsNullOrEmpty(v.EstateVillageId) || ResolveVillage(v.EstateVillageId) != null;
+
+                    if (!clanAlive || !villageAlive)
+                    {
+                        v.IsActive = false;
+                        dead++;
+                        MeritDebug.Log(LogTag, string.Format("附庸家族作废：{0}（家族在={1}｜村庄在={2}）",
+                            v.ClanNameSnapshot ?? v.ClanId, clanAlive, villageAlive));
+                    }
+                }
+
+                // 骑士领：家族没了 ⇒ 领也失效（同样只标记）
+                int estateDead = 0;
+                foreach (var e in Estates)
+                {
+                    if (e == null) continue;
+                    var v = FindByClanId(e.VassalClanId);
+                    if (v == null || !v.IsActive)
+                    {
+                        // 领本身没有 IsActive 字段（设计里没有），这里只做日志；是否回收由后续阶段决定
+                        estateDead++;
+                    }
+                }
+
+                if (dead > 0 || estateDead > 0)
+                    MeritDebug.Log(LogTag, string.Format("读档体检：附庸家族作废 {0} 个、骑士领失去归属 {1} 个（已打日志，未删除记录）", dead, estateDead));
+                else
+                    MeritDebug.Log(LogTag, string.Format("读档体检通过：附庸家族 {0} 个 / 骑士领 {1} 个", Vassals.Count, Estates.Count));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("VassalClanManager.ValidateAndHeal异常", ex);
+            }
+        }
+    }
+}

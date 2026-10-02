@@ -1,0 +1,396 @@
+using System;
+using System.Collections.Generic;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Actions;
+using TaleWorlds.CampaignSystem.Settlements;
+using TaleWorlds.Core;
+using TaleWorlds.Localization;
+
+namespace MeritMod.Core
+{
+    /// <summary>
+    /// 【骑士领分封】—— 分封流程的**唯一出口**（照 `MeritTitleService` / `HeroIdentitySwapService` 的"唯一出口"纪律）。
+    ///
+    /// 【设计依据】`内部资料` §2（分封条件与流程）+ §13（技术要点）。
+    ///
+    /// ⭐⭐ **本实现与原生那条路的关键区别（2026-10-02 维护者拍板）**：
+    ///   原生"同伴 → 领主"走 `Clan.CreateCompanionToLordClan`（`Clan.cs:1340`），它**最后一步**是
+    ///   `ChangeOwnerOfSettlementAction.ApplyByGift(settlement, hero)`（`Clan.cs:1352`）——
+    ///   会把**整个村庄的所有权**送出去。而我们的设计是「**村庄归属不变，只把村庄绑在家族身上**（观感上是分封）」
+    ///   ⇒ **只复用它的前半段**（建家族 / 改名 / 文化 / 旗帜 / 王国 / 等级 / 家族首页 / 转英雄 / 设族长 / IsNoble），
+    ///   **绝不调用 `ApplyByGift`**，改用 `Clan.SetInitialHomeSettlement(village)` 做绑定。
+    ///
+    /// 【API 事实（2026-10-02 逐条反编译 + 编译器验证，别凭记忆改）】
+    ///   · `Clan.CreateClan(string)` / `SetLeader(Hero)` / `ChangeClanName(TextObject,TextObject)` /
+    ///     `SetInitialHomeSettlement(Settlement)` ⇒ **public** ✅
+    ///   · `Clan.Kingdom` / `Culture` / `IsNoble` / `Banner`（setter）⇒ **public** ✅
+    ///   · ⚠️ **`Clan.Tier` 是 `private set`** ⇒ 只能**反射写 `_tier`**，且必须自己按
+    ///     `ClanTierModel.MinClanTier~MaxClanTier` 钳制（原生 setter 里就是干这个，反射会绕过）
+    ///   · ⚠️ **`Village.Bound` 返回的是 `Settlement`**（不是 `Town`）
+    ///   · ⚠️ **侍从等阶/战功在 `SquireRank` 类**（`SquireManager.cs:819`，与 `SquireManager` 同文件但**不同类**）：
+    ///     `SquireRank.Rank3Merit` / `SquireRank.GetSquireMerit(Hero)`
+    ///   · ⚠️ `Banner` **没有** `GetFirstIconMeshId()` ⇒ 图标 id 自己随机
+    ///   · 扣钱 `GiveGoldAction.ApplyBetweenCharacters(from, to, amount, show)`；广播 `CampaignEventDispatcher.Instance.OnClanCreated(clan, bool)`（public ✅）
+    /// </summary>
+    public static class VassalClanService
+    {
+        public const string LogTag = "附庸";
+
+        /// <summary>仪式费（设计 §2.1；后续可做成 MCM）</summary>
+        public const int RitualCost = 5000;
+
+        /// <summary>建设费（设计 §2.1；后续可做成 MCM）</summary>
+        public const int BuildCost = 3000;
+
+        /// <summary>受封最低关系（设计 §2.1）</summary>
+        public const int MinRelation = 50;
+
+        /// <summary>受封所需个人战功 = 三级侍从（见习骑士）门槛</summary>
+        public static int RequiredMerit { get { return SquireRank.Rank3Merit; } }
+
+        public static int TotalCost { get { return RitualCost + BuildCost; } }
+
+        /// <summary>附庸家族数量上限 = 玩家家族等级 × 2（与 `SquireManager.GetSquirePartyCapacity` 同口径）</summary>
+        public static int MaxVassals()
+        {
+            try
+            {
+                Clan pc = Clan.PlayerClan;
+                return pc != null ? Math.Max(0, pc.Tier * 2) : 0;
+            }
+            catch { return 0; }
+        }
+
+        // ══════════════════════ 一、可封性检查（对话条件用） ══════════════════════
+
+        /// <summary>
+        /// 这个人现在能不能受封。**只读、无副作用**（对话条件里会被频繁调用）。
+        /// ⚠️ 失败一律给出人话理由（`reason` 会进日志 / 显示给玩家），**绝不静默 false**。
+        /// </summary>
+        public static bool CanEnfeoff(Hero squire, out string reason)
+        {
+            reason = "";
+            try
+            {
+                if (squire == null) { reason = "没有对话对象"; return false; }
+                if (!SquireManager.IsSquire(squire)) { reason = "他不在侍从体系内（已受封或已是家族成员）"; return false; }
+                if (!squire.IsAlive) { reason = "他已阵亡"; return false; }
+                if (squire.IsPrisoner) { reason = "他目前被俘"; return false; }
+
+                // ⭐ 验收调试开关（MCM「分封调试：忽略条件」）：把前置门槛全放宽，只保留"村庄未被占 + 数量上限"。
+                //    ⚠️ 开着它测出来的结果**不能当正式验收**（正式门槛见下面各分支）。
+                bool debug = false;
+                try { var cfg = MeritModSettings.Instance; debug = cfg != null && cfg.VassalEnfeoffDebug; } catch { }
+                if (debug)
+                {
+                    int activeDbg = VassalClanManager.CountActive();
+                    int capDbg = MaxVassals();
+                    if (activeDbg >= capDbg)
+                    {
+                        reason = string.Format("附庸家族已达上限（{0}/{1}）——即使开着调试开关也受这条限制", activeDbg, capDbg);
+                        return false;
+                    }
+                    reason = "（调试模式：已忽略战功/关系/金币/领地归属）";
+                    MeritDebug.Log(LogTag, "[附庸] ⚠️ 调试模式生效：本次分封不检查战功/关系/金币/领地归属");
+                    return true;
+                }
+
+                int merit = SquireRank.GetSquireMerit(squire);
+                if (merit < RequiredMerit)
+                {
+                    reason = string.Format("他的个人战功只有 {0}（需要 {1} 才能受封为见习骑士）", merit, RequiredMerit);
+                    return false;
+                }
+
+                Hero player = Hero.MainHero;
+                if (player == null) { reason = "找不到玩家"; return false; }
+
+                if (squire.GetRelation(player) < MinRelation)
+                {
+                    reason = string.Format("他对你的关系只有 {0}（需要 {1} 以上）", squire.GetRelation(player), MinRelation);
+                    return false;
+                }
+
+                if (player.Gold < TotalCost)
+                {
+                    reason = string.Format("金币不足（需要 {0}，你现在 {1}）", TotalCost, player.Gold);
+                    return false;
+                }
+
+                if (VassalClanManager.CountActive() >= MaxVassals())
+                {
+                    reason = string.Format("附庸家族已达上限（家族等级 {0} × 2 = {1} 个）",
+                        Clan.PlayerClan != null ? Clan.PlayerClan.Tier : 0, MaxVassals());
+                    return false;
+                }
+
+                if (GetAvailableVillages().Count == 0)
+                {
+                    reason = "你名下没有可用的村庄（需要「你拥有的城镇/城堡」下属、且尚未建骑士领的村庄）";
+                    return false;
+                }
+
+                return true;
+            }
+            catch (Exception ex)
+            {
+                reason = "可封性检查异常（已写日志）";
+                MeritModSubModule.LogError("VassalClanService.CanEnfeoff异常", ex);
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 可受封村庄 = **玩家家族拥有的城镇/城堡**下属的村庄，且该村**还没有骑士领**。
+        /// ⚠️ 用结构化字段判归属（`Village.Bound.OwnerClan`），**不解析任何文本**（同"不解析 OriginText"的纪律）。
+        /// </summary>
+        public static List<Settlement> GetAvailableVillages()
+        {
+            var result = new List<Settlement>();
+            try
+            {
+                Clan pc = Clan.PlayerClan;
+                if (pc == null) return result;
+
+                // ⭐ 调试开关下放宽"村庄必须属于玩家家族"（你可能还没有领地 ⇒ 否则一个村都列不出来）
+                bool debug = false;
+                try { var cfg = MeritModSettings.Instance; debug = cfg != null && cfg.VassalEnfeoffDebug; } catch { }
+
+                foreach (Settlement s in Settlement.All)
+                {
+                    try
+                    {
+                        if (s == null || !s.IsVillage) continue;
+                        Village v = s.Village;
+                        if (v == null) continue;
+                        Settlement bound = v.Bound;                 // ⚠️ 是 Settlement，不是 Town
+                        bool ownedByPlayer = bound != null && bound.OwnerClan == pc;
+                        if (!ownedByPlayer && !debug) continue;
+                        if (VassalClanManager.FindEstateByVillage(s.StringId) != null) continue;   // 已被占用
+                        result.Add(s);
+                    }
+                    catch { }
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("VassalClanService.GetAvailableVillages异常", ex);
+            }
+            return result;
+        }
+
+        // ══════════════════════ 二、分封主流程 ══════════════════════
+
+        /// <summary>
+        /// 受封：把 `squire` 封为该村骑士领的领主（建立附庸家族）。
+        /// ⚠️ **顺序铁律**：① 先换身份（`HeroIdentitySwapService` 会把他设回**玩家家族** + `Occupation.Lord` + 注销侍从档案）
+        ///   ⇒ ② 再建家族并把他转进新家族。⛔ 顺序反了会被换身份那一步拉回玩家家族。
+        /// ⚠️ 任一步失败 ⇒ **退款**并返回 false（绝不留下"钱扣了、家族没建"）。
+        /// </summary>
+        public static bool TryEnfeoff(Hero squire, Settlement village, string clanName, out string detail)
+        {
+            detail = "";
+            bool paid = false;
+            Clan created = null;
+
+            try
+            {
+                if (!CanEnfeoff(squire, out detail)) return false;
+                if (village == null) { detail = "没有选择村庄"; return false; }
+
+                Hero player = Hero.MainHero;
+                string displayClanName = string.IsNullOrWhiteSpace(clanName)
+                    ? (squire.Name != null ? squire.Name.ToString() : "无名") + "家族"
+                    : clanName.Trim();
+                if (displayClanName.Length > 8) displayClanName = displayClanName.Substring(0, 8);   // 设计 §2.3：限 8 字
+
+                int day = (int)CampaignTime.Now.ToDays;
+                MeritDebug.Log(LogTag, string.Format(
+                    "[附庸] 开始受封：{0}（战功 {1}）⇒ 村庄 {2}（{3}）｜家族名 {4}｜费用 {5}",
+                    SafeName(squire), SquireRank.GetSquireMerit(squire), village.Name, village.StringId,
+                    displayClanName, TotalCost));
+
+                // ① 扣钱（失败要退）
+                GiveGoldAction.ApplyBetweenCharacters(player, null, TotalCost, true);
+                paid = true;
+                MeritDebug.Log(LogTag, string.Format("[附庸] 已扣费 {0}（余额 {1}）", TotalCost, player.Gold));
+
+                // ② 换身份：侍从 ⇒ 我们的"领主"形态（回玩家家族 + Occupation.Lord + 注销侍从档案）
+                //    ⚠️ 复用唯一出口，本文件不自己写身份逻辑
+                string swapDetail;
+                if (!HeroIdentitySwapService.TrySwap(squire, SquireManager.PromoteIdentity.Lord, out swapDetail))
+                {
+                    detail = "身份转换失败：" + swapDetail;
+                    Refund(player, paid);
+                    return false;
+                }
+                MeritDebug.Log(LogTag, "[附庸] 已换身份（侍从 ⇒ 领主形态）：" + swapDetail);
+
+                // ③ 建附庸家族（只复用原生前半段，跳过 ApplyByGift）
+                created = CreateVassalClan(squire, village, displayClanName);
+                if (created == null)
+                {
+                    detail = "创建附庸家族失败（已写日志）";
+                    Refund(player, paid);
+                    return false;
+                }
+
+                // ④ 建 1 级骑士领 + 家族记录
+                var estate = new KnightEstateRecord
+                {
+                    VillageId = village.StringId,
+                    VassalClanId = created.StringId,
+                    DisplayName = displayClanName + "领",
+                    Level = 1,
+                    BuiltDay = day,
+                    LastUpgradeDay = day
+                };
+                estate.EnsureDefaults();
+                VassalClanManager.Estates.Add(estate);
+
+                var rec = new VassalClanRecord
+                {
+                    ClanId = created.StringId,
+                    SuzerainClanId = Clan.PlayerClan != null ? Clan.PlayerClan.StringId : "",
+                    FounderHeroId = squire.StringId,
+                    EstateVillageId = village.StringId,
+                    TributeRatio = 0.1f,
+                    IsActive = true,
+                    EnfeoffDay = day,
+                    ClanNameSnapshot = displayClanName,
+                    FounderNameSnapshot = SafeName(squire),
+                    FamilyMerit = SquireRank.GetSquireMerit(squire)
+                };
+                rec.EnsureDefaults();
+                VassalClanManager.Vassals.Add(rec);
+
+                detail = string.Format("{0} 已受封为骑士，在{1}建立「{2}」", SafeName(squire), village.Name, estate.DisplayName);
+                MeritDebug.Log(LogTag, string.Format(
+                    "[附庸] 受封完成：家族 {0}（{1}）｜骑士领 {2}（村 {3}）｜始祖 {4}｜第 {5} 天",
+                    displayClanName, created.StringId, estate.DisplayName, village.StringId, SafeName(squire), day));
+                MeritDebug.Log(LogTag, string.Format(
+                    "[附庸] 当前附庸家族 {0}/{1} 个｜骑士领 {2} 个",
+                    VassalClanManager.CountActive(), MaxVassals(), VassalClanManager.Estates.Count));
+                return true;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("VassalClanService.TryEnfeoff异常（已尝试退款）", ex);
+                Refund(Hero.MainHero, paid);
+                if (created != null)
+                {
+                    try
+                    {
+                        var r = VassalClanManager.FindByClanId(created.StringId);
+                        if (r != null) r.IsActive = false;
+                    }
+                    catch { }
+                }
+                detail = "受封失败（已退款，详情见日志）";
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 建家族：**照 `Clan.CreateCompanionToLordClan` 的写法，但跳过 `ApplyByGift`**。
+        /// ⚠️ `Clan.Tier` 是 private set ⇒ 反射写 `_tier`（自己钳制）。
+        /// </summary>
+        private static Clan CreateVassalClan(Hero founder, Settlement village, string clanName)
+        {
+            try
+            {
+                Clan playerClan = Clan.PlayerClan;
+                string suffix = Guid.NewGuid().ToString("N").Substring(0, 8);
+                string clanId = (playerClan != null ? playerClan.StringId : "player_clan") + "_vassal_" + suffix;
+
+                Clan clan = Clan.CreateClan(clanId);
+                if (clan == null) { MeritDebug.Log(LogTag, "[附庸] CreateClan 返回 null"); return null; }
+
+                var name = new TextObject(clanName);
+                clan.ChangeClanName(name, name);
+                if (village.Culture != null) clan.Culture = village.Culture;
+
+                // 旗帜：底色/图标色沿用该村所属派系，图标 id 自己随机（⚠️ Bootstrap.Banner 没有 GetFirstIconMeshId）
+                try
+                {
+                    uint bgColor = village.MapFaction != null ? village.MapFaction.Banner.GetPrimaryColor() : 0u;
+                    uint iconColor = village.MapFaction != null ? village.MapFaction.Banner.GetFirstIconColor() : 0u;
+                    int iconMeshId = MBRandom.RandomInt(1, 60);
+                    clan.Banner = Banner.CreateOneColoredBannerWithOneIcon(bgColor, iconColor, iconMeshId);
+                }
+                catch (Exception ex) { MeritDebug.Log(LogTag, "[附庸] 设旗帜失败（用默认，不影响分封）: " + ex.Message); }
+
+                // 加入玩家所在王国（玩家没有王国 ⇒ 保持无王国，不算错误）
+                try
+                {
+                    if (playerClan != null && playerClan.Kingdom != null) clan.Kingdom = playerClan.Kingdom;
+                    else MeritDebug.Log(LogTag, "[附庸] 玩家家族不属于任何王国 ⇒ 附庸家族同样不加入王国");
+                }
+                catch (Exception ex) { MeritDebug.Log(LogTag, "[附庸] 设王国失败: " + ex.Message); }
+
+                // ⚠️ Tier 是 private set ⇒ 反射写字段，并自己钳制
+                try
+                {
+                    int tier = 1;
+                    var model = Campaign.Current != null ? Campaign.Current.Models.ClanTierModel : null;
+                    if (model != null) tier = Math.Max(model.MinClanTier, Math.Min(model.MaxClanTier, tier));
+                    var field = typeof(Clan).GetField("_tier",
+                        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                    if (field != null)
+                    {
+                        field.SetValue(clan, tier);
+                        MeritDebug.Log(LogTag, "[附庸] 家族等级设为 " + tier + "（反射写 _tier）");
+                    }
+                    else MeritDebug.Log(LogTag, "[附庸] 找不到 _tier 字段 ⇒ 家族等级沿用默认（" + clan.Tier + "）");
+                }
+                catch (Exception ex) { MeritDebug.Log(LogTag, "[附庸] 设家族等级失败: " + ex.Message); }
+
+                // ⭐ 绑定村庄（**不改归属**）：这就是"观感上是分封"的落点
+                try { clan.SetInitialHomeSettlement(village); }
+                catch (Exception ex) { MeritDebug.Log(LogTag, "[附庸] SetInitialHomeSettlement 失败: " + ex.Message); }
+
+                // 英雄转入新家族 + 设族长（顺序照原生：先转人，再设领袖）
+                founder.Clan = clan;
+                clan.SetLeader(founder);
+                try { clan.IsNoble = true; } catch { }
+
+                try { CampaignEventDispatcher.Instance.OnClanCreated(clan, true); }
+                catch (Exception ex) { MeritDebug.Log(LogTag, "[附庸] 广播 OnClanCreated 失败: " + ex.Message); }
+
+                MeritDebug.Log(LogTag, string.Format(
+                    "[附庸] 家族已建立：{0}（{1}）｜文化 {2}｜王国 {3}｜家族首页 {4}｜**未调用 ApplyByGift：村庄归属未变**",
+                    clanName, clanId,
+                    clan.Culture != null ? clan.Culture.StringId : "null",
+                    clan.Kingdom != null ? clan.Kingdom.StringId : "null",
+                    village.StringId));
+                return clan;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("VassalClanService.CreateVassalClan异常", ex);
+                return null;
+            }
+        }
+
+        private static void Refund(Hero player, bool paid)
+        {
+            if (!paid || player == null) return;
+            try
+            {
+                GiveGoldAction.ApplyBetweenCharacters(null, player, TotalCost, true);
+                MeritDebug.Log(LogTag, string.Format("[附庸] 已退款 {0}（余额 {1}）", TotalCost, player.Gold));
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("VassalClanService.Refund异常", ex); }
+        }
+
+        private static string SafeName(Hero h)
+        {
+            try
+            {
+                if (h == null) return "（空）";
+                return h.Name != null ? h.Name.ToString() : h.StringId;
+            }
+            catch { return "（名字读取失败）"; }
+        }
+    }
+}

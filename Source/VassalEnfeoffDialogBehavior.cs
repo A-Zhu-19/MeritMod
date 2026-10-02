@@ -1,0 +1,202 @@
+using System;
+using System.Collections.Generic;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Conversation;
+using TaleWorlds.CampaignSystem.Settlements;
+using TaleWorlds.Core;
+using TaleWorlds.Library;
+
+namespace MeritMod.Core
+{
+    /// <summary>
+    /// 【骑士领分封 · 对话入口】—— 与见习骑士对话即可受封（设计 §2.2 的流程，MVP 版）。
+    ///
+    /// 【挂在哪棵树】⭐ 挂 **`squire_root`**：侍从与玩家对话时会被 `SquireDialogCampaignBehavior`
+    ///   用高优先级从 `start` 截到我们自己的对话树，**根本走不到原生 `hero_main_options`**
+    ///   （这一点在身份转换那次已经踩过，见经验库 6.48 ③）。
+    ///
+    /// 【流程】入口 → 他回应 → 玩家选「封你为骑士」→ **村庄列表**（原生多选弹窗）
+    ///   → **二次确认**（写明费用）→ `VassalClanService.TryEnfeoff` → 屏幕提示 + 日志。
+    ///
+    /// ⚠️ **一切判定与执行都在 `VassalClanService`**（唯一出口）；本文件只负责"问"和"显示"。
+    /// ⚠️ MVP 简化：家族名用默认「始祖名 + 家族」（设计允许自定义，留待后续加输入框）。
+    /// </summary>
+    public class VassalEnfeoffDialogBehavior : CampaignBehaviorBase
+    {
+        public override void RegisterEvents()
+        {
+            CampaignEvents.OnSessionLaunchedEvent.AddNonSerializedListener(this, OnSessionLaunched);
+        }
+
+        public override void SyncData(IDataStore dataStore) { }
+
+        private void OnSessionLaunched(CampaignGameStarter starter)
+        {
+            try
+            {
+                // 入口：他有资格受封时才出现（条件里给出人话理由，写在日志里）
+                starter.AddPlayerLine(
+                    "merit_enfeoff_entry", "squire_root", "merit_enfeoff_talk",
+                    "{=!}我有一件大事与你商议。", CanEnfeoffCondition, null);
+
+                // 他的回应
+                starter.AddDialogLine(
+                    "merit_enfeoff_answer", "merit_enfeoff_talk", "merit_enfeoff_choice",
+                    "{=!}请讲，我这条命本就是您的。", null, null);
+
+                // 玩家选项①：封为骑士（弹村庄列表）
+                starter.AddPlayerLine(
+                    "merit_enfeoff_grant", "merit_enfeoff_choice", "close_window",
+                    "{=!}你功勋卓著。我封你为骑士，替你在我的领地上择一处立骑士领。",
+                    CanEnfeoffCondition, ShowVillagePicker);
+
+                // 玩家选项②：算了
+                starter.AddPlayerLine(
+                    "merit_enfeoff_later", "merit_enfeoff_choice", "close_window",
+                    "{=!}容我再想想。", null, null);
+
+                MeritDebug.Log(VassalClanService.LogTag,
+                    "[附庸] 分封对话入口已注册（squire_root：见习骑士 → 选村庄 → 二次确认 → 受封）");
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("附庸：注册分封对话失败（功能不可用，其余不受影响）", ex);
+            }
+        }
+
+        // ══════════════════════ 条件 ══════════════════════
+
+        /// <summary>对话对象现在能不能受封（判据全在 `VassalClanService.CanEnfeoff`，这里只转调 + 记账日志）</summary>
+        private static bool CanEnfeoffCondition()
+        {
+            try
+            {
+                Hero hero = Hero.OneToOneConversationHero;
+                string reason;
+                bool ok = VassalClanService.CanEnfeoff(hero, out reason);
+                if (!ok)
+                {
+                    // ⚠️ 只在他"确实是侍从"时才记这条（否则每次与别人说话都刷屏）
+                    if (hero != null && SquireManager.IsSquire(hero))
+                        MeritDebug.Log(VassalClanService.LogTag,
+                            "[附庸] 分封入口不显示：" + (hero.Name != null ? hero.Name.ToString() : hero.StringId) + "｜" + reason);
+                }
+                return ok;
+            }
+            catch { return false; }
+        }
+
+        // ══════════════════════ 村庄列表 → 二次确认 → 受封 ══════════════════════
+
+        /// <summary>弹出可受封村庄列表（原生多选弹窗；选中后进二次确认）</summary>
+        private static void ShowVillagePicker()
+        {
+            try
+            {
+                Hero squire = Hero.OneToOneConversationHero;
+                if (squire == null) return;
+
+                List<Settlement> villages = VassalClanService.GetAvailableVillages();
+                if (villages.Count == 0)
+                {
+                    InformationManager.DisplayMessage(new InformationMessage("你名下没有可用的村庄。"));
+                    return;
+                }
+
+                var elements = new List<InquiryElement>();
+                foreach (Settlement v in villages)
+                {
+                    try
+                    {
+                        string boundName = (v.Village != null && v.Village.Bound != null && v.Village.Bound.Name != null)
+                            ? v.Village.Bound.Name.ToString() : "（无所属）";
+                        int hearth = (int)(v.Village != null ? v.Village.Hearth : 0f);   // ⚠️ Hearth 是 float
+                        string label = string.Format("{0}（属 {1}｜炉火 {2}）",
+                            v.Name != null ? v.Name.ToString() : v.StringId, boundName, (int)hearth);
+                        elements.Add(new InquiryElement(v.StringId, label, null));
+                    }
+                    catch { }
+                }
+                if (elements.Count == 0)
+                {
+                    InformationManager.DisplayMessage(new InformationMessage("村庄列表构造失败（见日志）。"));
+                    return;
+                }
+
+                var data = new MultiSelectionInquiryData(
+                    titleText: "择一处立骑士领",
+                    descriptionText: string.Format("封 {0} 为骑士，仪式与建设共需 {1} 金币。村庄归属不变，只是把该村作为他的骑士领。",
+                        squire.Name != null ? squire.Name.ToString() : "他", VassalClanService.TotalCost),
+                    inquiryElements: elements,
+                    isExitShown: true,
+                    minSelectableOptionCount: 1,
+                    maxSelectableOptionCount: 1,
+                    affirmativeText: "选这里",
+                    negativeText: "取消",
+                    affirmativeAction: new Action<List<InquiryElement>>(chosen =>
+                    {
+                        try
+                        {
+                            if (chosen == null || chosen.Count == 0) return;
+                            if (!(chosen[0].Identifier is string villageId)) return;
+                            ConfirmAndEnfeoff(squire, villageId);
+                        }
+                        catch (Exception ex) { MeritModSubModule.LogError("附庸：选中村庄后处理异常", ex); }
+                    }),
+                    negativeAction: null,
+                    soundEventPath: "",
+                    isSeachAvailable: false);
+
+                MBInformationManager.ShowMultiSelectionInquiry(data, false);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("附庸：ShowVillagePicker异常", ex);
+            }
+        }
+
+        /// <summary>二次确认（写明村庄与费用）⇒ 通过则执行受封</summary>
+        private static void ConfirmAndEnfeoff(Hero squire, string villageId)
+        {
+            try
+            {
+                Settlement village = VassalClanManager.ResolveVillage(villageId);
+                if (village == null)
+                {
+                    InformationManager.DisplayMessage(new InformationMessage("找不到该村庄（可能已易主），请重新选择。"));
+                    return;
+                }
+
+                string squireName = squire != null && squire.Name != null ? squire.Name.ToString() : "他";
+                string villageName = village.Name != null ? village.Name.ToString() : villageId;
+
+                var inquiry = new InquiryData(
+                    "确认受封",
+                    string.Format("将 {0} 封为骑士，在其上建立骑士领「{1}」，消耗 {2} 金币。",
+                        squireName, villageName, VassalClanService.TotalCost),
+                    isAffirmativeOptionShown: true,
+                    isNegativeOptionShown: true,
+                    affirmativeText: "确认",
+                    negativeText: "取消",
+                    affirmativeAction: () =>
+                    {
+                        try
+                        {
+                            string detail;
+                            bool ok = VassalClanService.TryEnfeoff(squire, village, null, out detail);
+                            InformationManager.DisplayMessage(new InformationMessage(
+                                ok ? detail : ("受封未执行：" + detail)));
+                        }
+                        catch (Exception ex) { MeritModSubModule.LogError("附庸：受封执行异常", ex); }
+                    },
+                    negativeAction: null);
+
+                InformationManager.ShowInquiry(inquiry, false);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("附庸：ConfirmAndEnfeoff异常", ex);
+            }
+        }
+    }
+}

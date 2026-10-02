@@ -160,6 +160,16 @@ namespace MeritMod
         [SettingPropertyGroup("基础功能/晋升设置/专精点")]
         public int MeritPerFocusPoint { get; set; } = 100;
 
+        // ⭐ 2026-10-02 新增：骑士领分封（附庸家族）的**验收调试开关**
+        //    ⚠️ 正式门槛很高（见习骑士 = 10000 个人战功 + 关系 50 + 8000 金币 + 玩家得有领地），
+        //    开发期几乎不可能自然满足 ⇒ 给一个开关把前置检查放宽，方便验收；默认关闭。
+        [SettingPropertyBool(
+            "分封调试：忽略条件（调试用）",
+            RequireRestart = false,
+            HintText = "开启后：骑士领分封不检查战功/关系/金币/领地归属（仅保留「该村还没有骑士领」与数量上限），用于快速验收。默认关闭，正式游玩请勿开启")]
+        [SettingPropertyGroup("基础功能/晋升设置/附庸家族")]
+        public bool VassalEnfeoffDebug { get; set; } = false;
+
         // ── 战斗统计设置（双互斥开关：恒有且仅有一个为true）──
 
         private bool _useRealisticDistribution = true;
