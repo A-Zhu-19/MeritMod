@@ -13,7 +13,8 @@ namespace MeritMod.Core
     /// <summary>
     /// 【附庸家族 · 领袖对话】—— 附庸领袖的对话入口（2026-10-03；同日深夜按维护者要求改为**全权接管**）。
     ///
-    /// 四项：**调整纳贡比例（0/10/20/30%）/ 随我出征 / 查看封地情况 / 收回封地（二次确认）**。
+    /// 三项：**调整纳贡比例（0/10/20/30%）/ 查看封地情况 / 收回封地（二次确认）**。
+    /// ⛔ **「随我出征」已按维护者要求关闭**（2026-10-03：有 bug，入口摘掉、代码保留）。
     ///
     /// ⚠️⚠️ **2026-10-03 维护者要求：「像其他侍从对话一样，由我们全权负责对话内容」**
     ///   ⇒ 入口从「挂在原生 `hero_main_options` 下面」改成 **从对话起点 `start` 直接抢进我们的根节点**
@@ -64,8 +65,10 @@ namespace MeritMod.Core
 
                 starter.AddPlayerLine("merit_vassal_tribute", "merit_vassal_root", "merit_vassal_tribute_node",
                     "{=!}纳贡的事，我想调整一下。", IsVassalLeader, null);
-                starter.AddPlayerLine("merit_vassal_sortie", "merit_vassal_root", "close_window",
-                    "{=!}随我出征。", IsVassalLeader, OnSortie);
+                // ⛔ 2026-10-03 维护者：「随我出征功能有 bug，先关闭」⇒ **入口先摘掉**（`OnSortie` 方法保留，见下方注释）。
+                //    恢复时把下面这行 `AddPlayerLine` 取消注释即可（功能本体一行没动）。
+                // starter.AddPlayerLine("merit_vassal_sortie", "merit_vassal_root", "close_window",
+                //     "{=!}随我出征。", IsVassalLeader, OnSortie);
                 starter.AddPlayerLine("merit_vassal_info", "merit_vassal_root", "close_window",
                     "{=!}你的封地情况如何？", IsVassalLeader, OnShowInfo);
                 starter.AddPlayerLine("merit_vassal_revoke", "merit_vassal_root", "merit_vassal_revoke_node",
@@ -91,7 +94,7 @@ namespace MeritMod.Core
                 starter.AddPlayerLine("merit_vassal_revoke_no", "merit_vassal_revoke_node", "merit_vassal_root",
                     "{=!}不，当我没说。", null, null);
 
-                MeritDebug.Log(LogTag, "[附庸对话] 已注册：调整纳贡 / 随我出征 / 查看封地 / 收回封地（二次确认）");
+                MeritDebug.Log(LogTag, "[附庸对话] 已注册：调整纳贡 / 查看封地 / 收回封地（二次确认）｜⚠️「随我出征」按维护者要求**已先关闭**（入口已摘，功能代码保留）");
             }
             catch (Exception ex)
             {
@@ -285,7 +288,12 @@ namespace MeritMod.Core
             catch (Exception ex) { MeritModSubModule.LogError("VassalLordDialogBehavior.OnSetTribute异常", ex); }
         }
 
-        /// <summary>「随我出征」：让附庸部队把玩家部队设为**护送目标**（原生 AI 的 EscortParty 行为）</summary>
+        /// <summary>
+        /// 「随我出征」：让附庸部队把玩家部队设为**护送目标**（原生 AI 的 EscortParty 行为）。
+        ///
+        /// ⛔ **2026-10-03 维护者：这个功能有 bug，入口已先关闭**（`OnSessionLaunched` 里那行 `AddPlayerLine` 已注释）。
+        ///    ⚠️ 按「静默功能归档而不删除」的纪律：**代码原样留着**（只摘入口），维护者报清现象后直接在这里修。
+        /// </summary>
         private void OnSortie()
         {
             try

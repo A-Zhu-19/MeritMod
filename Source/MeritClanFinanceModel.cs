@@ -42,10 +42,15 @@ namespace MeritMod.Core
         private static readonly System.Collections.Generic.Dictionary<string, int> _lastTavernLogged =
             new System.Collections.Generic.Dictionary<string, int>();
 
+        /// <summary>**附庸纳贡日志去重表**（同上，2026-10-03 加）</summary>
+        private static readonly System.Collections.Generic.Dictionary<string, int> _lastTributeLogged =
+            new System.Collections.Generic.Dictionary<string, int>();
+
         /// <summary>新战役清空去重表（静态字段不随战役重置）</summary>
         public static void ClearLogCache()
         {
             try { _lastTavernLogged.Clear(); } catch { }
+            try { _lastTributeLogged.Clear(); } catch { }
         }
 
         /// <summary>值变了才返回 true（并记下新值）</summary>
@@ -66,6 +71,7 @@ namespace MeritMod.Core
         {
             ExplainedNumber result = base.CalculateClanIncome(clan, includeDescriptions, applyWithdrawals, includeDetails);
             AddTavernIncome(clan, result);
+            AddVassalTribute(clan, result);
             return result;
         }
 
@@ -85,6 +91,7 @@ namespace MeritMod.Core
         {
             ExplainedNumber result = base.CalculateClanGoldChange(clan, includeDescriptions, applyWithdrawals, includeDetails);
             AddTavernIncome(clan, result);
+            AddVassalTribute(clan, result);
             return result;
         }
 
@@ -129,6 +136,72 @@ namespace MeritMod.Core
             catch (Exception ex)
             {
                 MeritModSubModule.LogError("MeritClanFinanceModel 酒馆收入计算异常", ex);
+            }
+        }
+
+        /// <summary>
+        /// 把**附庸家族的骑士领纳贡**加进财务结果
+        /// （2026-10-03 维护者要求：「纳贡能不能显示在大地图的收入悬浮窗里面」）。
+        ///
+        /// ⭐ **为什么这里加一行就够了**：大地图那个金币悬浮窗是
+        ///   `CampaignUIHelper.GetDenarTooltip()`（反编译 `CampaignUIHelper.cs:912`），它内部就是
+        ///   `Campaign.Current.Models.ClanFinanceModel.CalculateClanGoldChange(Clan.PlayerClan, includeDescriptions: true)`
+        ///   —— **而这个模型已被本类接管**（酒馆收入就是这么进去的）
+        ///   ⇒ 这里 `Add` 一项，**悬浮窗与家族财务明细都会自动多一行**，不用碰任何 UI。
+        ///
+        /// ⚠️ **口径必须与实际纳贡一致**（否则"显示的"和"到账的"对不上）：
+        ///   实际纳贡在 `VassalEstateDailyService.SettleTribute` 里算，用的是
+        ///   `VassalEstateIncomeService.GetDailyTotal(村) × TributeRatio`（**实时纯函数**）⇒ 这里用同一套。
+        ///
+        /// ⚠️ **不会重复计**：骑士领的收入是进**附庸家族金库**（始祖 `Hero.Gold`）的，从来不进玩家收入；
+        ///   只有被抽上来的这一份才归玩家 ⇒ 这是**新增的一项**，不是把已有的再算一遍。
+        ///
+        /// ⚠️ 显示的是**理论值**：实际结算时若附庸金库 &lt; `TributeMinGold`(500) 会**暂停纳贡**并累计拖欠，
+        ///   悬浮窗不反映那个临时状态（与原生其它收入项一样，都是"预期"语义）。
+        /// ⚠️ 纯计算、**绝无副作用** —— 本方法会被 UI 反复调用（家族面板 / Alt 明细都刷它），在这里给钱必然重复给。
+        /// </summary>
+        private void AddVassalTribute(Clan clan, ExplainedNumber result)
+        {
+            try
+            {
+                if (clan == null || clan != Clan.PlayerClan) return;
+
+                var vassals = VassalClanManager.Vassals;
+                if (vassals == null || vassals.Count == 0) return;
+
+                for (int i = 0; i < vassals.Count; i++)
+                {
+                    VassalClanRecord rec = vassals[i];
+                    if (rec == null || !rec.IsActive) continue;
+                    if (rec.TributeRatio <= 0f) continue;          // 维护者设成"不用纳贡" ⇒ 这一行不该出现
+
+                    KnightEstateRecord estate = VassalClanManager.FindEstateByClan(rec.ClanId);
+                    if (estate == null) continue;
+                    Settlement village = VassalClanManager.ResolveVillage(estate.VillageId);
+                    if (village == null) continue;
+
+                    int tavern, tax, hearths;
+                    string note;
+                    int dayIncome = VassalEstateIncomeService.GetDailyTotal(village, out tavern, out tax, out hearths, out note);
+                    if (dayIncome <= 0) continue;
+
+                    int tribute = (int)(dayIncome * rec.TributeRatio);
+                    if (tribute <= 0) continue;
+
+                    string name = !string.IsNullOrEmpty(rec.ClanNameSnapshot) ? rec.ClanNameSnapshot : "附庸家族";
+                    result.Add(tribute, new TextObject(string.Format("{0}的骑士领纳贡", name)));
+
+                    if (ShouldLog(_lastTributeLogged, rec.ClanId, tribute))
+                    {
+                        MeritDebug.Log("纳贡", string.Format(
+                            "[纳贡] {0} 预期日纳贡 {1}（骑士领日收入 {2} × {3}%）| 计入后本家族收支合计={4}",
+                            name, tribute, dayIncome, (int)Math.Round(rec.TributeRatio * 100f), result.ResultNumber));
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritClanFinanceModel 附庸纳贡计算异常", ex);
             }
         }
     }
