@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using MCM.Abstractions.Attributes;
 using MCM.Abstractions.Attributes.v2;
 using MCM.Abstractions.Base.Global;
@@ -163,10 +163,12 @@ namespace MeritMod
         // ⭐ 2026-10-02 新增：骑士领分封（附庸家族）的**验收调试开关**
         //    ⚠️ 正式门槛很高（见习骑士 = 10000 个人战功 + 关系 50 + 8000 金币 + 玩家得有领地），
         //    开发期几乎不可能自然满足 ⇒ 给一个开关把前置检查放宽，方便验收；默认关闭。
+        //    ⚠️⚠️ 2026-10-03 订正：**领地归属不在放宽范围内**（维护者反馈后 `GetAvailableVillages` 已改成强制要求）
+        //      ⇒ 本 HintText 原来写着"不检查…领地归属"是**过时且误导**的（攻略 / 玩家都会照着它理解，本轮子代理核对时抓出来）。
         [SettingPropertyBool(
             "分封调试：忽略条件（调试用）",
             RequireRestart = false,
-            HintText = "开启后：骑士领分封不检查战功/关系/金币/领地归属（仅保留「该村还没有骑士领」与数量上限），用于快速验收。默认关闭，正式游玩请勿开启")]
+            HintText = "开启后：骑士领分封不检查战功/关系/金币（⚠️ 领地归属照旧要求：只能选你自己家族的城镇/城堡下属的村庄；且该村不能已有骑士领、也不能是荣军院），用于快速验收。默认关闭，正式游玩请勿开启")]
         [SettingPropertyGroup("基础功能/晋升设置/附庸家族")]
         public bool VassalEnfeoffDebug { get; set; } = false;
 
