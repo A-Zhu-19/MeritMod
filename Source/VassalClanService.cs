@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
@@ -128,7 +128,7 @@ namespace MeritMod.Core
 
                 if (GetAvailableVillages().Count == 0)
                 {
-                    reason = "你名下没有可用的村庄（需要「你拥有的城镇/城堡」下属、且尚未建骑士领的村庄）";
+                    reason = "你名下没有可用的村庄（需要「你拥有的城镇/城堡」下属、且尚未建骑士领、**也不是荣军院**的村庄）";
                     return false;
                 }
 
@@ -143,8 +143,9 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// 可受封村庄 = **玩家家族拥有的城镇/城堡**下属的村庄，且该村**还没有骑士领**。
+        /// 可受封村庄 = **玩家家族拥有的城镇/城堡**下属的村庄，且该村**还没有骑士领**、**也不是荣军院**。
         /// ⚠️ 用结构化字段判归属（`Village.Bound.OwnerClan`），**不解析任何文本**（同"不解析 OriginText"的纪律）。
+        /// ⚠️ 逐村判据统一走 `CanEnfeoffVillage`（**唯一出口**）—— 别在这里另写一份（同一概念两处判据 = 口径分裂）。
         /// </summary>
         public static List<Settlement> GetAvailableVillages()
         {
@@ -168,7 +169,9 @@ namespace MeritMod.Core
                         Settlement bound = v.Bound;                 // ⚠️ 是 Settlement，不是 Town
                         bool ownedByPlayer = bound != null && bound.OwnerClan == pc;
                         if (!ownedByPlayer) continue;   // ⭐ 2026-10-03 维护者反馈：调试开关**不再**放宽领地归属（只能选自己家族的村庄）
-                        if (VassalClanManager.FindEstateByVillage(s.StringId) != null) continue;   // 已被占用
+
+                        string skipReason;
+                        if (!CanEnfeoffVillage(s, out skipReason)) continue;   // ⭐ 唯一判据（已有骑士领 / 已是荣军院 都排除）
                         result.Add(s);
                     }
                     catch { }
@@ -179,6 +182,50 @@ namespace MeritMod.Core
                 MeritModSubModule.LogError("VassalClanService.GetAvailableVillages异常", ex);
             }
             return result;
+        }
+
+        /// <summary>
+        /// **「这个村庄能不能建骑士领」的唯一判据**
+        /// （2026-10-03 维护者拍板：**骑士领与荣军院是同一种建筑、互斥，不能共存**）。
+        ///
+        /// 调用点全部走这里（改一处即全局一致）：
+        /// · `GetAvailableVillages()` —— 分封时的村庄列表（直接把荣军院村排除掉）；
+        /// · `TryEnfeoff()` —— **执行前兜底**（防止绕过列表直接调用）；
+        /// · 将来任何新入口。
+        /// ⚠️ 反向判据（"这个村能不能改荣军院"）在 `MeritHallManager.CanConvert` 里 ——
+        ///   两处**互为对方的检查**，别在任何一边另写第三份。
+        /// </summary>
+        public static bool CanEnfeoffVillage(Settlement village, out string reason)
+        {
+            reason = null;
+            try
+            {
+                if (village == null || !village.IsVillage) { reason = "这不是一个村庄"; return false; }
+
+                string villageName = (village.Name != null) ? village.Name.ToString() : "该村";
+
+                // ① 已经是骑士领
+                if (VassalClanManager.FindEstateByVillage(village.StringId) != null)
+                {
+                    reason = string.Format("「{0}」已经建有骑士领了", villageName);
+                    return false;
+                }
+
+                // ② 已经是荣军院（⭐ 维护者 2026-10-03：两者互斥）
+                if (MeritHallManager.IsMeritHall(village))
+                {
+                    reason = string.Format("「{0}」已经是荣军院了（骑士领与荣军院不能共存）", villageName);
+                    return false;
+                }
+
+                return true;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("VassalClanService.CanEnfeoffVillage异常", ex);
+                reason = "村庄校验异常（已写日志）";
+                return false;
+            }
         }
 
         // ══════════════════════ 二、分封主流程 ══════════════════════
@@ -199,6 +246,19 @@ namespace MeritMod.Core
             {
                 if (!CanEnfeoff(squire, out detail)) return false;
                 if (village == null) { detail = "没有选择村庄"; return false; }
+
+                // ⭐ 2026-10-03 维护者拍板：骑士领与荣军院**互斥** ⇒ 执行前**兜底校验**
+                //    （分封列表已经排除掉了，这里防的是"绕过列表直接调用"）
+                //    ⚠️ 必须放在**扣钱之前** —— 否则要么白扣一次、要么得走退款路径
+                string villageReason;
+                if (!CanEnfeoffVillage(village, out villageReason))
+                {
+                    detail = villageReason;
+                    MeritDebug.Log(LogTag, string.Format(
+                        "[附庸] 分封被拦：村庄 {0}（{1}）不能建骑士领 —— {2}",
+                        village.Name, village.StringId, villageReason));
+                    return false;
+                }
 
                 Hero player = Hero.MainHero;
                 string displayClanName = string.IsNullOrWhiteSpace(clanName)

@@ -735,13 +735,40 @@ namespace MeritMod.Core
             }
         }
 
-        /// <summary>能否改造：玩家家族的村庄 + 尚未改造 + 数量未超上限</summary>
+        /// <summary>
+        /// 该村是不是附庸家族的**骑士领**（是则返回骑士领记录，否则 null）。
+        /// ⭐ 2026-10-03 维护者拍板：**骑士领与荣军院是同一种建筑、互斥、不能共存**
+        ///   ⇒ 本方法是**荣军院侧**判断"这个村被骑士领占了"的**唯一出口**（`CanConvert` 与 `MoveHall` 共用）。
+        /// ⚠️ 反向判据在 `VassalClanService.CanEnfeoffVillage`（那边查 `IsMeritHall`）—— 两处互为对方的检查，
+        ///   别在任何一边再写第三份判据（同一概念多处判据 = 口径分裂，跨项目铁律）。
+        /// </summary>
+        private static KnightEstateRecord GetKnightEstateAt(Settlement village)
+        {
+            try
+            {
+                if (village == null || string.IsNullOrEmpty(village.StringId)) return null;
+                return VassalClanManager.FindEstateByVillage(village.StringId);
+            }
+            catch { return null; }
+        }
+
+        /// <summary>能否改造：玩家家族的村庄 + 尚未改造 + 数量未超上限 + **不是骑士领**</summary>
         public static bool CanConvert(Settlement s, out string reason)
         {
             reason = null;
             if (s == null) { reason = "无效据点"; return false; }
             if (!s.IsVillage) { reason = "只有村庄可以改造为荣军院"; return false; }
             if (IsMeritHall(s)) { reason = "这里已经是荣军院了"; return false; }
+
+            // ⭐ 2026-10-03 维护者：骑士领与荣军院不能共存 ⇒ 已有骑士领的村庄**不给改造**
+            //    （村庄菜单据此**置灰**那一项、并把本句当悬浮说明 ⇒ 玩家能知道为什么点不动，而不是莫名消失）
+            KnightEstateRecord knightEstate = GetKnightEstateAt(s);
+            if (knightEstate != null)
+            {
+                string estateName = !string.IsNullOrEmpty(knightEstate.DisplayName) ? knightEstate.DisplayName : "骑士领";
+                reason = string.Format("这里已经是附庸家族的封地「{0}」（骑士领与荣军院不能共存）", estateName);
+                return false;
+            }
 
             Clan playerClan = Clan.PlayerClan;
             if (playerClan == null) { reason = "玩家家族无效"; return false; }
@@ -1038,6 +1065,16 @@ namespace MeritMod.Core
             if (!to.IsVillage) { reason = "只能迁入村庄"; return false; }
             if (to.OwnerClan != Clan.PlayerClan) { reason = "只能迁入你自己的村庄"; return false; }
             if (FindHall(to) != null) { reason = "目标已经是荣军院"; return false; }
+
+            // ⭐ 2026-10-03 维护者：骑士领与荣军院互斥 ⇒ **搬迁目标村也不能是骑士领**
+            //    （`MoveHall` 不走 `CanConvert` ⇒ 这条必须单独补；判据仍走同一个唯一出口 `GetKnightEstateAt`）
+            KnightEstateRecord targetEstate = GetKnightEstateAt(to);
+            if (targetEstate != null)
+            {
+                string targetName = !string.IsNullOrEmpty(targetEstate.DisplayName) ? targetEstate.DisplayName : "骑士领";
+                reason = string.Format("目标村庄已经是附庸家族的封地「{0}」（骑士领与荣军院不能共存）", targetName);
+                return false;
+            }
 
             // ⚠️⚠️ **第一步：先把外派在村民队伍里的护民队兵强制收回来**（2026-09-18 修）
             //   否则：那些兵不在护民队里 ⇒ 编制快照到 0 人 ⇒ 搬过去 0 人；而 `Restore` 拆掉护民队后，
