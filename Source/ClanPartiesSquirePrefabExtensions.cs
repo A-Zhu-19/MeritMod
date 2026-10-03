@@ -40,21 +40,6 @@ namespace MeritMod
       <ClanPartyTuple />
     </ItemTemplate>
   </NavigatableListPanel>
-  <!-- ⭐ 2026-10-03 附庸家族折叠头：与侍从部队同批注入（顺序确定，不依赖扩展应用顺序） -->
-  <NavigationAutoScrollWidget TrackedWidget=""..\VassalClansHeader"" />
-  <ScrollablePanelFixedHeaderWidget Id=""VassalClansHeader"" FixedHeader=""..\..\..\VassalClansToggleButton"" WidthSizePolicy=""Fixed"" HeightSizePolicy=""Fixed"" SuggestedWidth=""!Clan.Management.Collapser.Width"" HeaderHeight=""!Clan.Management.Collapser.Height""/>
-  <NavigatableListPanel Id=""VassalClansList"" DataSource=""{ClanVassals}"" WidthSizePolicy=""CoverChildren"" HeightSizePolicy=""CoverChildren"" HorizontalAlignment=""Right"" StackLayout.LayoutMethod=""VerticalTopToBottom"" UseSelfIndexForMinimum=""true"">
-    <ItemTemplate>
-      <ListPanel WidthSizePolicy=""CoverChildren"" HeightSizePolicy=""CoverChildren"" StackLayout.LayoutMethod=""VerticalTopToBottom"" MarginBottom=""8"">
-        <Children>
-          <TextWidget WidthSizePolicy=""CoverChildren"" HeightSizePolicy=""CoverChildren"" HorizontalAlignment=""Left"" Brush=""Clan.Tuple.Name.Text"" Text=""@FamilyLineText"" ClipContents=""false""/>
-          <TextWidget WidthSizePolicy=""CoverChildren"" HeightSizePolicy=""CoverChildren"" HorizontalAlignment=""Left"" Brush=""Kingdom.TitleSmall.Text"" Text=""@EstateLineText"" ClipContents=""false""/>
-          <TextWidget WidthSizePolicy=""CoverChildren"" HeightSizePolicy=""CoverChildren"" HorizontalAlignment=""Left"" Brush=""Kingdom.TitleSmall.Text"" Text=""@WealthLineText"" ClipContents=""false""/>
-          <TextWidget WidthSizePolicy=""CoverChildren"" HeightSizePolicy=""CoverChildren"" HorizontalAlignment=""Left"" Brush=""Kingdom.TitleSmall.Text"" Text=""@MeritLineText"" ClipContents=""false""/>
-        </Children>
-      </ListPanel>
-    </ItemTemplate>
-  </NavigatableListPanel>
 </Children>";
                 doc.LoadXml(xml);
                 return doc;
@@ -63,13 +48,14 @@ namespace MeritMod
     }
 
     /// <summary>
-    /// “侍从部队”+“附庸家族”两个折叠按钮：Append 到 PartiesToggleButton(部队) 之后，与部队/商队/驻军折叠按钮同列。
+    /// 「侍从部队」折叠按钮：Append 到 PartiesToggleButton(部队) 之后，与部队/商队/驻军折叠按钮同列。
     ///
-    /// ⚠️⚠️ 2026-10-03 **崩溃修复**：本轮在这条 XML 里加了**第二个** `<PartyHeaderToggleWidget>`（附庸家族按钮），
-    ///   而它原先用的是 `[PrefabExtensionXmlDocument]`（**要求单根节点**）⇒ UIExtenderEx 报
-    ///   `There are multiple root elements. Line 12, position 2.` ⇒ **玩家一点家族界面就崩**（rgl_log 实测）。
-    ///   修法：与上面那个列表 patch 同款 —— `removeRootNode: true` + `<Children>` 包裹。
+    /// ⚠️ 本条 XML 的 `removeRootNode: true` + `<Children>` 包裹来自 2026-10-03 那次崩溃修复，**保留**：
+    ///   当时这里塞了第二个按钮（附庸家族）而用的是 `[PrefabExtensionXmlDocument]`（要求单根）
+    ///   ⇒ UIExtenderEx 报 `There are multiple root elements` ⇒ **玩家一点家族界面就崩**。
     ///   ⭐ 教训：**一个 patch 里要注入多个节点，必须 removeRootNode + Children 包裹**（单节点才可以裸写）。
+    ///   ⭐ 2026-10-03 晚：附庸家族的按钮已迁到顶层标签栏（`ClanVassalPrefabExtensions`），这里只剩一个节点，
+    ///     但包裹写法继续保留（安全、且将来若要加节点不必再踩一次）。
     /// </summary>
     [PrefabExtension("ClanPartiesLeftPanel", "descendant::PartyHeaderToggleWidget[@Id='PartiesToggleButton']")]
     internal sealed class ClanSquirePartyToggleInsertPatch : PrefabExtensionInsertPatch
@@ -90,16 +76,6 @@ namespace MeritMod
       <Children>
         <BrushWidget Id=""SquirePartiesCollapseIndicator"" WidthSizePolicy=""Fixed"" HeightSizePolicy=""Fixed"" SuggestedWidth=""!Party.Toggle.ExpandIndicator.Width"" SuggestedHeight=""!Party.Toggle.ExpandIndicator.Height"" VerticalAlignment=""Center"" PositionYOffset=""-2"" MarginRight=""5"" Brush=""Party.Toggle.ExpandIndicator"" />
         <TextWidget WidthSizePolicy=""CoverChildren"" HeightSizePolicy=""CoverChildren"" Brush=""Clan.Management.Collapser.Text"" Text=""@SquirePartiesText"" />
-      </Children>
-    </ListPanel>
-  </Children>
-</PartyHeaderToggleWidget>
-<PartyHeaderToggleWidget Id=""VassalClansToggleButton"" DoNotPassEventsToChildren=""true"" WidthSizePolicy=""Fixed"" HeightSizePolicy=""Fixed"" SuggestedWidth=""!Clan.Management.Collapser.Width"" SuggestedHeight=""!Clan.Management.Collapser.Height"" CollapseIndicator=""VassalClansCollapser\VassalClansCollapseIndicator"" ListPanel=""..\ClanElementsRect\ClanElementsListPanel\VassalClansList"" HorizontalAlignment=""Left"" VerticalAlignment=""Top"" Brush=""Clan.Management.Collapser"" RenderLate=""true"" WidgetToClose=""..\ClanElementsRect\ClanElementsListPanel\VassalClansList"">
-  <Children>
-    <ListPanel Id=""VassalClansCollapser"" WidthSizePolicy=""CoverChildren"" HeightSizePolicy=""CoverChildren"" HorizontalAlignment=""Center"" VerticalAlignment=""Center"">
-      <Children>
-        <BrushWidget Id=""VassalClansCollapseIndicator"" WidthSizePolicy=""Fixed"" HeightSizePolicy=""Fixed"" SuggestedWidth=""!Party.Toggle.ExpandIndicator.Width"" SuggestedHeight=""!Party.Toggle.ExpandIndicator.Height"" VerticalAlignment=""Center"" PositionYOffset=""-2"" MarginRight=""5"" Brush=""Party.Toggle.ExpandIndicator"" />
-        <TextWidget WidthSizePolicy=""CoverChildren"" HeightSizePolicy=""CoverChildren"" Brush=""Clan.Management.Collapser.Text"" Text=""@ClanVassalsText"" />
       </Children>
     </ListPanel>
   </Children>

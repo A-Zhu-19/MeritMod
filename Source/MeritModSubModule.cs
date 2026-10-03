@@ -127,6 +127,9 @@ namespace MeritMod
                 // 家族-部队页签“侍从部队”分类补丁
                 try { ClanPartiesVMPatch.Apply(HarmonyInstance); }
                 catch (Exception ex) { LogError("ClanPartiesVMPatch注册失败", ex); }
+                // 家族界面「附庸家族」顶层标签页切页补丁（patch ClanManagementVM.SetSelectedCategory）
+                try { ClanScreenVassalTabPatch.Apply(HarmonyInstance); }
+                catch (Exception ex) { LogError("ClanScreenVassalTabPatch注册失败", ex); }
                 // 手动注册海战DLC主线换兵冻结补丁（反射弱引用，未装NavalDLC时内部安全跳过）
                 try { NavalStorylineFreezePatch.Apply(HarmonyInstance); }
                 catch (Exception ex) { LogError("海战冻结补丁注册失败", ex); }

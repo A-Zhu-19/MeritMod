@@ -306,6 +306,9 @@
     <Compile Include="..\Source\VassalLordDialogBehavior.cs" />
     <Compile Include="..\Source\VassalSettlementGrantBlockPatch.cs" />
     <Compile Include="..\Source\ClanVassalMixin.cs" />
+    <Compile Include="..\Source\ClanVassalsVM.cs" />
+    <Compile Include="..\Source\ClanVassalPrefabExtensions.cs" />
+    <Compile Include="..\Source\ClanScreenVassalTabPatch.cs" />
     <Compile Include="..\Source\VassalClanItemVM.cs" />
     <Compile Include="..\Source\VassalEstateDailyService.cs" />
     <Compile Include="..\Source\VassalFamilyRankService.cs" />

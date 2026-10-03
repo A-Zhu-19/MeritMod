@@ -12,6 +12,9 @@ namespace MeritMod.Core
     /// 家族界面-部队页签“侍从部队”分类补丁：
     /// 1) RefreshPartiesList Postfix：把 LeaderHero 为侍从的部队项从原生 Parties 移到独立 SquireParties（复用同一item，保留原生选中/改首领/定位回调）；
     /// 2) ClanPartyItemVM.RefreshValues Postfix：用我方状态文本覆盖位置（跟随玩家部队 / 在XXX待命），不再显示“XXX附近”。
+    ///
+    /// ⚠️ 2026-10-03：附庸家族已从本页签**迁出**为顶层标签页（`ClanVassalPrefabExtensions` +
+    ///   `ClanVassalsVM` + `ClanScreenVassalTabPatch`），本文件里原先的 `RefreshVassalList` 已随之删除。
     /// </summary>
     public static class ClanPartiesVMPatch
     {
@@ -62,41 +65,8 @@ namespace MeritMod.Core
                 // 刷新折叠头计数文本
                 __instance.OnPropertyChanged("SquirePartiesText");
                 __instance.OnPropertyChanged("SquireParties");
-
-                // ⭐ 2026-10-03：附庸家族列表（「附庸家族」折叠头）跟同一趟刷新
-                RefreshVassalList(__instance);
             }
             catch (Exception ex) { MeritDebug.Log("家族部队界面", "RefreshPartiesListPostfix异常: " + ex.Message); }
-        }
-
-        /// <summary>
-        /// 附庸家族列表刷新（2026-10-03，骑士领 MVP 第二步）：把**有效**附庸家族铺进「附庸家族」折叠头。
-        ///
-        /// ⚠️ 列表本体在 `ClanVassalMixin.VassalLists`（`ConditionalWeakTable`，随 VM 回收）——与侍从部队同款。
-        /// ⚠️ 集合变化后**必须** `OnPropertyChanged` 两个属性：只读集合更新不通知 ⇒ 界面不会重绘（跨项目铁律）。
-        /// ⚠️ 家族对象没了（`ResolveClan` 为 null）⇒ **不显示**，等读档体检把它作废（不在 UI 里藏脏数据）。
-        /// </summary>
-        private static void RefreshVassalList(ClanPartiesVM __instance)
-        {
-            try
-            {
-                var list = ClanVassalMixin.VassalLists.GetOrCreateValue(__instance);
-                foreach (var old in list) { try { old.OnFinalize(); } catch { } }
-                list.Clear();
-
-                foreach (VassalClanRecord v in VassalClanManager.Vassals)
-                {
-                    if (v == null || !v.IsActive) continue;
-                    if (VassalClanManager.ResolveClan(v.ClanId) == null) continue;
-                    KnightEstateRecord estate = VassalClanManager.FindEstateByClan(v.ClanId);
-                    list.Add(new VassalClanItemVM(v, estate));
-                }
-
-                __instance.OnPropertyChanged("ClanVassalsText");
-                __instance.OnPropertyChanged("ClanVassals");
-                MeritDebug.Log("家族部队界面", string.Format("附庸家族列表刷新：{0} 项", list.Count));
-            }
-            catch (Exception ex) { MeritDebug.Log("家族部队界面", "RefreshVassalList异常: " + ex.Message); }
         }
 
         private static void ItemRefreshValuesPostfix(ClanPartyItemVM __instance)
