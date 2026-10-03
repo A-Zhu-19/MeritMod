@@ -305,6 +305,8 @@
     <Compile Include="..\Source\ClanVassalMixin.cs" />
     <Compile Include="..\Source\VassalClanItemVM.cs" />
     <Compile Include="..\Source\VassalEstateDailyService.cs" />
+    <Compile Include="..\Source\VassalFamilyRankService.cs" />
+    <Compile Include="..\Source\VassalEstateGarrisonService.cs" />
     <Compile Include="..\Source\VassalEstateIncomeService.cs" />
     <Compile Include="..\Source\VassalNativeFiefBlockPatch.cs" />
     <Compile Include="..\Source\VassalEnfeoffDialogBehavior.cs" />

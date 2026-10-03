@@ -271,6 +271,18 @@ namespace MeritMod.Core
                 MeritDebug.Log(LogTag, string.Format(
                     "[附庸] 当前附庸家族 {0}/{1} 个｜骑士领 {2} 个",
                     VassalClanManager.CountActive(), MaxVassals(), VassalClanManager.Estates.Count));
+
+                // ⭐ 建一支**空驻军**（玩家随后可用「管理驻军」往里放兵；上限按骑士领等级 50/100/150）
+                //    用 CustomPartyComponent（普通部队），不是 GarrisonPartyComponent —— 见 `VassalEstateGarrisonService` 顶部说明
+                try
+                {
+                    var garrison = VassalEstateGarrisonService.EnsureGarrison(rec, estate, village);
+                    MeritDebug.Log(LogTag, garrison != null
+                        ? string.Format("[附庸] 骑士领驻军已就位：{0}（上限 {1}）", garrison.StringId, VassalEstateGarrisonService.GetPartySizeLimit(estate))
+                        : "[附庸] 骑士领驻军未能建立（不影响分封本身，详见日志）");
+                }
+                catch (Exception ex) { MeritDebug.Log(LogTag, "[附庸] 建立骑士领驻军异常（不影响分封本身）: " + ex.Message); }
+
                 return true;
             }
             catch (Exception ex)

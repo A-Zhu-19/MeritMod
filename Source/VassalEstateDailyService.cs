@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.Settlements;
 
 namespace MeritMod.Core
@@ -125,16 +126,115 @@ namespace MeritMod.Core
                         "骑士领「{0}」（{1} 村）日结算：酒馆 +{2}｜税收分成 +{3}｜合计 +{4}｜家族金库 {5}（{6} 户｜始祖 {7}｜驻军上限 {8}）",
                         estate.DisplayName, village.Name, tavern, tax, total, founder.Gold,
                         hearths, founder.Name, estate.GarrisonLimit));
+
+                    // ⭐ 纳贡（策划 §8.2）：按**当日收入**抽成给玩家；附庸金库不够则暂停并累计拖欠天数
+                    SettleTribute(vassal, founder, total, day);
                 }
 
                 MeritDebug.Log(VassalClanManager.LogTag, string.Format(
                     "骑士领日结算完成：结算 {0} 座、跳过 {1} 座、合计入账 {2} 第纳尔（第 {3} 天）",
                     settled, skipped, totalGold, day));
+
+                // ⭐ 骑士领驻军的每日军饷（按原生工资模型算，从附庸家族金库扣；不够只告警、不减员）
+                VassalEstateGarrisonService.PayWagesDaily();
+
+                // ⭐ 家族战功与等级（同一趟每日流程：先给成员补档案，再汇总战功、判升级）
+                VassalFamilyRankService.DailyTick();
             }
             catch (Exception ex)
             {
                 MeritModSubModule.LogError("VassalEstateDailyService.DailyTick异常", ex);
             }
+        }
+
+        /// <summary>纳贡的「财政困难」阈值（策划 §8.2：附庸金库低于它时暂停纳贡）</summary>
+        public const int TributeMinGold = 500;
+
+        /// <summary>拖欠多少天扣一次关系（策划 §8.2：连续 7 天 ⇒ 关系 −5）</summary>
+        public const int TributeArrearsDaysPerPenalty = 7;
+
+        /// <summary>拖欠一次的关系惩罚值</summary>
+        public const int TributeArrearsRelationPenalty = -5;
+
+        /// <summary>
+        /// 纳贡结算（策划 §8.2）—— 按**当日收入**抽 `TributeRatio`（默认 10%，0~30% 可调）交给玩家。
+        /// ⚠️ `GiveGoldAction.ApplyBetweenCharacters(founder, player, amount, true)` 是**原生真转账**（不是凭空加钱）
+        ///   ⇒ 附庸金库会真的减少，玩家真的收到。
+        /// ⚠️ 附庸金库 &lt; `TributeMinGold` ⇒ **暂停纳贡**并累计拖欠天数（每满 7 天扣一次关系）；
+        ///   钱不够还硬抽会把附庸掏空 —— 他后面还要发驻军军饷。
+        /// </summary>
+        private static void SettleTribute(VassalClanRecord vassal, Hero founder, int dayIncome, int day)
+        {
+            try
+            {
+                if (vassal == null || founder == null) return;
+
+                float ratio = vassal.TributeRatio;
+                if (ratio <= 0f)
+                {
+                    MeritDebug.Log(VassalClanManager.LogTag, string.Format(
+                        "[纳贡] {0}：纳贡比例设为 0 ⇒ 本次不纳贡（家族金库 {1}）", Display(vassal), founder.Gold));
+                    return;
+                }
+
+                int tribute = (int)Math.Round(dayIncome * (double)ratio);
+                if (tribute <= 0)
+                {
+                    MeritDebug.Log(VassalClanManager.LogTag, string.Format(
+                        "[纳贡] {0}：当日收入 {1} 折算纳贡为 0 ⇒ 跳过", Display(vassal), dayIncome));
+                    return;
+                }
+
+                Hero player = Hero.MainHero;
+                if (player == null) return;
+
+                if (founder.Gold < TributeMinGold)
+                {
+                    vassal.TributeArrearsDays++;
+                    MeritDebug.Log(VassalClanManager.LogTag, string.Format(
+                        "[纳贡] {0}：财政困难（家族金库 {1} < {2}）⇒ 本次暂停纳贡，已连续拖欠 {3} 天",
+                        Display(vassal), founder.Gold, TributeMinGold, vassal.TributeArrearsDays));
+
+                    if (vassal.TributeArrearsDays % TributeArrearsDaysPerPenalty == 0)
+                    {
+                        try
+                        {
+                            ChangeRelationAction.ApplyRelationChangeBetweenHeroes(
+                                founder, player, TributeArrearsRelationPenalty, false);
+                            MeritDebug.Log(VassalClanManager.LogTag, string.Format(
+                                "[纳贡] {0}：累计拖欠满 {1} 天 ⇒ 他与你的关系 {2}",
+                                Display(vassal), vassal.TributeArrearsDays, TributeArrearsRelationPenalty));
+                        }
+                        catch (Exception ex) { MeritDebug.Log(VassalClanManager.LogTag, "[纳贡] 关系惩罚失败: " + ex.Message); }
+                    }
+                    return;
+                }
+
+                GiveGoldAction.ApplyBetweenCharacters(founder, player, tribute, true);
+                vassal.LastTributeDay = day;
+                vassal.TotalTribute += tribute;
+                vassal.TributeArrearsDays = 0;
+                MeritDebug.Log(VassalClanManager.LogTag, string.Format(
+                    "[纳贡] {0}：从当日收入 {1} 抽 {2}% ⇒ 纳贡 {3}｜家族金库 {4}｜累计纳贡 {5}",
+                    Display(vassal), dayIncome, (int)Math.Round(ratio * 100f), tribute, founder.Gold, vassal.TotalTribute));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("VassalEstateDailyService.SettleTribute异常", ex);
+            }
+        }
+
+        /// <summary>日志/提示用的家族显示名（实时 `Clan.Name` 优先，读不到用快照）</summary>
+        private static string Display(VassalClanRecord v)
+        {
+            if (v == null) return "（空）";
+            try
+            {
+                Clan clan = VassalClanManager.ResolveClan(v.ClanId);
+                if (clan != null && clan.Name != null) return clan.Name.ToString();
+            }
+            catch { }
+            return string.IsNullOrEmpty(v.ClanNameSnapshot) ? "（未命名家族）" : v.ClanNameSnapshot;
         }
     }
 }

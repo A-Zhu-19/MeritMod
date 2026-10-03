@@ -114,32 +114,74 @@ namespace MeritMod.Core
                     return rec;
                 }
 
-                int today = MeritDataManager.GetCurrentDay();
-                rec = new VeteranRecord
-                {
-                    InstanceId = Guid.NewGuid().ToString("N"),
-                    BoundHeroStringId = h.StringId,
-                    TroopId = ResolveTroopId(h),
-                    EnlistDay = today,          // 服役从建档起算（英雄没有入伍日）
-                    PromotedDay = today,        // ⚠️ 置位 = 英雄档案（豁免士兵逻辑），见类注释
-                    IsHeroMeritArchive = true,
-                    LocationId = ResolveLocation(h),
-                    OriginText = OriginHeroArchive,
-                    GivenName = ResolveHeroName(h),
-                    History = new List<VeteranHistoryEntry>(),
-                    KillsByTier = new int[MeritTier.TierCount],
-                    TierKillsVersion = 1
-                };
-                rec.ServiceDays = 0;
-                MeritDataManager.Veterans.Add(rec);
-
-                MeritDebug.Log("英雄功勋", string.Format("新建英雄功勋档案：{0}（{1}｜兵种 {2}｜第{3}天建档）",
-                    rec.GivenName, GetRoleLabel(h), string.IsNullOrEmpty(rec.TroopId) ? "-" : rec.TroopId, today));
-                return rec;
+                return BuildNewRecord(h);
             }
             catch (Exception ex)
             {
                 MeritModSubModule.LogError("英雄功勋档案建立异常", ex);
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// 【建档主体】`EnsureRecord` 与 `EnsureVassalRecord` **共用** —— 一处判据：
+        /// 以后改 `VeteranRecord` 字段只需改这里（否则两个入口会分裂）。
+        /// </summary>
+        private static VeteranRecord BuildNewRecord(Hero h)
+        {
+            int today = MeritDataManager.GetCurrentDay();
+            var rec = new VeteranRecord
+            {
+                InstanceId = Guid.NewGuid().ToString("N"),
+                BoundHeroStringId = h.StringId,
+                TroopId = ResolveTroopId(h),
+                EnlistDay = today,          // 服役从建档起算（英雄没有入伍日）
+                PromotedDay = today,        // ⚠️ 置位 = 英雄档案（豁免士兵逻辑），见类注释
+                IsHeroMeritArchive = true,
+                LocationId = ResolveLocation(h),
+                OriginText = OriginHeroArchive,
+                GivenName = ResolveHeroName(h),
+                History = new List<VeteranHistoryEntry>(),
+                KillsByTier = new int[MeritTier.TierCount],
+                TierKillsVersion = 1
+            };
+            rec.ServiceDays = 0;
+            MeritDataManager.Veterans.Add(rec);
+
+            MeritDebug.Log("英雄功勋", string.Format("新建英雄功勋档案：{0}（{1}｜兵种 {2}｜第{3}天建档）",
+                rec.GivenName, GetRoleLabel(h), string.IsNullOrEmpty(rec.TroopId) ? "-" : rec.TroopId, today));
+            return rec;
+        }
+
+        /// <summary>
+        /// 【附庸家族成员建档】（2026-10-03）—— 与 `EnsureRecord` **同款建档**，门槛换成"他在某个附庸家族里"。
+        ///
+        /// ⚠️ 为什么必须单独开一个口：`IsTrackedHero` 只认玩家家族（`h.Clan == Clan.PlayerClan`）
+        ///   ⇒ 附庸家族成员**永远建不了档**，而**家族战功是按档案实时算的**（`VeteranRecord.MeritScore`）
+        ///   ⇒ 不建档他们的战功恒为 0、家族等级永远升不上去。
+        /// ⚠️ **不进**玩家的「英雄功勋」面板（面板口径 `IsTrackedHero` 未改）—— 这些档案只作家族战功的承载，
+        ///   呈现走附庸家族那边（折叠头 / 家族详情）。
+        /// </summary>
+        public static VeteranRecord EnsureVassalRecord(Hero h)
+        {
+            try
+            {
+                if (h == null || string.IsNullOrEmpty(h.StringId)) return null;
+                if (VassalClanManager.FindByHero(h) == null) return null;   // 不在附庸家族里 ⇒ 不建
+
+                VeteranRecord rec = FindRecord(h);
+                if (rec != null)
+                {
+                    if (!rec.IsPromoted) rec.PromotedDay = MeritDataManager.GetCurrentDay();
+                    rec.IsHeroMeritArchive = true;
+                    if (string.IsNullOrEmpty(rec.LocationId)) rec.LocationId = ResolveLocation(h);
+                    return rec;
+                }
+                return BuildNewRecord(h);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("附庸家族成员建档异常", ex);
                 return null;
             }
         }

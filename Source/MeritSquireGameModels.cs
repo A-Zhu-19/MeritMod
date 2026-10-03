@@ -226,6 +226,11 @@ namespace MeritMod.Core
                 int hallCap = MeritHallGarrisonService.GetGarrisonPartySizeLimit(party.MobileParty);
                 if (hallCap > 0) return new ExplainedNumber(hallCap);
 
+                // ⭐ 2026-10-03：骑士领驻军（附庸家族在骑士领村里的驻军，同样是 CustomPartyComponent）
+                //    —— 沿用同款"返回 0 = 不是我"的约定；命中则用骑士领等级对应的规格（50 / 100 / 150）。
+                int estateCap = VassalEstateGarrisonService.GetGarrisonPartySizeLimit(party.MobileParty);
+                if (estateCap > 0) return new ExplainedNumber(estateCap);
+
                 // 【专属募兵队】同样是 CustomPartyComponent（普通部队上限只有 20 上下，装不下 100）。
                 // ⚠️ 顺序要紧：必须在下面 `LeaderHero` 判定**之前** —— 它没有队长，一旦掉到下面
                 //    就会直接被 return result（原生 20 人上限），永远招不满。

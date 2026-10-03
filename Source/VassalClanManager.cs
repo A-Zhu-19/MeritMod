@@ -45,14 +45,31 @@ namespace MeritMod.Core
         /// <summary>始祖名快照（同上，日志/面板用，免得每次去解 Hero）</summary>
         public string FounderNameSnapshot { get; set; }
 
-        /// <summary>家族战功（= 成员个人战功之和；MVP 阶段每日重算一次）</summary>
+        /// <summary>家族战功（= 成员个人战功之和；每日重算且**只增不减**）</summary>
         public int FamilyMerit { get; set; }
+
+        // ── 以下 4 项 2026-10-03 加（闭环第二轮：家族等级 / 纳贡）──
+
+        /// <summary>家族等级（**我们自建**的 1~5：村贵族家 / 骑士家 / 男爵家 / 伯爵家 / 公爵家，阈值见 `VassalFamilyRankService`）</summary>
+        public int FamilyRank { get; set; } = 1;
+
+        /// <summary>上次纳贡结算的游戏天数（0 = 还没纳过）</summary>
+        public int LastTributeDay { get; set; } = 0;
+
+        /// <summary>连续"财政困难"未纳贡的天数（策划 §8.2：连续 7 天 ⇒ 关系 −5；本版只累计与提示）</summary>
+        public int TributeArrearsDays { get; set; } = 0;
+
+        /// <summary>累计纳贡（受封至今交给玩家的总额）</summary>
+        public long TotalTribute { get; set; } = 0;
 
         public void EnsureDefaults()
         {
             if (string.IsNullOrEmpty(ClanNameSnapshot)) ClanNameSnapshot = "（未命名家族）";
             if (string.IsNullOrEmpty(FounderNameSnapshot)) FounderNameSnapshot = "（未知始祖）";
-            if (TributeRatio <= 0f || TributeRatio > 1f) TributeRatio = 0.1f;
+            // ⚠️ 0 是**合法值**（= 维护者不想纳贡）⇒ 只有非法区间才兜底回默认，别把 0 改成 0.1
+            if (TributeRatio < 0f || TributeRatio > 0.3f) TributeRatio = 0.1f;   // 策划 §8.2：0% ~ 30%
+            if (FamilyRank < 1) FamilyRank = 1;
+            if (FamilyRank > VassalFamilyRankService.MaxRank) FamilyRank = VassalFamilyRankService.MaxRank;
         }
     }
 

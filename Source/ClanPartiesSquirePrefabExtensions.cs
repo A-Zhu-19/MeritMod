@@ -50,6 +50,7 @@ namespace MeritMod
           <TextWidget WidthSizePolicy=""CoverChildren"" HeightSizePolicy=""CoverChildren"" HorizontalAlignment=""Left"" Brush=""Clan.Tuple.Name.Text"" Text=""@FamilyLineText"" ClipContents=""false""/>
           <TextWidget WidthSizePolicy=""CoverChildren"" HeightSizePolicy=""CoverChildren"" HorizontalAlignment=""Left"" Brush=""Kingdom.TitleSmall.Text"" Text=""@EstateLineText"" ClipContents=""false""/>
           <TextWidget WidthSizePolicy=""CoverChildren"" HeightSizePolicy=""CoverChildren"" HorizontalAlignment=""Left"" Brush=""Kingdom.TitleSmall.Text"" Text=""@WealthLineText"" ClipContents=""false""/>
+          <TextWidget WidthSizePolicy=""CoverChildren"" HeightSizePolicy=""CoverChildren"" HorizontalAlignment=""Left"" Brush=""Kingdom.TitleSmall.Text"" Text=""@MeritLineText"" ClipContents=""false""/>
         </Children>
       </ListPanel>
     </ItemTemplate>

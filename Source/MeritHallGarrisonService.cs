@@ -112,7 +112,10 @@ namespace MeritMod.Core
             {
                 if (!mp.IsActive || !mp.IsCustomParty) return false;
                 Settlement home = mp.HomeSettlement;
-                return home != null && MeritHallManager.IsMeritHall(home);
+                if (home == null) return false;
+                if (MeritHallManager.IsMeritHall(home)) return true;
+                // ⭐ 2026-10-03：**骑士领驻军**也走这里归位（同样是 CustomPartyComponent，`IsGarrison` 恒为 false）
+                return VassalClanManager.FindEstateByVillage(home.StringId) != null;
             }
             catch { return false; }
         }
