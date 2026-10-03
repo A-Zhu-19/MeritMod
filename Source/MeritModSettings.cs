@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using MCM.Abstractions.Attributes;
 using MCM.Abstractions.Attributes.v2;
 using MCM.Abstractions.Base.Global;
@@ -497,7 +497,7 @@ namespace MeritMod
         [SettingPropertyButton(
             "英灵快照体检（字段覆盖审计）",
             RequireRestart = false,
-            HintText = "反射枚举英雄身上所有可存档字段，报告快照覆盖了多少、还漏了哪些。原生升级新增字段后点一下即可发现缺口；结果同时打在运行日志与屏幕消息上")]
+            HintText = "检查英雄快照覆盖了哪些存档字段、还漏了哪些；结果同时显示在屏幕与运行日志中。游戏版本升级后点一下即可发现新字段的缺口")]
         [SettingPropertyGroup("基础功能/英灵殿")]
         public Action RunValhallaCoverageAudit { get; set; }
 
