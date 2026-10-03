@@ -91,7 +91,7 @@ namespace MeritMod.Core
                         reason = string.Format("附庸家族已达上限（{0}/{1}）——即使开着调试开关也受这条限制", activeDbg, capDbg);
                         return false;
                     }
-                    reason = "（调试模式：已忽略战功/关系/金币/领地归属）";
+                    reason = "（调试模式：已忽略战功/关系/金币；**领地归属仍然检查**）";
                     MeritDebug.Log(LogTag, "[附庸] ⚠️ 调试模式生效：本次分封不检查战功/关系/金币/领地归属");
                     return true;
                 }
@@ -154,7 +154,7 @@ namespace MeritMod.Core
                 Clan pc = Clan.PlayerClan;
                 if (pc == null) return result;
 
-                // ⭐ 调试开关下放宽"村庄必须属于玩家家族"（你可能还没有领地 ⇒ 否则一个村都列不出来）
+                // ⚠️ 2026-10-03 维护者反馈后**取消**这项放宽：调试开关只放宽战功/关系/金币，**领地归属照旧要求**
                 bool debug = false;
                 try { var cfg = MeritModSettings.Instance; debug = cfg != null && cfg.VassalEnfeoffDebug; } catch { }
 
@@ -167,7 +167,7 @@ namespace MeritMod.Core
                         if (v == null) continue;
                         Settlement bound = v.Bound;                 // ⚠️ 是 Settlement，不是 Town
                         bool ownedByPlayer = bound != null && bound.OwnerClan == pc;
-                        if (!ownedByPlayer && !debug) continue;
+                        if (!ownedByPlayer) continue;   // ⭐ 2026-10-03 维护者反馈：调试开关**不再**放宽领地归属（只能选自己家族的村庄）
                         if (VassalClanManager.FindEstateByVillage(s.StringId) != null) continue;   // 已被占用
                         result.Add(s);
                     }
