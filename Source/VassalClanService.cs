@@ -517,57 +517,46 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// 收回封地（策划 §11.3）：**拆除骑士领 + 附庸家族作废 + 他与你的关系 −30**。
-        ///
-        /// ⚠️ 本轮只做**数据层**：驻军部队**不强制销毁**（留原生自然清理）。
-        ///   理由：销毁部队要走 `DestroyPartyAction`（"真解散"语义），容易与原生记账 / 战利品结算打架；
-        ///   而一支空壳驻军停在村里是无害的 —— 数据上骑士领已经不存在，驻军管理入口自然消失。
-        /// ⚠️ 家族记录**只标记作废、不删除**（与读档体检同口径：历史战功/纳贡记录留着）。
-        /// </summary>
-        public static bool TryRevoke(VassalClanRecord rec, out string detail)
-        {
-            detail = "";
-            try
-            {
-                if (rec == null || !rec.IsActive) { detail = "这个家族已经不在册了。"; return false; }
+/// **收回封地 = 调动**（2026-10-03 维护者定案，语义已纠正）。
+///
+/// ⚠️⚠️ 维护者原话：「这是**部队人员的调动**，没有实质性的降级发生。收回封地**不改变他现有的家族和行为逻辑**，
+///   而是把**纳贡的金额变成玩家给出**以维系这个家族，**不掉好感**。」
+/// ⇒ 所以本方法**只做一件事**：拆掉骑士领（`KnightEstateRecord`）。
+///   ⛔ **不再作废家族**（`IsActive` 保持 true）、⛔ **不再扣关系**（原来那 −30 已删除）。
+///
+/// 收回之后：他仍是领主、仍是自己家族的领袖、对话照常、部队照旧；
+/// 家族进入**无封地**状态 ⇒ 每日结算改为**玩家向他支付维系费**
+/// （`VassalEstateDailyService.SettleMaintenanceForLandlessVassals`，按家族等级 100/200/300/500/800），
+/// 并且附庸对话里会出现「**我想给你安排一处新的封地**」。
+/// </summary>
+public static bool TryRevoke(VassalClanRecord rec, out string detail)
+{
+    detail = "";
+    try
+    {
+        if (rec == null || !rec.IsActive) { detail = "这个家族已经不在册了。"; return false; }
 
-                Hero founder = VassalClanManager.ResolveHero(rec.FounderHeroId);
-                Hero player = Hero.MainHero;
+        KnightEstateRecord estate = VassalClanManager.FindEstateByClan(rec.ClanId);
+        if (estate == null) { detail = "他现在没有封地。"; return false; }
 
-                // ① 拆除骑士领
-                KnightEstateRecord estate = VassalClanManager.FindEstateByClan(rec.ClanId);
-                if (estate != null)
-                {
-                    VassalClanManager.Estates.Remove(estate);
-                    MeritDebug.Log(LogTag, string.Format("[附庸] 骑士领已拆除：{0}（村 {1}）", estate.DisplayName, estate.VillageId));
-                }
+        string estateName = estate.DisplayName;
+        VassalClanManager.Estates.Remove(estate);
+        rec.MaintenanceArrearsDays = 0;          // 刚变成无封地，欠款天数从 0 起算
 
-                // ② 家族作废
-                rec.IsActive = false;
-
-                // ③ 关系惩罚（−30）
-                if (founder != null && player != null)
-                {
-                    try
-                    {
-                        ChangeRelationAction.ApplyRelationChangeBetweenHeroes(founder, player, -30, true);
-                        MeritDebug.Log(LogTag, string.Format("[附庸] {0} 因封地被收回：对玩家关系 −30", rec.ClanNameSnapshot));
-                    }
-                    catch (Exception ex) { MeritDebug.Log(LogTag, "[附庸] 关系惩罚失败: " + ex.Message); }
-                }
-
-                detail = string.Format("已收回 {0} 的封地（骑士领拆除，他对你的关系 −30）。", rec.ClanNameSnapshot);
-                return true;
-            }
-            catch (Exception ex)
-            {
-                MeritModSubModule.LogError("VassalClanService.TryRevoke异常", ex);
-                detail = "收回失败（详见运行日志）。";
-                return false;
-            }
-        }
-
-        private static void Refund(Hero player, bool paid)
+        detail = string.Format("已收回 {0} 的封地「{1}」（他仍是你的附庸：家族、部队与对话照旧）",
+            rec.ClanNameSnapshot, estateName);
+        MeritDebug.Log(LogTag, string.Format(
+            "[附庸] 骑士领已收回（调动）：{0}｜家族保留、关系不变；此后由你支付维系费", estateName));
+        return true;
+    }
+    catch (Exception ex)
+    {
+        MeritModSubModule.LogError("VassalClanService.TryRevoke异常", ex);
+        detail = "收回失败（详见运行日志）。";
+        return false;
+    }
+}
+private static void Refund(Hero player, bool paid)
         {
             if (!paid || player == null) return;
             try

@@ -88,7 +88,7 @@ namespace MeritMod.Core
 
                 // ── 收回封地：二次确认 ──
                 starter.AddDialogLine("merit_vassal_revoke_confirm", "merit_vassal_revoke_node", "merit_vassal_revoke_node",
-                    "{=!}……{PLAYER_TITLE}，这是要收回去吗？（收回会拆除骑士领，他也会记恨你）", null, null);
+                    "{=!}……{PLAYER_TITLE}，是要把我调离这里吗？（骑士领会拆除，但我的家族与部队照旧）", null, null);
                 starter.AddPlayerLine("merit_vassal_revoke_yes", "merit_vassal_revoke_node", "close_window",
                     "{=!}是，收回。", IsVassalLeader, OnRevoke);
                 starter.AddPlayerLine("merit_vassal_revoke_no", "merit_vassal_revoke_node", "merit_vassal_root",

@@ -62,6 +62,13 @@ namespace MeritMod.Core
         /// <summary>累计纳贡（受封至今交给玩家的总额）</summary>
         public long TotalTribute { get; set; } = 0;
 
+        /// <summary>
+        /// 【维系费欠款天数】2026-10-03 加：**无封地**的附庸由玩家每日支付维系费（按家族等级），
+        /// 玩家付不起时累加这里（⚠️ **不掉关系、不影响家族与行为**，维护者定案：欠着 + 他抱怨两句）。
+        /// ⚠️ 新增字段 ⇒ 旧档 JSON 里没有该键 ⇒ 反序列化取默认值 0，**天然兼容、不需要迁移**。
+        /// </summary>
+        public int MaintenanceArrearsDays { get; set; } = 0;
+
         public void EnsureDefaults()
         {
             if (string.IsNullOrEmpty(ClanNameSnapshot)) ClanNameSnapshot = "（未命名家族）";

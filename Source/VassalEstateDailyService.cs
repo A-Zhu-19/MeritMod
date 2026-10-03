@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.Library;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.Settlements;
 
@@ -147,6 +148,9 @@ namespace MeritMod.Core
 
                 // ⭐ 2026-10-03：骑士领驻军**本地补员**（每 100 户每天 1 人；不碰头人池）+ **驻军练兵**（补进来的 1 级兵自己练上去）
                 GarrisonLocalRecruitService.RecruitAndDrillDailyForEstates();
+
+                // ⭐ 2026-10-03：**无封地**的附庸 ⇒ 改由**玩家支付维系费**（纳贡的反向；按家族等级，见方案 §七）
+                SettleMaintenanceForLandlessVassals();
             }
             catch (Exception ex)
             {
@@ -242,6 +246,91 @@ namespace MeritMod.Core
             }
             catch { }
             return string.IsNullOrEmpty(v.ClanNameSnapshot) ? "（未命名家族）" : v.ClanNameSnapshot;
+        }
+        // ══════════════════════ 无封地附庸：玩家支付维系费 ══════════════════════
+
+        /// <summary>
+        /// 维系费 = **按家族等级**（维护者 2026-10-03 定案 A）。
+        /// ⚠️ 参照原生经济档位选的量级：原生判「穷」是 `Leader.Gold &lt; 40000`（`FactionHelper.OwnerClanEconomyEffectOnGarrisonSizeConstant`）
+        ///   ⇒ 一年（360 天）3.6 万 ~ 28.8 万，正好覆盖「穷档 → 富档」，语义上就是「按爵位发俸禄」。
+        /// </summary>
+        public static int GetMaintenanceFee(int familyRank)
+        {
+            switch (familyRank)
+            {
+                case 1: return 100;     // 村贵族家
+                case 2: return 200;     // 骑士家
+                case 3: return 300;     // 男爵家
+                case 4: return 500;     // 伯爵家
+                case 5: return 800;     // 公爵家
+                default: return 100;
+            }
+        }
+
+        /// <summary>
+        /// **无封地的附庸 ⇒ 玩家每日支付维系费**（2026-10-03 维护者定案：收回封地 = 调动，纳贡反转成玩家支付）。
+        ///
+        /// ⚠️ 与纳贡**方向相反**、且**不受金库门槛限制**（这是玩家的义务，不是他的收入）。
+        /// ⚠️ 玩家付不起 ⇒ **欠着 + 他抱怨两句**，**不掉关系、不影响他的家族与行为逻辑**（维护者明确定案）。
+        /// ⚠️ 有封地的附庸不走这里（那条走 `SettleTribute`）。
+        /// ⚠️ 只在"真的付了/真的欠了"时打日志；抱怨提示按欠款天数节流（不刷屏）。
+        /// </summary>
+        public static void SettleMaintenanceForLandlessVassals()
+        {
+            try
+            {
+                Hero player = Hero.MainHero;
+                if (player == null) return;
+
+                var vassals = VassalClanManager.Vassals;
+                if (vassals == null || vassals.Count == 0) return;
+
+                for (int i = 0; i < vassals.Count; i++)
+                {
+                    VassalClanRecord vassal = vassals[i];
+                    if (vassal == null || !vassal.IsActive) continue;
+                    if (VassalClanManager.FindEstateByClan(vassal.ClanId) != null) continue;   // 有封地 ⇒ 走纳贡
+
+                    int fee = GetMaintenanceFee(vassal.FamilyRank);
+                    if (fee <= 0) continue;
+
+                    if (player.Gold < fee)
+                    {
+                        vassal.MaintenanceArrearsDays++;
+                        MeritDebug.Log(VassalClanManager.LogTag, string.Format(
+                            "[附庸维持] {0}：封地已收回，今日应付 {1} 但你的金币只有 {2} ⇒ 欠着（已欠 {3} 天，不影响关系）",
+                            vassal.ClanNameSnapshot, fee, player.Gold, vassal.MaintenanceArrearsDays));
+
+                        // ⭐ 维护者定：欠着 + 他抱怨两句（只在首次与每 7 天提醒一次，避免刷屏）
+                        if (vassal.MaintenanceArrearsDays == 1 || vassal.MaintenanceArrearsDays % 7 == 0)
+                        {
+                            try
+                            {
+                                InformationManager.DisplayMessage(new InformationMessage(string.Format(
+                                    "{0} 在等这笔维系费（已欠 {1} 天）——他说家里快撑不住了。",
+                                    vassal.ClanNameSnapshot, vassal.MaintenanceArrearsDays)));
+                            }
+                            catch { }
+                        }
+                        continue;
+                    }
+
+                    Hero founder = VassalClanManager.ResolveHero(vassal.FounderHeroId);
+                    if (founder == null)
+                    {
+                        MeritDebug.Log(VassalClanManager.LogTag, string.Format(
+                            "[附庸维持] {0} 跳过：找不到始祖英雄（FounderHeroId={1}）", vassal.ClanNameSnapshot, vassal.FounderHeroId));
+                        continue;
+                    }
+
+                    GiveGoldAction.ApplyBetweenCharacters(player, founder, fee, true);
+                    vassal.MaintenanceArrearsDays = 0;
+                    MeritDebug.Log(VassalClanManager.LogTag, string.Format(
+                        "[附庸维持] {0}：封地已收回，你每日支付 {1} 以维系其家族（你的余额 {2}）",
+                        vassal.ClanNameSnapshot, fee, player.Gold));
+                }
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("VassalEstateDailyService.SettleMaintenanceForLandlessVassals异常", ex); }
         }
     }
 }
