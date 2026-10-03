@@ -368,14 +368,26 @@ namespace MeritMod.Core
 
                 var name = new TextObject(clanName);
                 clan.ChangeClanName(name, name);
-                if (village.Culture != null) clan.Culture = village.Culture;
+                // ⭐ 2026-10-03 维护者拍板：家族文化 = **始祖本人**的文化（"侍从文化"），不是村庄/玩家文化
+                CultureObject founderCulture = null;
+                try { founderCulture = founder.Culture; } catch { }
+                if (founderCulture == null) founderCulture = village.Culture;   // 兜底：读不到才退回村庄文化
+                if (founderCulture != null) clan.Culture = founderCulture;
+                MeritDebug.Log(LogTag, string.Format("[附庸] 家族文化 = {0}", founderCulture != null ? founderCulture.StringId : "null"));
 
                 // 旗帜：底色/图标色沿用该村所属派系，图标 id 自己随机（⚠️ Bootstrap.Banner 没有 GetFirstIconMeshId）
                 try
                 {
                     uint bgColor = village.MapFaction != null ? village.MapFaction.Banner.GetPrimaryColor() : 0u;
                     uint iconColor = village.MapFaction != null ? village.MapFaction.Banner.GetFirstIconColor() : 0u;
-                    int iconMeshId = MBRandom.RandomInt(1, 60);
+                    // ⚠️⚠️ 图标 id **必须**从该文化的 `PossibleClanBannerIconsIDs` 里取（原生 `CompanionRolesCampaignBehavior.AddBannerIdToUsedIcons` 同款）；
+                    //   旧写法 `MBRandom.RandomInt(1, 60)` 给的多半是无效 id ⇒ 家族旗「**纯单色、没有任何图案**」（维护者实测）
+                    var bannerIconIds = founderCulture != null ? founderCulture.PossibleClanBannerIconsIDs : null;
+                    int iconMeshId = (bannerIconIds != null && bannerIconIds.Count > 0)
+                        ? bannerIconIds.GetRandomElement() : 1;
+                    MeritDebug.Log(LogTag, string.Format("[附庸] 家族旗帜：图标 id={0}（从文化 {1} 的 {2} 个候选里取）",
+                        iconMeshId, founderCulture != null ? founderCulture.StringId : "null",
+                        bannerIconIds != null ? bannerIconIds.Count : 0));
                     clan.Banner = Banner.CreateOneColoredBannerWithOneIcon(bgColor, iconColor, iconMeshId);
                 }
                 catch (Exception ex) { MeritDebug.Log(LogTag, "[附庸] 设旗帜失败（用默认，不影响分封）: " + ex.Message); }
