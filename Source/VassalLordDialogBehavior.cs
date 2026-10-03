@@ -112,7 +112,23 @@ namespace MeritMod.Core
                 VassalClanRecord rec = VassalClanManager.FindByFounder(h.StringId);
                 if (rec == null || !rec.IsActive) return false;
                 if (VassalClanManager.ResolveClan(rec.ClanId) == null) return false;
-                return h.IsClanLeader;
+                if (!h.IsClanLeader) return false;
+
+                // ⭐ 称呼：**沿用他"原来的称呼"**（侍从时代的 `PlayerTitle`，默认「老大」）。
+                //   ⚠️⚠️ `{PLAYER_TITLE}` 这个文本变量**原生根本没有**（全局搜 `SetVariable("PLAYER_TITLE")` 为空）——
+                //     它是侍从对话自己发明并设置的（`SquireDialogCampaignBehavior.IsSquireConversation` 里）。
+                //     ⇒ 我们从 `start` 抢进来的对话**不会经过那段代码** ⇒ **必须自己设**，
+                //       否则对话里会原样显示字面量 `{PLAYER_TITLE}`（本轮差点踩到，已修）。
+                try
+                {
+                    SquireInfo info = SquireManager.GetSquireByHero(h);
+                    string title = (info != null && !string.IsNullOrEmpty(info.PlayerTitle))
+                        ? info.PlayerTitle : SquireInfo.DefaultPlayerTitle;
+                    GameTexts.SetVariable("PLAYER_TITLE", title);
+                }
+                catch { }
+
+                return true;
             }
             catch { return false; }
         }

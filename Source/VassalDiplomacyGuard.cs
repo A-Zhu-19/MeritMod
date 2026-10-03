@@ -21,7 +21,9 @@ namespace MeritMod.Core
     ///   ⇒ 所以「作为友方」在本 mod 里落成**四件能被验证的事**：
     ///     ① 不许加入别国（`ChangeKingdomAction` 的三个入口全拦）；
     ///     ② 永远不与你交战（每日巡检强制 `SetNeutral`）；
-    ///     ③ **你不能对他们发起遭遇/战斗**（拦 `EncounterManager.StartPartyEncounter`）；
+    ///     ③ **你不能对他们动武**（拦 `BeHostileAction.ApplyEncounterHostileAction`）
+    ///        —— ⚠️ **只拦"动手"那一步，绝不拦"遭遇"**：骑砍里跟部队接触/交谈本身就要先建立遭遇，
+    ///        拦遭遇会连对话一起废掉（本轮踩过，见 `BlockHostileActionPrefix` 的注释）；
     ///     ④ **他们不会因领袖阵亡而覆灭**（拦 `DestroyClanAction`）。
     ///   ⭐ 玩家**有自己的王国**时一切照原生（分封时就把他们并入你的王国 ⇒ 原生的友军/外交全自动生效）。
     /// </summary>
@@ -51,10 +53,16 @@ namespace MeritMod.Core
                     new Type[] { typeof(Clan), typeof(Kingdom), typeof(CampaignTime), typeof(int), typeof(bool) },
                     nameof(BlockJoinKingdomPrefix));
 
-                // ══════ ② 玩家 ↔ 附庸 的遭遇（一切战斗的必经之路，反编译 `EncounterManager.cs:56`）══════
-                hooked += PatchPrefix(harmony, typeof(EncounterManager), "StartPartyEncounter",
+                // ══════ ② 玩家对附庸「动武」（⚠️ 必须拦**动武那一步**，不能拦遭遇本身！见下方注释）══════
+                //   · `BeHostileAction.ApplyEncounterHostileAction` = **遭遇 / 对话里动武的统一入口**：
+                //     遭遇菜单点「攻击」走它（`MenuHelper.cs:271/578`），
+                //     各种对话里的动手也走它（`CaravansCampaignBehavior:1723/2052/2153`、
+                //     `VillagerCampaignBehavior:714/735`、`PatrolPartiesCampaignBehavior:185`…）；
+                //     它的本体还会顺手 `ChangeRelationAction`（−10）+ `DeclareWarAction.ApplyByPlayerHostility`（宣战）
+                //     ⇒ **拦在这里 = 既打不起来、也不会平白宣战掉关系**。
+                hooked += PatchPrefix(harmony, typeof(BeHostileAction), "ApplyEncounterHostileAction",
                     new Type[] { typeof(PartyBase), typeof(PartyBase) },
-                    nameof(BlockEncounterPrefix));
+                    nameof(BlockHostileActionPrefix));
 
                 // ══════ ③ 附庸家族不允许被销毁（反编译 `DestroyClanAction.cs:73/83`）══════
                 hooked += PatchPrefix(harmony, typeof(DestroyClanAction), "Apply",
@@ -132,14 +140,23 @@ namespace MeritMod.Core
             catch { return true; }
         }
 
-        // ══════════════════════ ② 拦「玩家 ↔ 附庸」遭遇 ══════════════════════
+        // ══════════════════════ ② 拦「玩家对附庸动武」══════════════════════
 
         /// <summary>
-        /// Prefix：遭遇双方只要一方是玩家主队、另一方属于附庸家族 ⇒ 拒绝（维护者：「我现在甚至可以和他们战斗」）。
-        /// ⚠️ 只拦"与附庸"的遭遇，**其它遭遇一律放行**（别的战斗不受影响）。
-        /// ⚠️ 失败绝不静默：拦下时写明是谁，并在屏幕上给一条提示。
+        /// Prefix：遭遇 / 对话里对附庸动手 ⇒ 拒绝（维护者：「我现在甚至可以和他们战斗」；补充：「这个动武是在对话中触发的」）。
+        ///
+        /// ⚠️⚠️ **这是本轮踩过的坑，务必记住**：
+        ///   本方法最初拦的是 `EncounterManager.StartPartyEncounter` —— 结果**把对话也一起拦死了**
+        ///   （维护者实测：「你现在改成这样我对话不了了」）。原因：**骑砍里"跟一支部队接触 / 交谈"本身就要先建立遭遇**
+        ///   （`EncounterGameMenuBehavior` 里 `StartPartyEncounter` 是进入 encounter 菜单的必经之路）
+        ///   ⇒ 拦遭遇 = 连对话入口都没了。日志指纹：一秒内连打 3 行
+        ///   `[附庸外交] 拦下与附庸「X」的遭遇`，而 `[附庸对话]` 一行都没有。
+        ///   ⇒ **正解：放行遭遇（对话照常），只拦"动武"那一步**（即本方法）。
+        ///
+        /// ⚠️ 只拦"一方是玩家主队、另一方家族是附庸"的组合，其它敌对行为一律放行。
+        /// ⚠️ 失败绝不静默：拦下时必打日志 + 屏幕提示。
         /// </summary>
-        private static bool BlockEncounterPrefix(PartyBase attackerParty, PartyBase defenderParty)
+        private static bool BlockHostileActionPrefix(PartyBase attackerParty, PartyBase defenderParty)
         {
             try
             {
@@ -147,7 +164,7 @@ namespace MeritMod.Core
 
                 bool attackerIsPlayer = attackerParty == PartyBase.MainParty;
                 bool defenderIsPlayer = defenderParty == PartyBase.MainParty;
-                if (!attackerIsPlayer && !defenderIsPlayer) return true;      // 与我们无关的遭遇，放行
+                if (!attackerIsPlayer && !defenderIsPlayer) return true;      // 与我们无关，放行
 
                 PartyBase other = attackerIsPlayer ? defenderParty : attackerParty;
                 Clan otherClan = ResolvePartyClan(other);
@@ -157,12 +174,12 @@ namespace MeritMod.Core
                 InformationManager.DisplayMessage(new InformationMessage(string.Format(
                     "「{0}」是你的附庸家族，不能对他动武。", name)));
                 MeritDebug.Log(LogTag, string.Format(
-                    "[附庸外交] 拦下与附庸「{0}」的遭遇 —— 他不是你的敌人", name));
+                    "[附庸外交] 拦下对附庸「{0}」的敌对行动 —— 他不是你的敌人", name));
                 return false;
             }
             catch (Exception ex)
             {
-                MeritDebug.Log(LogTag, "遭遇拦截异常（已放行）: " + ex.Message);
+                MeritDebug.Log(LogTag, "敌对行动拦截异常（已放行）: " + ex.Message);
                 return true;
             }
         }
