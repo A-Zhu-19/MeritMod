@@ -1,6 +1,7 @@
 using System;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem.ViewModelCollection.ClanManagement;
+using TaleWorlds.Library;
 
 namespace MeritMod.Core
 {
@@ -54,11 +55,85 @@ namespace MeritMod.Core
                         postfix: new HarmonyMethod(typeof(ClanScreenVassalTabPatch), nameof(RefreshValuesPostfix)));
                 }
 
+                // ⭐⭐ 属性接管（2026-10-03 晚修复「标签不亮 / 页不显示」的关键补丁）
+                var getPropValue = AccessTools.Method(typeof(ViewModel), "GetPropertyValue", new Type[] { typeof(string) });
+                if (getPropValue != null)
+                {
+                    harmony.Patch(getPropValue,
+                        prefix: new HarmonyMethod(typeof(ClanScreenVassalTabPatch), nameof(GetPropertyValuePrefix)));
+                }
+                var getPropType = AccessTools.Method(typeof(ViewModel), "GetPropertyType", new Type[] { typeof(string) });
+                if (getPropType != null)
+                {
+                    harmony.Patch(getPropType,
+                        prefix: new HarmonyMethod(typeof(ClanScreenVassalTabPatch), nameof(GetPropertyTypePrefix)));
+                }
+
                 MeritDebug.Log(VassalClanManager.LogTag, string.Format(
-                    "家族界面「附庸家族」标签页切页补丁注册完成（页下标 {0}；SetSelectedCategory={1}，RefreshValues={2}）",
-                    VassalTabIndex, setCategory != null ? "已挂" : "未找到", refresh != null ? "已挂" : "未找到"));
+                    "家族界面「附庸家族」标签页切页补丁注册完成（页下标 {0}；SetSelectedCategory={1}，RefreshValues={2}，属性接管 GetPropertyValue={3}）",
+                    VassalTabIndex, setCategory != null ? "已挂" : "未找到", refresh != null ? "已挂" : "未找到",
+                    getPropValue != null ? "已挂" : "未找到"));
             }
             catch (Exception ex) { MeritModSubModule.LogError("ClanScreenVassalTabPatch注册失败", ex); }
+        }
+
+        // ═══════════════════ 属性接管：把 `ClanVassals` / `IsVassalsSelected` 暴露给 Gauntlet ═══════════════════
+
+        /// <summary>
+        /// **为什么需要这一层（2026-10-03 晚，维护者实测「标签成功但不高亮、页也不显示」的根因）**：
+        ///
+        /// UIExtenderEx 的 `[ViewModelMixin]` 是把 Mixin 属性 `AddProperty` 进 VM 的**属性字典**
+        /// （`ViewModel._propertiesAndMethods.Properties`，按**运行时类型**缓存），而它的 Mixin 表是按
+        /// **运行时精确类型**查的（`ViewModelComponent.InitializeMixinsForVMInstance`：
+        /// `Mixins.TryGetValue(instance.GetType(), ...)`，**不是** `IsAssignableFrom`）。
+        /// `ClanManagementVM` 有派生类 —— NavalDLC 的 `NavalClanManagementVM`（维护者已启用 NavalDLC）
+        /// ⇒ 宿主写成 `ClanManagementVM` 时 Mixin 不会被创建 ⇒ 属性没进字典 ⇒
+        /// `@IsVassalsSelected` 读成 null ⇒ **按钮不高亮、页 `IsVisible` 恒 false，且全程零报错**（静默失败）。
+        ///
+        /// ⭐ 修法：`ViewModel.GetPropertyValue(string)` / `GetPropertyType(string)` 都是 **public**
+        ///   （反编译 `ViewModel.cs:446/451/462`），Gauntlet 读绑定值只能走这条公开通道
+        ///   （真正的字典是 private）⇒ **在这里命中我们的属性名就直接给值**，
+        ///   **完全不依赖 Mixin 的注册时机与类型枚举** ⇒ 派生类、以后新增的派生类一律有效。
+        /// ⚠️ 取值与 Mixin **同源**（都读 `ClanVassalMixin.GetVassalsVM(vm)`）⇒ 不存在两份状态。
+        /// ⚠️ 这是**全局**前缀（`ViewModel` 是所有 VM 的基类）⇒ 先做属性名比较、不匹配立刻放行；
+        ///   命中率极低，对其它 VM 的开销只是一次字符串比较。
+        /// </summary>
+        private static bool GetPropertyValuePrefix(ViewModel __instance, string name, ref object __result)
+        {
+            try
+            {
+                if (name != ClanVassalMixin.PropClanVassals && name != ClanVassalMixin.PropIsVassalsSelected) return true;
+                var vm = __instance as ClanManagementVM;
+                if (vm == null) return true;
+
+                ClanVassalsVM sub = ClanVassalMixin.GetVassalsVM(vm);
+                __result = (name == ClanVassalMixin.PropClanVassals) ? (object)sub : sub.IsSelected;
+                return false;   // 已接管
+            }
+            catch (Exception ex)
+            {
+                MeritDebug.Log(VassalClanManager.LogTag, "读取附庸页属性失败，已放行原生: " + ex.Message);
+                return true;
+            }
+        }
+
+        /// <summary>同上：绑定求值时会先问属性类型（决定用哪种绑定），所以两个都要接管。</summary>
+        private static bool GetPropertyTypePrefix(ViewModel __instance, string name, ref Type __result)
+        {
+            try
+            {
+                if (name != ClanVassalMixin.PropClanVassals && name != ClanVassalMixin.PropIsVassalsSelected) return true;
+                var vm = __instance as ClanManagementVM;
+                if (vm == null) return true;
+
+                __result = (name == ClanVassalMixin.PropClanVassals) ? typeof(ClanVassalsVM) : typeof(bool);
+                return false;
+            }
+            catch (Exception ex)
+            {
+                MeritDebug.Log(VassalClanManager.LogTag, "读取附庸页属性类型失败，已放行原生: " + ex.Message);
+                return true;
+            }
         }
 
         /// <summary>
