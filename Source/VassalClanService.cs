@@ -1,7 +1,8 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
+using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Core;
 using TaleWorlds.Localization;
@@ -283,6 +284,52 @@ namespace MeritMod.Core
                         : "[附庸] 骑士领驻军未能建立（不影响分封本身，详见日志）");
                 }
                 catch (Exception ex) { MeritDebug.Log(LogTag, "[附庸] 建立骑士领驻军异常（不影响分封本身）: " + ex.Message); }
+
+                // ⭐⭐ 2026-10-03 补上「**让他真的出列**」—— 照原生 `CompanionRolesCampaignBehavior.ClanNameSelectionIsDone`
+                //    的 ④⑤⑥ 三步（原文件 `CompanionRolesCampaignBehavior.cs:267-282` 原文照抄口径）：
+                //      ④ 还在玩家队里 ⇒ 从主队名册移除；
+                //      ⑤ 他**没有**自己的部队 ⇒ 建一支领主部队（含文化基础兵/精锐兵，数量同原生 12~15 / 10~15）；
+                //      ⑥ 他**已有**部队（= 侍从时期带队那支）⇒ **整支部队改归属到新家族**（维护者 2026-10-03 拍板 A：部队跟着他走）。
+                //    ⚠️ 为什么之前人还在队里：分封只改了 `Hero.Clan`，而"出列 + 建/收部队"在**调用方**那条链里
+                //       （`Clan.CreateCompanionToLordClan` 本身只有 15 行、不含这些）⇒ 上一版漏抄了调用方。
+                try
+                {
+                    var hisParty = squire.PartyBelongedTo;
+
+                    if (hisParty == MobileParty.MainParty)
+                    {
+                        MobileParty.MainParty.MemberRoster.AddToCounts(squire.CharacterObject, -1);
+                        hisParty = null;
+                        MeritDebug.Log(LogTag, string.Format("[附庸] {0} 已离开玩家队伍（从主队名册移除）", SafeName(squire)));
+                    }
+
+                    if (hisParty == null)
+                    {
+                        var newParty = TaleWorlds.CampaignSystem.Party.PartyComponents.LordPartyComponent.CreateLordParty(
+                            squire.CharacterObject.StringId, squire, MobileParty.MainParty.Position, 3f, village, squire);
+                        if (newParty != null)
+                        {
+                            newParty.MemberRoster.AddToCounts(created.Culture.BasicTroop, MBRandom.RandomInt(12, 15));
+                            newParty.MemberRoster.AddToCounts(created.Culture.EliteBasicTroop, MBRandom.RandomInt(10, 15));
+                            MeritDebug.Log(LogTag, string.Format(
+                                "[附庸] 已为 {0} 建立领主部队（{1}，初始兵力 {2}）",
+                                SafeName(squire), newParty.StringId, newParty.MemberRoster.TotalManCount));
+                        }
+                        else MeritDebug.Log(LogTag, "[附庸] 领主部队建立失败（他会以无部队领主身份存在，原生会自行处理）");
+                    }
+                    else
+                    {
+                        hisParty.ActualClan = created;
+                        try { hisParty.Party.SetVisualAsDirty(); } catch { }
+                        MeritDebug.Log(LogTag, string.Format(
+                            "[附庸] {0} 原有的部队已整支改归新家族（{1}，{2} 人）",
+                            SafeName(squire), hisParty.StringId, hisParty.MemberRoster != null ? hisParty.MemberRoster.TotalManCount : 0));
+                    }
+                }
+                catch (Exception ex)
+                {
+                    MeritModSubModule.LogError("附庸：出列/建部队失败（分封本身已完成）", ex);
+                }
 
                 return true;
             }
