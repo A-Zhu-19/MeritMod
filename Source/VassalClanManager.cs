@@ -88,12 +88,41 @@ namespace MeritMod.Core
         /// <summary>已建产业（MVP 阶段留空，第二阶段才用）</summary>
         public List<string> BuiltIndustries { get; set; } = new List<string>();
 
+        // ── 以下 4 项 2026-10-03 加（骑士领 MVP 第二步：1 级实质 + 收入）──
+
+        /// <summary>
+        /// 驻军上限（1/2/3 级 = 50 / 100 / 150，策划 §3.1）。
+        /// ⚠️ 本轮**只做上限与显示**：真正的驻军部队（建军/军饷/粮草/参战/存档）下一轮做 ⇒ 现在没有兵。
+        /// 由 `EnsureDefaults()` 按 `Level` 自动补/跟（旧档没有这个字段 ⇒ 反序列化得 0 ⇒ 这里补齐）。
+        /// </summary>
+        public int GarrisonLimit { get; set; } = 0;
+
+        /// <summary>最近一次日结算的游戏天数（0 = 还没结算过；出问题时看它就知道"今天结没结"）</summary>
+        public int LastIncomeDay { get; set; } = 0;
+
+        /// <summary>最近一次日结算的入账金额（面板显示"昨日入账"用；与金库余额是两回事）</summary>
+        public int DailyIncomeSnapshot { get; set; } = 0;
+
+        /// <summary>受封至今累计入账（只增，用于面板/后续纳贡对账）</summary>
+        public long TotalIncome { get; set; } = 0;
+
         public void EnsureDefaults()
         {
             if (Level < 1) Level = 1;
             if (Level > 3) Level = 3;
             if (BuiltIndustries == null) BuiltIndustries = new List<string>();
             if (string.IsNullOrEmpty(DisplayName)) DisplayName = "骑士领";
+            // 驻军上限永远跟等级走（等级一变、或旧档缺字段 ⇒ 这里一次补齐）
+            int expectedLimit = GetGarrisonLimitForLevel(Level);
+            if (GarrisonLimit != expectedLimit) GarrisonLimit = expectedLimit;
+        }
+
+        /// <summary>骑士领驻军上限（策划 §3.1：1 级 50 / 2 级 100 / 3 级 150）—— **唯一出口**，别在别处另写一份</summary>
+        public static int GetGarrisonLimitForLevel(int level)
+        {
+            if (level <= 1) return 50;
+            if (level == 2) return 100;
+            return 150;
         }
     }
 
@@ -258,6 +287,48 @@ namespace MeritMod.Core
         public static int CountActive()
         {
             return Vassals.Count(v => v != null && v.IsActive && ResolveClan(v.ClanId) != null);
+        }
+
+        /// <summary>
+        /// 身份转换（改 `Hero.StringId`）时的引用同步 —— 由 `HeroIdentitySwapService.SyncReferences`
+        /// 的**第 ⑥ 项**调用。返回改动处数。
+        ///
+        /// ⚠️ 为什么必须有这一项：始祖受封后**仍可能被"我想让你换个身份"改掉 id**
+        ///   （分封后他是 `knight_` 前缀 = 我们体系身份 ⇒ `CanSwap` 放行）⇒ 不同步这里，
+        ///   `VassalEstateDailyService` 的日结算就会"找不到始祖"⇒ **骑士领一分钱都进不去**。
+        /// </summary>
+        public static int SyncFounderHeroId(string oldId, string newId)
+        {
+            if (string.IsNullOrEmpty(oldId) || string.IsNullOrEmpty(newId) || oldId == newId) return 0;
+            int changed = 0;
+            try
+            {
+                foreach (VassalClanRecord v in Vassals)
+                {
+                    if (v != null && v.FounderHeroId == oldId)
+                    {
+                        v.FounderHeroId = newId;
+                        changed++;
+                    }
+                }
+            }
+            catch (Exception ex) { MeritDebug.Log(LogTag, "同步附庸始祖 id 异常: " + ex.Message); }
+            return changed;
+        }
+
+        /// <summary>残留体检用：是否还有记录指向这个旧 id（供身份转换的 AuditResidual 调用）</summary>
+        public static bool HasFounderReference(string heroId)
+        {
+            if (string.IsNullOrEmpty(heroId)) return false;
+            try
+            {
+                foreach (VassalClanRecord v in Vassals)
+                {
+                    if (v != null && v.FounderHeroId == heroId) return true;
+                }
+            }
+            catch { }
+            return false;
         }
 
         // ══════════════════════ 解析（拿回原生对象） ══════════════════════

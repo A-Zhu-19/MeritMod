@@ -170,6 +170,35 @@ namespace MeritMod
         [SettingPropertyGroup("基础功能/晋升设置/附庸家族")]
         public bool VassalEnfeoffDebug { get; set; } = false;
 
+        // ⭐ 2026-10-03 新增：附庸家族 —— 骑士领 1 级实质与收入（MVP 第二步）
+        [SettingPropertyBool(
+            "附庸家族功能总开关",
+            RequireRestart = false,
+            HintText = "关闭后骑士领不再每日结算收入（酒馆与村庄税收分成都不入账），已有的家族与骑士领记录照旧保留。默认开启")]
+        [SettingPropertyGroup("基础功能/晋升设置/附庸家族")]
+        public bool VassalSystemEnabled { get; set; } = true;
+
+        [SettingPropertyFloatingInteger(
+            "骑士领酒馆收入系数", 0f, 2f, "0.00",
+            RequireRestart = false,
+            HintText = "骑士领小酒馆日收入 = 该村户数 × 此系数（0.50 = 荣军院酒馆的一半）。默认0.50；设为0则没有酒馆收入")]
+        [SettingPropertyGroup("基础功能/晋升设置/附庸家族")]
+        public float VassalTavernIncomeRatio { get; set; } = 0.5f;
+
+        [SettingPropertyInteger(
+            "村庄税收估算基数（第纳尔/户）", 0, 10, "0",
+            RequireRestart = false,
+            HintText = "用于估算该村一天的税收总量：户数 × 此基数。附庸再按下一项的比例分走一部分。默认2；设为0则没有税收分成")]
+        [SettingPropertyGroup("基础功能/晋升设置/附庸家族")]
+        public int VassalTaxBasePerHearth { get; set; } = 2;
+
+        [SettingPropertyFloatingInteger(
+            "村庄税收分成比例", 0f, 1f, "0.00",
+            RequireRestart = false,
+            HintText = "附庸从估算出的村庄税收里分走的比例，默认0.20（即20%）。设为0则没有税收分成")]
+        [SettingPropertyGroup("基础功能/晋升设置/附庸家族")]
+        public float VassalTaxShareRatio { get; set; } = 0.2f;
+
         // ── 战斗统计设置（双互斥开关：恒有且仅有一个为true）──
 
         private bool _useRealisticDistribution = true;
@@ -324,6 +353,33 @@ namespace MeritMod
         public static bool SquireSystemOn
         {
             get { MeritModSettings s = Instance; return s == null || s.SquirePartySystemEnabled; }
+        }
+
+        /// <summary>附庸家族功能总开关。关闭 ⇒ 骑士领不再每日结算收入（家族与骑士领记录照旧保留）。</summary>
+        public static bool VassalSystemOn
+        {
+            get { MeritModSettings s = Instance; return s == null || s.VassalSystemEnabled; }
+        }
+
+        // ⚠️ 下面三个是**骑士领收入的读取口**（唯一出口，别在业务代码里直接摸 Instance）：
+        //    设置对象取不到时一律用与 MCM 默认值相同的常量，绝不给 0（否则会"莫名没有收入"）。
+
+        /// <summary>骑士领酒馆收入系数（户数 × 此值），默认 0.5</summary>
+        public static float VassalEstateTavernRatio
+        {
+            get { MeritModSettings s = Instance; return s == null ? 0.5f : s.VassalTavernIncomeRatio; }
+        }
+
+        /// <summary>村庄税收估算基数（第纳尔/户），默认 2</summary>
+        public static int VassalEstateTaxBasePerHearth
+        {
+            get { MeritModSettings s = Instance; return s == null ? 2 : s.VassalTaxBasePerHearth; }
+        }
+
+        /// <summary>村庄税收分成比例，默认 0.2</summary>
+        public static float VassalEstateTaxShareRatio
+        {
+            get { MeritModSettings s = Instance; return s == null ? 0.2f : s.VassalTaxShareRatio; }
         }
 
         // ── 侍从带队功能 ──

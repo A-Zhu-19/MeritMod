@@ -1,4 +1,4 @@
-﻿using System.Xml;
+using System.Xml;
 using Bannerlord.UIExtenderEx.Attributes;
 using Bannerlord.UIExtenderEx.Prefabs2;
 
@@ -40,6 +40,20 @@ namespace MeritMod
       <ClanPartyTuple />
     </ItemTemplate>
   </NavigatableListPanel>
+  <!-- ⭐ 2026-10-03 附庸家族折叠头：与侍从部队同批注入（顺序确定，不依赖扩展应用顺序） -->
+  <NavigationAutoScrollWidget TrackedWidget=""..\VassalClansHeader"" />
+  <ScrollablePanelFixedHeaderWidget Id=""VassalClansHeader"" FixedHeader=""..\..\..\VassalClansToggleButton"" WidthSizePolicy=""Fixed"" HeightSizePolicy=""Fixed"" SuggestedWidth=""!Clan.Management.Collapser.Width"" HeaderHeight=""!Clan.Management.Collapser.Height""/>
+  <NavigatableListPanel Id=""VassalClansList"" DataSource=""{ClanVassals}"" WidthSizePolicy=""CoverChildren"" HeightSizePolicy=""CoverChildren"" HorizontalAlignment=""Right"" StackLayout.LayoutMethod=""VerticalTopToBottom"" UseSelfIndexForMinimum=""true"">
+    <ItemTemplate>
+      <ListPanel WidthSizePolicy=""CoverChildren"" HeightSizePolicy=""CoverChildren"" StackLayout.LayoutMethod=""VerticalTopToBottom"" MarginBottom=""8"">
+        <Children>
+          <TextWidget WidthSizePolicy=""CoverChildren"" HeightSizePolicy=""CoverChildren"" HorizontalAlignment=""Left"" Brush=""Clan.Tuple.Name.Text"" Text=""@FamilyLineText"" ClipContents=""false""/>
+          <TextWidget WidthSizePolicy=""CoverChildren"" HeightSizePolicy=""CoverChildren"" HorizontalAlignment=""Left"" Brush=""Kingdom.TitleSmall.Text"" Text=""@EstateLineText"" ClipContents=""false""/>
+          <TextWidget WidthSizePolicy=""CoverChildren"" HeightSizePolicy=""CoverChildren"" HorizontalAlignment=""Left"" Brush=""Kingdom.TitleSmall.Text"" Text=""@WealthLineText"" ClipContents=""false""/>
+        </Children>
+      </ListPanel>
+    </ItemTemplate>
+  </NavigatableListPanel>
 </Children>";
                 doc.LoadXml(xml);
                 return doc;
@@ -68,6 +82,16 @@ namespace MeritMod
       <Children>
         <BrushWidget Id=""SquirePartiesCollapseIndicator"" WidthSizePolicy=""Fixed"" HeightSizePolicy=""Fixed"" SuggestedWidth=""!Party.Toggle.ExpandIndicator.Width"" SuggestedHeight=""!Party.Toggle.ExpandIndicator.Height"" VerticalAlignment=""Center"" PositionYOffset=""-2"" MarginRight=""5"" Brush=""Party.Toggle.ExpandIndicator"" />
         <TextWidget WidthSizePolicy=""CoverChildren"" HeightSizePolicy=""CoverChildren"" Brush=""Clan.Management.Collapser.Text"" Text=""@SquirePartiesText"" />
+      </Children>
+    </ListPanel>
+  </Children>
+</PartyHeaderToggleWidget>
+<PartyHeaderToggleWidget Id=""VassalClansToggleButton"" DoNotPassEventsToChildren=""true"" WidthSizePolicy=""Fixed"" HeightSizePolicy=""Fixed"" SuggestedWidth=""!Clan.Management.Collapser.Width"" SuggestedHeight=""!Clan.Management.Collapser.Height"" CollapseIndicator=""VassalClansCollapser\VassalClansCollapseIndicator"" ListPanel=""..\ClanElementsRect\ClanElementsListPanel\VassalClansList"" HorizontalAlignment=""Left"" VerticalAlignment=""Top"" Brush=""Clan.Management.Collapser"" RenderLate=""true"" WidgetToClose=""..\ClanElementsRect\ClanElementsListPanel\VassalClansList"">
+  <Children>
+    <ListPanel Id=""VassalClansCollapser"" WidthSizePolicy=""CoverChildren"" HeightSizePolicy=""CoverChildren"" HorizontalAlignment=""Center"" VerticalAlignment=""Center"">
+      <Children>
+        <BrushWidget Id=""VassalClansCollapseIndicator"" WidthSizePolicy=""Fixed"" HeightSizePolicy=""Fixed"" SuggestedWidth=""!Party.Toggle.ExpandIndicator.Width"" SuggestedHeight=""!Party.Toggle.ExpandIndicator.Height"" VerticalAlignment=""Center"" PositionYOffset=""-2"" MarginRight=""5"" Brush=""Party.Toggle.ExpandIndicator"" />
+        <TextWidget WidthSizePolicy=""CoverChildren"" HeightSizePolicy=""CoverChildren"" Brush=""Clan.Management.Collapser.Text"" Text=""@ClanVassalsText"" />
       </Children>
     </ListPanel>
   </Children>

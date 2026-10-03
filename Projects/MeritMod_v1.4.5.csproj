@@ -302,6 +302,10 @@
     <Compile Include="..\Source\HeroIdentitySwapService.cs" />
     <Compile Include="..\Source\VassalClanManager.cs" />
     <Compile Include="..\Source\VassalClanService.cs" />
+    <Compile Include="..\Source\ClanVassalMixin.cs" />
+    <Compile Include="..\Source\VassalClanItemVM.cs" />
+    <Compile Include="..\Source\VassalEstateDailyService.cs" />
+    <Compile Include="..\Source\VassalEstateIncomeService.cs" />
     <Compile Include="..\Source\VassalNativeFiefBlockPatch.cs" />
     <Compile Include="..\Source\VassalEnfeoffDialogBehavior.cs" />
     <Compile Include="..\Source\IdentityConvertDialogBehavior.cs" />

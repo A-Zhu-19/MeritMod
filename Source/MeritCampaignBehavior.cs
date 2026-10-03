@@ -472,6 +472,16 @@ namespace MeritMod.Core
                 {
                     MeritDebug.Log("荣军院", "[荣军院] 功能总开关已关闭，跳过全部每日流程");
                 }
+                // ⭐【附庸家族功能总开关】关闭时跳过骑士领日结算（家族与骑士领记录照旧保留）
+                // ⚠️ 骑士领收入**只能在这里给钱**：别处（家族财务模型/面板刷新）会被 UI 反复调用 ⇒ 重复给
+                if (MeritModSettings.VassalSystemOn)
+                {
+                    VassalEstateDailyService.DailyTick();
+                }
+                else
+                {
+                    MeritDebug.Log(VassalClanManager.LogTag, "[附庸] 功能总开关已关闭，跳过骑士领日结算");
+                }
             }
             catch (Exception ex)
             {

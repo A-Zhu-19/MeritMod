@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
@@ -62,8 +62,41 @@ namespace MeritMod.Core
                 // 刷新折叠头计数文本
                 __instance.OnPropertyChanged("SquirePartiesText");
                 __instance.OnPropertyChanged("SquireParties");
+
+                // ⭐ 2026-10-03：附庸家族列表（「附庸家族」折叠头）跟同一趟刷新
+                RefreshVassalList(__instance);
             }
             catch (Exception ex) { MeritDebug.Log("家族部队界面", "RefreshPartiesListPostfix异常: " + ex.Message); }
+        }
+
+        /// <summary>
+        /// 附庸家族列表刷新（2026-10-03，骑士领 MVP 第二步）：把**有效**附庸家族铺进「附庸家族」折叠头。
+        ///
+        /// ⚠️ 列表本体在 `ClanVassalMixin.VassalLists`（`ConditionalWeakTable`，随 VM 回收）——与侍从部队同款。
+        /// ⚠️ 集合变化后**必须** `OnPropertyChanged` 两个属性：只读集合更新不通知 ⇒ 界面不会重绘（跨项目铁律）。
+        /// ⚠️ 家族对象没了（`ResolveClan` 为 null）⇒ **不显示**，等读档体检把它作废（不在 UI 里藏脏数据）。
+        /// </summary>
+        private static void RefreshVassalList(ClanPartiesVM __instance)
+        {
+            try
+            {
+                var list = ClanVassalMixin.VassalLists.GetOrCreateValue(__instance);
+                foreach (var old in list) { try { old.OnFinalize(); } catch { } }
+                list.Clear();
+
+                foreach (VassalClanRecord v in VassalClanManager.Vassals)
+                {
+                    if (v == null || !v.IsActive) continue;
+                    if (VassalClanManager.ResolveClan(v.ClanId) == null) continue;
+                    KnightEstateRecord estate = VassalClanManager.FindEstateByClan(v.ClanId);
+                    list.Add(new VassalClanItemVM(v, estate));
+                }
+
+                __instance.OnPropertyChanged("ClanVassalsText");
+                __instance.OnPropertyChanged("ClanVassals");
+                MeritDebug.Log("家族部队界面", string.Format("附庸家族列表刷新：{0} 项", list.Count));
+            }
+            catch (Exception ex) { MeritDebug.Log("家族部队界面", "RefreshVassalList异常: " + ex.Message); }
         }
 
         private static void ItemRefreshValuesPostfix(ClanPartyItemVM __instance)

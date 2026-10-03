@@ -464,6 +464,7 @@ namespace MeritMod.Core
         ///   ③ `VeteranRecord.BoundHeroStringId`（老兵档案绑定的英雄）
         ///   ④ `MeritHallRecord.MaidHeroStringId`（荣军院侍女登记）
         ///   ⑤ `ValhallaHero.SummonedHeroStringId`（召唤在外的英灵登记）
+        ///   ⑥ `VassalClanRecord.FounderHeroId`（附庸家族始祖；2026-10-03 加 —— 骑士领日结算靠它找家族领袖给钱）
         /// </summary>
         private static void SyncReferences(string oldId, string newId)
         {
@@ -518,6 +519,13 @@ namespace MeritMod.Core
             }
             catch (Exception ex) { MeritDebug.Log(LogTag, "同步⑤英灵召唤登记异常: " + ex.Message); }
 
+            // ⑥ 附庸家族始祖（2026-10-03 加：骑士领靠它找家族领袖给钱；分封后他仍可被换身份 ⇒ 必须同步）
+            try
+            {
+                changed += VassalClanManager.SyncFounderHeroId(oldId, newId);
+            }
+            catch (Exception ex) { MeritDebug.Log(LogTag, "同步⑥附庸始祖异常: " + ex.Message); }
+
             MeritDebug.Log(LogTag, string.Format("[身份转换] 档案引用同步完成：{0} 处（{1} ⇒ {2}）", changed, oldId, newId));
         }
 
@@ -563,6 +571,13 @@ namespace MeritMod.Core
             {
                 foreach (ValhallaHero vh in ValhallaManager.Heroes)
                     if (vh != null && vh.SummonedHeroStringId == oldId) { sb.Append("英灵召唤登记;"); break; }
+            }
+            catch { }
+
+            // ⑥ 附庸家族始祖（2026-10-03 加：同一份清单必须一起扫，否则"漏同步"看不见）
+            try
+            {
+                if (VassalClanManager.HasFounderReference(oldId)) sb.Append("附庸家族始祖;");
             }
             catch { }
 
