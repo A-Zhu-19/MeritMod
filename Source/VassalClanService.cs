@@ -455,8 +455,20 @@ namespace MeritMod.Core
                 // 加入玩家所在王国（玩家没有王国 ⇒ 保持无王国，不算错误）
                 try
                 {
-                    if (playerClan != null && playerClan.Kingdom != null) clan.Kingdom = playerClan.Kingdom;
-                    else MeritDebug.Log(LogTag, "[附庸] 玩家家族不属于任何王国 ⇒ 附庸家族同样不加入王国");
+                    if (playerClan != null && playerClan.Kingdom != null)
+                    {
+                        // ⭐ 2026-10-03 深夜：**必须走原生动作**，不能直接赋 `clan.Kingdom` ——
+                        //   原生 `ApplyByJoinToKingdom` 才会维护 `Kingdom.Clans` 列表、
+                        //   并同步外交战争状态（`FactionHelper.AdjustFactionStancesForClanJoiningKingdom`）。
+                        //   直接赋 setter 会让家族"名义上属于王国、实际不在名单里"，可能出现
+                        //   **关系仍显示中立**、王国战事不同步等问题。
+                        //   ⚠️ `showNotification: false`：分封本身已有自己的提示，别再叠一条。
+                        //   ⚠️ 我们的外交守卫对"加入玩家自己的王国"是放行的，不会被拦。
+                        ChangeKingdomAction.ApplyByJoinToKingdom(clan, playerClan.Kingdom, default(CampaignTime), false);
+                        MeritDebug.Log(LogTag, string.Format("[附庸] 家族已并入你的王国（{0}）⇒ 关系为友军",
+                            playerClan.Kingdom.Name != null ? playerClan.Kingdom.Name.ToString() : playerClan.Kingdom.StringId));
+                    }
+                    else MeritDebug.Log(LogTag, "[附庸] 玩家家族不属于任何王国 ⇒ 附庸家族同样不加入王国（原生的「友方」只认同一个王国，此时只可能是中立）");
                 }
                 catch (Exception ex) { MeritDebug.Log(LogTag, "[附庸] 设王国失败: " + ex.Message); }
 

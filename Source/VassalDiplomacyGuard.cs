@@ -19,7 +19,8 @@ namespace MeritMod.Core
     ///   `Clan.MapFaction` 的实现是 `Kingdom ?? this`（反编译 `Clan.cs:339`）
     ///   ⇒ **玩家没有王国时，玩家家族与附庸家族是两个各自独立的 map faction，原生不可能让它们"友方"**。
     ///   ⇒ 所以「作为友方」在本 mod 里落成**四件能被验证的事**：
-    ///     ① 不许加入别国（`ChangeKingdomAction` 的三个入口全拦）；
+    ///     ① 不许加入**别的**王国（`ChangeKingdomAction` 的三个入口全拦；
+    ///        ⚠️ 但**加入玩家自己的王国要放行** —— 那正是"友方"的唯一正解）；
     ///     ② 永远不与你交战（每日巡检强制 `SetNeutral`）；
     ///     ③ **你不能对他们动武**（拦 `BeHostileAction.ApplyEncounterHostileAction`）
     ///        —— ⚠️ **只拦"动手"那一步，绝不拦"遭遇"**：骑砍里跟部队接触/交谈本身就要先建立遭遇，
@@ -125,14 +126,25 @@ namespace MeritMod.Core
 
         /// <summary>
         /// Prefix（三个「加入王国」入口共用，首个参数都是 `Clan clan`）。
-        /// ⚠️ 返回 false = 跳过原生 ⇒ 附庸家族**永远不会**加入别的王国。
-        /// ⚠️ 我们自己在分封/巡检里给附庸设王国是**直接赋 `Clan.Kingdom`**，不走这三个动作，所以不受影响。
+        /// ⚠️ 返回 false = 跳过原生 ⇒ 附庸家族**永远不会**加入**别的**王国。
+        ///
+        /// ⭐ **必须放行"加入玩家自己的王国"**（2026-10-03 深夜补）：
+        ///   玩家**建国之后**，附庸并入玩家王国才是**友方**的唯一正解（`FactionManager` 对"同 faction"
+        ///   既不判交战也不判中立 ⇒ 显示友方）。而每日巡检用的正是 `ChangeKingdomAction.ApplyByJoinToKingdom`
+        ///   ⇒ 如果这里一概拦死，**连"并入你自己的王国"都做不成**（本轮差点埋下这个坑）。
+        /// ⚠️ 我们自己在分封时给附庸设王国是**直接赋 `Clan.Kingdom`**，不走这三个动作，所以不受影响。
         /// </summary>
-        private static bool BlockJoinKingdomPrefix(Clan clan)
+        private static bool BlockJoinKingdomPrefix(Clan clan, Kingdom newKingdom)
         {
             try
             {
                 if (!IsActiveVassalClan(clan)) return true;
+
+                // ⭐ 目标就是玩家自己的王国 ⇒ 放行（这是"友方"的正解，必须允许）
+                Kingdom playerKingdom = null;
+                try { if (Clan.PlayerClan != null) playerKingdom = Clan.PlayerClan.Kingdom; } catch { }
+                if (playerKingdom != null && newKingdom == playerKingdom) return true;
+
                 MeritDebug.Log(LogTag, string.Format(
                     "[附庸外交] 拦下「加入王国」：{0} 是你的附庸，不允许投靠其他王国（原生动作已跳过）", VassalLogName(clan)));
                 return false;
@@ -261,23 +273,35 @@ namespace MeritMod.Core
                     }
                     catch { }
 
-                    // ② 王国归属纠偏
+                    // ② 王国归属纠偏（⭐ 建国之后这一步就是把附庸"变成友方"的关键）
+                    //    ⚠️ 必须走原生 `ChangeKingdomAction` 而不是直接赋 `Clan.Kingdom`：
+                    //       原生动作才会维护 `Kingdom.Clans` 列表、并同步外交战争状态
+                    //       （`FactionHelper.AdjustFactionStancesForClanJoiningKingdom`）。
+                    //    ⚠️ `showNotification: false` —— 这是每日巡检，不能天天弹通知。
+                    //    ⚠️ 我们自己的守卫对"加入玩家自己的王国"是放行的（见 `BlockJoinKingdomPrefix`）。
                     try
                     {
                         Kingdom expected = pc.Kingdom;                 // ⚠️ 玩家没王国时就是 null
                         if (clan.Kingdom != expected)
                         {
                             string before = clan.Kingdom != null && clan.Kingdom.Name != null
-                                ? clan.Kingdom.Name.ToString() : "无王国";
-                            clan.Kingdom = expected;                    // 直接赋 setter（不走被我们拦掉的 ChangeKingdomAction）
+                                ? clan.Kingdom.Name.ToString() : "独立（无王国）";
+                            if (expected != null)
+                                ChangeKingdomAction.ApplyByJoinToKingdom(clan, expected, default(CampaignTime), false);
+                            else
+                                ChangeKingdomAction.ApplyByLeaveKingdom(clan, false);
                             kingdomFixed++;
                             MeritDebug.Log(LogTag, string.Format(
-                                "[附庸外交] {0} 的归属由「{1}」纠正为「{2}」",
+                                "[附庸外交] {0} 的归属由「{1}」纠正为「{2}」（{3}）",
                                 rec.ClanNameSnapshot, before,
-                                expected != null && expected.Name != null ? expected.Name.ToString() : "独立（玩家暂无王国）"));
+                                expected != null && expected.Name != null ? expected.Name.ToString() : "独立（玩家暂无王国）",
+                                expected != null ? "加入你的王国 ⇒ 与你是友军" : "脱离王国"));
                         }
                     }
-                    catch { }
+                    catch (Exception kex)
+                    {
+                        MeritDebug.Log(LogTag, string.Format("[附庸外交] {0} 归属纠偏失败: {1}", rec.ClanNameSnapshot, kex.Message));
+                    }
                 }
 
                 if (neutralFixed > 0 || kingdomFixed > 0)
