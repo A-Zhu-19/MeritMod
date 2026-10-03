@@ -384,6 +384,57 @@ namespace MeritMod.Core
             }
         }
 
+        /// <summary>
+        /// 收回封地（策划 §11.3）：**拆除骑士领 + 附庸家族作废 + 他与你的关系 −30**。
+        ///
+        /// ⚠️ 本轮只做**数据层**：驻军部队**不强制销毁**（留原生自然清理）。
+        ///   理由：销毁部队要走 `DestroyPartyAction`（"真解散"语义），容易与原生记账 / 战利品结算打架；
+        ///   而一支空壳驻军停在村里是无害的 —— 数据上骑士领已经不存在，驻军管理入口自然消失。
+        /// ⚠️ 家族记录**只标记作废、不删除**（与读档体检同口径：历史战功/纳贡记录留着）。
+        /// </summary>
+        public static bool TryRevoke(VassalClanRecord rec, out string detail)
+        {
+            detail = "";
+            try
+            {
+                if (rec == null || !rec.IsActive) { detail = "这个家族已经不在册了。"; return false; }
+
+                Hero founder = VassalClanManager.ResolveHero(rec.FounderHeroId);
+                Hero player = Hero.MainHero;
+
+                // ① 拆除骑士领
+                KnightEstateRecord estate = VassalClanManager.FindEstateByClan(rec.ClanId);
+                if (estate != null)
+                {
+                    VassalClanManager.Estates.Remove(estate);
+                    MeritDebug.Log(LogTag, string.Format("[附庸] 骑士领已拆除：{0}（村 {1}）", estate.DisplayName, estate.VillageId));
+                }
+
+                // ② 家族作废
+                rec.IsActive = false;
+
+                // ③ 关系惩罚（−30）
+                if (founder != null && player != null)
+                {
+                    try
+                    {
+                        ChangeRelationAction.ApplyRelationChangeBetweenHeroes(founder, player, -30, true);
+                        MeritDebug.Log(LogTag, string.Format("[附庸] {0} 因封地被收回：对玩家关系 −30", rec.ClanNameSnapshot));
+                    }
+                    catch (Exception ex) { MeritDebug.Log(LogTag, "[附庸] 关系惩罚失败: " + ex.Message); }
+                }
+
+                detail = string.Format("已收回 {0} 的封地（骑士领拆除，他对你的关系 −30）。", rec.ClanNameSnapshot);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("VassalClanService.TryRevoke异常", ex);
+                detail = "收回失败（详见运行日志）。";
+                return false;
+            }
+        }
+
         private static void Refund(Hero player, bool paid)
         {
             if (!paid || player == null) return;
