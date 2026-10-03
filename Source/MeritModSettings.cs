@@ -199,6 +199,14 @@ namespace MeritMod
         [SettingPropertyGroup("基础功能/晋升设置/附庸家族")]
         public float VassalTaxShareRatio { get; set; } = 0.2f;
 
+        // ⭐ 2026-10-03 维护者要求：解除两处战功门槛（带队 1000 / 受封 10000）
+        [SettingPropertyBool(
+            "解除战功限制",
+            RequireRestart = false,
+            HintText = "开启后：侍从战功不足 1000 也能带队；战功不足 10000 也能受封建骑士领。默认关闭")]
+        [SettingPropertyGroup("基础功能/晋升设置/附庸家族")]
+        public bool VassalIgnoreMeritLimits { get; set; } = false;
+
         // ── 战斗统计设置（双互斥开关：恒有且仅有一个为true）──
 
         private bool _useRealisticDistribution = true;
@@ -359,6 +367,12 @@ namespace MeritMod
         public static bool VassalSystemOn
         {
             get { MeritModSettings s = Instance; return s == null || s.VassalSystemEnabled; }
+        }
+
+        /// <summary>解除战功限制（带队 1000 / 受封 10000 两处门槛）—— 取不到设置时按**关闭**处理（保守）</summary>
+        public static bool VassalIgnoreMeritLimitsOn
+        {
+            get { MeritModSettings s = Instance; return s != null && s.VassalIgnoreMeritLimits; }
         }
 
         // ⚠️ 下面三个是**骑士领收入的读取口**（唯一出口，别在业务代码里直接摸 Instance）：

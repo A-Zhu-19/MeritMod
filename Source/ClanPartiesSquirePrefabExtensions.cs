@@ -63,20 +63,27 @@ namespace MeritMod
     }
 
     /// <summary>
-    /// “侍从部队”折叠按钮：Append 到 PartiesToggleButton(部队) 之后，与部队/商队/驻军折叠按钮同列。
+    /// “侍从部队”+“附庸家族”两个折叠按钮：Append 到 PartiesToggleButton(部队) 之后，与部队/商队/驻军折叠按钮同列。
+    ///
+    /// ⚠️⚠️ 2026-10-03 **崩溃修复**：本轮在这条 XML 里加了**第二个** `<PartyHeaderToggleWidget>`（附庸家族按钮），
+    ///   而它原先用的是 `[PrefabExtensionXmlDocument]`（**要求单根节点**）⇒ UIExtenderEx 报
+    ///   `There are multiple root elements. Line 12, position 2.` ⇒ **玩家一点家族界面就崩**（rgl_log 实测）。
+    ///   修法：与上面那个列表 patch 同款 —— `removeRootNode: true` + `<Children>` 包裹。
+    ///   ⭐ 教训：**一个 patch 里要注入多个节点，必须 removeRootNode + Children 包裹**（单节点才可以裸写）。
     /// </summary>
     [PrefabExtension("ClanPartiesLeftPanel", "descendant::PartyHeaderToggleWidget[@Id='PartiesToggleButton']")]
     internal sealed class ClanSquirePartyToggleInsertPatch : PrefabExtensionInsertPatch
     {
         public override InsertType Type => InsertType.Append;
 
-        [PrefabExtensionXmlDocument]
+        [PrefabExtensionXmlDocument(removeRootNode: true)]
         public XmlDocument Content
         {
             get
             {
                 XmlDocument doc = new XmlDocument();
                 string xml = @"
+<Children>
 <PartyHeaderToggleWidget Id=""SquirePartiesToggleButton"" DoNotPassEventsToChildren=""true"" WidthSizePolicy=""Fixed"" HeightSizePolicy=""Fixed"" SuggestedWidth=""!Clan.Management.Collapser.Width"" SuggestedHeight=""!Clan.Management.Collapser.Height"" CollapseIndicator=""SquirePartiesCollapser\SquirePartiesCollapseIndicator"" ListPanel=""..\ClanElementsRect\ClanElementsListPanel\SquirePartiesList"" HorizontalAlignment=""Left"" VerticalAlignment=""Top"" Brush=""Clan.Management.Collapser"" RenderLate=""true"" WidgetToClose=""..\ClanElementsRect\ClanElementsListPanel\SquirePartiesList"">
   <Children>
     <ListPanel Id=""SquirePartiesCollapser"" WidthSizePolicy=""CoverChildren"" HeightSizePolicy=""CoverChildren"" HorizontalAlignment=""Center"" VerticalAlignment=""Center"">
@@ -96,7 +103,8 @@ namespace MeritMod
       </Children>
     </ListPanel>
   </Children>
-</PartyHeaderToggleWidget>";
+</PartyHeaderToggleWidget>
+</Children>";
                 doc.LoadXml(xml);
                 return doc;
             }

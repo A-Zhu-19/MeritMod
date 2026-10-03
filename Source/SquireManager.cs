@@ -844,7 +844,14 @@ namespace MeritMod.Core
         }
 
         /// <summary>侍从当前等级（读绑定档案战功）</summary>
-        public static int GetRank(Hero squire) => GetRankByMerit(GetSquireMerit(squire));
+        public static int GetRank(Hero squire)
+        {
+            int rank = GetRankByMerit(GetSquireMerit(squire));
+            // ⭐ 2026-10-03 维护者要求：MCM「解除战功限制」开启时，战功不足 1000 也按**一级**算 ⇒ 可以带队
+            //    （rank 0 = 不覆盖原生带兵上限 = 带不了队）。⚠️ 这里是**唯一出口**，全项目等阶判据都走它。
+            if (rank < 1 && MeritModSettings.VassalIgnoreMeritLimitsOn) rank = 1;
+            return rank;
+        }
 
         /// <summary>该等级独立部队单支部队带兵上限；0级返回-1表示不覆盖原生上限</summary>
         public static int GetLeaderCap(Hero squire)

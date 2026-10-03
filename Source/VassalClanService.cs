@@ -96,7 +96,8 @@ namespace MeritMod.Core
                 }
 
                 int merit = SquireRank.GetSquireMerit(squire);
-                if (merit < RequiredMerit)
+                // ⭐ 2026-10-03 维护者要求：MCM「解除战功限制」开启时，跳过 10000 战功的受封门槛
+                if (merit < RequiredMerit && !MeritModSettings.VassalIgnoreMeritLimitsOn)
                 {
                     reason = string.Format("他的个人战功只有 {0}（需要 {1} 才能受封为见习骑士）", merit, RequiredMerit);
                     return false;
