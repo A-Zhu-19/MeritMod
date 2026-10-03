@@ -8,18 +8,28 @@ using TaleWorlds.Library;
 namespace MeritMod.Core
 {
     /// <summary>
-    /// 【附庸家族 · 领袖对话】—— 附庸领袖的自然对话入口（2026-10-03，闭环第四批）。
+    /// 【附庸家族 · 领袖对话】—— 附庸领袖的对话入口（2026-10-03；同日深夜按维护者要求改为**全权接管**）。
     ///
     /// 四项：**调整纳贡比例（0/10/20/30%）/ 随我出征 / 查看封地情况 / 收回封地（二次确认）**。
     ///
-    /// 挂法照 `IdentityConvertDialogBehavior`（原生范式 `CompanionRolesCampaignBehavior`）：
-    ///   入口 = `AddPlayerLine(id, "hero_main_options", "merit_vassal_root", 文本, 条件, null)`。
-    /// ⚠️ 附庸领袖不是侍从（`IsSquire == false`）⇒ **走的就是原生树**，不需要再挂 `squire_root`。
+    /// ⚠️⚠️ **2026-10-03 维护者要求：「像其他侍从对话一样，由我们全权负责对话内容」**
+    ///   ⇒ 入口从「挂在原生 `hero_main_options` 下面」改成 **从对话起点 `start` 直接抢进我们的根节点**
+    ///     （照侍从的 `squire_entry`：`AddDialogLine(id, "start", "squire_root", …, IsSquireConversation)`）。
+    ///   ⇒ 好处：**原生那一整棵领主对话选项**（换身份 / 送礼 / 交易 / 让他加入王国 / 领主任命…）
+    ///     根本不会被展示 —— 因为对话流程压根不会进 `hero_main_options` 这一层。
+    ///   ⚠️ 用 `priority` 高于原生 `start` 入口，确保我们赢（原生 `CaravanConversationsCampaignBehavior` 用 100）。
+    ///
+    /// ⚠️ 称呼口径（维护者 2026-10-03）：**沿用原生的称呼变量 `{PLAYER_TITLE}`**（随玩家身份自动变，
+    ///   侍从对话用的就是它），**不出现「宗主」这类自造称谓**。
+    ///
     /// ⚠️ 本类只调 `VassalClanManager` / `VassalClanService` 的公开 API，不自己动存档数据。
     /// </summary>
     internal sealed class VassalLordDialogBehavior : CampaignBehaviorBase
     {
         public const string LogTag = "附庸对话";
+
+        /// <summary>抢占对话起点 `start` 用的优先级（原生 start 入口通常 0，跑商对话用 100）</summary>
+        private const int EntryPriority = 120;
 
         public override void RegisterEvents()
         {
@@ -38,13 +48,14 @@ namespace MeritMod.Core
                     return;
                 }
 
-                // ── 入口（原生树）──
-                starter.AddPlayerLine("merit_vassal_entry", "hero_main_options", "merit_vassal_root",
-                    "{=!}谈谈你的封地。", IsVassalLeader, null);
+                // ── 入口：**从对话起点 `start` 直接抢进我们的根**（全权接管；原生领主树不会被展示）──
+                //    ⚠️ `AddDialogLine` 的 priority 默认就是 100，这里给 120 确保压过原生 start 入口。
+                starter.AddDialogLine("merit_vassal_entry_line", "start", "merit_vassal_root",
+                    "{=!}{PLAYER_TITLE}，听候您的吩咐。", IsVassalLeader, null, EntryPriority);
 
-                // ── 根节点提示 ──
+                // ── 根节点提示（附庸口吻；称呼一律用原生的 `{PLAYER_TITLE}`，不自造「宗主」之类）──
                 starter.AddDialogLine("merit_vassal_prompt", "merit_vassal_root", "merit_vassal_root",
-                    "{=!}大人请讲，我听着。", null, null);
+                    "{=!}{PLAYER_TITLE}，请讲，我听着。", null, null);
 
                 starter.AddPlayerLine("merit_vassal_tribute", "merit_vassal_root", "merit_vassal_tribute_node",
                     "{=!}纳贡的事，我想调整一下。", IsVassalLeader, null);
@@ -69,7 +80,7 @@ namespace MeritMod.Core
 
                 // ── 收回封地：二次确认 ──
                 starter.AddDialogLine("merit_vassal_revoke_confirm", "merit_vassal_revoke_node", "merit_vassal_revoke_node",
-                    "{=!}……大人，这是要收回去吗？（收回会拆除骑士领，他也会记恨你）", null, null);
+                    "{=!}……{PLAYER_TITLE}，这是要收回去吗？（收回会拆除骑士领，他也会记恨你）", null, null);
                 starter.AddPlayerLine("merit_vassal_revoke_yes", "merit_vassal_revoke_node", "close_window",
                     "{=!}是，收回。", IsVassalLeader, OnRevoke);
                 starter.AddPlayerLine("merit_vassal_revoke_no", "merit_vassal_revoke_node", "merit_vassal_root",

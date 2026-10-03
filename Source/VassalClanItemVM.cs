@@ -213,7 +213,7 @@ namespace MeritMod.Core
                     Math.Max(0, next - _rec.FamilyMerit).ToString("N0"))
                 : string.Format("家族战功 {0}（已满级）", _rec.FamilyMerit.ToString("N0"));
 
-            // ── 详情 6：与首领的关系 + 受封第 N 天 ──
+            // ── 详情 6：与首领的关系 + 受封时间（⭐ 2026-10-03 维护者要求：**年月日**，用原生格式） ──
             int relation = 0;
             try
             {
@@ -222,8 +222,19 @@ namespace MeritMod.Core
                     relation = leader.GetRelation(Hero.MainHero);
             }
             catch { }
-            DetailRelationText = string.Format("关系 {0}｜受封第 {1} 天",
-                relation, _estate != null ? _estate.BuiltDay : 0);
+
+            // ⚠️ `KnightEstateRecord.BuiltDay` 存的是**战役绝对天数**（`(int)CampaignTime.Now.ToDays`）
+            //   ⇒ `CampaignTime.Days(n)` 正好还原成同一时刻；它的 `ToString()` 就是**原生本地化格式**
+            //   （反编译 `CampaignTime.cs:357-366`：用 `YEAR` / `DAY` 文本变量拼），不需要我们自己拼年月日。
+            string enfeoffDate = "未知";
+            try
+            {
+                int builtDay = _estate != null ? _estate.BuiltDay : 0;
+                if (builtDay > 0) enfeoffDate = CampaignTime.Days(builtDay).ToString();
+            }
+            catch { }
+
+            DetailRelationText = string.Format("关系 {0}｜受封于 {1}", relation, enfeoffDate);
 
             // ── 头像与人物模型（照原生 `ClanPartyItemVM` 的构造法） ──
             Hero portrait = founder != null ? founder : (clan != null ? clan.Leader : null);

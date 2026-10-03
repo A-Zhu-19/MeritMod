@@ -140,6 +140,10 @@ namespace MeritMod.Core
 
                 // ⭐ 家族战功与等级（同一趟每日流程：先给成员补档案，再汇总战功、判升级）
                 VassalFamilyRankService.DailyTick();
+
+                // ⭐ 附庸外交与生存守卫（同一天一次）：纠正交战状态 / 纠正王国归属
+                //    ⚠️ 放在"给钱"之后 —— 纠偏本身不改钱，但归属变了会影响次日的纳贡口径
+                VassalDiplomacyGuard.DailyGuard();
             }
             catch (Exception ex)
             {

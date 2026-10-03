@@ -309,6 +309,7 @@
     <Compile Include="..\Source\ClanVassalsVM.cs" />
     <Compile Include="..\Source\ClanVassalPrefabExtensions.cs" />
     <Compile Include="..\Source\ClanScreenVassalTabPatch.cs" />
+    <Compile Include="..\Source\VassalDiplomacyGuard.cs" />
     <Compile Include="..\Source\VassalClanItemVM.cs" />
     <Compile Include="..\Source\VassalEstateDailyService.cs" />
     <Compile Include="..\Source\VassalFamilyRankService.cs" />

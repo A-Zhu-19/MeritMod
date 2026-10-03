@@ -103,6 +103,18 @@ namespace MeritMod.Core
             if (h == Hero.MainHero) { reason = "不能转换玩家自己"; return false; }
             if (!h.IsAlive) { reason = "对方已阵亡"; return false; }
 
+            // ⭐⭐ 2026-10-03 维护者：**已经受封建领、自立门户的领主不能再转职**
+            //   （附庸领袖 = 自己那个家族的始祖；把他转走 ⇒ 骑士领 / 纳贡 / 家族战功 全部悬空）
+            //   ⚠️ 判据必须放在**最前面**：他此时已经**不在玩家家族**，
+            //      下面的 `IsOurs` / `CompanionOf` / `Clan == PlayerClan` 三条**都拦不住他**。
+            VassalClanRecord vassalRec = null;
+            try { vassalRec = VassalClanManager.FindByFounder(h.StringId); } catch { }
+            if (vassalRec != null && vassalRec.IsActive)
+            {
+                reason = "他已经受封建领、自立门户，不能再改身份";
+                return false;
+            }
+
             if (IsOurs(h)) return true;                        // 我们体系内三种身份：可互转
             if (h.CompanionOf == Clan.PlayerClan) return true;  // 原生同伴（已经在你家族里）：可收编
             // ⚠️ 2026-10-02 维护者实测反馈：「有一个酒馆流浪者也有对话（不需要）」
