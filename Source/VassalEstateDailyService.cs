@@ -144,6 +144,9 @@ namespace MeritMod.Core
                 // ⭐ 附庸外交与生存守卫（同一天一次）：纠正交战状态 / 纠正王国归属
                 //    ⚠️ 放在"给钱"之后 —— 纠偏本身不改钱，但归属变了会影响次日的纳贡口径
                 VassalDiplomacyGuard.DailyGuard();
+
+                // ⭐ 2026-10-03：骑士领驻军**本地补员**（每 100 户每天 1 人；不碰头人池）+ **驻军练兵**（补进来的 1 级兵自己练上去）
+                GarrisonLocalRecruitService.RecruitAndDrillDailyForEstates();
             }
             catch (Exception ex)
             {

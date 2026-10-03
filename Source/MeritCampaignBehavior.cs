@@ -507,6 +507,8 @@ namespace MeritMod.Core
                 MeritHallGarrisonService.PayWagesDaily();
                 // 贵族头人给驻军 / 护民队带练兵（每人每天 500 经验，满了自动升级，档案跟着走）
                 MeritHallTroopTraining.DailyTick();
+                // ⭐ 2026-10-03：荣军院驻军**本地补员**（每 100 户每天 1 人；不碰头人池）
+                GarrisonLocalRecruitService.RecruitDailyForHalls();
                 // ⚠️ 2026-09-27 停用：`MeritHallNobleVolunteerService.DailyTick()`（原「整池换成贵族基础兵」）。
                 //    维护者改口径：池子刷新时按原生填「**他兵种树的一级兵**」，之后由头人增益驱动原生逐级升级
                 //    ⇒ 不再需要整池改写（那反而会打断原生节奏）。文件保留不删（静默归档），要回滚把本行恢复即可。

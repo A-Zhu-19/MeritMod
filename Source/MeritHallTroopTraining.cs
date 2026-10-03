@@ -78,7 +78,12 @@ namespace MeritMod.Core
         }
 
         /// <summary>给一支部队分配经验并自动升级，返回本次升级人数</summary>
-        private static int TrainParty(MobileParty p, string loc, int pool, Settlement s)
+        /// <summary>
+/// 给一支部队加练兵经验并自动升级（**唯一出口**）。
+/// ⚠️ 2026-10-03 由 `private` 改为 `internal`：**骑士领驻军要用同一套**（`GarrisonLocalRecruitService`），
+///   避免把"加经验 + 按 UpgradeTargets 升级 + 档案跟着走"这套逻辑再抄一份（同一概念两处实现 = 口径分裂）。
+/// </summary>
+internal static int TrainParty(MobileParty p, string loc, int pool, Settlement s)
         {
             if (p == null || !p.IsActive || string.IsNullOrEmpty(loc)) return 0;
 
