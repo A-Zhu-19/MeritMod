@@ -1,7 +1,10 @@
 using System;
+using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
+using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
 
@@ -34,6 +37,8 @@ namespace MeritMod.Core
         public override void RegisterEvents()
         {
             CampaignEvents.OnSessionLaunchedEvent.AddNonSerializedListener(this, OnSessionLaunched);
+            // ⭐ 对话结束统一收尾（覆盖所有结束方式：选项 close_window、以及直接按 ESC 关掉）
+            CampaignEvents.ConversationEnded.AddNonSerializedListener(this, OnConversationEnded);
         }
 
         public override void SyncData(IDataStore dataStore) { }
@@ -66,7 +71,7 @@ namespace MeritMod.Core
                 starter.AddPlayerLine("merit_vassal_revoke", "merit_vassal_root", "merit_vassal_revoke_node",
                     "{=!}我要收回你的封地。", IsVassalLeader, null);
                 starter.AddPlayerLine("merit_vassal_leave", "merit_vassal_root", "close_window",
-                    "{=!}没事了。", null, null);
+                    "{=!}没事了。", null, OnLeaveConversation);
 
                 // ── 纳贡子节点 ──
                 starter.AddDialogLine("merit_vassal_tribute_prompt", "merit_vassal_tribute_node", "merit_vassal_tribute_node",
@@ -98,6 +103,126 @@ namespace MeritMod.Core
         {
             starter.AddPlayerLine(id, "merit_vassal_tribute_node", "merit_vassal_root",
                 "{=!}" + text, IsVassalLeader, () => OnSetTribute(ratio));
+        }
+
+        // ══════════════════════ 对话结束的收尾 ══════════════════════
+        // ⚠️⚠️ 这是本项目**早就踩过的老坑**（侍从那边解决的，见 `内部资料` §6.1 与
+        //   `内部归档` §6.1）：
+        //   **大地图上与部队对话结束，若不收尾 `PlayerEncounter`，原生 `encounter_meeting` 的 `on_init`
+        //     会因 `MeetingDone` 直接切到【敌对遭遇菜单】⇒ 玩家能对自己人"攻击"，实测会发生真实战斗。**
+        //   ⇒ 附庸领袖对话同样适用（本轮维护者反馈的"对话结束后进入遭遇战斗"就是这个）。
+        //   ⭐ 侍从的做法是逐行挂在 `close_window` 的 consequence 上；这里**同时**用原生的
+        //     `CampaignEvents.ConversationEnded` 兜住"直接按 ESC 关掉"那条路，两边都调也没关系（幂等）。
+
+        /// <summary>对话结束：只有"本次对话对象里有附庸领袖"时才插手，其它对话一律不管</summary>
+        private void OnConversationEnded(IEnumerable<CharacterObject> characters)
+        {
+            try
+            {
+                Hero talkHero = FindVassalLeaderIn(characters);
+                if (talkHero == null) return;
+                FinishEncounterIfNeeded();
+                ReleaseEngageLock(talkHero);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("VassalLordDialogBehavior.OnConversationEnded异常", ex);
+            }
+        }
+
+        /// <summary>
+        /// 走 `close_window` 的选项收尾（**兜底**；主路径是 `CampaignEvents.ConversationEnded`）。
+        /// ⚠️ 两条路都调也安全 —— `FinishEncounterIfNeeded` 以 `PlayerEncounter.Current == null` 作判据，天然幂等。
+        /// </summary>
+        private void OnLeaveConversation()
+        {
+            try
+            {
+                Hero h = Hero.OneToOneConversationHero;
+                FinishEncounterIfNeeded();
+                if (h != null) ReleaseEngageLock(h);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("VassalLordDialogBehavior.OnLeaveConversation异常", ex);
+            }
+        }
+
+        /// <summary>从对话参与角色里挑出"附庸家族始祖"（没有则返回 null）</summary>
+        private static Hero FindVassalLeaderIn(IEnumerable<CharacterObject> characters)
+        {
+            if (characters == null) return null;
+            try
+            {
+                foreach (CharacterObject co in characters)
+                {
+                    try
+                    {
+                        Hero h = (co != null) ? co.HeroObject : null;
+                        if (h == null || h == Hero.MainHero) continue;
+                        VassalClanRecord rec = VassalClanManager.FindByFounder(h.StringId);
+                        if (rec != null && rec.IsActive) return h;
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        /// <summary>
+        /// 收尾遭遇（**判据是"在不在定居点内"，不是"遭遇是不是我们建的"** —— 侍从那边走过一次弯路）：
+        /// · 大地图（含原生 `encounter_meeting` 会面遭遇）：必须 `Finish()`；
+        /// · 定居点内：走的是 `PlayerEncounter.LocationEncounter` 场景对话路径，`Finish()` 会把它清成 null，
+        ///   而原生十几处直接访问且**不判空** ⇒ 退出场景 `0xC0000005`（已实测）⇒ **一律不碰，收尾交原生**。
+        /// ⚠️ 幂等：`PlayerEncounter.Current` 已是 null 就直接返回（所以我们与逐行挂钩重复调用也安全）。
+        /// </summary>
+        private static void FinishEncounterIfNeeded()
+        {
+            try
+            {
+                if (PlayerEncounter.Current == null) return;
+
+                Settlement curSettlement = (MobileParty.MainParty != null) ? MobileParty.MainParty.CurrentSettlement : null;
+                if (curSettlement != null)
+                {
+                    MeritDebug.Log(LogTag, "[附庸对话] 定居点内：不碰 PlayerEncounter（保护 LocationEncounter，收尾交原生）");
+                    return;
+                }
+
+                try { PlayerEncounter.SetMeetingDone(); } catch { }   // 先标记"会面已完成"
+                PlayerEncounter.Finish();
+                MeritDebug.Log(LogTag, "[附庸对话] 对话结束：已收尾遭遇（避免原生把它切成敌对遭遇菜单）");
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("VassalLordDialogBehavior.FinishEncounterIfNeeded异常", ex);
+            }
+        }
+
+        /// <summary>
+        /// 解除原生给玩家部队设的 **EngageParty 锁定**：
+        /// 玩家点部队对话时，原生会把主队设为"追击该目标"（`TargetParty` + DefaultBehavior）。
+        /// 不解除的话，时间一流动玩家部队会继续追这个人 ⇒ **立刻再次触发遭遇**（对话又要重开一次）。
+        /// ⚠️ 只清"锁定的目标就是本次对话对象"的情况，避免误清玩家其它合法移动指令。
+        /// </summary>
+        private static void ReleaseEngageLock(Hero talkHero)
+        {
+            try
+            {
+                MobileParty main = MobileParty.MainParty;
+                if (main == null || talkHero == null) return;
+                MobileParty locked = main.TargetParty;
+                if (locked != null && locked.LeaderHero == talkHero)
+                {
+                    main.SetMoveModeHold();
+                    MeritDebug.Log(LogTag, "[附庸对话] 已解除对附庸的追击锁定（避免立刻再次触发遭遇）");
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("VassalLordDialogBehavior.ReleaseEngageLock异常", ex);
+            }
         }
 
         // ══════════════════════ 条件 ══════════════════════
