@@ -544,10 +544,16 @@ namespace MeritMod.UI
             try
             {
                 string currentName = record.CustomName ?? "";
+                // ⭐⭐ 2026-10-03 修（维护者报：「晋升侍从过程中写称号的面板里面的自由熟练度没有对齐我们之前的修改」）：
+                //   这里原来显示的是 `record.TotalKills + record.ServiceDays`（**最旧的旧口径**：击杀 + 服役天数），
+                //   而实际发放走 `MeritPromotionReward.FreeProficiency(战功)`（= **战功 × MCM 系数**，默认 1:1）
+                //   ⇒ **面板显示与真实到手对不上**（零报错，只有玩家能看出来）。
+                //   ⇒ 现在统一走**唯一真源**，与 `OnEquipmentConfirmed` / `SquirePromotionService` 完全同一处算法。
+                int freeProficiencyPreview = MeritPromotionReward.FreeProficiency(record.MeritScore);
                 var inquiryData = new TextInquiryData(
                     titleText: "晋升为侍从",
                     text: string.Format("输入侍从称号（击杀:{0} 服役:{1}天 自由熟练度:{2}）",
-                        record.TotalKills, record.ServiceDays, record.TotalKills + record.ServiceDays),
+                        record.TotalKills, record.ServiceDays, freeProficiencyPreview),
                     isAffirmativeOptionShown: true,
                     isNegativeOptionShown: true,
                     affirmativeText: "晋升",
@@ -650,7 +656,8 @@ namespace MeritMod.UI
             if (record == null) return;
 
             _pendingEquipmentCode = equipmentCode;
-            // ⭐ 自由熟练度 = 战功 / 阈值（与真正发放同一处算法，别在这里另写一遍公式）
+            // ⭐ 自由熟练度走**唯一真源** `MeritPromotionReward`（= **战功 × MCM 系数**，默认 1:1；别在这里另写一遍公式）
+            //   ⚠️ 2026-10-03 订正注释：旧注释写的是"战功 / 阈值"，那是**除法年代**的说法，早已改成乘法。
             int freeProficiency = MeritPromotionReward.FreeProficiency(record.MeritScore);
             string troopName = record.DisplayName ?? _selectedVeteran.Character?.Name?.ToString() ?? record.TroopId;
 
