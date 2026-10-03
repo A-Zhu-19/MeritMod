@@ -307,6 +307,23 @@ namespace MeritMod.Core
             return Estates.FirstOrDefault(e => e != null && e.VassalClanId == clanId);
         }
 
+        /// <summary>
+        /// **「这个附庸家族现在没有封地」的唯一判据**
+        /// （2026-10-03 维护者把"收回封地"改成**调动**之后才出现的概念：家族还在、只是没地了）。
+        ///
+        /// 调用点（**全部走这里，别在任何一侧另写一份** —— 同一概念两处判据 = 口径分裂）：
+        /// · `VassalEstateDailyService.SettleMaintenanceForLandlessVassals` —— 无地 ⇒ 玩家付维系费；
+        /// · `VassalClanService.TryGrantEstate` —— **执行前兜底**（有地就不能再安排）；
+        /// · `VassalLordDialogBehavior.CanRegrantEstate` —— 附庸对话里「安排新封地」入口的显示条件。
+        ///
+        /// ⚠️ 判据本体 = `Estates` 里没有属于该家族的记录（`Estates` 是唯一真源）⇒ 判据本身不另存字段。
+        /// </summary>
+        public static bool IsLandless(VassalClanRecord rec)
+        {
+            if (rec == null) return false;
+            return FindEstateByClan(rec.ClanId) == null;
+        }
+
         /// <summary>有效的附庸家族数（做"家族等级×2"上限判断时用它）</summary>
         public static int CountActive()
         {

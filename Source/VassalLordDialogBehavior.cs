@@ -94,9 +94,23 @@ namespace MeritMod.Core
                 starter.AddPlayerLine("merit_vassal_revoke_no", "merit_vassal_revoke_node", "merit_vassal_root",
                     "{=!}不，当我没说。", null, null);
 
+                // ── ⭐ 2026-10-03（B4）：**给"没有封地"的附庸重新安排一处封地** ──
+                //    维护者对"收回封地"的定调是**调动**（家族/身份/行为逻辑全不变）⇒ 必须能**再派回去**，
+                //    否则收回成了单向操作、他的家族再无发展（他的家族只剩他一个人孤零零的）。
+                //    ⚠️ 只在**他名下确实没有骑士领**时出现（`CanRegrantEstate` ⇒ 唯一判据 `IsLandless`）；
+                //    ⚠️ 弹窗与二次确认**复用分封那套实现**（`VassalEnfeoffDialogBehavior.ShowVillagePickerFor`）。
+                starter.AddPlayerLine("merit_vassal_regrant", "merit_vassal_root", "merit_vassal_regrant_node",
+                    "{=!}我想给你安排一处新的封地。", CanRegrantEstate, null);
+                starter.AddDialogLine("merit_vassal_regrant_prompt", "merit_vassal_regrant_node", "merit_vassal_regrant_node",
+                    "{=!}……{PLAYER_TITLE}，我还以为您不要我了。您指哪里，我就去哪里。", null, null);
+                starter.AddPlayerLine("merit_vassal_regrant_yes", "merit_vassal_regrant_node", "close_window",
+                    "{=!}我这就给你挑一处。", CanRegrantEstate, OnRegrant);
+                starter.AddPlayerLine("merit_vassal_regrant_no", "merit_vassal_regrant_node", "merit_vassal_root",
+                    "{=!}再等等。", null, null);
+
                 // ⭐ 2026-10-03：给附庸领袖安排亲事（与侍从对话**共用同一份实现** ⇒ 两个状态都有）
                 SquireMarriageDialogHelper.Register(starter, "merit_vassal_root", "merit_marriage", IsVassalLeader);
-                MeritDebug.Log(LogTag, "[附庸对话] 已注册：调整纳贡 / 查看封地 / 收回封地（二次确认）｜⚠️「随我出征」按维护者要求**已先关闭**（入口已摘，功能代码保留）");
+                MeritDebug.Log(LogTag, "[附庸对话] 已注册：调整纳贡 / 查看封地 / 收回封地（二次确认）/ **安排新封地（仅在他无封地时出现）**｜⚠️「随我出征」按维护者要求**已先关闭**（入口已摘，功能代码保留）");
             }
             catch (Exception ex)
             {
@@ -261,6 +275,57 @@ namespace MeritMod.Core
                 return true;
             }
             catch { return false; }
+        }
+
+        /// <summary>
+        /// 「**我想给你安排一处新的封地**」入口的显示条件 = 他是有效附庸领袖 **且** 他名下现在没有骑士领。
+        ///
+        /// ⚠️ 只判这两条（都便宜）；**"有没有可用的村"交给弹窗去说**
+        ///   —— 对话条件会被 Gauntlet 每帧反复求值，热路径上**绝不能**跑 `Settlement.All` 全表遍历。
+        /// ⚠️ "没封地"的唯一判据 = `VassalClanManager.IsLandless`（别在这里另写一份 `FindEstateByClan == null`）。
+        /// ⚠️ 日志按**状态变化**打（每帧都算 ⇒ 直接打会刷屏，这是踩过的坑）：维护者看不到这个选项时，
+        ///   搜 `[附庸对话] 「安排新封地」入口判定` 就知道"他到底有没有地"。
+        /// </summary>
+        private static string _lastRegrantProbe = "";   // 只为"状态变化时打一行日志"，不参与任何逻辑
+
+        private static bool CanRegrantEstate()
+        {
+            try
+            {
+                if (!IsVassalLeader()) return false;   // ⚠️ 它顺带设好 `{PLAYER_TITLE}`
+                Hero h = Hero.OneToOneConversationHero;
+                if (h == null) return false;
+
+                VassalClanRecord rec = VassalClanManager.FindByFounder(h.StringId);
+                bool landless = VassalClanManager.IsLandless(rec);   // ⭐ 唯一判据
+
+                string probe = h.StringId + "|" + (landless ? "无地" : "有地");
+                if (probe != _lastRegrantProbe)
+                {
+                    _lastRegrantProbe = probe;
+                    MeritDebug.Log(LogTag, string.Format(
+                        "[附庸对话] 「安排新封地」入口判定：{0}｜{1}（只有无封地时该选项才出现）",
+                        h.Name != null ? h.Name.ToString() : h.StringId, landless ? "现无封地" : "现已有封地"));
+                }
+
+                return landless;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>
+        /// 「安排新封地」的执行：**复用分封那套弹窗**（村庄列表 → 二次确认 → `VassalClanService.TryGrantEstate`）。
+        /// ⚠️ 这里**不自己弹任何 Inquiry** —— 一份实现两个入口，改一处两个入口一起变。
+        /// </summary>
+        private static void OnRegrant()
+        {
+            try
+            {
+                Hero h = Hero.OneToOneConversationHero;
+                if (h == null) return;
+                VassalEnfeoffDialogBehavior.ShowVillagePickerFor(h, true);
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("附庸：安排新封地入口异常", ex); }
         }
 
         private static VassalClanRecord CurrentVassal()

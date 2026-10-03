@@ -155,21 +155,17 @@ namespace MeritMod.Core
                 Clan pc = Clan.PlayerClan;
                 if (pc == null) return result;
 
-                // ⚠️ 2026-10-03 维护者反馈后**取消**这项放宽：调试开关只放宽战功/关系/金币，**领地归属照旧要求**
-                bool debug = false;
-                try { var cfg = MeritModSettings.Instance; debug = cfg != null && cfg.VassalEnfeoffDebug; } catch { }
-
                 foreach (Settlement s in Settlement.All)
                 {
                     try
                     {
                         if (s == null || !s.IsVillage) continue;
-                        Village v = s.Village;
-                        if (v == null) continue;
-                        Settlement bound = v.Bound;                 // ⚠️ 是 Settlement，不是 Town
-                        bool ownedByPlayer = bound != null && bound.OwnerClan == pc;
-                        if (!ownedByPlayer) continue;   // ⭐ 2026-10-03 维护者反馈：调试开关**不再**放宽领地归属（只能选自己家族的村庄）
+                        if (s.Village == null) continue;
 
+                        // ⭐ 「村庄归属玩家家族 + 该村没骑士领 + 不是荣军院」**一律由 `CanEnfeoffVillage` 判**（唯一出口）。
+                        //    ⚠️ 原来自带一条 `ownedByPlayer` 检查（外加一个写完就没用的 `debug` 局部变量），
+                        //       2026-10-03 把归属判据**收进 CanEnfeoffVillage**：因为 `TryEnfeoff` 的兜底也走那里，
+                        //       留两份就等于「列表排掉了、绕过列表的调用漏掉」。
                         string skipReason;
                         if (!CanEnfeoffVillage(s, out skipReason)) continue;   // ⭐ 唯一判据（已有骑士领 / 已是荣军院 都排除）
                         result.Add(s);
@@ -215,6 +211,20 @@ namespace MeritMod.Core
                 if (MeritHallManager.IsMeritHall(village))
                 {
                     reason = string.Format("「{0}」已经是荣军院了（骑士领与荣军院不能共存）", villageName);
+                    return false;
+                }
+
+                // ③ 村庄所属城镇必须属于玩家家族（⭐ 2026-10-03：**判据从 `GetAvailableVillages` 收进这里**）
+                //    ⚠️ 原来这条写在列表的循环里（且调试开关明确**不放宽**归属）⇒ 属于同一概念两处判据：
+                //      列表排掉了，但 `TryEnfeoff` 的兜底没查 ⇒ 「绕过列表直接调用」会漏。
+                //      现在列表与兜底共用本方法 ⇒ 一次改齐。
+                //    ⚠️ 用结构化字段（`Village.Bound.OwnerClan`），**不解析任何文本**。
+                Clan pc = Clan.PlayerClan;
+                Village v = village.Village;
+                Settlement bound = (v != null) ? v.Bound : null;
+                if (pc == null || bound == null || bound.OwnerClan != pc)
+                {
+                    reason = string.Format("「{0}」不在你的领地内（只能把你自己城镇/城堡下属的村庄封出去）", villageName);
                     return false;
                 }
 
@@ -517,6 +527,108 @@ namespace MeritMod.Core
         }
 
         /// <summary>
+        /// **给"没有封地的附庸"重新安排一处骑士领**（2026-10-03 B4）。
+        ///
+        /// 维护者对"收回封地"的定调是**调动**（家族、身份、行为逻辑全不变，只是没地了 ⇒ 改由玩家付维系费）
+        /// ⇒ 既然调走了，就必须**能再调回去**，否则收回就是单向操作、家族再无发展（维护者原话）。
+        ///
+        /// 【与 `TryEnfeoff` 的分工】
+        /// · `TryEnfeoff` = **第一次受封**：换身份 + 建家族 + 立骑士领（三件事）；
+        /// · 本方法 = **只立骑士领**：家族、身份、纳贡比例、家族等级**一律照旧**，并让纳贡恢复、维系费停付。
+        ///
+        /// ⚠️ 与受封**共用同一套判据，一处都不另写**（同一概念两处判据 = 口径分裂）：
+        /// · 村庄能不能用 ⇒ `CanEnfeoffVillage`（唯一出口，含"归属玩家家族/已有骑士领/已是荣军院"）；
+        /// · 他名下有没有地 ⇒ `VassalClanManager.IsLandless`（唯一出口）；
+        /// · 费用 ⇒ `TotalCost`（**与受封同价** —— 不同价就能"收回再安排"套利）。
+        /// ⚠️ 失败一律**退款**（绝不留下"钱扣了、地没给"）。
+        /// </summary>
+        public static bool TryGrantEstate(Hero founder, Settlement village, out string detail)
+        {
+            detail = "";
+            bool paid = false;
+            try
+            {
+                if (founder == null) { detail = "找不到这位附庸。"; return false; }
+                if (village == null) { detail = "没有选择村庄。"; return false; }
+
+                VassalClanRecord rec = VassalClanManager.FindByFounder(founder.StringId);
+                if (rec == null || !rec.IsActive) { detail = "他不是你的附庸。"; return false; }
+
+                // 兜底①：已经有地就不必再安排（防"绕过对话直接调用"）
+                if (!VassalClanManager.IsLandless(rec))
+                {
+                    detail = string.Format("{0} 已经有骑士领了。", SafeName(founder));
+                    MeritDebug.Log(LogTag, "[附庸] 重新安排封地被拦：" + SafeName(founder) + " 名下已有骑士领");
+                    return false;
+                }
+
+                // 兜底②：村庄自身合不合规（唯一判据）
+                string villageReason;
+                if (!CanEnfeoffVillage(village, out villageReason))
+                {
+                    detail = villageReason;
+                    MeritDebug.Log(LogTag, string.Format(
+                        "[附庸] 重新安排封地被拦：村庄 {0}（{1}）—— {2}", village.Name, village.StringId, villageReason));
+                    return false;
+                }
+
+                Hero player = Hero.MainHero;
+                if (player == null) { detail = "找不到玩家角色。"; return false; }
+
+                int day = (int)CampaignTime.Now.ToDays;
+                MeritDebug.Log(LogTag, string.Format(
+                    "[附庸] 开始重新安排封地：{0}（家族 {1}）⇒ 村庄 {2}（{3}）｜费用 {4}",
+                    SafeName(founder), rec.ClanNameSnapshot, village.Name, village.StringId, TotalCost));
+
+                // ① 扣钱（失败要退）
+                GiveGoldAction.ApplyBetweenCharacters(player, null, TotalCost, true);
+                paid = true;
+                MeritDebug.Log(LogTag, string.Format("[附庸] 已扣费 {0}（余额 {1}）", TotalCost, player.Gold));
+
+                // ② 立 1 级骑士领
+                string baseName = string.IsNullOrEmpty(rec.ClanNameSnapshot) ? SafeName(founder) : rec.ClanNameSnapshot;
+                var estate = new KnightEstateRecord
+                {
+                    VillageId = village.StringId,
+                    VassalClanId = rec.ClanId,
+                    DisplayName = baseName + "领",
+                    Level = 1,
+                    BuiltDay = day,
+                    LastUpgradeDay = day
+                };
+                estate.EnsureDefaults();
+                VassalClanManager.Estates.Add(estate);
+
+                // ③ 记录回写：重新有地 ⇒ 纳贡恢复、维系费欠款清零
+                rec.EstateVillageId = village.StringId;
+                rec.MaintenanceArrearsDays = 0;
+
+                // ④ 家族首页指回这处骑士领（收回时**没有清**它 ⇒ 这里重设一次，家族界面/原生界面才对得上）
+                try
+                {
+                    Clan clan = VassalClanManager.ResolveClan(rec.ClanId);
+                    if (clan != null) clan.SetInitialHomeSettlement(village);
+                    else MeritDebug.Log(LogTag, "[附庸] 重新安排封地：家族对象已不在（记录照建）⇒ 跳过 SetInitialHomeSettlement");
+                }
+                catch (Exception ex) { MeritDebug.Log(LogTag, "[附庸] 重新安排封地：SetInitialHomeSettlement 失败: " + ex.Message); }
+
+                detail = string.Format("已给 {0} 安排新的骑士领「{1}」（纳贡恢复，维系费停付）",
+                    string.IsNullOrEmpty(rec.ClanNameSnapshot) ? SafeName(founder) : rec.ClanNameSnapshot, estate.DisplayName);
+                MeritDebug.Log(LogTag, string.Format(
+                    "[附庸] 骑士领已重新安排：{0}｜家族 {1}｜纳贡恢复、维系费停付（他仍在你的队伍体系内）",
+                    estate.DisplayName, rec.ClanNameSnapshot));
+                return true;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("VassalClanService.TryGrantEstate异常（已尝试退款）", ex);
+                Refund(Hero.MainHero, paid);
+                detail = "安排封地失败（详见运行日志）。";
+                return false;
+            }
+        }
+
+        /// <summary>
 /// **收回封地 = 调动**（2026-10-03 维护者定案，语义已纠正）。
 ///
 /// ⚠️⚠️ 维护者原话：「这是**部队人员的调动**，没有实质性的降级发生。收回封地**不改变他现有的家族和行为逻辑**，
@@ -542,6 +654,10 @@ public static bool TryRevoke(VassalClanRecord rec, out string detail)
         string estateName = estate.DisplayName;
         VassalClanManager.Estates.Remove(estate);
         rec.MaintenanceArrearsDays = 0;          // 刚变成无封地，欠款天数从 0 起算
+        // ⚠️ 顺手把记录里的村庄字段也清掉：`ValidateAndHeal` 的自愈判据看的是 `EstateVillageId`，
+        //    而"有没有地"的唯一判据看的是 `Estates` 集合 —— 两个真源不一致时后者说了算，
+        //    单清 estate 会让自愈那侧一直以为"他还有地"。这里对齐，避免同一概念两处判据。
+        rec.EstateVillageId = "";
 
         detail = string.Format("已收回 {0} 的封地「{1}」（他仍是你的附庸：家族、部队与对话照旧）",
             rec.ClanNameSnapshot, estateName);

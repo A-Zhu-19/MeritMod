@@ -88,13 +88,29 @@ namespace MeritMod.Core
 
         // ══════════════════════ 村庄列表 → 二次确认 → 受封 ══════════════════════
 
-        /// <summary>弹出可受封村庄列表（原生多选弹窗；选中后进二次确认）</summary>
+        /// <summary>见习骑士受封（原入口）：转调共用实现 —— **一份实现、两个入口**</summary>
         private static void ShowVillagePicker()
+        {
+            ShowVillagePickerFor(Hero.OneToOneConversationHero, false);
+        }
+
+        /// <summary>
+        /// **弹「可用的村庄」列表 → 二次确认 → 执行**（⚠️ **两个入口共用这一份实现**）：
+        /// · `regrant == false` ⇒ 见习骑士**初次受封**（`TryEnfeoff`：换身份 + 建家族 + 立骑士领）；
+        /// · `regrant == true`  ⇒ 已受封、但**封地被收回**的附庸 ⇒ **重新安排**（`TryGrantEstate`：只立骑士领）。
+        ///   ⭐ 这就是维护者「收回封地只是调动 ⇒ 必须能再派回去」的落点（调用方 `VassalLordDialogBehavior`）。
+        /// ⚠️ 判定与执行**全在 `VassalClanService`**（唯一出口）；本文件只负责"问"和"显示"。
+        /// </summary>
+        public static void ShowVillagePickerFor(Hero target, bool regrant)
         {
             try
             {
-                Hero squire = Hero.OneToOneConversationHero;
-                if (squire == null) return;
+                Hero squire = target;
+                if (squire == null)
+                {
+                    MeritDebug.Log(VassalClanService.LogTag, "[附庸] 村庄列表未弹出：对话对象为空");
+                    return;
+                }
 
                 List<Settlement> villages = VassalClanService.GetAvailableVillages();
                 if (villages.Count == 0)
@@ -123,15 +139,19 @@ namespace MeritMod.Core
                     return;
                 }
 
+                string targetName = squire.Name != null ? squire.Name.ToString() : "他";
                 var data = new MultiSelectionInquiryData(
-                    titleText: "择一处立骑士领",
-                    descriptionText: string.Format("封 {0} 为骑士，仪式与建设共需 {1} 金币。村庄归属不变，只是把该村作为他的骑士领。",
-                        squire.Name != null ? squire.Name.ToString() : "他", VassalClanService.TotalCost),
+                    titleText: regrant ? "给他安排一处新的封地" : "择一处立骑士领",
+                    descriptionText: regrant
+                        ? string.Format("「{0}」的封地已经收回。现在重新给他安排一处骑士领，建设费同样是 {1} 金币（他的家族、部队与身份都不变）。",
+                            targetName, VassalClanService.TotalCost)
+                        : string.Format("封 {0} 为骑士，仪式与建设共需 {1} 金币。村庄归属不变，只是把该村作为他的骑士领。",
+                            targetName, VassalClanService.TotalCost),
                     inquiryElements: elements,
                     isExitShown: true,
                     minSelectableOptionCount: 1,
                     maxSelectableOptionCount: 1,
-                    affirmativeText: "选这里",
+                    affirmativeText: regrant ? "就这里" : "选这里",
                     negativeText: "取消",
                     affirmativeAction: new Action<List<InquiryElement>>(chosen =>
                     {
@@ -139,7 +159,7 @@ namespace MeritMod.Core
                         {
                             if (chosen == null || chosen.Count == 0) return;
                             if (!(chosen[0].Identifier is string villageId)) return;
-                            ConfirmAndEnfeoff(squire, villageId);
+                            ConfirmAndExecute(squire, villageId, regrant);
                         }
                         catch (Exception ex) { MeritModSubModule.LogError("附庸：选中村庄后处理异常", ex); }
                     }),
@@ -155,8 +175,11 @@ namespace MeritMod.Core
             }
         }
 
-        /// <summary>二次确认（写明村庄与费用）⇒ 通过则执行受封</summary>
-        private static void ConfirmAndEnfeoff(Hero squire, string villageId)
+        /// <summary>
+        /// 二次确认（写明村庄与费用）⇒ 通过则执行。
+        /// ⚠️ `regrant` 分流的是**执行入口**（受封 / 重新安排），提示文案也随之换（但费用口径同一个 `TotalCost`）。
+        /// </summary>
+        private static void ConfirmAndExecute(Hero squire, string villageId, bool regrant)
         {
             try
             {
@@ -171,9 +194,12 @@ namespace MeritMod.Core
                 string villageName = village.Name != null ? village.Name.ToString() : villageId;
 
                 var inquiry = new InquiryData(
-                    "确认受封",
-                    string.Format("将 {0} 封为骑士，在其上建立骑士领「{1}」，消耗 {2} 金币。",
-                        squireName, villageName, VassalClanService.TotalCost),
+                    regrant ? "确认安排" : "确认受封",
+                    regrant
+                        ? string.Format("把「{0}」作为 {1} 的新骑士领，消耗 {2} 金币。",
+                            villageName, squireName, VassalClanService.TotalCost)
+                        : string.Format("将 {0} 封为骑士，在其上建立骑士领「{1}」，消耗 {2} 金币。",
+                            squireName, villageName, VassalClanService.TotalCost),
                     isAffirmativeOptionShown: true,
                     isNegativeOptionShown: true,
                     affirmativeText: "确认",
@@ -183,11 +209,13 @@ namespace MeritMod.Core
                         try
                         {
                             string detail;
-                            bool ok = VassalClanService.TryEnfeoff(squire, village, null, out detail);
+                            bool ok = regrant
+                                ? VassalClanService.TryGrantEstate(squire, village, out detail)
+                                : VassalClanService.TryEnfeoff(squire, village, null, out detail);
                             InformationManager.DisplayMessage(new InformationMessage(
-                                ok ? detail : ("受封未执行：" + detail)));
+                                ok ? detail : ((regrant ? "安排未执行：" : "受封未执行：") + detail)));
                         }
-                        catch (Exception ex) { MeritModSubModule.LogError("附庸：受封执行异常", ex); }
+                        catch (Exception ex) { MeritModSubModule.LogError("附庸：分封/重新安排执行异常", ex); }
                     },
                     negativeAction: null);
 

@@ -289,7 +289,7 @@ namespace MeritMod.Core
                 {
                     VassalClanRecord vassal = vassals[i];
                     if (vassal == null || !vassal.IsActive) continue;
-                    if (VassalClanManager.FindEstateByClan(vassal.ClanId) != null) continue;   // 有封地 ⇒ 走纳贡
+                    if (!VassalClanManager.IsLandless(vassal)) continue;   // ⭐ 有封地 ⇒ 走纳贡（判据唯一出口 = IsLandless）
 
                     int fee = GetMaintenanceFee(vassal.FamilyRank);
                     if (fee <= 0) continue;
