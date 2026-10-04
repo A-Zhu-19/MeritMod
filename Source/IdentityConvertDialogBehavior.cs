@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Conversation;
 using TaleWorlds.Library;
@@ -30,19 +30,33 @@ namespace MeritMod.Core
 
         public override void SyncData(IDataStore dataStore) { }
 
+        /// <summary>
+        /// ⭐ 2026-10-04 深夜：「算了，当我没说」该退回**哪棵树** ——
+        /// 因为两个入口的"上一级"**不同**（原生树 = `hero_main_options`／侍从树 = `squire_root`），
+        /// 而一条对话行**只能有一个目标节点** ⇒ 在入口的 consequence 里记下来源，
+        /// 由下面两条互斥的取消行各退各的。
+        /// ⚠️ 对话是单线程的，用静态字段足够；不参与存档。
+        /// </summary>
+        private static bool _enteredFromSquireTree = false;
+
         private void OnSessionLaunched(CampaignGameStarter starter)
         {
             try
             {
                 // ── 入口 A：原生树（原生同伴 / 流浪者 / 我们的领主与同伴）──
+                // ⭐ 2026-10-04 深夜（维护者报「改变身份对话的退出也是直接退出、而不是回上一级」）：
+                //   两个入口的"上一级"不是同一个节点 ⇒ 在**入口处**记下"从哪棵树进来的"，
+                //   由下面两条"算了"按来源各退各的（见 `_enteredFromSquireTree`）。
                 starter.AddPlayerLine(
                     "merit_identity_swap_entry_native", "hero_main_options", "merit_identity_swap_root",
-                    "{=!}我想让你换个身份……", CanOfferSwap, null);
+                    "{=!}我想让你换个身份……", CanOfferSwap,
+                    () => { _enteredFromSquireTree = false; });
 
                 // ── 入口 B：我们自己的侍从树（侍从走的是 squire_root，走不到上面那条）──
                 starter.AddPlayerLine(
                     "merit_identity_swap_entry_squire", "squire_root", "merit_identity_swap_root",
-                    "{=!}我想让你换个身份……", CanOfferSwap, null);
+                    "{=!}我想让你换个身份……", CanOfferSwap,
+                    () => { _enteredFromSquireTree = true; });
 
                 // ── 选择节点（一句提示，选项在它下面）──
                 starter.AddDialogLine(
@@ -65,9 +79,19 @@ namespace MeritMod.Core
                     "{=!}做我的同伴，跟着我走。", MakeSwapCondition(SquireManager.PromoteIdentity.Companion),
                     MakeSwapConsequence(SquireManager.PromoteIdentity.Companion));
 
+                // ⭐⭐ 2026-10-04 深夜（维护者报「改变身份对话的退出也是直接退出、而不是回上一级」）：
+                //   原来这条的目标是 `close_window` ⇒ 选它会**直接退出对话**。
+                //   ⇒ 改成**按来源退回上一级**（两条行、条件互斥 —— 一条对话行只能有一个目标节点）：
+                //      · 从**原生树**进来的 ⇒ 回 `hero_main_options`；
+                //      · 从**侍从树**进来的 ⇒ 回 `squire_root`。
+                //   ⚠️ 条件只做一个 bool 比较（对话条件会被每帧求值，必须便宜）。
                 starter.AddPlayerLine(
-                    "merit_identity_swap_cancel", "merit_identity_swap_root", "close_window",
-                    "{=!}算了，当我没说。", null, null);
+                    "merit_identity_swap_cancel_native", "merit_identity_swap_root", "hero_main_options",
+                    "{=!}算了，当我没说。", () => !_enteredFromSquireTree, null);
+
+                starter.AddPlayerLine(
+                    "merit_identity_swap_cancel_squire", "merit_identity_swap_root", "squire_root",
+                    "{=!}算了，当我没说。", () => _enteredFromSquireTree, null);
 
                 MeritDebug.Log(HeroIdentitySwapService.LogTag,
                     "[身份转换] 对话入口已注册：hero_main_options（原生同伴/流浪者/我们的领主与同伴）+ squire_root（我们的侍从）");
