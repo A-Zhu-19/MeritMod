@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Text;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem;
@@ -115,6 +115,24 @@ namespace MeritMod.Core
                 {
                     sb.Append("｜模板军用[").Append(DescribeEquipment(co.FirstBattleEquipment)).Append("]");
                     sb.Append("｜模板民用[").Append(DescribeEquipment(co.FirstCivilianEquipment)).Append("]");
+
+                    // ⭐⭐ 2026-10-04（量具乙）：**头像 / 面板 / 百科读的那一份** ——
+                    //   `CharacterViewModel.FillFrom`（`CharacterViewModel.cs:474-490`）用的是 `character.Equipment`，
+                    //   而 `BasicCharacterObject.Equipment => _equipmentRoster.DefaultEquipment`（`:94-103`），
+                    //   `MBEquipmentRoster.DefaultEquipment => _equipments.FirstOrDefault()`（`:32-42`）
+                    //   ⇒ **是"roster 里的第一套"，与 First* 不一定同一份**（`OrderEquipments` 只在 XML 解析路径上调过）。
+                    //   ⚠️ 维护者报「驻留领主**头像**透明」，所以这一份**必须进日志**（以前从来没打过）。
+                    Equipment portrait = co.Equipment;
+                    sb.Append("｜头像套[").Append(DescribeEquipment(portrait)).Append("]");
+
+                    bool rosterEmpty = false;
+                    try { rosterEmpty = ReferenceEquals(portrait, MBEquipmentRoster.EmptyEquipment); } catch { }
+                    if (rosterEmpty) sb.Append("｜⚠️头像套=EmptyEquipment（roster 为空 ⇒ 头像必然透明）");
+
+                    int nb = 0, nc = 0;
+                    try { foreach (Equipment e in co.BattleEquipments) nb++; } catch { }
+                    try { foreach (Equipment e in co.CivilianEquipments) nc++; } catch { }
+                    sb.Append(string.Format("｜套数[军={0} 民={1}]", nb, nc));
                 }
             }
             catch (Exception ex) { sb.Append("｜模板装备异常:").Append(ex.Message); }
@@ -158,6 +176,15 @@ namespace MeritMod.Core
                             {
                                 if (el.CosmeticItem != null && el.CosmeticItem != el.Item)
                                     has.Append("~cos:").Append(SafeId(el.CosmeticItem));
+                            }
+                            catch { }
+                            // ⭐⭐ 2026-10-04（量具乙）：**标出 Banner 类型的物品**（`⚑`）。
+                            //   ⚠️ 原生自己在建对话模型前会**专门把 Banner 类型的槽清成 Invalid**
+                            //     （`MapConversationTableau.cs:330-336`：`if (item.Type == ItemObject.ItemTypeEnum.Banner) equipment[i] = Invalid;`），
+                            //   而**头像那条路（`CharacterViewModel.FillFrom`）不清** ⇒ 这是"头像 vs 对话表现不一致"的头号嫌疑。
+                            try
+                            {
+                                if (el.Item.Type == ItemObject.ItemTypeEnum.Banner) has.Append("⚑");
                             }
                             catch { }
                             has.Append(')');

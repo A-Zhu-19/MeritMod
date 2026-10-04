@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.Library;
@@ -96,6 +96,19 @@ namespace MeritMod.Core
                             estate.DisplayName, vassal.FounderHeroId));
                         continue;
                     }
+
+                    // ⭐⭐ 2026-10-04（量具乙）：**驻留领主的每日体检** ——
+                    //   维护者报「骑士领的驻留领主会变透明（**头像 + 村子对话**都透明）」。
+                    //   而"头像 / 面板 / 百科"读的是 `CharacterObject.Equipment`（=`_equipmentRoster.DefaultEquipment`，
+                    //   见 `CharacterViewModel.FillFrom`）—— **这一份从来没进过日志** ⇒ 每天打一行，不刷屏。
+                    //   ⚠️ 纯只读量具（`MeritHeroProbe.Log` 只读不写），失败也不影响结算。
+                    try
+                    {
+                        MeritHeroProbe.Log("驻留-始祖", founder);
+                        Hero spouse = founder.Spouse;
+                        if (spouse != null && spouse.IsAlive) MeritHeroProbe.Log("驻留-配偶", spouse);
+                    }
+                    catch { }
 
                     int hearths;
                     int tavern;

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using Helpers;
 using TaleWorlds.CampaignSystem;
@@ -248,6 +248,10 @@ namespace MeritMod.Core
                     title.Value = NativeVillageMenuText;
                     MeritDebug.Log("荣军院", "[菜单] 预初始化清场：村庄标题已还原为原生占位符");
                 }
+
+                // ⭐ 量具甲（2026-10-04）：把"进菜单那一刻"的**真实文本**也留一份底 ——
+                //   若这里就已经是荣军院措辞，说明泄漏发生在**上一个菜单**（我们清场之前）。
+                LogMenuTexts("预初始化", menu, Settlement.CurrentSettlement, null);
             }
             catch (Exception ex)
             {
@@ -275,17 +279,11 @@ namespace MeritMod.Core
                 ApplyNativeOptionGating(menu, isHall);
                 ApplyOwnOptionTexts(menu);
 
-                // 【诊断】排查「进普通村庄却显示荣军院文案」—— 一行看清当时判定与最终标题
-                try
-                {
-                    TextObject tv = menu.GetText();
-                    string titleText = tv != null ? tv.Value : "(null)";
-                    if (!string.IsNullOrEmpty(titleText) && titleText.Length > 40)
-                        titleText = titleText.Substring(0, 40) + "…";
-                    MeritDebug.Log("荣军院", string.Format("[菜单] 村庄={0} isHall={1} 标题={2}",
-                        s != null ? s.StringId : "(null)", isHall, titleText));
-                }
-                catch { }
+                // 【诊断·量具甲】排查「进普通村庄/骑士领村却显示荣军院文案」：
+                // ⚠️ 旧版只打 `title.Value`（**模板原文**）⇒ 看不见变量解析后的真实文本（`SETTLEMENT_INFO` /
+                //   `MERIT_HALL_NAME` 都是变量）⇒ 屏幕上出错、日志里"看着正常"。现在 Value 与**解析后文本**都打，
+                //   并把每个选项（id=文案）一起打出来（荣军院改写走的正是共享 `TextObject.Value`）。
+                LogMenuTexts("初始化后", menu, s, isHall);
 
                 // 模块H-2：村庄场景巡逻队（1 位贵族头人 + 4 位优先高阶驻军，不足补民兵）。
                 // ⚠️ 必须赶在玩家「进村」之前把角色放进 village_center 的 Location ——
@@ -314,6 +312,61 @@ namespace MeritMod.Core
             title.Value = HallMenuText;
             try { title.SetTextVariable("MERIT_HALL_NAME", s.Name); } catch { }
             try { title.SetTextVariable("MERIT_HALL_PROSPERITY", BuildProsperityText(s)); } catch { }
+        }
+
+        /// <summary>
+        /// 【菜单文案体检 · 量具甲】（2026-10-04）—— 维护者报「骑士领村的菜单最上面变成了荣军院那句」。
+        ///
+        /// ⚠️ 旧诊断只打 `title.Value`（**模板原文**）⇒ **看不见变量解析后的真实文本**：
+        ///   标题模板是 `{=!}{SETTLEMENT_INFO}`，而 `SETTLEMENT_INFO` / `MERIT_HALL_NAME` 都是**变量**
+        ///   ⇒ 屏幕上出错、日志里却"看着正常"（这就是它一直没被这条诊断抓住的原因）。
+        /// ⇒ 现在**两份都打**：`Value`（模板）+ `ToString()`（**变量解析后 = 玩家真正看到的那串**）。
+        /// ⚠️ 同时把**每个选项**（`id=文案`）打出来 —— 荣军院那套改写走的是**共享 `TextObject.Value`**
+        ///   （见 `HallOptionTexts` 三条），也必须能一眼看见泄漏。
+        /// </summary>
+        private static void LogMenuTexts(string phase, GameMenu menu, Settlement s, bool? isHall)
+        {
+            try
+            {
+                if (menu == null) return;
+
+                TextObject tv = menu.GetText();
+                string raw = "(null)";
+                string shown = "(空)";
+                try { if (tv != null) raw = tv.Value; } catch { }
+                try { if (tv != null) shown = tv.ToString(); } catch (Exception ex) { shown = "(解析异常:" + ex.Message + ")"; }
+
+                MeritDebug.Log("荣军院", string.Format(
+                    "[菜单体检:{0}] 村庄={1} isHall={2}｜顶层Value={3}｜顶层显示={4}",
+                    phase, s != null ? s.StringId : "(null)",
+                    isHall.HasValue ? (isHall.Value ? "True" : "False") : "?",
+                    Clip(raw, 60), Clip(shown, 60)));
+
+                string opts = "";
+                try
+                {
+                    foreach (GameMenuOption opt in menu.MenuOptions)
+                    {
+                        if (opt == null) continue;
+                        string t = "";
+                        try { t = opt.Text != null ? opt.Text.Value : ""; } catch { }
+                        opts += opt.IdString + "=" + Clip(t, 16) + "｜";
+                    }
+                }
+                catch { }
+                MeritDebug.Log("荣军院", "[菜单体检:" + phase + "] 选项：" + Clip(opts, 400));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("菜单文案体检异常", ex);
+            }
+        }
+
+        /// <summary>截断（日志行别失控）</summary>
+        private static string Clip(string s, int n)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            return s.Length <= n ? s : s.Substring(0, n) + "…";
         }
 
         /// <summary>繁荣度文案：与原生 SetIntroductionText 同款调用（村庄版本）</summary>
