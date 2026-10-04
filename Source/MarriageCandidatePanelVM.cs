@@ -398,6 +398,21 @@ namespace MeritMod.Core
         /// </summary>
         private void LeaveConversationBeforeMarriage()
         {
+            // ⓪ ⭐ 2026-10-04 维护者实测：**从部队界面发起的对话**，成婚时部队界面还开着
+            //    ⇒ 婚礼过场被压在它底下，玩家必须自己退到大地图才看得见。
+            //    ⇒ 这里先把部队界面关掉 —— `Helpers.PartyScreenHelper.CloseScreen` 是 **public**
+            //      （原生 `PartyVM.cs:3243` 自己就在用它，`isForced: true` = 强制关，不问"有没有未确认的操作"）。
+            //    ⚠️ try-catch 兜住：关不掉也**不该**阻断成婚（失败留 `LogError`，绝不静默）。
+            try
+            {
+                Helpers.PartyScreenHelper.CloseScreen(true);
+                MeritModSubModule.LogInfo("[婚配] 已请求关闭部队界面（让婚礼过场独占画面）");
+            }
+            catch (Exception pex)
+            {
+                MeritModSubModule.LogError("婚配：关闭部队界面失败（过场可能仍被界面挡住）", pex);
+            }
+
             // ① 各自 behavior 的遭遇收尾
             try
             {
