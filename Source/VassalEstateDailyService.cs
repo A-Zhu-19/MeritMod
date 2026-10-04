@@ -115,9 +115,30 @@ namespace MeritMod.Core
                             MeritHeroProbe.Log("驻留-配偶", spouse);
                         }
                         // ⭐⭐⭐ 原生基线对照（第五十八轮）：维护者指出「**只有我们额外家族的角色有这个 bug**，怀疑是我们的
-                        //   建立流程不被原生认可」⇒ 必须拿一个**原生建的英雄**做对照，否则无法判"静态体型缺键"到底是我们缺、
-                        //   还是本来就这样。玩家 `Hero.MainHero` 是最干净的原生样本（我们从不碰他）⇒ 每天一行，不刷屏。
+                        //   建立流程不被原生认可」⇒ 必须拿**原生建的英雄**做对照，否则无法判"静态体型缺键"到底是我们缺、
+                        //   还是本来就这样。每天一行，不刷屏。
+                        //   ⚠️ 两个对照都要打：玩家是**角色创建界面**造的（另一条路，可能不可比），
+                        //     所以再取一个**原生领主**（`HeroCreator` + `HeroCreationModel` 生成 —— 与被怀疑的那条路最接近）。
                         MeritHeroProbe.Log("原生基线-玩家", Hero.MainHero);
+                        try
+                        {
+                            Hero nativeLord = null;
+                            foreach (Hero hh in Hero.AllAliveHeroes)
+                            {
+                                if (hh == null || !hh.IsAlive || hh.IsDead) continue;
+                                if (!hh.IsLord) continue;                                  // 只看领主
+                                if (hh.Clan == Clan.PlayerClan) continue;                  // 排除玩家家族
+                                if (VassalClanManager.IsVassalClan(hh.Clan)) continue;     // 排除我们的附庸家族
+                                if (hh.StringId != null && (hh.StringId.StartsWith(SquireManager.SquireIdPrefix, StringComparison.Ordinal)
+                                    || hh.StringId.StartsWith(SquireManager.KnightIdPrefix, StringComparison.Ordinal)
+                                    || hh.StringId.StartsWith(SquireManager.CompanionIdPrefix, StringComparison.Ordinal))) continue;
+                                nativeLord = hh;
+                                break;
+                            }
+                            if (nativeLord != null) MeritHeroProbe.Log("原生基线-领主", nativeLord);
+                            else MeritDebug.Log(VassalClanManager.LogTag, "[体检基线] 没找到可用的原生领主（对照缺失）");
+                        }
+                        catch (Exception bex) { MeritDebug.Log(VassalClanManager.LogTag, "[体检基线] 取原生领主对照异常: " + bex.Message); }
                     }
                     catch { }
 
