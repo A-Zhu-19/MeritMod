@@ -82,9 +82,26 @@ namespace MeritMod.Core
             Traverse.Create(entry).Property("Priority").SetValue(200);
 
             // ③ squire_root 固定开场白（从子菜单返回时也会播放，避免空token导致异常）
-            starter.AddDialogLine("squire_root_line", "squire_root", "squire_root",
+            var squireRootLine = starter.AddDialogLine("squire_root_line", "squire_root", "squire_root",
                 "{=!}{PLAYER_TITLE}，听候您的差遣。",
                 IsSquireConversation, null);
+            // ⭐⭐ 2026-10-04 深夜（维护者报「换个身份 → 返回上一级 ⇒ 被自动带进分封，来回循环出不来」）：
+            //   根因（反编译 + 原生日志双向确认）：
+            //     · `ConversationManager.cs:265`：**进入任何节点时**引擎会调
+            //       `GetSentenceOptions(onlyPlayer:false, processAfterOneOption:false)` 并**直接执行第一条匹配的行**
+            //       （不区分 AI 行 / 玩家行 ⇒ 玩家行也会被"自动点掉"）；
+            //     · `:483` `_sentences` 按 `Priority` 降序排，而 `AddDialogLine` / `AddPlayerLine`
+            //       **默认 Priority 都是 100** ⇒ 同优先级按注册顺序；
+            //     · `VassalEnfeoffDialogBehavior.cs:39` 的玩家行 `merit_enfeoff_entry`（分封入口）注册在前、
+            //       与本行（AI 行）同优先级 ⇒ **只要"返回上一级"落回 `squire_root`，就会被自动送进分封**；
+            //       分封里再点「容我再想想」⇒ 又回 `squire_root` ⇒ 又被送进去 ⇒ **死循环**
+            //       （实测日志：`merit_identity_swap_cancel_squire` 与 `merit_enfeoff_entry` 同一毫秒连续两行）。
+            //   ⇒ 修法：把本节点 AI 行的 `Priority` 提到默认 100 之上（照 `recruitRoot` 的 `= 205` 先例）
+            //     ⇒ 进 `squire_root` 先播台词、再等玩家选 ⇒ **不会再自动执行任何玩家行**。
+            //   ⚠️ 这是**结构级事实**，走 `LogInfo`（永远可见），别降到调试门控里。
+            Traverse.Create(squireRootLine).Property("Priority").SetValue(200);
+            MeritModSubModule.LogInfo(
+                "[侍从] 对话根节点 squire_root 的 AI 行 Priority=200（默认 100）：防「返回上一级」被自动带进分封入口");
                 // ⭐ 2026-10-03：给侍从安排亲事（分封前也有；与附庸对话共用同一份实现）
                 // ⚠️ 第 5 个参数 = **成婚前的遭遇收尾**：侍从侧**没有**订阅 `CampaignEvents.ConversationEnded`，
                 //    收尾只挂在每条 `close_window` 选项的 consequence 上 ⇒ 面板成婚时必须自己补这一步，
