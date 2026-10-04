@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
 using TaleWorlds.ObjectSystem;
@@ -215,6 +216,10 @@ namespace MeritMod.Core
                     "[装备守卫] ✅ 已整理英雄装备：{0}｜补空防具槽 {1} 处｜民用去旗 {2} 处｜{3}",
                     SafeName(hero), filled, cleared,
                     string.IsNullOrEmpty(swap) ? "民用身甲未动（已是最小 id 那件或无可换）" : swap));
+
+                // ⭐⭐ 改完装备**必须刷新视觉**（第五十九轮）：否则地图上那个已经建好的模型不会重建，
+                //   表现就是"改了不生效，直到离开视野再回来"（维护者实测）。原生 `CharacterData.cs:301-304` 同款。
+                RefreshHeroVisual(hero);
             }
             catch (Exception ex)
             {
@@ -263,6 +268,56 @@ namespace MeritMod.Core
                 return string.Format("⭐ 民用身甲 A/B 换件：{0} ⇒ {1}（同文化民用身甲·取 id 最小）", curId, bestId);
             }
             catch { return ""; }
+        }
+
+        // ══════════════════════ 视觉刷新（唯一出口 · 第五十九轮）══════════════════════
+
+        /// <summary>
+        /// 【视觉刷新】**唯一出口** —— 维护者观察（2026-10-04）：「**大地图的透明是因为出了我视野才恢复的**」
+        /// ⇒ 说明**数据改对了、但已经建好的模型没有重建**（离开视野再回来才会重建）。
+        ///
+        /// ⭐ **原生就是这么干的**（`CharacterData.cs:301-304`，它改完角色数据——装备 / 技能 / 名字 / 百科——之后）：
+        ///   `if (GameStateManager.Current.ActiveState is MapState &amp;&amp; target.PartyBelongedTo != null)`
+        ///   `    target.PartyBelongedTo.Party.SetVisualAsDirty();`
+        ///   另外 `ChangePlayerCharacterAction.cs:60-61` / `ChangeKingdomAction.cs:231` / `Clan.cs:1401` 都是同一套路。
+        ///
+        /// ⚠️ 我们**不抄它的 `MapState` 条件**：置脏只是个标志，非大地图时置了也无害（回到大地图本来就会重建），
+        ///   抄条件反而会漏掉"在村庄 / 场景里改数据"的场合。
+        /// ⚠️ **只置脏、不动任何数据**；失败一律 catch（绝不抛回调用方）。
+        /// </summary>
+        public static void RefreshHeroVisual(Hero hero)
+        {
+            if (hero == null) return;
+            try
+            {
+                int ok = 0;
+                MobileParty mp = null;
+                try { mp = hero.PartyBelongedTo; } catch { }
+                if (mp != null && mp.Party != null)
+                {
+                    mp.Party.SetVisualAsDirty();
+                    ok++;
+                }
+                try
+                {
+                    // 他在玩家队里时，主队也刷一次（原生 `ChangePlayerCharacterAction.cs:60-61` 同款）
+                    if (mp != null && mp == MobileParty.MainParty && PartyBase.MainParty != null)
+                    {
+                        PartyBase.MainParty.SetVisualAsDirty();
+                        ok++;
+                    }
+                }
+                catch { }
+
+                if (ok > 0)
+                    MeritDebug.Log(LogTag, string.Format("[装备守卫] 🔄 已刷新视觉：{0}（Party.SetVisualAsDirty ×{1}）", SafeName(hero), ok));
+                else
+                    MeritDebug.Log(LogTag, string.Format("[装备守卫] 🔄 视觉刷新：{0} 当前没有部队（住定居点 ⇒ 无需刷地图模型）", SafeName(hero)));
+            }
+            catch (Exception ex)
+            {
+                MeritDebug.Log(LogTag, "视觉刷新异常（忽略，不影响数据）: " + ex.Message);
+            }
         }
 
         // ══════════════════════ 内部工具 ══════════════════════

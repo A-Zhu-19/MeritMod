@@ -229,6 +229,10 @@ namespace MeritMod.Core
                 //      本文件第 360-383 行），是本项目里唯一"直接碰 `CharacterObject` 注册表"的一步，
                 //      而模型/装备的渲染正是按 `CharacterObject` 取数据的 ⇒ 这一步之后的数据最值得留痕。
                 MeritHeroProbe.Log("转换后", hero);
+
+                // ⭐⭐ 第五十九轮：身份 / 家族 / id 都变了 ⇒ **必须刷新视觉**（否则地图上已建好的模型不重建，
+                //   表现就是"改了不生效，直到离开视野再回来"）。唯一出口 ⇒ `MeritEquipmentGuard.RefreshHeroVisual`。
+                MeritEquipmentGuard.RefreshHeroVisual(hero);
                 return true;
             }
             catch (Exception ex)
