@@ -38,8 +38,12 @@ namespace MeritMod.UI
 
         public static bool IsOpen { get { return _layer != null; } }
 
-        /// <summary>打开人选面板。`targetHero` = 要被安排亲事的那个人（侍从 / 附庸领袖）。</summary>
-        public static void Open(Hero targetHero)
+        /// <summary>
+        /// 打开人选面板。`targetHero` = 要被安排亲事的那个人（侍从 / 附庸领袖）；
+        /// `onBeforeMarriage` = **成婚前的遭遇收尾回调**（由各 behavior 提供，详见 `SquireMarriageDialogHelper.Register`）。
+        /// 面板点「完成」时的完整时序：**关面板 → 该回调 → 结束对话 → 播过场 + 成婚**。
+        /// </summary>
+        public static void Open(Hero targetHero, Action onBeforeMarriage)
         {
             if (IsOpen) Close();   // 反复触发时先收旧的，避免层泄漏（照抄 SquireTitleInputManager）
             try
@@ -50,7 +54,7 @@ namespace MeritMod.UI
                     return;
                 }
 
-                _vm = new MeritMod.Core.MarriageCandidatePanelVM(targetHero);
+                _vm = new MeritMod.Core.MarriageCandidatePanelVM(targetHero, onBeforeMarriage);
 
                 _layer = new GauntletLayer("MarriageCandidatePanelLayer", TopLayerOrder, false);
                 // ⚠️⚠️ `LoadMovie` 返回的是 **`GauntletMovieIdentifier`，不是 bool**（已反编译核实：

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Conversation;
 using TaleWorlds.Core.ViewModelCollection.ImageIdentifiers;
 using TaleWorlds.Library;
 
@@ -44,6 +45,9 @@ namespace MeritMod.Core
         private readonly Hero _targetHero;
         private readonly string _targetName;
 
+        /// <summary>成婚前的**遭遇收尾**回调（各 behavior 提供，可空）。时序说明见 `LeaveConversationBeforeMarriage`。</summary>
+        private readonly Action _onBeforeMarriage;
+
         private MBBindingList<MarriageCandidateItemVM> _candidateRows = new MBBindingList<MarriageCandidateItemVM>();
         private MarriageCandidateItemVM _selected;
 
@@ -63,9 +67,10 @@ namespace MeritMod.Core
         /// <summary>⚠️ `ImageIdentifierWidget` 的 DataSource 为 null 时行为不可预期 ⇒ 一律给一个空 VM 兜底。</summary>
         private CharacterImageIdentifierVM _emptyVisual;
 
-        public MarriageCandidatePanelVM(Hero targetHero)
+        public MarriageCandidatePanelVM(Hero targetHero, Action onBeforeMarriage)
         {
             _targetHero = targetHero;
+            _onBeforeMarriage = onBeforeMarriage;
             _targetName = ResolveName(targetHero);
             try { _emptyVisual = new CharacterImageIdentifierVM(null); }
             catch { _emptyVisual = null; }
@@ -217,6 +222,11 @@ namespace MeritMod.Core
                 //    顺序反过来的话表现为"过场不播 / 播完面板还在"这类难查现象。
                 ClosePanel();
 
+                // ⭐⭐ 时序（2026-10-04 维护者实测反馈）：**过场必须在「对话已经关掉」之后播** ——
+                //    否则动画和对话界面会叠在一起。完整顺序：
+                //    ① 关面板（上一行）→ ② 收尾遭遇 → ③ 结束对话 → ④ `Marry`（内部播过场 + 成婚）。
+                LeaveConversationBeforeMarriage();
+
                 string detail;
                 bool ok = SquireMarriageService.Marry(_targetHero, spouse, out detail);
 
@@ -344,6 +354,65 @@ namespace MeritMod.Core
         {
             try { PlayerGoldText = string.Format("你的金币：{0}", SquireMarriageService.MainHeroGold()); }
             catch { }
+        }
+
+        /// <summary>
+        /// 成婚前的两步收尾：**① 收尾遭遇 → ② 结束对话**
+        /// （维护者 2026-10-04 实测：婚礼过场应当在**对话关闭之后**发生）。
+        ///
+        /// ⚠️⚠️ **顺序不能反**：收尾回调必须在**对话还活着**的时候调 ——
+        ///   `SquireDialogCampaignBehavior.OnSquireConversationLeave()` 开头就读 `Hero.OneToOneConversationHero`，
+        ///   对话一结束它就是 null 了。
+        /// ⚠️ 为什么收尾不在这里自己写：两个对话的收尾**不一样**（侍从侧**没有**订阅 `ConversationEnded`，
+        ///   只在每条 `close_window` 选项的 consequence 里手动收尾；附庸侧订阅了事件、且幂等）
+        ///   ⇒ 一律交给各自的 behavior，面板不复制这套判据。
+        /// ⚠️ `EndConversation()` 内部会派发 `CampaignEventDispatcher.OnConversationEnded`
+        ///   ⇒ 附庸侧那条收尾事件会**再走一遍**（`FinishEncounterIfNeeded` 以 `PlayerEncounter.Current == null`
+        ///   为判据，天然幂等，安全）。
+        /// </summary>
+        private void LeaveConversationBeforeMarriage()
+        {
+            // ① 各自 behavior 的遭遇收尾
+            try
+            {
+                if (_onBeforeMarriage != null)
+                {
+                    _onBeforeMarriage();
+                    MeritDebug.Log(SquireMarriageService.LogTag, "[婚配] 成婚前收尾：已调用对话方自己的遭遇收尾");
+                }
+                else
+                {
+                    // ⚠️ 静默让位必须留痕（否则"遭遇没收拾"与"根本没收尾这回事"在日志里同形）
+                    MeritModSubModule.LogInfo("[婚配] 成婚前收尾：调用方没有提供收尾回调（遭遇可能残留）");
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MarriageCandidatePanelVM 成婚前遭遇收尾异常（仍会继续关对话）", ex);
+            }
+
+            // ② 真正结束对话
+            try
+            {
+                ConversationManager cm = Campaign.Current != null ? Campaign.Current.ConversationManager : null;
+                if (cm == null)
+                {
+                    MeritModSubModule.LogError("MarriageCandidatePanelVM 结束对话：拿不到 ConversationManager", null);
+                    return;
+                }
+                if (!cm.IsConversationInProgress)
+                {
+                    MeritDebug.Log(SquireMarriageService.LogTag, "[婚配] 结束对话：当前没有进行中的对话，跳过");
+                    return;
+                }
+                cm.EndConversation();
+                // ⭐ 成功路径也留一行（`LogInfo` = 永远可见）：这行就是"过场为什么能独占屏幕"的证据
+                MeritModSubModule.LogInfo("[婚配] 已结束对话（婚礼过场改在对话之外播放）");
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MarriageCandidatePanelVM 结束对话异常", ex);
+            }
         }
 
         private void ClosePanel()

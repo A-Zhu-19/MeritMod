@@ -109,7 +109,9 @@ namespace MeritMod.Core
                     "{=!}再等等。", null, null);
 
                 // ⭐ 2026-10-03：给附庸领袖安排亲事（与侍从对话**共用同一份实现** ⇒ 两个状态都有）
-                SquireMarriageDialogHelper.Register(starter, "merit_vassal_root", "merit_marriage", IsVassalLeader);
+                // ⚠️ 第 5 个参数 = **成婚前的遭遇收尾**（幂等：`PlayerEncounter.Current == null` 直接返回）
+                SquireMarriageDialogHelper.Register(starter, "merit_vassal_root", "merit_marriage",
+                    IsVassalLeader, () => FinishEncounterIfNeeded());
                 MeritDebug.Log(LogTag, "[附庸对话] 已注册：调整纳贡 / 查看封地 / 收回封地（二次确认）/ **安排新封地（仅在他无封地时出现）**｜⚠️「随我出征」按维护者要求**已先关闭**（入口已摘，功能代码保留）");
             }
             catch (Exception ex)

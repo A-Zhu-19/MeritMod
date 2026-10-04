@@ -86,7 +86,11 @@ namespace MeritMod.Core
                 "{=!}{PLAYER_TITLE}，听候您的差遣。",
                 IsSquireConversation, null);
                 // ⭐ 2026-10-03：给侍从安排亲事（分封前也有；与附庸对话共用同一份实现）
-                SquireMarriageDialogHelper.Register(starter, "squire_root", "squire_marriage", () => IsSquireConversation());
+                // ⚠️ 第 5 个参数 = **成婚前的遭遇收尾**：侍从侧**没有**订阅 `CampaignEvents.ConversationEnded`，
+                //    收尾只挂在每条 `close_window` 选项的 consequence 上 ⇒ 面板成婚时必须自己补这一步，
+                //    否则 `PlayerEncounter` 残留 ⇒ 掉进敌对遭遇菜单（本项目踩过的老坑）。
+                SquireMarriageDialogHelper.Register(starter, "squire_root", "squire_marriage",
+                    () => IsSquireConversation(), OnSquireConversationLeave);
 
             // ④-0【募兵状态】任务在跑时，这个侍从的对话**只给两个选项**：「中止任务」和「没事了」
             //（维护者 2026-09-17 指定）。做法是截获到独立节点，而**不是**给下面二十来个选项逐个加条件 ——

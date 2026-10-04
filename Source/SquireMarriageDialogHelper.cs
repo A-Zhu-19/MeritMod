@@ -45,8 +45,17 @@ namespace MeritMod.Core
         /// <param name="parentNode">挂载的父节点（侍从 `squire_root` / 附庸 `merit_vassal_root`）</param>
         /// <param name="idPrefix">对话行 id 前缀（两处不能重名）</param>
         /// <param name="canOffer">各行为自己的"是不是我们的人"判据（**不含**婚配资格，那个在唯一出口里判）</param>
+        /// <param name="onBeforeMarriage">
+        /// ⭐ 成婚**之前**的收尾回调（由各 behavior 提供）—— 面板点「完成」时的顺序是：
+        ///   **关面板 → 本回调（收尾遭遇）→ 结束对话 → 播婚礼过场 + 成婚**。
+        /// ⚠️ 为什么必须由 behavior 给：两个对话的收尾逻辑**不一样** ——
+        ///   侍从侧是 `SquireDialogCampaignBehavior.OnSquireConversationLeave()`（它**没有**订阅
+        ///   `CampaignEvents.ConversationEnded`，只在每条 `close_window` 选项的 consequence 里手动调），
+        ///   附庸侧是 `VassalLordDialogBehavior.FinishEncounterIfNeeded()`（订阅了事件，幂等）。
+        ///   把这条链子漏掉 ⇒ 对话结束后 `PlayerEncounter` 残留 ⇒ 掉进敌对遭遇菜单（本项目踩过的老坑）。
+        /// </param>
         public static void Register(CampaignGameStarter starter, string parentNode, string idPrefix,
-            ConversationSentence.OnConditionDelegate canOffer)
+            ConversationSentence.OnConditionDelegate canOffer, Action onBeforeMarriage)
         {
             try
             {
@@ -55,7 +64,7 @@ namespace MeritMod.Core
                 starter.AddPlayerLine(idPrefix + "_entry", parentNode, openedNode,
                     "{=!}我想给你安排一门亲事。",
                     () => CanOfferMarriage(canOffer),
-                    OpenCandidatePanel);
+                    () => OpenCandidatePanel(onBeforeMarriage));
 
                 // 面板浮在对话之上，这行只是让对话有个合法落点；面板关掉后它已把对话带回 parentNode。
                 starter.AddDialogLine(idPrefix + "_opened_line", openedNode, parentNode,
@@ -105,7 +114,7 @@ namespace MeritMod.Core
         }
 
         /// <summary>点入口 ⇒ 在**对话内**弹出人选面板（不退对话）。</summary>
-        private static void OpenCandidatePanel()
+        private static void OpenCandidatePanel(Action onBeforeMarriage)
         {
             try
             {
@@ -116,7 +125,9 @@ namespace MeritMod.Core
                     return;
                 }
                 // ⚠️ 面板走全局层（不属于任何 Screen）⇒ 不需要像"退对话再弹 Screen 层"那样延后到下一次 Tick
-                MeritMod.UI.MarriageCandidatePanelManager.Open(h);
+                //    ⚠️ `onBeforeMarriage` 一路带到面板里：成婚那一刻**先用它收尾遭遇、再结束对话**，
+                //       最后才播过场（维护者 2026-10-04 实测反馈的时序问题）。
+                MeritMod.UI.MarriageCandidatePanelManager.Open(h, onBeforeMarriage);
             }
             catch (Exception ex) { MeritModSubModule.LogError("SquireMarriageDialogHelper.OpenCandidatePanel异常", ex); }
         }
