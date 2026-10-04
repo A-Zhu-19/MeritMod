@@ -89,15 +89,29 @@ namespace MeritMod.Core
             {
                 var sbp = h.StaticBodyProperties;
                 int nz = 0;
-                if (sbp.KeyPart1 != 0) nz++;
-                if (sbp.KeyPart2 != 0) nz++;
-                if (sbp.KeyPart3 != 0) nz++;
-                if (sbp.KeyPart4 != 0) nz++;
-                if (sbp.KeyPart5 != 0) nz++;
-                if (sbp.KeyPart6 != 0) nz++;
-                if (sbp.KeyPart7 != 0) nz++;
-                if (sbp.KeyPart8 != 0) nz++;
-                sb.Append(string.Format("｜静态体型非零键={0}/8", nz));
+                string zeros = "";
+                if (sbp.KeyPart1 == 0) zeros += "1,"; else nz++;
+                if (sbp.KeyPart2 == 0) zeros += "2,"; else nz++;
+                if (sbp.KeyPart3 == 0) zeros += "3,"; else nz++;
+                if (sbp.KeyPart4 == 0) zeros += "4,"; else nz++;
+                if (sbp.KeyPart5 == 0) zeros += "5,"; else nz++;
+                if (sbp.KeyPart6 == 0) zeros += "6,"; else nz++;
+                if (sbp.KeyPart7 == 0) zeros += "7,"; else nz++;
+                if (sbp.KeyPart8 == 0) zeros += "8,"; else nz++;
+                // ⭐⭐ 2026-10-04（第五十八轮）：维护者指出「**只有我们额外家族的角色有这个 bug**，怀疑是我们的建立流程
+                //   不被原生认可」⇒ 这一条正好有一个一直没做对照的字段：**静态体型**。
+                //   ⚠️ 原生建英雄时静态体型是**生成**出来的（`HeroCreator.cs:306`：
+                //     `hero.StaticBodyProperties = Campaign.Current.Models.HeroCreationModel.GetStaticBodyProperties(hero, …)`）；
+                //   而我们的角色一直是 **6/8**（两个键为 0）⇒ 所以这里要**打出"哪几个键是 0"**，
+                //   并提供**原生基线对照**（每日巡检里会对玩家 `Hero.MainHero` 打一行）⇒ 一眼就能判"是不是我们缺"。
+                sb.Append(string.Format("｜静态体型非零键={0}/8｜零键={1}",
+                    nz, zeros.Length > 0 ? "[" + zeros.TrimEnd(',') + "]" : "无"));
+                try
+                {
+                    // 指纹：前两键的十六进制，便于"同一个脸"对照（改了静态体型一定会变）
+                    sb.Append(string.Format("｜k1={0:X} k2={1:X}", sbp.KeyPart1, sbp.KeyPart2));
+                }
+                catch { }
             }
             catch (Exception ex) { sb.Append("｜静态体型读取异常:").Append(ex.Message); }
 

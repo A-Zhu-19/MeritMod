@@ -114,6 +114,10 @@ namespace MeritMod.Core
                             MeritEquipmentGuard.SanitizeHeroEquipment(spouse);
                             MeritHeroProbe.Log("驻留-配偶", spouse);
                         }
+                        // ⭐⭐⭐ 原生基线对照（第五十八轮）：维护者指出「**只有我们额外家族的角色有这个 bug**，怀疑是我们的
+                        //   建立流程不被原生认可」⇒ 必须拿一个**原生建的英雄**做对照，否则无法判"静态体型缺键"到底是我们缺、
+                        //   还是本来就这样。玩家 `Hero.MainHero` 是最干净的原生样本（我们从不碰他）⇒ 每天一行，不刷屏。
+                        MeritHeroProbe.Log("原生基线-玩家", Hero.MainHero);
                     }
                     catch { }
 
