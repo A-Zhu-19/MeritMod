@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.ViewModelCollection;
@@ -28,6 +29,10 @@ namespace MeritMod.Core
         private readonly Action<VassalClanItemVM> _onSelect;
 
         private bool _isSelected;
+
+        // ⭐⭐ 2026-10-04 新增：**成员头像网格**（照搬百科家族页的成员展示方式）与「选中成员」详情。
+        private MBBindingList<VassalMemberItemVM> _memberRows = new MBBindingList<VassalMemberItemVM>();
+        private VassalMemberItemVM _selectedMember;
 
         public VassalClanItemVM(VassalClanRecord rec, KnightEstateRecord estate, Action<VassalClanItemVM> onSelect)
         {
@@ -88,6 +93,93 @@ namespace MeritMod.Core
             }
         }
 
+        // ══════════════════════ 成员网格（2026-10-04 新增，照百科家族页的做法） ══════════════════════
+
+        /// <summary>
+        /// 点成员格子 ⇒ 右侧下方换成他的详情（维护者 2026-10-04 定的交互）。
+        /// ⚠️ 这里只更新"选中成员"那几行，**不动家族列表的选中项**（两个选中态互不干扰）。
+        /// </summary>
+        public void SelectMember(VassalMemberItemVM row)
+        {
+            try
+            {
+                if (row == null) return;
+                _selectedMember = row;
+                for (int i = 0; i < _memberRows.Count; i++)
+                    _memberRows[i].IsSelected = ReferenceEquals(_memberRows[i], row);
+
+                Hero h = row.Member;
+
+                // 名字 + 身份后缀（谁，一眼看出来）
+                string suffix = "";
+                try
+                {
+                    if (h.Clan != null && h.Clan.Leader == h) suffix = "（族长）";
+                    else if (h.Clan != null && h.Clan.Leader != null && h.Clan.Leader.Spouse == h) suffix = "（族长配偶）";
+                }
+                catch { }
+                SelectedMemberNameText = row.NameText + suffix;
+
+                // 资料行：与你的关系 ｜ 总督 ｜ 配偶 ｜ 位置
+                List<string> parts = new List<string>();
+                try
+                {
+                    if (h == Hero.MainHero) parts.Add("就是你");
+                    else if (Hero.MainHero != null) parts.Add(string.Format("与你关系 {0}", h.GetRelation(Hero.MainHero)));
+                }
+                catch { }
+                try { if (h.GovernorOf != null) parts.Add("任总督"); } catch { }
+                try { if (h.Spouse != null) parts.Add("配偶：" + MemberName(h.Spouse)); } catch { }
+                try
+                {
+                    string loc = null;
+                    if (h.StayingInSettlement != null && h.StayingInSettlement.Name != null)
+                        loc = h.StayingInSettlement.Name.ToString();
+                    else if (h.PartyBelongedTo != null && h.PartyBelongedTo.CurrentSettlement != null
+                             && h.PartyBelongedTo.CurrentSettlement.Name != null)
+                        loc = h.PartyBelongedTo.CurrentSettlement.Name.ToString();
+                    else if (h.CurrentSettlement != null && h.CurrentSettlement.Name != null)
+                        loc = h.CurrentSettlement.Name.ToString();
+                    parts.Add("位置：" + (string.IsNullOrEmpty(loc) ? "行军中" : loc));
+                }
+                catch { }
+                SelectedMemberInfoText = string.Join("｜", parts.ToArray());
+
+                SelectedMemberStateText = row.StateText;
+                SelectedMemberVisual = row.Visual;
+
+                OnPropertyChanged("SelectedMemberVisual");
+                OnPropertyChanged("SelectedMemberNameText");
+                OnPropertyChanged("SelectedMemberInfoText");
+                OnPropertyChanged("SelectedMemberStateText");
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("VassalClanItemVM.SelectMember异常", ex); }
+        }
+
+        /// <summary>成员排序权重：族长(0) → 族长配偶(1) → 其余(2)</summary>
+        private static int MemberSortKey(Hero h)
+        {
+            try
+            {
+                if (h == null) return 9;
+                if (h.Clan != null && h.Clan.Leader == h) return 0;
+                if (h.Clan != null && h.Clan.Leader != null && h.Clan.Leader.Spouse == h) return 1;
+            }
+            catch { }
+            return 2;
+        }
+
+        private static string MemberName(Hero h)
+        {
+            try
+            {
+                if (h == null) return "（未知）";
+                if (h.Name != null) return h.Name.ToString();
+            }
+            catch { }
+            return "（无名）";
+        }
+
         // ══════════════════════ 右侧详情（6 行，顺序为设计稿定稿） ══════════════════════
 
         /// <summary>首领人物模型（只对**选中项**真正渲染；`CharacterTableauWidget` 的 DataSource）</summary>
@@ -118,6 +210,40 @@ namespace MeritMod.Core
         [DataSourceProperty]
         public string DetailRelationText { get; private set; }
 
+        // ══════════════════════ 2026-10-04 新增：军事 / 成员网格 / 选中成员 ══════════════════════
+
+        /// <summary>详情 7：军事 —— **带兵栏位 k/N** + 配偶去向（本轮机制的状态窗口，维护者要求显示出来）</summary>
+        [DataSourceProperty]
+        public string DetailMilitaryText { get; private set; }
+
+        /// <summary>成员分段标题：`成员（N）`</summary>
+        [DataSourceProperty]
+        public string MembersHeaderText { get; private set; }
+
+        /// <summary>成员头像网格的数据源（`NavigatableGridWidget` 的 ItemTemplate 逐格读它）</summary>
+        [DataSourceProperty]
+        public MBBindingList<VassalMemberItemVM> MemberRows { get { return _memberRows; } }
+
+        /// <summary>有没有成员（空状态互斥用）</summary>
+        [DataSourceProperty]
+        public bool HasMembers { get { return _memberRows.Count > 0; } }
+
+        /// <summary>选中成员：头像</summary>
+        [DataSourceProperty]
+        public CharacterImageIdentifierVM SelectedMemberVisual { get; private set; }
+
+        /// <summary>选中成员：名字（含身份后缀，如"族长 / 配偶"）</summary>
+        [DataSourceProperty]
+        public string SelectedMemberNameText { get; private set; }
+
+        /// <summary>选中成员：资料行（与你的关系 ｜ 职务 ｜ 最后出现位置）</summary>
+        [DataSourceProperty]
+        public string SelectedMemberInfoText { get; private set; }
+
+        /// <summary>选中成员：状态行（带队 N 人 / 居 &lt;村名&gt; / 怀孕中 / 被俘 / 已阵亡 …）</summary>
+        [DataSourceProperty]
+        public string SelectedMemberStateText { get; private set; }
+
         public override void RefreshValues()
         {
             try
@@ -133,6 +259,14 @@ namespace MeritMod.Core
                 OnPropertyChanged("DetailWealthText");
                 OnPropertyChanged("DetailMeritText");
                 OnPropertyChanged("DetailRelationText");
+                OnPropertyChanged("DetailMilitaryText");
+                OnPropertyChanged("MembersHeaderText");
+                OnPropertyChanged("MemberRows");
+                OnPropertyChanged("HasMembers");
+                OnPropertyChanged("SelectedMemberVisual");
+                OnPropertyChanged("SelectedMemberNameText");
+                OnPropertyChanged("SelectedMemberInfoText");
+                OnPropertyChanged("SelectedMemberStateText");
             }
             catch (Exception ex)
             {
@@ -235,6 +369,83 @@ namespace MeritMod.Core
             catch { }
 
             DetailRelationText = string.Format("关系 {0}｜受封于 {1}", relation, enfeoffDate);
+
+            // ══════════════════ 2026-10-04 新增：军事 / 成员网格 ══════════════════
+
+            // ── 详情 7：军事（带兵栏位 + 住骑士领人数）──
+            //    ⚠️ 栏位口径走**唯一出口** `MarriageSpouseService.GetPartySlotCount` ——
+            //       面板上显示的数必须与"实际会不会给他建队"完全一致，否则是骗人的量具。
+            try
+            {
+                int slots = MarriageSpouseService.GetPartySlotCount(clan, _rec);
+                int have = (clan != null && clan.WarPartyComponents != null) ? clan.WarPartyComponents.Count : 0;
+
+                string extra = "";
+                if (clan != null)
+                {
+                    int residents = 0;
+                    try
+                    {
+                        foreach (Hero m in clan.Heroes)
+                        {
+                            if (m != null && m.IsAlive && m.PartyBelongedTo == null
+                                && m.PartyBelongedToAsPrisoner == null && m.StayingInSettlement != null) residents++;
+                        }
+                    }
+                    catch { }
+                    if (residents > 0) extra = string.Format("｜住骑士领 {0} 人", residents);
+                }
+                DetailMilitaryText = string.Format("带兵栏位 {0}/{1}{2}", have, slots, extra);
+            }
+            catch { DetailMilitaryText = ""; }
+
+            // ── 成员头像网格（照搬百科家族页的成员展示：一格 = 头像 + 名字 + 状态）──
+            _memberRows.Clear();
+            _selectedMember = null;
+            try
+            {
+                if (clan != null)
+                {
+                    // 排序：族长 → 族长配偶 → 其余按名字 ⇒ 一眼能找到"家主和她"
+                    List<Hero> ordered = new List<Hero>();
+                    try
+                    {
+                        foreach (Hero m in clan.Heroes) { if (m != null) ordered.Add(m); }
+                        ordered.Sort(delegate (Hero a, Hero b)
+                        {
+                            int ra = MemberSortKey(a), rb = MemberSortKey(b);
+                            if (ra != rb) return ra.CompareTo(rb);
+                            return string.Compare(MemberName(a), MemberName(b), StringComparison.Ordinal);
+                        });
+                    }
+                    catch { }
+
+                    for (int i = 0; i < ordered.Count; i++)
+                    {
+                        try { _memberRows.Add(new VassalMemberItemVM(ordered[i], SelectMember)); }
+                        catch (Exception mex) { MeritModSubModule.LogError("附庸家族：建成员格子异常", mex); }
+                    }
+                }
+            }
+            catch (Exception mex) { MeritModSubModule.LogError("附庸家族：建成员网格异常", mex); }
+
+            MembersHeaderText = string.Format("成员（{0}）", _memberRows.Count);
+            OnPropertyChanged("MemberRows");
+            OnPropertyChanged("HasMembers");
+            OnPropertyChanged("MembersHeaderText");
+
+            // 默认选中族长 ⇒ 一进页面右侧下方就有内容，不必先点一下
+            if (_memberRows.Count > 0)
+            {
+                SelectMember(_memberRows[0]);
+            }
+            else
+            {
+                SelectedMemberVisual = null;
+                SelectedMemberNameText = "尚无成员";
+                SelectedMemberInfoText = "";
+                SelectedMemberStateText = "";
+            }
 
             // ── 头像与人物模型（照原生 `ClanPartyItemVM` 的构造法） ──
             Hero portrait = founder != null ? founder : (clan != null ? clan.Leader : null);

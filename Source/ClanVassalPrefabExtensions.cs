@@ -93,7 +93,7 @@ namespace MeritMod
               <!--═════════ 右：选中家族的详情 ═════════-->
               <Widget WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""StretchToParent"" MarginLeft=""10"" MarginRight=""290"" IsVisible=""@HasSelection"">
                 <Children>
-                  <Widget DataSource=""{CurrentSelected}"" WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""StretchToParent"" DoNotAcceptEvents=""true"">
+                  <Widget DataSource=""{CurrentSelected}"" WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""StretchToParent"">
                     <Children>
 
                       <!--首领人物模型（照原生 ClanPartiesRightPanel 的写法）-->
@@ -104,19 +104,77 @@ namespace MeritMod
                         </Children>
                       </Widget>
 
-                      <!--6 行文字（顺序为设计稿定稿）-->
-                      <Widget WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""StretchToParent"" MarginLeft=""352"" MarginRight=""25"" DoNotAcceptEvents=""true"">
+                      <!--═════════ 右侧信息区（2026-10-04 改版：**分段 + 成员头像网格 + 可滚动**）═════════
+                          分层手法照抄原生百科家族页（`EncyclopediaClanPage.xml`）：
+                            标题 → [家族] 若干 Stat 行 → 分隔线 → [成员] 头像网格 → 分隔线 → [选中成员] 详情
+                          ⚠️ 本区**不能**加 DoNotAcceptEvents（2026-10-04 摘掉了）——成员格子要点选，
+                            外层拦了事件就是「点了没反应且零报错」。
+                          ⚠️ 内容变高 ⇒ 套 ScrollablePanel（与原生 ClanPartiesRightPanel 同款写法）。
+                          ⚠️ brush 全部取自**原生 ClanScreen 体系已验证可用**的那批：
+                            Clan.RightPanel.Name.Text / Clan.RightPanel.Name.SubText / Clan.Leader.Text /
+                            Clan.Item.Tuple / Clan.Tuple.Name.Text / Clan.Tuple.Location.Text / BlankWhiteSquare_9
+                            ⇒ 绝不用百科的 `Encyclopedia.*` 系列（那是另一个 brush 表，用了可能空白）。-->
+                      <Widget WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""StretchToParent"" MarginLeft=""352"" MarginRight=""25"">
                         <Children>
-                          <ListPanel WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""CoverChildren"" VerticalAlignment=""Center"" StackLayout.LayoutMethod=""VerticalTopToBottom"" DoNotAcceptEvents=""true"">
+                          <ScrollablePanel Id=""MeritVassalScroll"" WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""StretchToParent"" MarginRight=""14"" ClipRect=""MeritVassalClip"" InnerPanel=""MeritVassalClip\MeritVassalList"" AutoHideScrollBars=""true"" MouseScrollAxis=""Vertical"" VerticalScrollbar=""..\MeritVassalBar"">
                             <Children>
-                              <TextWidget WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""CoverChildren"" HorizontalAlignment=""Left"" MarginBottom=""14"" Brush=""Clan.RightPanel.Name.Text"" Brush.TextHorizontalAlignment=""Left"" Text=""@DetailNameText"" ClipContents=""false"" />
-                              <TextWidget WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""CoverChildren"" HorizontalAlignment=""Left"" MarginBottom=""8"" Brush=""Clan.RightPanel.Name.SubText"" Brush.TextHorizontalAlignment=""Left"" Text=""@DetailLeaderText"" ClipContents=""false"" />
-                              <TextWidget WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""CoverChildren"" HorizontalAlignment=""Left"" MarginBottom=""8"" Brush=""Clan.RightPanel.Name.SubText"" Brush.TextHorizontalAlignment=""Left"" Text=""@DetailEstateText"" ClipContents=""false"" />
-                              <TextWidget WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""CoverChildren"" HorizontalAlignment=""Left"" MarginBottom=""8"" Brush=""Clan.RightPanel.Name.SubText"" Brush.TextHorizontalAlignment=""Left"" Text=""@DetailWealthText"" ClipContents=""false"" />
-                              <TextWidget WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""CoverChildren"" HorizontalAlignment=""Left"" MarginBottom=""8"" Brush=""Clan.RightPanel.Name.SubText"" Brush.TextHorizontalAlignment=""Left"" Text=""@DetailMeritText"" ClipContents=""false"" />
-                              <TextWidget WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""CoverChildren"" HorizontalAlignment=""Left"" Brush=""Clan.RightPanel.Name.SubText"" Brush.TextHorizontalAlignment=""Left"" Text=""@DetailRelationText"" ClipContents=""false"" />
+                              <Widget Id=""MeritVassalClip"" WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""StretchToParent"" ClipContents=""true"">
+                                <Children>
+                                  <ListPanel Id=""MeritVassalList"" WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""CoverChildren"" VerticalAlignment=""Center"" StackLayout.LayoutMethod=""VerticalTopToBottom"" MarginTop=""30"" MarginBottom=""10"">
+                                    <Children>
+
+                                      <!--──── 家族段 ────-->
+                                      <TextWidget WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""CoverChildren"" HorizontalAlignment=""Left"" MarginBottom=""14"" Brush=""Clan.RightPanel.Name.Text"" Brush.TextHorizontalAlignment=""Left"" Text=""@DetailNameText"" ClipContents=""false"" />
+                                      <TextWidget WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""CoverChildren"" HorizontalAlignment=""Left"" MarginBottom=""8"" Brush=""Clan.RightPanel.Name.SubText"" Brush.TextHorizontalAlignment=""Left"" Text=""@DetailLeaderText"" ClipContents=""false"" />
+                                      <TextWidget WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""CoverChildren"" HorizontalAlignment=""Left"" MarginBottom=""8"" Brush=""Clan.RightPanel.Name.SubText"" Brush.TextHorizontalAlignment=""Left"" Text=""@DetailEstateText"" ClipContents=""false"" />
+                                      <TextWidget WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""CoverChildren"" HorizontalAlignment=""Left"" MarginBottom=""8"" Brush=""Clan.RightPanel.Name.SubText"" Brush.TextHorizontalAlignment=""Left"" Text=""@DetailWealthText"" ClipContents=""false"" />
+                                      <TextWidget WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""CoverChildren"" HorizontalAlignment=""Left"" MarginBottom=""8"" Brush=""Clan.RightPanel.Name.SubText"" Brush.TextHorizontalAlignment=""Left"" Text=""@DetailMeritText"" ClipContents=""false"" />
+                                      <TextWidget WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""CoverChildren"" HorizontalAlignment=""Left"" MarginBottom=""8"" Brush=""Clan.RightPanel.Name.SubText"" Brush.TextHorizontalAlignment=""Left"" Text=""@DetailRelationText"" ClipContents=""false"" />
+                                      <TextWidget WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""CoverChildren"" HorizontalAlignment=""Left"" Brush=""Clan.RightPanel.Name.SubText"" Brush.TextHorizontalAlignment=""Left"" Text=""@DetailMilitaryText"" ClipContents=""false"" />
+
+                                      <!--──── 分隔线 ────-->
+                                      <Widget WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""Fixed"" SuggestedHeight=""2"" Sprite=""BlankWhiteSquare_9"" AlphaFactor=""0.25"" Color=""#FFFFFFFF"" MarginTop=""12"" MarginBottom=""10"" />
+
+                                      <!--──── 成员段：头像网格（照百科家族页）────-->
+                                      <TextWidget WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""CoverChildren"" HorizontalAlignment=""Left"" Brush=""Clan.Leader.Text"" Brush.TextHorizontalAlignment=""Left"" Text=""@MembersHeaderText"" ClipContents=""false"" IsVisible=""@HasMembers"" />
+
+                                      <NavigatableGridWidget Id=""MeritVassalMembers"" DataSource=""{MemberRows}"" WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""CoverChildren"" DefaultCellWidth=""108"" DefaultCellHeight=""124"" ColumnCount=""6"" HorizontalAlignment=""Left"" MarginTop=""8"" AutoScrollTopOffset=""35"" AutoScrollBottomOffset=""35"" IsVisible=""@HasMembers"" UseSelfIndexForMinimum=""true"">
+                                        <ItemTemplate>
+                                          <ButtonWidget DoNotPassEventsToChildren=""true"" WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""StretchToParent"" MarginLeft=""4"" MarginRight=""4"" MarginTop=""4"" MarginBottom=""4"" Brush=""Clan.Item.Tuple"" Command.Click=""ExecuteSelect"" IsSelected=""@IsSelected"" UpdateChildrenStates=""true"">
+                                            <Children>
+                                              <Widget WidthSizePolicy=""Fixed"" HeightSizePolicy=""Fixed"" SuggestedWidth=""84"" SuggestedHeight=""84"" HorizontalAlignment=""Center"" VerticalAlignment=""Top"" MarginTop=""10"" DoNotAcceptEvents=""true"">
+                                                <Children>
+                                                  <ImageIdentifierWidget DataSource=""{Visual}"" WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""StretchToParent"" MarginLeft=""2"" MarginRight=""2"" MarginTop=""2"" MarginBottom=""2"" AdditionalArgs=""@AdditionalArgs"" ImageId=""@Id"" TextureProviderName=""@TextureProviderName"" />
+                                                </Children>
+                                              </Widget>
+                                              <TextWidget WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""CoverChildren"" VerticalAlignment=""Bottom"" PositionYOffset=""-34"" Brush=""Clan.Tuple.Name.Text"" Brush.TextHorizontalAlignment=""Center"" Brush.FontSize=""15"" Text=""@NameText"" Brush.FontColor=""@NameColor"" ClipContents=""false"" />
+                                              <TextWidget WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""CoverChildren"" VerticalAlignment=""Bottom"" PositionYOffset=""-18"" Brush=""Clan.Tuple.Location.Text"" Brush.TextHorizontalAlignment=""Center"" Brush.FontSize=""13"" Text=""@StateText"" ClipContents=""false"" />
+                                            </Children>
+                                          </ButtonWidget>
+                                        </ItemTemplate>
+                                      </NavigatableGridWidget>
+
+                                      <!--──── 分隔线 ────-->
+                                      <Widget WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""Fixed"" SuggestedHeight=""2"" Sprite=""BlankWhiteSquare_9"" AlphaFactor=""0.25"" Color=""#FFFFFFFF"" MarginTop=""12"" MarginBottom=""10"" />
+
+                                      <!--──── 选中成员段（点网格里的头像 ⇒ 这里换人）────-->
+                                      <TextWidget WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""CoverChildren"" HorizontalAlignment=""Left"" MarginBottom=""6"" Brush=""Clan.RightPanel.Name.SubText"" Brush.TextHorizontalAlignment=""Left"" Text=""@SelectedMemberNameText"" ClipContents=""false"" />
+                                      <TextWidget WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""CoverChildren"" HorizontalAlignment=""Left"" MarginBottom=""6"" Brush=""Clan.RightPanel.Name.SubText"" Brush.TextHorizontalAlignment=""Left"" Brush.FontSize=""16"" Text=""@SelectedMemberInfoText"" ClipContents=""false"" />
+                                      <TextWidget WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""CoverChildren"" HorizontalAlignment=""Left"" Brush=""Clan.RightPanel.Name.SubText"" Brush.TextHorizontalAlignment=""Left"" Brush.FontSize=""16"" Text=""@SelectedMemberStateText"" ClipContents=""false"" />
+
+                                    </Children>
+                                  </ListPanel>
+                                </Children>
+                              </Widget>
                             </Children>
-                          </ListPanel>
+                          </ScrollablePanel>
+
+                          <ScrollbarWidget Id=""MeritVassalBar"" WidthSizePolicy=""Fixed"" HeightSizePolicy=""StretchToParent"" SuggestedWidth=""6"" HorizontalAlignment=""Right"" VerticalAlignment=""Center"" MarginRight=""0"" MarginTop=""30"" MarginBottom=""10"" AlignmentAxis=""Vertical"" Handle=""MeritVassalBarHandle"" MaxValue=""100"" MinValue=""0"">
+                            <Children>
+                              <Widget WidthSizePolicy=""Fixed"" HeightSizePolicy=""StretchToParent"" SuggestedWidth=""3"" HorizontalAlignment=""Center"" Sprite=""BlankWhiteSquare_9"" AlphaFactor=""0.2"" Color=""#5a4033FF"" />
+                              <ImageWidget Id=""MeritVassalBarHandle"" WidthSizePolicy=""Fixed"" HeightSizePolicy=""Fixed"" SuggestedWidth=""6"" SuggestedHeight=""10"" HorizontalAlignment=""Center"" Brush=""FaceGen.Scrollbar.Handle"" />
+                            </Children>
+                          </ScrollbarWidget>
                         </Children>
                       </Widget>
 

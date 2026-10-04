@@ -89,8 +89,10 @@ namespace MeritMod.Core
             //   （后者对"没见过的领主"直接返回空 code ⇒ 脸是黑的；详见该方法自己的注释）。
             try
             {
-                CharacterCode code = h != null ? BuildCodeIgnoringFog(h) : null;
-                Visual = code != null ? new CharacterImageIdentifierVM(code) : new CharacterImageIdentifierVM(null);
+                // ⚠️ 走**公共唯一出口**（`PortraitCodeHelper`）：它绕开战争迷雾 ——
+                //    否则没谋面的候选人脸是黑的（原生 `GetCharacterCode` 对未谋面领主返回空 code）。
+                Visual = PortraitCodeHelper.BuildVisual(h);
+                if (Visual == null) Visual = new CharacterImageIdentifierVM(null);
             }
             catch (Exception ex)
             {
@@ -168,87 +170,8 @@ namespace MeritMod.Core
             catch { return ""; }
         }
 
-        /// <summary>
-        /// ⭐ **绕开战争迷雾**地生成头像 code（2026-10-04 维护者要求："面板里能不能看到没见过的候选人的脸"）。
-        ///
-        /// ⚠️⚠️ **为什么不能直接用 `CampaignUIHelper.GetCharacterCode`**（反编译 `CampaignUIHelper.cs:2856-2861`）：
-        ///   它的第一句就是
-        ///   `if (character == null || (character.IsHero && IsHeroInformationHidden(character.HeroObject, out _)))`
-        ///   `    return CharacterCode.CreateEmpty();`
-        ///   而 `IsHeroInformationHidden`（同文件 `:2265-2270`）转调
-        ///   `Campaign.Current.Models.InformationRestrictionModel.DoesPlayerKnowDetailsOf(hero)`
-        ///   ⇒ 对"没见过的领主"返回**空 code** ⇒ 头像一片黑。⚠️ 这不是纹理没生成，是**原生故意不给看**
-        ///   （它连提示文案都备好了：`You haven't met this hero yet.`）。
-        ///
-        /// 本方法**照抄 `GetCharacterCode` 的领主分支**，只**跳过那句隐藏判断**：
-        ///   · 清 `EquipmentIndex.NumAllWeaponSlots`（旗帜槽）；
-        ///   · 摘掉全部**盾牌** —— 否则头像上会顶着一面盾把脸挡住（原生就是为了这个才克隆装备的）；
-        ///   · 颜色取阵营色、没有阵营退回文化色（与原生同源）。
-        /// ⚠️ **只影响我们这一个面板**：不改游戏状态、不动 `InformationRestrictionModel`、
-        ///   **不写 `Hero.IsKnownToPlayer`**（那会永久解锁百科 / 地图信息，等价于开作弊，且会进存档）。
-        /// </summary>
-        private static CharacterCode BuildCodeIgnoringFog(Hero h)
-        {
-            try
-            {
-                CharacterObject character = h.CharacterObject;
-                if (character == null) return null;
-
-                // 颜色（与原生同源：阵营色优先 → 文化色 → 白）
-                uint color1 = Color.White.ToUnsignedInteger();
-                uint color2 = Color.White.ToUnsignedInteger();
-                try
-                {
-                    if (h.MapFaction != null)
-                    {
-                        color1 = h.MapFaction.Color;
-                        color2 = h.MapFaction.Color2;
-                    }
-                    else if (character.Culture != null)
-                    {
-                        color1 = character.Culture.Color;
-                        color2 = character.Culture.Color2;
-                    }
-                }
-                catch { }
-
-                BodyProperties body = character.GetBodyProperties(character.Equipment);
-
-                string eqCode;
-                if (character.IsHero && h.IsLord)
-                {
-                    // ⚠️ 逐行照抄原生：**克隆**一份装备再改，绝不动角色自己的装备
-                    Equipment equipment = character.Equipment.Clone();
-                    equipment[EquipmentIndex.NumAllWeaponSlots] = new EquipmentElement(null);
-                    for (EquipmentIndex i = EquipmentIndex.WeaponItemBeginSlot; i < EquipmentIndex.NumAllWeaponSlots; i++)
-                    {
-                        ItemObject item = equipment[i].Item;
-                        if (item != null && item.WeaponComponent != null
-                            && item.WeaponComponent.PrimaryWeapon != null
-                            && item.WeaponComponent.PrimaryWeapon.IsShield)
-                        {
-                            equipment.AddEquipmentToSlotWithoutAgent(i, default(EquipmentElement));
-                        }
-                    }
-                    eqCode = equipment.CalculateEquipmentCode();
-                }
-                else
-                {
-                    // 非领主（理论上不该出现在候选里，防御性保留）⇒ 与原生同样的退化路径
-                    Equipment src = character.FirstBattleEquipment != null ? character.FirstBattleEquipment : character.Equipment;
-                    eqCode = src != null ? src.Clone().CalculateEquipmentCode() : null;
-                }
-
-                return CharacterCode.CreateFrom(eqCode, body, character.IsFemale, character.IsHero,
-                    color1, color2, character.DefaultFormationClass, character.Race);
-            }
-            catch (Exception ex)
-            {
-                // 失败路径绝不静默（但不致命：调用方会降级成"无头像"）
-                MeritDebug.Log(SquireMarriageService.LogTag,
-                    "[婚配] 绕开迷雾生成头像 code 失败（该行显示为无头像）：" + ex.Message);
-                return null;
-            }
-        }
+        // ⚠️ 2026-10-04：本类原先自带一份「绕开战争迷雾生成头像 code」的实现，现已**提取到**
+        //    `PortraitCodeHelper`（公共唯一出口）—— 附庸家族的成员头像网格也要用它。
+        //    同一件事各持一份必然分叉（一处改了、另一处还是黑脸），所以这里只留这一行说明。
     }
 }
