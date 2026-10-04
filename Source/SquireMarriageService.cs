@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
@@ -458,6 +458,17 @@ namespace MeritMod.Core
                 {
                     Hero groom = hero.IsFemale ? spouse : hero;
                     Hero bride = hero.IsFemale ? hero : spouse;
+                    // ⭐⭐⭐ 2026-10-04 深夜（第五十九轮·止血）：**过场默认不播**。
+                    //   维护者实测：播这个过场会在 `scn_cutscene_wedding` 场景加载时**崩溃**（原生访问违例 `0xC0000005`）。
+                    //   ⚠️ `0xC0000005` C# 的 catch **抓不住**（进程直接死）⇒ 唯一的办法就是**别调用它**。
+                    //   ⚠️ 过场只是演出、**不影响婚配结果**（扣款 / `MarriageAction` / 安置照旧走下面）。
+                    //   ⚠️ 想看过场：MCM「播放婚礼过场动画」打开（可能仍崩，根因未清）。
+                    if (!MeritModSettings.MarriageCutsceneOn)
+                    {
+                        MeritModSubModule.LogInfo(
+                            "[婚配] 已跳过婚礼过场（MCM「播放婚礼过场动画」为关闭）—— 直接成婚，避免过场崩溃");
+                    }
+                    else
                     try
                     {
                         MBInformationManager.ShowSceneNotification(
