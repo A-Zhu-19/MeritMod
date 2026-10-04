@@ -138,37 +138,44 @@ namespace MeritMod
                                       <!--──── 成员段：头像网格（照百科家族页）────-->
                                       <TextWidget WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""CoverChildren"" HorizontalAlignment=""Left"" Brush=""Clan.Leader.Text"" Brush.TextHorizontalAlignment=""Left"" Text=""@MembersHeaderText"" ClipContents=""false"" IsVisible=""@HasMembers"" />
 
-                                      <NavigatableGridWidget Id=""MeritVassalMembers"" DataSource=""{MemberRows}"" WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""CoverChildren"" DefaultCellWidth=""108"" DefaultCellHeight=""140"" ColumnCount=""6"" HorizontalAlignment=""Left"" MarginTop=""8"" AutoScrollTopOffset=""35"" AutoScrollBottomOffset=""35"" IsVisible=""@HasMembers"" UseSelfIndexForMinimum=""true"">
+                                      <NavigatableGridWidget Id=""MeritVassalMembers"" DataSource=""{MemberRows}"" WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""CoverChildren"" DefaultCellWidth=""108"" DefaultCellHeight=""176"" ColumnCount=""6"" HorizontalAlignment=""Left"" MarginTop=""8"" AutoScrollTopOffset=""35"" AutoScrollBottomOffset=""35"" IsVisible=""@HasMembers"" UseSelfIndexForMinimum=""true"">
                                         <ItemTemplate>
-                                          <ButtonWidget DoNotPassEventsToChildren=""true"" WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""StretchToParent"" MarginLeft=""4"" MarginRight=""4"" MarginTop=""4"" MarginBottom=""4"" Brush=""Clan.Item.Tuple"" Command.Click=""ExecuteSelect"" IsSelected=""@IsSelected"" UpdateChildrenStates=""true"">
+                                          <Widget WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""StretchToParent"" DoNotAcceptEvents=""false"">
                                             <Children>
-                                              <!--⚠️⚠️ 这里是**栈式竖排**（VerticalTopToBottom），不是绝对定位：
-                                                  头像 → 名字 → 状态 逐个往下码。这样「名字换行变了高度」只会把状态**往下推**，
-                                                  绝不会压上去（2026-10-04 维护者实测反馈的「覆盖」就是这么来的：
-                                                  原先三个元素各自用 MarginTop 写死位置，名字一换行就撞在一起）。
-                                                  名字另外套了一层**固定一行高 + ClipContents** 的容器 ⇒ 超长的第二行被裁掉，
-                                                  不会把状态顶出格子。-->
-                                              <ListPanel WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""CoverChildren"" VerticalAlignment=""Top"" StackLayout.LayoutMethod=""VerticalTopToBottom"" MarginTop=""6"" DoNotAcceptEvents=""true"">
+
+                                              <!--①【格子】= 头像那一块：96x96、带自己的框（Clan.Item.Tuple）、可点、带选中高亮。
+                                                  ⚠️ 背景 brush 只套这一块，**不套文字** —— 维护者 2026-10-04 明确要求
+                                                     「文字要在格子外面、位置在格子下面」。-->
+                                              <ButtonWidget DoNotPassEventsToChildren=""true"" WidthSizePolicy=""Fixed"" HeightSizePolicy=""Fixed"" SuggestedWidth=""96"" SuggestedHeight=""96"" HorizontalAlignment=""Center"" VerticalAlignment=""Top"" MarginTop=""4"" Brush=""Clan.Item.Tuple"" Command.Click=""ExecuteSelect"" IsSelected=""@IsSelected"" UpdateChildrenStates=""true"">
                                                 <Children>
-
-                                                  <Widget WidthSizePolicy=""Fixed"" HeightSizePolicy=""Fixed"" SuggestedWidth=""84"" SuggestedHeight=""84"" HorizontalAlignment=""Center"" DoNotAcceptEvents=""true"">
-                                                    <Children>
-                                                      <ImageIdentifierWidget DataSource=""{Visual}"" WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""StretchToParent"" MarginLeft=""2"" MarginRight=""2"" MarginTop=""2"" MarginBottom=""2"" AdditionalArgs=""@AdditionalArgs"" ImageId=""@Id"" TextureProviderName=""@TextureProviderName"" />
-                                                    </Children>
-                                                  </Widget>
-
-                                                  <Widget WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""Fixed"" SuggestedHeight=""22"" MarginTop=""4"" ClipContents=""true"" DoNotAcceptEvents=""true"">
-                                                    <Children>
-                                                      <TextWidget WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""CoverChildren"" HorizontalAlignment=""Center"" Brush=""Clan.Tuple.Name.Text"" Brush.TextHorizontalAlignment=""Center"" Brush.FontSize=""15"" Text=""@NameText"" Brush.FontColor=""@NameColor"" ClipContents=""false"" />
-                                                    </Children>
-                                                  </Widget>
-
-                                                  <TextWidget WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""CoverChildren"" HorizontalAlignment=""Center"" Brush=""Clan.Tuple.Location.Text"" Brush.TextHorizontalAlignment=""Center"" Brush.FontSize=""13"" Text=""@StateText"" ClipContents=""false"" />
-
+                                                  <ImageIdentifierWidget DataSource=""{Visual}"" WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""StretchToParent"" MarginLeft=""5"" MarginRight=""5"" MarginTop=""5"" MarginBottom=""5"" AdditionalArgs=""@AdditionalArgs"" ImageId=""@Id"" TextureProviderName=""@TextureProviderName"" />
                                                 </Children>
-                                              </ListPanel>
+                                              </ButtonWidget>
+
+                                              <!--②【格子外面的文字】：名字（最多两行）+ 状态（一行）。
+                                                  ⚠️ 这一层用**全透明的 ButtonWidget**（Brush=BlankWhiteSquare_9 + AlphaFactor=0）
+                                                     ⇒ 点文字也能选中，但**不画任何背景框**，视觉上文字就在格子外。
+                                                  ⚠️ 内部用**栈式竖排**：名字多高都只把状态往下推，永不重叠。-->
+                                              <ButtonWidget DoNotPassEventsToChildren=""true"" WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""Fixed"" SuggestedHeight=""72"" VerticalAlignment=""Top"" MarginTop=""102"" Brush=""BlankWhiteSquare_9"" AlphaFactor=""0.0"" Command.Click=""ExecuteSelect"" UpdateChildrenStates=""true"">
+                                                <Children>
+                                                  <ListPanel WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""CoverChildren"" StackLayout.LayoutMethod=""VerticalTopToBottom"" DoNotAcceptEvents=""true"">
+                                                    <Children>
+
+                                                      <Widget WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""Fixed"" SuggestedHeight=""40"" ClipContents=""true"" DoNotAcceptEvents=""true"">
+                                                        <Children>
+                                                          <TextWidget WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""CoverChildren"" HorizontalAlignment=""Center"" Brush=""Clan.Tuple.Name.Text"" Brush.TextHorizontalAlignment=""Center"" Brush.FontSize=""15"" Text=""@NameText"" Brush.FontColor=""@NameColor"" ClipContents=""false"" />
+                                                        </Children>
+                                                      </Widget>
+
+                                                      <TextWidget WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""CoverChildren"" HorizontalAlignment=""Center"" MarginTop=""2"" Brush=""Clan.Tuple.Location.Text"" Brush.TextHorizontalAlignment=""Center"" Brush.FontSize=""13"" Text=""@StateText"" ClipContents=""false"" />
+
+                                                    </Children>
+                                                  </ListPanel>
+                                                </Children>
+                                              </ButtonWidget>
+
                                             </Children>
-                                          </ButtonWidget>
+                                          </Widget>
                                         </ItemTemplate>
                                       </NavigatableGridWidget>
 
