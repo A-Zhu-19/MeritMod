@@ -307,6 +307,13 @@ namespace MeritMod.Core
                     return false;
                 }
 
+                // ⭐ 2026-10-04 维护者拍板（方案 A）：**受封流程的第 1 个体检点，就打在「建家族」刚回来**。
+                //   要回答的问题 = 维护者的怀疑「我们建家族时，原生会不会按原版逻辑改角色装备」。
+                //   对照点：`HeroIdentitySwapService.cs:231` 的「转换后」体检（它在**建家族之前**、流程第一步）
+                //   ⇒ 两行一 diff，装备件数/槽位若变了就是这一步干的，没变就排除这一步。
+                //   ⚠️ 为什么不能沿用「转换后」那一行：那行打在建家族**之前**，中间隔着建家族 / 建队 / 配偶随迁。
+                MeritHeroProbe.Log("受封-建家族后", squire);
+
                 // ④ 建 1 级骑士领 + 家族记录
                 var estate = new KnightEstateRecord
                 {
@@ -448,12 +455,19 @@ namespace MeritMod.Core
                         MeritModSubModule.LogInfo(string.Format(
                             "[附庸] {0} 的配偶 {1} 已随迁入新家族并转为骑士身份｜身份转换：{2}",
                             SafeName(squire), SafeName(spouse), idOk ? "成功" : ("失败：" + (idDetail ?? "原因未知"))));
+
+                        // 配偶的对照体检（同「受封-建家族后」口径）
+                        MeritHeroProbe.Log("受封后-配偶", spouse);
                     }
                 }
                 catch (Exception sex)
                 {
                     MeritModSubModule.LogError("附庸：配偶随迁失败（分封本身已完成，配偶可能仍在玩家家族）", sex);
                 }
+
+                // ⭐ 受封流程**末尾**再打一次体检（此时"出列 / 建队 / 配偶随迁"都已做完）
+                //   ⇒ 与上面「受封-建家族后」对照，能把"是建家族改的"和"是后面某步改的"分开。
+                MeritHeroProbe.Log("受封后", squire);
 
                 return true;
             }

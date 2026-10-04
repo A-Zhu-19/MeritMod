@@ -133,6 +133,10 @@ namespace MeritMod
                 // 附庸外交与生存守卫（拦加入他国 / 拦玩家与附庸遭遇 / 拦附庸家族被销毁）
                 try { VassalDiplomacyGuard.Apply(HarmonyInstance); }
                 catch (Exception ex) { LogError("VassalDiplomacyGuard注册失败", ex); }
+                // 装备变更审计探针（**只读**：Hero.ResetEquipments + RemoveCompanionAction.ApplyInternal）
+                // ⚠️ 2026-10-04 维护者拍板（方案 B）：查「角色透明」前先把"装备有没有被改、被谁改"钉死
+                try { MeritHeroProbe.RegisterEquipmentAuditPatches(HarmonyInstance); }
+                catch (Exception ex) { LogError("装备变更审计探针注册失败", ex); }
                 // 手动注册海战DLC主线换兵冻结补丁（反射弱引用，未装NavalDLC时内部安全跳过）
                 try { NavalStorylineFreezePatch.Apply(HarmonyInstance); }
                 catch (Exception ex) { LogError("海战冻结补丁注册失败", ex); }

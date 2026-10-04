@@ -353,8 +353,36 @@ namespace MeritMod.Core
 
                     if (identity == SquireManager.PromoteIdentity.Companion)
                     {
-                        AddCompanionAction.Apply(Clan.PlayerClan, hero);
-                        MeritDebug.Log("晋升", "同伴身份: AddCompanionAction.Apply 完成");
+                        // ⚠️⚠️ 2026-10-04（维护者拍板方案 C）**必须守卫 `CompanionOf == null`**：
+                        //   原生 `AddCompanionAction.ApplyInternal`（`AddCompanionAction.cs:5-13`）第一件事就是
+                        //   `if (companion.CompanionOf != null) RemoveCompanionAction.ApplyByFire(...)`
+                        //   ⇒ 而 `ApplyByFire` 会（`RemoveCompanionAction.cs:37-51`）：
+                        //     ① `MakeHeroFugitiveAction.Apply` —— **人当场变"逃亡"**（日志里见过
+                        //        `配偶安置：… 状态 Fugitive ⇒ Active`，就是这条留下的痕迹）；
+                        //     ② `if (companion.IsWanderer) companion.ResetEquipments()`（`:47-50`）
+                        //        —— `Hero.cs:2287-2292`：`_battleEquipment = Template.FirstBattleEquipment.Clone()`、
+                        //        `_civilianEquipment = Template.FirstCivilianEquipment.Clone()`，
+                        //        而 `Template => CharacterObject.OriginalCharacter`（`Hero.cs:299`）
+                        //        ⇒ **把这名英雄身上那套好装备整个换成"兵种模板"的（常常缺件的）那套**。
+                        //   ⚠️ 上面 Step 5 刚把 Occupation 设成 `Wanderer`（本文件 `:195`）⇒ 那一刻
+                        //      `IsWanderer == true` ⇒ **重置必然执行**，躲不掉。
+                        //   ⚠️ 另一半：`HeroIdentitySwapService.cs:275` **本来就有这个守卫**
+                        //      ⇒ 同一概念两处判据、口径分裂（铁律 11）⇒ 这里补齐，两处对齐。
+                        if (hero.CompanionOf == null)
+                        {
+                            AddCompanionAction.Apply(Clan.PlayerClan, hero);
+                            MeritDebug.Log("晋升", "同伴身份: AddCompanionAction.Apply 完成");
+                        }
+                        else
+                        {
+                            // 已经在某个家族当同伴 ⇒ **不调 Action**（调了必先 ApplyByFire ⇒ 逃亡 + 重置装备）。
+                            // ⚠️ 失败/让位路径绝不静默：换归属走直接赋值，并留一行永远可见的日志。
+                            MeritDebug.Log("晋升", string.Format(
+                                "同伴身份: 他已是「{0}」的同伴 ⇒ 跳过 AddCompanionAction（避免原生 ApplyByFire 的逃亡+装备重置），改为直接改归属",
+                                hero.CompanionOf.StringId));
+                            try { hero.CompanionOf = Clan.PlayerClan; }
+                            catch (Exception cex) { MeritDebug.Log("晋升", "同伴身份: 直接改归属异常: " + cex.Message); }
+                        }
                     }
                 }
                 catch (Exception ex)
