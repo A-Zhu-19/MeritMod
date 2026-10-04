@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Linq;
 using System.Reflection;
 using Bannerlord.UIExtenderEx;
@@ -35,7 +35,7 @@ namespace MeritMod
         /// <summary>
         /// 模组版本号，用于日志追踪与问题排查
         /// </summary>
-        public const string ModVersion = "0.4.5";
+        public const string ModVersion = "0.5.0";
 
         /// <summary>
         /// Harmony 全局实例，供所有补丁类统一使用
