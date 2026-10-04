@@ -108,8 +108,9 @@ namespace MeritMod.Core
                 if (h.GovernorOf != null) return "总督";
                 if (h.StayingInSettlement != null)
                 {
-                    string s = "居村";
-                    try { if (h.StayingInSettlement.Name != null) s = "居 " + h.StayingInSettlement.Name.ToString(); }
+                    // ⚠️ 维护者 2026-10-04：「居 X」太简短 ⇒ 说全「**居住在 X**」
+                    string s = "居住骑士领";
+                    try { if (h.StayingInSettlement.Name != null) s = "居住在 " + h.StayingInSettlement.Name.ToString(); }
                     catch { }
                     return s;
                 }

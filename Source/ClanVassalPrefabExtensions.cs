@@ -138,17 +138,19 @@ namespace MeritMod
                                       <!--──── 成员段：头像网格（照百科家族页）────-->
                                       <TextWidget WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""CoverChildren"" HorizontalAlignment=""Left"" Brush=""Clan.Leader.Text"" Brush.TextHorizontalAlignment=""Left"" Text=""@MembersHeaderText"" ClipContents=""false"" IsVisible=""@HasMembers"" />
 
-                                      <NavigatableGridWidget Id=""MeritVassalMembers"" DataSource=""{MemberRows}"" WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""CoverChildren"" DefaultCellWidth=""108"" DefaultCellHeight=""124"" ColumnCount=""6"" HorizontalAlignment=""Left"" MarginTop=""8"" AutoScrollTopOffset=""35"" AutoScrollBottomOffset=""35"" IsVisible=""@HasMembers"" UseSelfIndexForMinimum=""true"">
+                                      <NavigatableGridWidget Id=""MeritVassalMembers"" DataSource=""{MemberRows}"" WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""CoverChildren"" DefaultCellWidth=""108"" DefaultCellHeight=""136"" ColumnCount=""6"" HorizontalAlignment=""Left"" MarginTop=""8"" AutoScrollTopOffset=""35"" AutoScrollBottomOffset=""35"" IsVisible=""@HasMembers"" UseSelfIndexForMinimum=""true"">
                                         <ItemTemplate>
                                           <ButtonWidget DoNotPassEventsToChildren=""true"" WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""StretchToParent"" MarginLeft=""4"" MarginRight=""4"" MarginTop=""4"" MarginBottom=""4"" Brush=""Clan.Item.Tuple"" Command.Click=""ExecuteSelect"" IsSelected=""@IsSelected"" UpdateChildrenStates=""true"">
                                             <Children>
-                                              <Widget WidthSizePolicy=""Fixed"" HeightSizePolicy=""Fixed"" SuggestedWidth=""84"" SuggestedHeight=""84"" HorizontalAlignment=""Center"" VerticalAlignment=""Top"" MarginTop=""10"" DoNotAcceptEvents=""true"">
+                                              <!--⚠️ 纵向排布：头像 8~92 ⇒ 名字 96~114 ⇒ 状态 114~132（格子 136）。全部用 Top+MarginTop 顺排，
+                                                  绝不用 Bottom+负位移 —— 那会把文字顶上头像（2026-10-04 维护者实测发现的）-->
+                                              <Widget WidthSizePolicy=""Fixed"" HeightSizePolicy=""Fixed"" SuggestedWidth=""84"" SuggestedHeight=""84"" HorizontalAlignment=""Center"" VerticalAlignment=""Top"" MarginTop=""8"" DoNotAcceptEvents=""true"">
                                                 <Children>
                                                   <ImageIdentifierWidget DataSource=""{Visual}"" WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""StretchToParent"" MarginLeft=""2"" MarginRight=""2"" MarginTop=""2"" MarginBottom=""2"" AdditionalArgs=""@AdditionalArgs"" ImageId=""@Id"" TextureProviderName=""@TextureProviderName"" />
                                                 </Children>
                                               </Widget>
-                                              <TextWidget WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""CoverChildren"" VerticalAlignment=""Bottom"" PositionYOffset=""-34"" Brush=""Clan.Tuple.Name.Text"" Brush.TextHorizontalAlignment=""Center"" Brush.FontSize=""15"" Text=""@NameText"" Brush.FontColor=""@NameColor"" ClipContents=""false"" />
-                                              <TextWidget WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""CoverChildren"" VerticalAlignment=""Bottom"" PositionYOffset=""-18"" Brush=""Clan.Tuple.Location.Text"" Brush.TextHorizontalAlignment=""Center"" Brush.FontSize=""13"" Text=""@StateText"" ClipContents=""false"" />
+                                              <TextWidget WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""CoverChildren"" VerticalAlignment=""Top"" MarginTop=""96"" Brush=""Clan.Tuple.Name.Text"" Brush.TextHorizontalAlignment=""Center"" Brush.FontSize=""15"" Text=""@NameText"" Brush.FontColor=""@NameColor"" ClipContents=""false"" />
+                                              <TextWidget WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""CoverChildren"" VerticalAlignment=""Top"" MarginTop=""114"" Brush=""Clan.Tuple.Location.Text"" Brush.TextHorizontalAlignment=""Center"" Brush.FontSize=""13"" Text=""@StateText"" ClipContents=""false"" />
                                             </Children>
                                           </ButtonWidget>
                                         </ItemTemplate>
