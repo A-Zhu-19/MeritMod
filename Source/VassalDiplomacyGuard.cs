@@ -85,8 +85,10 @@ namespace MeritMod.Core
                 hooked += PatchPrefix(harmony, typeof(HeroSpawnCampaignBehavior), "ConsiderSpawningLordParties",
                     new Type[] { typeof(Clan), typeof(bool) }, nameof(BlockVassalPartySpawnPrefix));
 
-                MeritDebug.Log(LogTag, string.Format(
-                    "附庸外交守卫已注册（{0} 处）：拦加入他国 3 / 拦玩家遭遇 1 / 拦家族销毁 2 / 拦英雄被搬走 1 / 拦原生建队 1", hooked));
+                // ⚠️ 2026-10-04 订正：**注册结果必须永远可见** ⇒ 走 `LogInfo`（原先是 `MeritDebug.Log`，
+                //   而模块加载期调试门控还没打开 ⇒ 这行在日志里从来就没出现过，"守卫挂上没"无法自证）。
+                MeritModSubModule.LogInfo(string.Format(
+                    "[附庸外交] 附庸外交守卫已注册（{0} 处）：拦加入他国 3 / 拦玩家遭遇 1 / 拦家族销毁 2 / 拦英雄被搬走 1 / 拦原生建队 1", hooked));
             }
             catch (Exception ex) { MeritModSubModule.LogError("VassalDiplomacyGuard注册失败", ex); }
         }

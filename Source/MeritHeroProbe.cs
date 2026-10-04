@@ -29,10 +29,26 @@ namespace MeritMod.Core
     {
         private const string LogTag = "体检";
 
-        /// <summary>槽位名（与 `EquipmentIndex` 的 0~11 对齐）</summary>
+        /// <summary>
+        /// 槽位名 —— **必须与 `EquipmentIndex` 的真实值严格对齐**：
+        /// `eq[i]` 里的 `i` 就是 `(int)EquipmentIndex`（反编译 `Equipment.cs:56`：`this[int index] → _itemSlots[index]`；
+        /// `:69`：`this[EquipmentIndex index] → _itemSlots[(int)index]`）。
+        ///
+        /// ⚠️⚠️ **2026-10-04 订正（本数组原来整体错位一格，害我误判了两轮）**：
+        ///   `EquipmentIndex` 真实顺序 = `0~3 武器0-3` / **`4 ExtraWeaponSlot`（备用 = 旗帜位）** / `5 Head` / `6 Body` /
+        ///   `7 Leg` / `8 Gloves` / `9 Cape` / `10 Horse` / `11 HorseHarness`；
+        ///   而旧数组写成 `武器0-3, 头, 身, 腿, 手, 披风, 马, 马具, 备用` ⇒ **从 index 4 起全体错位一格**：
+        ///   日志里的「头」其实是**备用槽**、「身」其实是**头**、「腿」其实是**身**……以此类推。
+        ///   实证（`rgl_log_10480.txt` 第五十一轮那次测试）：受封族长在「建家族后」多出来的那一件被显示成「头」，
+        ///   而它真身是 `Hero.BannerItem` = `BattleEquipment[EquipmentIndex.ExtraWeaponSlot]`（`Hero.cs:779-789`）
+        ///   —— 也就是"多了一件头"其实是"原生给族长补了一面旗"。
+        /// ⚠️ 由这一处错位引发的错误归因已订正 ⇒ `内部资料` 2026-10-04（第十一批·订正）。
+        /// </summary>
         private static readonly string[] SlotNames =
         {
-            "武器0", "武器1", "武器2", "武器3", "头", "身", "腿", "手", "披风", "马", "马具", "备用"
+            //    0        1        2        3        4         5      6      7      8      9        10     11
+            //                                             (备用)   (头)   (身)   (腿)   (手)   (披风)   (马)   (马具)
+            "武器0", "武器1", "武器2", "武器3", "备用", "头", "身", "腿", "手", "披风", "马", "马具"
         };
 
         /// <summary>打一行体检（`tag` 用来标明是从哪个流程调用的：身份转换 / 安置 / 分封…）</summary>
@@ -128,12 +144,23 @@ namespace MeritMod.Core
                         {
                             hasCount++;
                             if (has.Length > 0) has.Append('/');
-                            has.Append(name);
+                            // ⭐ 2026-10-04（方案 C）：**"有/空"不够用** —— 已经知道"民用是齐的"却仍然透明，
+                            //   就必须看**槽里到底是哪件物品**（材质/网格对不上、或是个"看不见"的道具都会这样）。
+                            has.Append(name).Append('(').Append(SafeId(el.Item));
                             try
                             {
                                 if (el.ItemModifier != null) has.Append('*');
                             }
                             catch { }
+                            // ⚠️ 渲染器可能**优先用 `CosmeticItem`**（`Equipment.cs:88/101`：头/胡子覆盖那条路就是 `CosmeticItem ?? Item`）
+                            //   ⇒ 它非空且与 `Item` 不同时，表现就可能与"槽里有东西"不符 ⇒ 必须一并打出来。
+                            try
+                            {
+                                if (el.CosmeticItem != null && el.CosmeticItem != el.Item)
+                                    has.Append("~cos:").Append(SafeId(el.CosmeticItem));
+                            }
+                            catch { }
+                            has.Append(')');
                         }
                         else
                         {
@@ -151,6 +178,24 @@ namespace MeritMod.Core
             catch (Exception ex) { return "读取异常: " + ex.Message; }
 
             return string.Format("{0}件＝{1}｜空={2}", hasCount, has.Length > 0 ? has.ToString() : "无", empty.ToString());
+        }
+
+        /// <summary>物品 id（拿不到就退回显示名；截断到 34 字符，免得一行日志失控）</summary>
+        private static string SafeId(ItemObject item)
+        {
+            try
+            {
+                if (item == null) return "null";
+                string id = item.StringId;
+                if (string.IsNullOrEmpty(id))
+                {
+                    try { id = item.Name != null ? item.Name.ToString() : ""; } catch { }
+                }
+                if (string.IsNullOrEmpty(id)) id = "无id";
+                if (id.Length > 34) id = id.Substring(0, 34) + "…";
+                return id;
+            }
+            catch { return "读id异常"; }
         }
 
         // ══════════════════════ 装备变更审计（只读探针 · 2026-10-04 方案 B）══════════════════════
@@ -192,7 +237,8 @@ namespace MeritMod.Core
                     harmony.Patch(resetMi, prefix: new HarmonyMethod(typeof(MeritHeroProbe), nameof(ResetEquipmentsPrefix)));
                     hooked++;
                 }
-                else MeritDebug.Log(LogTag, "装备审计：找不到 Hero.ResetEquipments（探针未挂）");
+                else MeritModSubModule.LogError("装备审计：找不到 Hero.ResetEquipments（探针未挂）",
+                    new MissingMethodException("Hero.ResetEquipments()"));
 
                 // ② 那个调用点所在的方法（注意是 private static ⇒ 用 AccessTools 反射拿）
                 var remMi = AccessTools.Method(typeof(RemoveCompanionAction), "ApplyInternal",
@@ -202,9 +248,16 @@ namespace MeritMod.Core
                     harmony.Patch(remMi, prefix: new HarmonyMethod(typeof(MeritHeroProbe), nameof(RemoveCompanionPrefix)));
                     hooked++;
                 }
-                else MeritDebug.Log(LogTag, "装备审计：找不到 RemoveCompanionAction.ApplyInternal（探针未挂）");
+                else MeritModSubModule.LogError("装备审计：找不到 RemoveCompanionAction.ApplyInternal（探针未挂）",
+                    new MissingMethodException("RemoveCompanionAction.ApplyInternal(Clan, Hero, RemoveCompanionDetail)"));
 
-                MeritDebug.Log(LogTag, string.Format("装备变更审计探针已注册（{0}/2 处）", hooked));
+                // ⚠️⚠️ 2026-10-04 订正：**注册行必须走 `LogInfo`（永远可见），不能走 `MeritDebug.Log`**。
+                //   实证（`rgl_log_10480.txt`）：模块加载期调试门控**还没打开**（同一窗口内 `[调试]` 只有 2 行、
+                //   且都在会话启动之后）⇒ 原先这行走 `MeritDebug.Log` ⇒ **整行在日志里根本不存在**，
+                //   于是"探针挂上没"**无法自证**，`[装备审计]` 一条都没有时也说不清是"没发生"还是"没挂上"。
+                //   规范要求：**静默让位 / 注册结果必须留永远可见的证据**。判据 = 这行出现且 `2/2 处`。
+                MeritModSubModule.LogInfo(string.Format(
+                    "[体检] 装备变更审计探针已注册（{0}/2 处）：Hero.ResetEquipments / RemoveCompanionAction.ApplyInternal", hooked));
             }
             catch (Exception ex)
             {
