@@ -413,6 +413,24 @@ namespace MeritMod.Core
                     {
                         // ⚠️ 与 `SquireMarriageService.EnsureClanAfterMarriage` 同款：**只改归属**，
                         //    绝不重复"摘人出队 / 解散部队 / fugitive"那套 —— 原生在婚配那一刻已经做过一次了。
+                        // ⚠️⚠️ 2026-10-04 维护者实测补漏：配偶**随迁了家族、人却还挂在玩家队伍里**
+                        //    （名义上已是附庸家族成员、实际还在你队里 ⇒ 状态自相矛盾）。
+                        //    ⇒ 这里也把他从**主队名册**移除（与始祖出列同款）。
+                        //    ⚠️ 移除后他暂时"无队无住处" ⇒ 每日巡检会把他安置到骑士领（栏位不够时当流动头人）。
+                        try
+                        {
+                            if (spouse.PartyBelongedTo == MobileParty.MainParty)
+                            {
+                                MobileParty.MainParty.MemberRoster.AddToCounts(spouse.CharacterObject, -1);
+                                MeritModSubModule.LogInfo(string.Format("[附庸] {0} 的配偶 {1} 已一并离开玩家队伍",
+                                    SafeName(squire), SafeName(spouse)));
+                            }
+                        }
+                        catch (Exception pex)
+                        {
+                            MeritModSubModule.LogError("附庸：配偶出列失败（他可能仍挂在玩家队伍里）", pex);
+                        }
+
                         spouse.Clan = created;
                         try { foreach (Hero m in created.Heroes) m.UpdateHomeSettlement(); } catch { }
 
