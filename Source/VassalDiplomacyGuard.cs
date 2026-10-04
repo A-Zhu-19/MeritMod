@@ -1,7 +1,9 @@
-using System;
+﻿using System;
+using System.Collections.Generic;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
+using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Library;
 
@@ -72,8 +74,19 @@ namespace MeritMod.Core
                 hooked += PatchPrefix(harmony, typeof(DestroyClanAction), "ApplyByClanLeaderDeath",
                     new Type[] { typeof(Clan) }, nameof(BlockDestroyClanPrefix));
 
+                // ══════ ④ 拦「原生把附庸家族的无部队成员搬走」+「原生给附庸家族自动建队」══════
+                //   ⭐⭐ 2026-10-04 深夜（维护者实测「配偶蹲在村子里面会被原生拉走」⇒ 拍板 A + B）：
+                //   两处都长在 `HeroSpawnCampaignBehavior`（原生专门管"没有部队的英雄"的行为），**每日 tick 各跑一次**；
+                //   放行判据第一条就是 `hero.Clan != Clan.PlayerClan` ⇒ **只针对非玩家家族**，
+                //   而我们的附庸家族正好整个落在射程里。⚠️ 详见两个 Prefix 自己的注释（含反编译行号与判据原文）。
+                hooked += PatchPrefix(harmony, typeof(HeroSpawnCampaignBehavior), "CanHeroMoveToAnotherSettlement",
+                    new Type[] { typeof(Hero) }, nameof(BlockVassalHeroRelocatePrefix));
+
+                hooked += PatchPrefix(harmony, typeof(HeroSpawnCampaignBehavior), "ConsiderSpawningLordParties",
+                    new Type[] { typeof(Clan), typeof(bool) }, nameof(BlockVassalPartySpawnPrefix));
+
                 MeritDebug.Log(LogTag, string.Format(
-                    "附庸外交守卫已注册（{0} 处）：拦加入他国 3 / 拦玩家遭遇 1 / 拦家族销毁 2", hooked));
+                    "附庸外交守卫已注册（{0} 处）：拦加入他国 3 / 拦玩家遭遇 1 / 拦家族销毁 2 / 拦英雄被搬走 1 / 拦原生建队 1", hooked));
             }
             catch (Exception ex) { MeritModSubModule.LogError("VassalDiplomacyGuard注册失败", ex); }
         }
@@ -237,7 +250,108 @@ namespace MeritMod.Core
             catch { return true; }
         }
 
-        // ══════════════════════ ④ 每日巡检（纠偏 + 量具）══════════════════════
+        // ══════════════════════ ④ 位置与建队守卫（2026-10-04 深夜，维护者拍板 A + B）══════════════════════
+
+        /// <summary>
+        /// 【A】拦掉原生**每天把附庸家族的无部队成员传送走**。
+        ///
+        /// 【反编译事实】`HeroSpawnCampaignBehavior.cs:120-142`（`OnHeroDailyTick`）：
+        ///   `else if (hero.IsActive && CanHeroMoveToAnotherSettlement(hero))`
+        ///   ⇒ `settlement = FindASuitableSettlementToTeleportForHero(hero, 10f);`
+        ///   ⇒ `TeleportHeroAction.ApplyImmediateTeleportToSettlement(hero, settlement);` ← **当天就被搬走**
+        ///   而 `CanHeroMoveToAnotherSettlement`（`:161-168`）的放行判据里，**第一条就是**
+        ///   `hero.Clan != Clan.PlayerClan` ⇒ **只针对非玩家家族**（我们的附庸家族整个在射程内），再叠加
+        ///   `PartyBelongedTo == null`（无部队）+ `GovernorOf == null` + `IsPartyLeader == false`
+        ///   + `CurrentSettlement?.Town == null`（**住在村庄**）
+        ///   ⇒ **正好就是我们设计的「住骑士领的无部队成员」**（配偶 / 流动头人）⇒ 每天被搬走一次。
+        ///   ⚠️ 族长没事，是因为他有领主部队（`PartyBelongedTo != null`）⇒ 判据不成立。
+        ///
+        /// ⇒ 本 Prefix 返回 false = 原生认为"**他不能搬走**"（那条每日传送被跳过）；
+        ///   他的位置由我方 `MarriageSpouseService` 的每日巡检统一负责（安置回骑士领）。
+        /// ⚠️ 只拦「非玩家家族 + 无部队」的人，**其它英雄一概放行**（原生行为一行不改）。
+        /// </summary>
+        private static bool BlockVassalHeroRelocatePrefix(Hero hero)
+        {
+            try
+            {
+                if (hero == null) return true;
+                if (hero.PartyBelongedTo != null) return true;         // 有部队 ⇒ 原生本来也不会搬他
+                if (!IsActiveVassalClan(hero.Clan)) return true;        // 不是附庸家族的人 ⇒ 放行原生
+                LogVassalRelocateBlockedOncePerDay(hero);
+                return false;
+            }
+            catch { return true; }                                      // ⚠️ 异常一律放行（绝不吞掉原生行为）
+        }
+
+        /// <summary>
+        /// 【B】拦掉原生**给附庸家族自动建队**。
+        ///
+        /// 【反编译事实】`HeroSpawnCampaignBehavior.cs:175-201`（`ConsiderSpawningLordParties`；由
+        /// `OnNonBanditClanDailyTick ⇒ TrySpawnHeroesAndParties` 每天调 —— ⚠️ 那条路的开头只排除
+        /// `Clan.PlayerClan`，**附庸家族不在此列**）：
+        ///   按 `ClanTierModel.GetPartyLimitForTier(clan, clan.Tier)` 算栏位 ⇒ 没满就
+        ///   `GetBestAvailableCommander(clan)` 挑一个"**家族里没部队的领主**"
+        ///   （`:208-236` 判据含 `PartyBelongedTo == null && Occupation == Lord`）⇒ `SpawnLordParty(那个人)` **直接给他建队**。
+        ///   ⚠️ 分数门槛那行 `(hero.GovernorOf == null) ? 500f : 0f` —— 光这 500 分就过 `> 100f` ⇒ **必建**。
+        /// ⇒ 这跟我们的「**按家族等级发放带兵栏位**」（`MarriageSpouseService`）是**两套口径打架**：
+        ///   我们打算让配偶住骑士领当流动头人，原生却可能直接把他拉去当领主带队。
+        /// ⇒ 本 Prefix 返回 false = **附庸家族的建队完全交给我方机制**（原生一行不插手）。
+        /// </summary>
+        private static bool BlockVassalPartySpawnPrefix(Clan clan, bool isNewGame)
+        {
+            try
+            {
+                if (!IsActiveVassalClan(clan)) return true;             // 不是附庸家族 ⇒ 放行原生
+                LogVassalPartySpawnBlockedOncePerDay(clan);
+                return false;
+            }
+            catch { return true; }
+        }
+
+        // ── 上面两处的日志节流：`DailyTick` 每天每英雄 / 每家族各调一次，不去重会刷屏（本项目踩过的坑）──
+        private static readonly HashSet<string> _relocateBlockedLogged = new HashSet<string>();
+        private static readonly HashSet<string> _partySpawnBlockedLogged = new HashSet<string>();
+        private static int _positionLogDay = -1;
+
+        private static void ResetPositionLogDayIfNeeded()
+        {
+            int day = (int)CampaignTime.Now.ToDays;
+            if (day == _positionLogDay) return;
+            _positionLogDay = day;
+            _relocateBlockedLogged.Clear();
+            _partySpawnBlockedLogged.Clear();
+        }
+
+        /// <summary>给量具：谁被拦下了、他现在住哪（维护者排查"人怎么不在村里"时直接搜这行）</summary>
+        private static void LogVassalRelocateBlockedOncePerDay(Hero hero)
+        {
+            try
+            {
+                ResetPositionLogDayIfNeeded();
+                if (!_relocateBlockedLogged.Add(hero.StringId)) return;
+                string where = (hero.StayingInSettlement != null && hero.StayingInSettlement.Name != null)
+                    ? hero.StayingInSettlement.Name.ToString() : "（不在任何定居点）";
+                MeritDebug.Log(LogTag, string.Format(
+                    "[附庸] 拦下「把 {0} 搬走」：他是附庸家族的无部队成员，位置由我方巡检负责（原生日传送已跳过）｜现在住 {1}",
+                    hero.Name != null ? hero.Name.ToString() : hero.StringId, where));
+            }
+            catch { }
+        }
+
+        private static void LogVassalPartySpawnBlockedOncePerDay(Clan clan)
+        {
+            try
+            {
+                ResetPositionLogDayIfNeeded();
+                if (!_partySpawnBlockedLogged.Add(clan.StringId)) return;
+                MeritDebug.Log(LogTag, string.Format(
+                    "[附庸] 拦下原生给附庸家族建队：{0} —— 他的带兵栏位由我方按家族等级发放（原生日建队已跳过）",
+                    VassalLogName(clan)));
+            }
+            catch { }
+        }
+
+        // ══════════════════════ ⑤ 每日巡检（纠偏 + 量具）══════════════════════
 
         /// <summary>
         /// 每日巡检（由 `VassalEstateDailyService` 的日结算调用）：
