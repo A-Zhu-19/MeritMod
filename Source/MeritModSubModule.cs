@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Linq;
 using System.Reflection;
 using Bannerlord.UIExtenderEx;
@@ -137,6 +137,10 @@ namespace MeritMod
                 // ⚠️ 2026-10-04 维护者拍板（方案 B）：查「角色透明」前先把"装备有没有被改、被谁改"钉死
                 try { MeritHeroProbe.RegisterEquipmentAuditPatches(HarmonyInstance); }
                 catch (Exception ex) { LogError("装备变更审计探针注册失败", ex); }
+                // 装备守卫（检测 + 修正）：挂在场景 agent 装备的**唯一出口** `Equipment.GetRandomEquipmentElements` 上
+                // ⚠️ 2026-10-04 维护者拍板（方案 A）—— 原生"逐槽随机抽套且无兜底"是"衣服透明偶尔出现"的机制来源
+                try { MeritEquipmentGuard.Apply(HarmonyInstance); }
+                catch (Exception ex) { LogError("MeritEquipmentGuard注册失败", ex); }
                 // 手动注册海战DLC主线换兵冻结补丁（反射弱引用，未装NavalDLC时内部安全跳过）
                 try { NavalStorylineFreezePatch.Apply(HarmonyInstance); }
                 catch (Exception ex) { LogError("海战冻结补丁注册失败", ex); }

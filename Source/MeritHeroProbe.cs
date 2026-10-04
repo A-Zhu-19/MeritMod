@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Text;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem;
@@ -180,8 +180,11 @@ namespace MeritMod.Core
             return string.Format("{0}件＝{1}｜空={2}", hasCount, has.Length > 0 ? has.ToString() : "无", empty.ToString());
         }
 
-        /// <summary>物品 id（拿不到就退回显示名；截断到 34 字符，免得一行日志失控）</summary>
-        private static string SafeId(ItemObject item)
+        /// <summary>
+        /// 物品 id（拿不到就退回显示名；截断到 34 字符，免得一行日志失控）。
+        /// ⚠️ **public**：`MeritEquipmentGuard` 的修正日志也要用同一份实现（唯一出口，别各写一份）。
+        /// </summary>
+        public static string SafeId(ItemObject item)
         {
             try
             {

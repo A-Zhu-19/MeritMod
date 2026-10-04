@@ -405,6 +405,7 @@
 
 
     <Compile Include="..\Source\MeritHeroProbe.cs" />
+    <Compile Include="..\Source\MeritEquipmentGuard.cs" />
     <Compile Include="..\Source\MeritMobilePartyFoodConsumptionModel.cs" />
     <Compile Include="..\Source\MeritHallGarrisonService.cs" />
     <Compile Include="..\Source\MeritGarrisonPatch.cs" />
