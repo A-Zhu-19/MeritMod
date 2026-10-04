@@ -491,6 +491,11 @@ namespace MeritMod.Core
                 EnsureClanAfterMarriage(hero, targetClan);
                 EnsureClanAfterMarriage(spouse, targetClan);
 
+                // ⭐⭐⭐ 2026-10-04 维护者定案：**配偶的身份跟随我方**（侍从结婚 ⇒ 对象也是侍从）。
+                //   ⚠️ 必须排在归属纠正**之后**：身份链（`HeroIdentitySwapService`）会读写 `StringId`，
+                //     而归属纠正只管 `Clan`，两者互不干扰；先归属后身份，读回自证时才是一致的状态。
+                ApplyIdentityToSpouse(spouse, hero);
+
                 // ⭐⭐⭐ 2026-10-04 维护者定的机制：**成婚后立刻安置配偶**（清状态 → 进骑士领 / 进玩家队伍）。
                 //   ⚠️ 必须在 `MarriageAction.Apply` **之后** —— 那一步才会把她变成 fugitive 并解散她的部队，
                 //     我们要清理的正是它留下的烂摊子（详见 `MarriageSpouseService` 类注释）。
@@ -773,6 +778,47 @@ namespace MeritMod.Core
             // ⚠️ 原生 `IsChild` = `Age < AgeModel.HeroComesOfAge`（`Hero.cs:488`），不用自己写年龄
             if (candidate.IsChild) { reason = HeroName(candidate) + "尚未成年"; return false; }
             return true;
+        }
+
+        /// <summary>
+        /// ⭐ **配偶的身份跟随我方**（维护者 2026-10-04 定案）：
+        /// 我方是**侍从** ⇒ 配偶也转成侍从；我方是**我们的领主**（骑士）⇒ 配偶也是领主；同伴 ⇒ 同伴。
+        ///
+        /// ⚠️ 走 `HeroIdentitySwapService.TrySwap`（**第三十四轮已验收**的那条链：
+        ///   先注销 → 改 `StringId` 前缀 → 再注册 + **回读自证**，不过就自动回滚）
+        ///   —— **绝不自己拼 `StringId`**（那条链里还带着 6 项引用同步，自己拼必漏）。
+        /// ⚠️ **换身份 ≠ 换归属**：归属由上一条定案决定（侍从双方归玩家家族 / 分封骑士进自家）。
+        /// ⚠️ 我方若**不属于我们的编制**（比如原生流浪者），就不做转换 —— 但要留一行日志说明
+        ///   （静默让位必须留痕）。
+        /// </summary>
+        private static void ApplyIdentityToSpouse(Hero spouse, Hero ourHero)
+        {
+            try
+            {
+                if (spouse == null || ourHero == null) return;
+
+                SquireManager.PromoteIdentity target;
+                if (HeroIdentitySwapService.IsOurLord(ourHero)) target = SquireManager.PromoteIdentity.Lord;
+                else if (HeroIdentitySwapService.IsOurCompanion(ourHero)) target = SquireManager.PromoteIdentity.Companion;
+                else if (HeroIdentitySwapService.IsOurSquire(ourHero)) target = SquireManager.PromoteIdentity.Squire;
+                else
+                {
+                    MeritDebug.Log(LogTag, string.Format(
+                        "[婚配] 身份跟随：{0} 不属于我们的编制（{1}）⇒ 配偶不做身份转换",
+                        HeroName(ourHero), HeroIdentitySwapService.DescribeIdentity(ourHero)));
+                    return;
+                }
+
+                string detail;
+                bool ok = HeroIdentitySwapService.TrySwap(spouse, target, out detail);
+
+                // ⭐ 成功与失败都走 `LogInfo`（永远可见）：身份是"这个人归哪套体系"，
+                //   出问题时必须能在默认设置下查到（`MeritDebug.Log` 受调试总开关门控）。
+                MeritModSubModule.LogInfo(string.Format("[婚配] 身份跟随：{0} ⇒ {1}（随 {2}）｜{3}",
+                    HeroName(spouse), target, HeroName(ourHero),
+                    ok ? "成功" : ("失败：" + (detail ?? "原因未知"))));
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("婚配：配偶身份跟随异常", ex); }
         }
 
         /// <summary>
