@@ -36,11 +36,16 @@ namespace MeritMod.Core
         /// <summary>把盖在大地图上的**部队界面 / 家族界面 / 其它叠加界面**都关掉（幂等）</summary>
         public static void CloseMapOverlays()
         {
-            // ── ① 部队界面（原生辅助；它只认 PartyState ⇒ 家族界面不归它管）──
+            // ── ① 部队界面 ──
+            // ⭐⭐ 2026-10-04 深夜（维护者报「为什么我必须亲手关掉面板」+ 点我"看晋升怎么关的"）：
+            //   **照抄晋升那条已验证可用的路** —— `PartyScreenClosePatch.ForceClosePartyPresentation()`，
+            //   它反射调用的是 `PartyScreenHelper.ClosePartyPresentation`（**非公开**那个，
+            //   见 `GarrisonAndRescuePatches.cs:130-150`；原生 public 的 `CloseScreen` 只是它的转发，
+            //   但实测**转发那条关不掉**：日志打出了"已请求关闭"、界面还在）。
             try
             {
-                Helpers.PartyScreenHelper.CloseScreen(true);
-                MeritModSubModule.LogInfo("[界面] 已请求关闭部队界面");
+                PartyScreenClosePatch.ForceClosePartyPresentation(true, false);
+                MeritModSubModule.LogInfo("[界面] 已请求关闭部队界面（走晋升同款：ForceClosePartyPresentation）");
             }
             catch (Exception ex)
             {
