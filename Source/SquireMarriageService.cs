@@ -437,6 +437,13 @@ namespace MeritMod.Core
                 // ⭐ ①② 入籍 / 关系 / 通知全部交给原生动作（⚠️ 第三个参数 showNotification 必须显式 true）
                 MarriageAction.Apply(hero, spouse, true);
 
+                // ⭐⭐⭐ 2026-10-04 维护者定的机制：**成婚后立刻安置配偶**（清状态 → 进骑士领 / 进玩家队伍）。
+                //   ⚠️ 必须在 `MarriageAction.Apply` **之后** —— 那一步才会把她变成 fugitive 并解散她的部队，
+                //     我们要清理的正是它留下的烂摊子（详见 `MarriageSpouseService` 类注释）。
+                //   ⚠️ 它自己 try-catch：安置失败**不该**把已经完成的成婚报成失败。
+                try { MarriageSpouseService.PlaceSpouseAfterMarriage(spouse, hero); }
+                catch (Exception pex) { MeritModSubModule.LogError("婚配：安置配偶异常（成婚本身已完成）", pex); }
+
                 // ④ 人话结果（屏幕提示与日志共用）+ 记录"婚配后"的实际归属
                 string heroClanAfter = ClanName(hero.Clan);
                 string spouseClanAfter = ClanName(spouse.Clan);

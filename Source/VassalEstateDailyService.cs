@@ -149,6 +149,12 @@ namespace MeritMod.Core
                 // ⭐ 2026-10-03：骑士领驻军**本地补员**（每 100 户每天 1 人；不碰头人池）+ **驻军练兵**（补进来的 1 级兵自己练上去）
                 GarrisonLocalRecruitService.RecruitAndDrillDailyForEstates();
 
+                // ⭐ 2026-10-04 维护者定的机制：**配偶 / 家族领主的安置与带兵**
+                //   ① 无部队的家族领主 ⇒ 安置回骑士领（**骑士领迁移时靠这一步跟着走**）；
+                //   ② 按家族等级给栏位补部队（1 级只有 1 个栏位 = 领袖那支 ⇒ 配偶留在村里当"流动头人"；2 级起她能带兵）。
+                //   ⚠️ 挂在日结算里 ⇒ 天然受「附庸家族功能总开关」门控，且一天一次、不在热路径上。
+                MarriageSpouseService.DailyTick();
+
                 // ⭐ 2026-10-03：**无封地**的附庸 ⇒ 改由**玩家支付维系费**（纳贡的反向；按家族等级，见方案 §七）
                 SettleMaintenanceForLandlessVassals();
             }
