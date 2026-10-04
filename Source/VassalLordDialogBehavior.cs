@@ -85,6 +85,12 @@ namespace MeritMod.Core
                 //    根节点只留这一条入口 —— 免得根菜单被"收回 / 重封"两条平行项塞满、还看不出它们是同一件事。
                 starter.AddPlayerLine("merit_vassal_estate", "merit_vassal_root", "merit_vassal_estate_node",
                     "{=!}我要调整你的封地。", IsVassalLeader, null);
+                // ⚠️⚠️ 2026-10-04 补回（维护者报"忘了加这个导致无骑士领了"）：
+                //   「安排新封地」**必须留在根节点**——无封地的附庸（被收回后）要能**一眼看到**这条路，
+                //   而不该逼玩家进子菜单里翻。它与子菜单里的「换个地方」**同条件、同目标节点**，
+                //   两条入口指向同一个 `merit_vassal_regrant_node`（一份实现）。
+                starter.AddPlayerLine("merit_vassal_regrant", "merit_vassal_root", "merit_vassal_regrant_node",
+                    "{=!}我想给你安排一处新的封地。", CanRegrantEstate, null);
                 starter.AddPlayerLine("merit_vassal_leave", "merit_vassal_root", "close_window",
                     "{=!}没事了。", null, OnLeaveConversation);
 
