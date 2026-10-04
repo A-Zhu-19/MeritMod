@@ -71,20 +71,34 @@ namespace MeritMod.Core
                 MeritModSubModule.LogError("界面收尾：安全闸判断异常（按「继续」处理）", gex);
             }
 
-            // ── ③ 盖在地图上的叠加界面（家族界面等）：`ActiveState != MapState` ⇒ PopState ──
+            // ── ③ 只关【家族界面】（`ClanState`）—— ⚠️⚠️ **白名单**，绝不再"只要不是地图就弹"！ ──
+            //   ⚠️⚠️ 2026-10-04 深夜【崩溃复盘】：上一版写的是 `active != null && !IsMapState(active)`，
+            //     于是把 **`MissionState`（对话 / 场景的 GameState）** 也当成"叠加界面"**Pop 掉了** ⇒
+            //     日志实证：`[界面] 已请求关闭叠加界面（MissionState）⇒ 回到大地图`
+            //     紧接着 `Voice object for text id is not found:`，**随后游戏崩溃**（维护者实测）。
+            //   ⇒ 教训：**"不在黑名单就动手"在引擎状态机上等于玩火** —— 必须**只动自己明确认识的那一个**。
             try
             {
                 GameStateManager gsm = (Game.Current != null) ? Game.Current.GameStateManager : null;
                 GameState active = (gsm != null) ? gsm.ActiveState : null;
                 string activeName = (active != null) ? active.GetType().Name : "null";
 
-                // ⭐ 量具（**无条件**打）：上次没打这一行，出了事只能猜"当时在哪个界面"
+                // ⭐ 量具（**无条件**打）：出事了，这一行是唯一能还原"当时在哪个界面"的东西
                 MeritModSubModule.LogInfo(string.Format("[界面] 收尾检查：当前 GameState = {0}", activeName));
 
-                if (active != null && !IsMapState(active))
+                // ⚠️ 场景（对话 / 战斗）**一律不动**：`MissionState` 归引擎管，碰了就崩。
+                //    这里用**类型名**判断（不引 `TaleWorlds.MountAndBlade` 的类型，保持零新依赖）。
+                if (active != null && activeName.IndexOf("Mission", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    MeritModSubModule.LogInfo("[界面] 收尾跳过：当前是 Mission 相关状态（对话/战斗场景）—— **绝不 Pop**");
+                    return;
+                }
+
+                // ⭐ 白名单：**只有家族界面**才弹（部队界面由上面 ① 的 `ForceClosePartyPresentation` 负责）
+                if (active != null && IsClanState(active))
                 {
                     gsm.PopState();
-                    MeritModSubModule.LogInfo(string.Format("[界面] 已请求关闭叠加界面（{0}）⇒ 回到大地图", activeName));
+                    MeritModSubModule.LogInfo(string.Format("[界面] 已请求关闭家族界面（{0}）⇒ 回到大地图", activeName));
                 }
             }
             catch (Exception ex)
@@ -94,17 +108,20 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// 这个 GameState 是不是"大地图本身"。
-        /// ⚠️ 按**类型名**匹配而不是直接引类型：地图状态在 NavalDLC 下有派生类（`NavalMapState`），
+        /// 这个 GameState 是不是"**家族界面**"（`ClanState`）—— ⚠️ **白名单：只认它**。
+        /// ⚠️ 按**类型名**匹配而不是直接引类型：家族界面在 NavalDLC 下有派生类（`NavalClanState`），
         ///   直接引类型会把某个 DLC 变成编译期依赖。
+        /// ⚠️⚠️ **绝不要再改回"不是地图就弹"** —— 那会把 `MissionState`（对话/场景）一起弹掉，
+        ///   实测直接**游戏崩溃**（2026-10-04：日志 `已请求关闭叠加界面（MissionState）` 之后紧跟
+        ///   `Voice object for text id is not found:` 然后崩）。
         /// </summary>
-        private static bool IsMapState(GameState state)
+        private static bool IsClanState(GameState state)
         {
             try
             {
                 if (state == null) return false;
                 string n = state.GetType().Name;
-                return n.IndexOf("MapState", StringComparison.OrdinalIgnoreCase) >= 0;
+                return n.IndexOf("ClanState", StringComparison.OrdinalIgnoreCase) >= 0;
             }
             catch { return false; }
         }
