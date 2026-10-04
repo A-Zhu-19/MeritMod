@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
@@ -256,6 +256,11 @@ namespace MeritMod.Core
                 hero.StayingInSettlement = settlement;
                 MeritModSubModule.LogInfo(string.Format("[婚配] 配偶安置：{0} ⇒ 住进「{1}」（{2}）",
                     Name(hero), SettlementName(settlement), reason));
+
+                // ⭐ 2026-10-04 深夜（维护者报"模型部件透明/缺部件"）：**安置这一刻**顺手做一次外观 + 装备体检。
+                //   ⚠️ 打在这里是对的 —— 上面那条 `StayingInSettlement == settlement` 的去重保证了
+                //      "只有真的改变住处"才打一行，不会随每日巡检刷屏（见 `MeritHeroProbe` 的说明）。
+                MeritHeroProbe.Log("安置", hero);
             }
             catch (Exception ex)
             {

@@ -223,6 +223,12 @@ namespace MeritMod.Core
                     + "｜Occupation=" + hero.Occupation
                     + "｜Clan=" + (hero.Clan != null ? hero.Clan.StringId : "null")
                     + "｜CompanionOf=" + (hero.CompanionOf != null ? hero.CompanionOf.StringId : "null"));
+
+                // ⭐ 2026-10-04 深夜（维护者报"模型部件透明/缺部件"）：转换成功后做一次**外观 + 装备体检**。
+                //   ⚠️ 为什么要挂在这里：身份转换会**注销 / 重注册 `CharacterObject`**（`TryChangeIdPrefix`，
+                //      本文件第 360-383 行），是本项目里唯一"直接碰 `CharacterObject` 注册表"的一步，
+                //      而模型/装备的渲染正是按 `CharacterObject` 取数据的 ⇒ 这一步之后的数据最值得留痕。
+                MeritHeroProbe.Log("转换后", hero);
                 return true;
             }
             catch (Exception ex)
