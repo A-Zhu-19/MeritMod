@@ -728,7 +728,47 @@ namespace MeritMod.Core
             if (candidate.Spouse != null) { reason = HeroName(candidate) + "已有配偶"; return false; }
             // ⚠️ 原生 `IsChild` = `Age < AgeModel.HeroComesOfAge`（`Hero.cs:488`），不用自己写年龄
             if (candidate.IsChild) { reason = HeroName(candidate) + "尚未成年"; return false; }
+
+            // ⚠️⚠️ 2026-10-04 **归属方向判据**（排查"性别互换"时挖出来的洞）：
+            //   原生 `DefaultMarriageModel.GetClanAfterMarriage` 里"我方留下"**只有三条路** ——
+            //     ① 我方是玩家本人；② 我方是**族长**；③ 我方是**男方**（`if (!firstHero.IsFemale)`）。
+            //   ⇒ **女侍从（未分封：既不是玩家、也不是族长）** 会落到最后一行
+            //     ⇒ **她加入对方家族**（人虽没死，但 `squire_` 身份 / 档案 / "我方的人"这个归属全部错位，
+            //       而且日志上看起来一切正常 —— 属于最阴的那类 bug）。
+            //   判据直接问**原生模型**（它就是 `MarriageAction` 内部真正用的那个）⇒ 不自己复述规则。
+            if (!WillOurHeroKeepClan(hero, candidate))
+            {
+                reason = HeroName(candidate) + "这门亲事会把你方的人嫁进对方家族（原生归属规则）";
+                return false;
+            }
             return true;
+        }
+
+        /// <summary>
+        /// ⭐ **归属方向判据（唯一出口）**：这门亲事之后，**我方的人必须还在我方家族**。
+        ///
+        /// ⚠️ 直接问原生 `MarriageModel.GetClanAfterMarriage(我方, 候选)` ——
+        ///   它就是 `MarriageAction.ApplyInternal` 内部真正用来决定归属的那个方法
+        ///   ⇒ 我们**绝不自己复述那套规则**（复述一份，迟早与原生分叉，而且分叉时零报错）。
+        /// ⚠️ 判不了（模型未就绪 / 异常）时**一律不让过**：宁可少一个候选人，
+        ///   也不能让"我方的人被带走"这种不可逆的事发生。
+        /// </summary>
+        private static bool WillOurHeroKeepClan(Hero ourHero, Hero candidate)
+        {
+            try
+            {
+                if (ourHero == null || candidate == null || ourHero.Clan == null) return false;
+                var model = (Campaign.Current != null && Campaign.Current.Models != null)
+                    ? Campaign.Current.Models.MarriageModel : null;
+                if (model == null) return false;
+                Clan after = model.GetClanAfterMarriage(ourHero, candidate);
+                return after == ourHero.Clan;
+            }
+            catch (Exception ex)
+            {
+                MeritDebug.Log(LogTag, "[婚配] 归属方向判据异常（本对按不通过处理）：" + ex.Message);
+                return false;
+            }
         }
 
         /// <summary>
