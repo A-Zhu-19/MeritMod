@@ -327,6 +327,16 @@ namespace MeritMod.Core
                     return false;
                 }
 
+                // ⚠️ 2026-10-04 兜底：本功能是"给侍从 / 附庸领袖安排亲事"，**玩家本人不是当事人**
+                //    （玩家自己的婚事走原生那条路）。一旦玩家混进来，后面的"配偶安置"会去动玩家
+                //    （`StayingInSettlement` / 队伍归属）⇒ 状态自相矛盾，是必错的。
+                if (hero == Hero.MainHero || spouse == Hero.MainHero)
+                {
+                    detail = "婚配失败：玩家本人不走这条流程（请用原生的婚配对话）。";
+                    MeritModSubModule.LogInfo("[婚配] 放弃：" + detail);
+                    return false;
+                }
+
                 // ⭐ 再走一遍筛选（防止对话打开后对象状态变了：结了婚 / 死了 / 被俘 / 进战场）
                 if (!IsTargetEligible(hero, out string whyHero))
                 {
@@ -709,6 +719,10 @@ namespace MeritMod.Core
             reason = null;
             if (candidate == null) { reason = "候选人为空"; return false; }
             if (candidate == hero) { reason = "不能介绍给自己"; return false; }
+            // ⚠️ 2026-10-04 补：**玩家本人绝不能进候选**（维护者报"老兵娶我"时暴露的洞）。
+            //    漏掉这条时，玩家（若单身且异性）会被当成普通领主收进来 ⇒ 点到就变成"侍从娶玩家"，
+            //    而后续的配偶安置会去动**玩家**（设 `StayingInSettlement` / 队伍归属）⇒ 必出乱子。
+            if (candidate == Hero.MainHero) { reason = "是你自己（玩家不由本功能安排亲事）"; return false; }
             if (candidate.IsFemale == hero.IsFemale) { reason = "不是异性"; return false; }
             if (hero.Spouse != null) { reason = HeroName(hero) + "已有配偶"; return false; }
             if (candidate.Spouse != null) { reason = HeroName(candidate) + "已有配偶"; return false; }

@@ -220,22 +220,17 @@ namespace MeritMod.Core
                 // ⚠️⚠️ **先关面板、再成婚**：`Marry` 内部会播婚礼过场（`MarriageSceneNotificationItem`）并切通知层，
                 //    面板（全局层、order 取到 1_000_000、且锁了输入）还压在最上面时会和过场抢焦点。
                 //    顺序反过来的话表现为"过场不播 / 播完面板还在"这类难查现象。
+                // ⚠️⚠️⚠️ 2026-10-04 **卡死修复（维护者实测）**：本方法是 Gauntlet 的 `Command.Click`
+                //    **回调栈**里跑的；在里面做「关对话 / 播过场 / 改英雄归属」这类重量级 UI + 引擎操作
+                //    会把主线程**卡死**（日志实证：点完成后 **1 分 45 秒零输出**，之后才走引擎卸载流程）。
+                //    ⇒ 这里只做两件安全的事：**关掉自己的面板** + 把重活**排到下一帧**
+                //       （`MeritDeferredAction` → `Campaign.Tick` 的 Postfix 驱动）。
+                string spouseName = _selected.NameText;
                 ClosePanel();
-
-                // ⭐⭐ 时序（2026-10-04 维护者实测反馈）：**过场必须在「对话已经关掉」之后播** ——
-                //    否则动画和对话界面会叠在一起。完整顺序：
-                //    ① 关面板（上一行）→ ② 收尾遭遇 → ③ 结束对话 → ④ `Marry`（内部播过场 + 成婚）。
-                LeaveConversationBeforeMarriage();
-
-                string detail;
-                bool ok = SquireMarriageService.Marry(_targetHero, spouse, out detail);
-
-                // ⚠️ `Marry` 只负责在**成功**时弹提示；失败时它只写运行日志并把原因塞进 `detail`
-                //    ⇒ 这里必须把失败原因也显示出来（失败路径绝不静默）。
-                if (!string.IsNullOrEmpty(detail)) ShowMessage(detail);
-
-                MeritDebug.Log(SquireMarriageService.LogTag, string.Format("[婚配] 面板完成：{0}（{1}）",
-                    ok ? "成功" : "失败", detail));
+                MeritDeferredAction.Enqueue(() => RunMarriageDeferred(spouse));
+                MeritDebug.Log(SquireMarriageService.LogTag, string.Format(
+                    "[婚配] 已排入下一帧执行：{0} × {1}（收尾遭遇 → 关对话 → 过场 → 成婚）",
+                    spouseName, _targetName));
             }
             catch (Exception ex) { MeritModSubModule.LogError("MarriageCandidatePanelVM.ExecuteConfirm异常", ex); }
         }
@@ -354,6 +349,37 @@ namespace MeritMod.Core
         {
             try { PlayerGoldText = string.Format("你的金币：{0}", SquireMarriageService.MainHeroGold()); }
             catch { }
+        }
+
+        /// <summary>
+        /// **下一帧**才执行的成婚流程（由 `MeritDeferredAction` 驱动；闭包捕获了本 VM 实例，不会被提前回收）。
+        ///
+        /// 顺序：① 收尾遭遇（**必须在对话还活着时做** —— 回调里读 `Hero.OneToOneConversationHero`）
+        ///      → ② 关掉对话 → ③ `Marry`（内部：彩礼 → 过场 → `MarriageAction` → 配偶安置）。
+        ///
+        /// ⚠️ 为什么整段搬到这里：上面那条注释说的卡死，根因就是**在 UI 回调栈里拆 UI**。
+        ///   原生结束对话只有两条路（走 `close_window` 行 / 按 ESC），都由引擎自己收尾；
+        ///   我们主动 `EndConversation()` 本来就已经是"非原生路径"，绝不能还在按钮回调里做。
+        /// </summary>
+        private void RunMarriageDeferred(Hero spouse)
+        {
+            try
+            {
+                if (spouse == null || _targetHero == null) return;
+
+                LeaveConversationBeforeMarriage();
+
+                string detail;
+                bool ok = SquireMarriageService.Marry(_targetHero, spouse, out detail);
+
+                // ⚠️ `Marry` 只在**成功**时弹提示；失败时它只写日志并把原因塞进 `detail`
+                //    ⇒ 这里必须把失败原因也显示出来（失败路径绝不静默）。
+                if (!string.IsNullOrEmpty(detail)) ShowMessage(detail);
+
+                MeritDebug.Log(SquireMarriageService.LogTag, string.Format("[婚配] 面板完成：{0}（{1}）",
+                    ok ? "成功" : "失败", detail));
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("MarriageCandidatePanelVM.RunMarriageDeferred异常", ex); }
         }
 
         /// <summary>
