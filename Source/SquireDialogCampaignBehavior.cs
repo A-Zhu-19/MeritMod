@@ -1,4 +1,4 @@
-using HarmonyLib;
+﻿using HarmonyLib;
 using Helpers;
 using MeritMod.UI;
 using System;
@@ -1025,6 +1025,16 @@ namespace MeritMod.Core
                 }
             }
             catch (Exception ex) { MeritModSubModule.LogError("OnSquireConversationLeave 解除锁定异常", ex); }
+
+            // ⭐⭐ 2026-10-04 深夜（维护者实测「面板还是得手动关闭」）：
+            //   **对话一结束就关掉盖在大地图上的界面** —— 原生会在对话结束时把"**发起这次对话的那个界面**"
+            //   （部队界面 / 家族界面）**恢复出来**（日志实证：`Conversation End` 紧跟
+            //   `NavalGauntletClanScreen::HandleActivate`），而婚配 / 分封自己的收尾还要**等过场**，
+            //   实测中间隔了 **5.2 秒**（`已排入下一帧执行` → `面板完成`）⇒ 那 5 秒玩家只能自己关。
+            //   ⚠️ 侍从侧**没有**订阅 `CampaignEvents.ConversationEnded`（本项目既有情况：只在每条
+            //      `close_window` 选项的 consequence 里手动收尾）⇒ 只能补在这个统一收尾点上。
+            //   ⚠️ `CloseMapOverlays()` 自带安全闸（遭遇中 / 定居点内一律不动），幂等，失败只记日志。
+            MeritScreenHelper.CloseMapOverlays();
         }
     }
 }

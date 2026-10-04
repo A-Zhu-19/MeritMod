@@ -194,20 +194,57 @@ namespace MeritMod.Core
         //   ⭐ 侍从的做法是逐行挂在 `close_window` 的 consequence 上；这里**同时**用原生的
         //     `CampaignEvents.ConversationEnded` 兜住"直接按 ESC 关掉"那条路，两边都调也没关系（幂等）。
 
-        /// <summary>对话结束：只有"本次对话对象里有附庸领袖"时才插手，其它对话一律不管</summary>
+        /// <summary>
+        /// 对话结束：只有"本次对话对象里有**我方附庸家族的人**"时才插手，其它对话一律不管。
+        /// ⭐ 2026-10-04 深夜：判据从"只认族长"扩到"**家族成员**"——
+        ///   家属（配偶 / 族人）的对话现在也归我们接管（`IsVassalMember`），而 `FindVassalLeaderIn` 只认族长，
+        ///   会把他们漏掉（那样收尾与关界面都不会发生）。
+        /// </summary>
         private void OnConversationEnded(IEnumerable<CharacterObject> characters)
         {
             try
             {
                 Hero talkHero = FindVassalLeaderIn(characters);
-                if (talkHero == null) return;
+                if (talkHero == null && !ContainsOurVassalMember(characters)) return;
+
                 FinishEncounterIfNeeded();
-                ReleaseEngageLock(talkHero);
+                if (talkHero != null) ReleaseEngageLock(talkHero);
+
+                // ⭐⭐ 2026-10-04 深夜（维护者实测「面板还是得手动关闭」）：
+                //   **对话一结束就关掉盖在大地图上的界面** —— 原生会在对话结束时把"**发起这次对话的那个界面**"
+                //   （部队界面 / 家族界面）**恢复出来**（日志实证：`Conversation End` 之后紧跟着
+                //   `NavalGauntletClanScreen::HandleActivate`）；而婚配 / 分封自己的收尾还要**等过场**，
+                //   实测中间隔了 **5.2 秒**（`已排入下一帧执行` → `面板完成`）⇒ 那 5 秒玩家只能自己关。
+                //   ⇒ 在这里补一刀正好盖住那 5 秒（婚配/分封那两处的收尾**保留**，两处都调、幂等）。
+                //   ⚠️ `CloseMapOverlays()` 自带安全闸：**遭遇中 / 定居点内一律不动**
+                //      （保护 `PlayerEncounter` / `LocationEncounter`，那是 0xC0000005 的雷区），失败只记日志。
+                MeritScreenHelper.CloseMapOverlays();
             }
             catch (Exception ex)
             {
                 MeritModSubModule.LogError("VassalLordDialogBehavior.OnConversationEnded异常", ex);
             }
+        }
+
+        /// <summary>
+        /// 本次对话对象里有没有**我方附庸家族的人**（含族长；按**家族维度**认，覆盖随迁进来的配偶 / 族人）。
+        /// ⚠️ 与 `VassalLordDialogBehavior.IsVassalMember` 同口径（那边用于对话入口，这边用于对话收尾）。
+        /// </summary>
+        private static bool ContainsOurVassalMember(IEnumerable<CharacterObject> characters)
+        {
+            try
+            {
+                if (characters == null) return false;
+                foreach (CharacterObject co in characters)
+                {
+                    Hero h = (co != null) ? co.HeroObject : null;
+                    if (h == null || h.Clan == null) continue;
+                    VassalClanRecord rec = VassalClanManager.FindByClanId(h.Clan.StringId);
+                    if (rec != null && rec.IsActive) return true;
+                }
+            }
+            catch { }
+            return false;
         }
 
         /// <summary>
