@@ -138,15 +138,16 @@ namespace MeritMod
                                       <!--──── 成员段：头像网格（照百科家族页）────-->
                                       <TextWidget WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""CoverChildren"" HorizontalAlignment=""Left"" Brush=""Clan.Leader.Text"" Brush.TextHorizontalAlignment=""Left"" Text=""@MembersHeaderText"" ClipContents=""false"" IsVisible=""@HasMembers"" />
 
-                                      <NavigatableGridWidget Id=""MeritVassalMembers"" DataSource=""{MemberRows}"" WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""CoverChildren"" DefaultCellWidth=""108"" DefaultCellHeight=""176"" ColumnCount=""6"" HorizontalAlignment=""Left"" MarginTop=""8"" AutoScrollTopOffset=""35"" AutoScrollBottomOffset=""35"" IsVisible=""@HasMembers"" UseSelfIndexForMinimum=""true"">
+                                      <NavigatableGridWidget Id=""MeritVassalMembers"" DataSource=""{MemberRows}"" WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""CoverChildren"" DefaultCellWidth=""108"" DefaultCellHeight=""136"" ColumnCount=""6"" HorizontalAlignment=""Left"" MarginTop=""8"" AutoScrollTopOffset=""35"" AutoScrollBottomOffset=""35"" IsVisible=""@HasMembers"" UseSelfIndexForMinimum=""true"">
                                         <ItemTemplate>
                                           <Widget WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""StretchToParent"" DoNotAcceptEvents=""false"">
                                             <Children>
 
-                                              <!--①【格子】= 头像那一块：96x96、带自己的框（Clan.Item.Tuple）、可点、带选中高亮。
-                                                  ⚠️ 背景 brush 只套这一块，**不套文字** —— 维护者 2026-10-04 明确要求
-                                                     「文字要在格子外面、位置在格子下面」。-->
-                                              <ButtonWidget DoNotPassEventsToChildren=""true"" WidthSizePolicy=""Fixed"" HeightSizePolicy=""Fixed"" SuggestedWidth=""96"" SuggestedHeight=""96"" HorizontalAlignment=""Center"" VerticalAlignment=""Top"" MarginTop=""4"" Brush=""Clan.Item.Tuple"" Command.Click=""ExecuteSelect"" IsSelected=""@IsSelected"" UpdateChildrenStates=""true"">
+                                              <!--①【格子】= 头像那一块：96x63、带自己的框（Clan.Item.Tuple）、可点、带选中高亮。
+                                                  ⚠️ 尺寸与**婚配面板的头像格同比例**（那边是 97x64 / 右栏 130x86，宽高比约 1.52:1）——
+                                                     维护者 2026-10-04 指出这里原先做成 96x96 正方形「有点高了」，家庭界面各处应统一观感。
+                                                  ⚠️ 背景 brush 只套这一块，**不套文字** —— 文字要在格子外面、位置在格子下面。-->
+                                              <ButtonWidget DoNotPassEventsToChildren=""true"" WidthSizePolicy=""Fixed"" HeightSizePolicy=""Fixed"" SuggestedWidth=""96"" SuggestedHeight=""63"" HorizontalAlignment=""Center"" VerticalAlignment=""Top"" MarginTop=""4"" Brush=""Clan.Item.Tuple"" Command.Click=""ExecuteSelect"" IsSelected=""@IsSelected"" UpdateChildrenStates=""true"">
                                                 <Children>
                                                   <ImageIdentifierWidget DataSource=""{Visual}"" WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""StretchToParent"" MarginLeft=""5"" MarginRight=""5"" MarginTop=""5"" MarginBottom=""5"" AdditionalArgs=""@AdditionalArgs"" ImageId=""@Id"" TextureProviderName=""@TextureProviderName"" />
                                                 </Children>
@@ -156,7 +157,7 @@ namespace MeritMod
                                                   ⚠️ 这一层用**全透明的 ButtonWidget**（Brush=BlankWhiteSquare_9 + AlphaFactor=0）
                                                      ⇒ 点文字也能选中，但**不画任何背景框**，视觉上文字就在格子外。
                                                   ⚠️ 内部用**栈式竖排**：名字多高都只把状态往下推，永不重叠。-->
-                                              <ButtonWidget DoNotPassEventsToChildren=""true"" WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""Fixed"" SuggestedHeight=""72"" VerticalAlignment=""Top"" MarginTop=""102"" Brush=""BlankWhiteSquare_9"" AlphaFactor=""0.0"" Command.Click=""ExecuteSelect"" UpdateChildrenStates=""true"">
+                                              <ButtonWidget DoNotPassEventsToChildren=""true"" WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""Fixed"" SuggestedHeight=""62"" VerticalAlignment=""Top"" MarginTop=""70"" Brush=""BlankWhiteSquare_9"" AlphaFactor=""0.0"" Command.Click=""ExecuteSelect"" UpdateChildrenStates=""true"">
                                                 <Children>
                                                   <ListPanel WidthSizePolicy=""StretchToParent"" HeightSizePolicy=""CoverChildren"" StackLayout.LayoutMethod=""VerticalTopToBottom"" DoNotAcceptEvents=""true"">
                                                     <Children>
