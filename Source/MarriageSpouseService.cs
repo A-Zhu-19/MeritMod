@@ -72,6 +72,37 @@ namespace MeritMod.Core
             }
         }
 
+        /// <summary>
+        /// ⭐ **我方（被安排者）在婚后的重整**（维护者 2026-10-04 实测报"她脱离我的队伍"）。
+        ///
+        /// ⚠️⚠️ 原生 `MarriageAction.HandleClanChangeAfterMarriageForHero` 对**换家族的那一方**会做三件事：
+        ///   ① `hero.PartyBelongedTo.MemberRoster.RemoveTroop(hero)` —— **把她从"当前所在队伍"里移除**。
+        ///      ⚠️ 她若跟在**玩家主队**里，这就是**从玩家队伍被摘出去**；
+        ///      ⚠️ **不是"解散她的部队"**（她本来就没有部队 —— 我上一轮说错了，这里更正）。
+        ///   ② `MakeHeroFugitiveAction.Apply(hero)` ⇒ **变 fugitive**（状态异常）。
+        ///   ③ 只有"她自己是队长 且 那支是领主队"时才 `StartDisband`（她没有部队 ⇒ 不涉及）。
+        /// ⇒ 所以**我方的人自己也会被波及**：状态异常 + 无队无住处。本方法就是把她收拾回来。
+        ///
+        /// ⚠️ 安置方向与配偶一致（有骑士领 ⇒ 回骑士领；否则 ⇒ 回玩家队伍）。
+        /// </summary>
+        public static void SettleOurHeroAfterMarriage(Hero ourHero)
+        {
+            try
+            {
+                if (ourHero == null || ourHero.IsDead) return;
+
+                ClearBadStates(ourHero);
+
+                Settlement estate = ResolveEstateSettlementForHero(ourHero);
+                if (estate != null) MoveToSettlement(ourHero, estate, "婚后重整：回骑士领");
+                else MoveToMainParty(ourHero, "婚后重整：回玩家队伍");
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MarriageSpouseService.SettleOurHeroAfterMarriage异常", ex);
+            }
+        }
+
         // ════════════════════════════════════════════════════════════════
         //  对外接口 ②：每日巡检（由 VassalEstateDailyService.DailyTick 调，天然受附庸总开关门控）
         // ════════════════════════════════════════════════════════════════

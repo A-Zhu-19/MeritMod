@@ -503,6 +503,11 @@ namespace MeritMod.Core
                 try { MarriageSpouseService.PlaceSpouseAfterMarriage(spouse, hero); }
                 catch (Exception pex) { MeritModSubModule.LogError("婚配：安置配偶异常（成婚本身已完成）", pex); }
 
+                // ⭐⭐⭐ 2026-10-04 维护者实测报"她脱离我的队伍"后补上：**我方自己也会被原生波及**
+                //   （被从当前队伍摘出 + 变 fugitive）⇒ 必须一并收拾，否则她卡在"无队无住处 + 状态异常"。
+                try { MarriageSpouseService.SettleOurHeroAfterMarriage(hero); }
+                catch (Exception hex) { MeritModSubModule.LogError("婚配：重整我方异常（成婚本身已完成）", hex); }
+
                 // ④ 人话结果（屏幕提示与日志共用）+ 记录"婚配后"的实际归属
                 string heroClanAfter = ClanName(hero.Clan);
                 string spouseClanAfter = ClanName(spouse.Clan);
