@@ -377,8 +377,11 @@ namespace MeritMod.Core
                 // ── 段 1：收拾界面与对话（下一帧就能做）──
                 LeaveConversationBeforeMarriage();
 
-                // ── 段 2：等场景退干净，再播过场 + 改归属 ──
-                MeritScreenHelper.RunWhenSceneClear("[婚配] 婚礼过场", () => RunMarriageStageTwo(spouse));
+                // ── 段 2：等场景退干净（⚠️ 婚礼过场还要等**大地图对话**退干净），再播过场 + 改归属 ──
+                //    ⭐ `forCutscene: true` = 判据换成 `IsClearForCutscene()`。
+                //    ⚠️ 不带这个参数就会重演 2026-10-04 的崩溃：大地图对话期间 `ActiveState` 仍是 `MapState`
+                //       ⇒ `IsSceneBusy()` 恒 false ⇒ 一步不等就在 84 毫秒后加载 `scn_cutscene_wedding` ⇒ 原生访问违例。
+                MeritScreenHelper.RunWhenSceneClear("[婚配] 婚礼过场", () => RunMarriageStageTwo(spouse), 0, forCutscene: true);
             }
             catch (Exception ex) { MeritModSubModule.LogError("MarriageCandidatePanelVM.RunMarriageDeferred异常", ex); }
         }

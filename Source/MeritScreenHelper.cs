@@ -88,7 +88,48 @@ namespace MeritMod.Core
         }
 
         /// <summary>
+        /// 【大地图对话是否还在】—— ⚠️⚠️ **大地图对话不走 `Mission`**：它是
+        ///   `SandBox.View.Map.MapConversationTableau`，**挂在 `MapState` 之下** ⇒ 对话期间
+        ///   `ActiveState` 仍是 `MapState` ⇒ 上面的 `IsSceneBusy()` **看不见它**。
+        ///
+        /// ⭐ 2026-10-04 深夜（婚礼过场崩溃定案 · `内部资料` 第十九批）：
+        ///   判据取**原生自己的开关** `MapState.MapConversationActive`（`MapState.cs:64`；
+        ///   `:209-218` 由 `OnMapConversationStarts` / `OnMapConversationOver` 置位）
+        ///   ⇒ **只有游戏自己宣布对话结束才落下**，正是"等它退干净"要等的那一刻。
+        ///   ⚠️ **不能**用 `ConversationManager.IsConversationInProgress`：它在 `EndConversation()`
+        ///      （`:780`）里就置回 false 了，**比 tableau 拆完更早**（实测就是这一条把过场放跑了）。
+        /// ⚠️ 与 `IsSceneBusy()` 同理：判不出来（拿不到 `Game` / 抛异常）一律返回 **false**。
+        /// </summary>
+        public static bool IsMapConversationBusy()
+        {
+            try
+            {
+                GameStateManager gsm = (Game.Current != null) ? Game.Current.GameStateManager : null;
+                if (gsm == null) return false;
+                TaleWorlds.CampaignSystem.GameState.MapState mapState =
+                    gsm.ActiveState as TaleWorlds.CampaignSystem.GameState.MapState;
+                return mapState != null && mapState.MapConversationActive;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>
+        /// 【播过场动画专用的唯一出口】= 场景退干净 **且** 大地图对话也退干净。
+        ///
+        /// ⚠️⚠️ **只给"会加载新场景的重活"用**（`ShowSceneNotification` 这类）——
+        ///   **绝不能**拿它去驱动 `Run()` 的界面收尾重试：收尾**正是负责关对话 / 关界面**的那一步，
+        ///   若判据里含"对话还在"，就变成"**等对话关掉才去关对话**"的**自锁**
+        ///   ⇒ 一直空转到 15 秒死线才放弃（这正是当初卡死 1 分 45 秒那一类形态）。
+        /// </summary>
+        public static bool IsClearForCutscene()
+        {
+            return !IsSceneBusy() && !IsMapConversationBusy();
+        }
+
+        /// <summary>
         /// 【等场景退干净再执行】—— 把 `action` 排到「`IsSceneBusy()` 变 false」的那一帧调用。
+        /// ⚠️ `forCutscene: true` 时判据换成 `IsClearForCutscene()`（**还要等大地图对话退出**）——
+        ///   2026-10-04 深夜婚礼过场崩溃定案后补：大地图对话压在 `MapState` 之下，`IsSceneBusy()` **看不见它**。
         ///
         /// ⭐⭐ 2026-10-04 深夜（维护者报「你连对话本身都没关闭」）：给 `MeritDeferredAction` 补了
         ///   `MeritMissionBehavior.OnMissionTick` 这条驱动之后，队列**在对话场景里也能推进**了 ——
@@ -100,31 +141,39 @@ namespace MeritMod.Core
         ///   "根本没排过"在日志里同形）。
         /// ⚠️ 日志只在 **首次等待 / 等到 / 放弃** 三个状态变化点打（本函数是每帧级的）。
         /// </summary>
-        public static void RunWhenSceneClear(string tag, Action action, int attempt = 0)
+        public static void RunWhenSceneClear(string tag, Action action, int attempt = 0, bool forCutscene = false)
         {
             try
             {
                 if (action == null) return;
 
-                if (IsSceneBusy())
+                // ⚠️ `forCutscene` **只改判据、不改别的调用方**：
+                //   false（默认）= 只看 `IsSceneBusy()`（对话 / 战斗场景 —— 现状不变）；
+                //   true = 还要等**大地图对话**退干净（`IsClearForCutscene()`）。
+                //   ⚠️ 只有"**会加载新场景**"的重活（婚礼过场 `ShowSceneNotification`）才配 true；
+                //     绝不可拿 true 去驱动界面收尾（会自锁，理由见 `IsClearForCutscene()`）。
+                string what = forCutscene ? "场景/大地图对话" : "场景";
+                bool busy = forCutscene ? !IsClearForCutscene() : IsSceneBusy();
+
+                if (busy)
                 {
                     if (attempt >= MaxSceneWaitFrames)
                     {
                         MeritModSubModule.LogInfo(string.Format(
-                            "{0}：等场景退出已达上限（{1} 帧），**照常执行**（不丢弃）", tag, MaxSceneWaitFrames));
+                            "{0}：等{1}退出已达上限（{2} 帧），**照常执行**（不丢弃）", tag, what, MaxSceneWaitFrames));
                     }
                     else
                     {
                         if (attempt == 0)
                             MeritModSubModule.LogInfo(string.Format(
-                                "{0}：场景还没退干净 ⇒ 排队等它退出（上限 {1} 帧）", tag, MaxSceneWaitFrames));
-                        MeritDeferredAction.Enqueue(() => RunWhenSceneClear(tag, action, attempt + 1));
+                                "{0}：{1}还没退干净 ⇒ 排队等它退出（上限 {2} 帧）", tag, what, MaxSceneWaitFrames));
+                        MeritDeferredAction.Enqueue(() => RunWhenSceneClear(tag, action, attempt + 1, forCutscene));
                         return;
                     }
                 }
                 else if (attempt > 0)
                 {
-                    MeritModSubModule.LogInfo(string.Format("{0}：场景已退出（等了 {1} 帧）⇒ 开始执行", tag, attempt));
+                    MeritModSubModule.LogInfo(string.Format("{0}：{1}已退出（等了 {2} 帧）⇒ 开始执行", tag, what, attempt));
                 }
 
                 action();

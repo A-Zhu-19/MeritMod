@@ -309,10 +309,14 @@ namespace MeritMod.Core
                 }
                 catch { }
 
+                // ⭐ 2026-10-04 深夜（第六十轮）：这两行从 `MeritDebug.Log`（**调试门控**）提到 `LogInfo`
+                //   —— "刷新了没"是**维护者验收"透明有没有修好"的唯一判据**，放门控里 = 不开调试就零留痕
+                //   （与本项目铁律"静默让位必须留永远可见的日志"相违）。
+                //   ⚠️ 不刷屏：`RefreshHeroVisual` 只在"数据真的改了"之后被调用（`SanitizeHeroEquipment` 无事即早返回）。
                 if (ok > 0)
-                    MeritDebug.Log(LogTag, string.Format("[装备守卫] 🔄 已刷新视觉：{0}（Party.SetVisualAsDirty ×{1}）", SafeName(hero), ok));
+                    MeritModSubModule.LogInfo(string.Format("[装备守卫] 🔄 已刷新视觉：{0}（Party.SetVisualAsDirty ×{1}）", SafeName(hero), ok));
                 else
-                    MeritDebug.Log(LogTag, string.Format("[装备守卫] 🔄 视觉刷新：{0} 当前没有部队（住定居点 ⇒ 无需刷地图模型）", SafeName(hero)));
+                    MeritModSubModule.LogInfo(string.Format("[装备守卫] 🔄 视觉刷新：{0} 当前没有部队（住定居点 ⇒ 无需刷地图模型）", SafeName(hero)));
             }
             catch (Exception ex)
             {
