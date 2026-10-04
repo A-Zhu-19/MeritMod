@@ -447,6 +447,18 @@ namespace MeritMod.Core
                 // ⭐ ①② 入籍 / 关系 / 通知全部交给原生动作（⚠️ 第三个参数 showNotification 必须显式 true）
                 MarriageAction.Apply(hero, spouse, true);
 
+                // ⭐⭐⭐ 2026-10-04 维护者定案：**婚后归属由我们指定，不交给原生的性别规则** ——
+                //   · **侍从（未分封，还在玩家家族）** ⇒ 双方**都归玩家家族**（无论男女）；
+                //   · **已分封的骑士（自己是族长）** ⇒ 配偶进**他自己的家族**（骑士领所在那个家族）。
+                // ⚠️ 原生 `GetClanAfterMarriage` 只按「玩家 / 族长 / 男方」三条判，**根本不看我们的设计**
+                //   （所以"女侍从未分封"时它会**把她带走**）⇒ 婚后必须**复核并按我们的规则纠正**。
+                // ⚠️ 纠正时机放在原生动作**之后**：那时原生已经把"摘人出队 / fugitive / 解散领主部队 /
+                //   卸总督"这一整套副作用做完了 ⇒ 我们**只需改归属**，绝不能再重复那套
+                //   （重复摘人会让原队伍的领袖变 null —— 本项目记过这条）。
+                Clan targetClan = ResolveMarriageTargetClan(hero);
+                EnsureClanAfterMarriage(hero, targetClan);
+                EnsureClanAfterMarriage(spouse, targetClan);
+
                 // ⭐⭐⭐ 2026-10-04 维护者定的机制：**成婚后立刻安置配偶**（清状态 → 进骑士领 / 进玩家队伍）。
                 //   ⚠️ 必须在 `MarriageAction.Apply` **之后** —— 那一步才会把她变成 fugitive 并解散她的部队，
                 //     我们要清理的正是它留下的烂摊子（详见 `MarriageSpouseService` 类注释）。
@@ -728,47 +740,57 @@ namespace MeritMod.Core
             if (candidate.Spouse != null) { reason = HeroName(candidate) + "已有配偶"; return false; }
             // ⚠️ 原生 `IsChild` = `Age < AgeModel.HeroComesOfAge`（`Hero.cs:488`），不用自己写年龄
             if (candidate.IsChild) { reason = HeroName(candidate) + "尚未成年"; return false; }
-
-            // ⚠️⚠️ 2026-10-04 **归属方向判据**（排查"性别互换"时挖出来的洞）：
-            //   原生 `DefaultMarriageModel.GetClanAfterMarriage` 里"我方留下"**只有三条路** ——
-            //     ① 我方是玩家本人；② 我方是**族长**；③ 我方是**男方**（`if (!firstHero.IsFemale)`）。
-            //   ⇒ **女侍从（未分封：既不是玩家、也不是族长）** 会落到最后一行
-            //     ⇒ **她加入对方家族**（人虽没死，但 `squire_` 身份 / 档案 / "我方的人"这个归属全部错位，
-            //       而且日志上看起来一切正常 —— 属于最阴的那类 bug）。
-            //   判据直接问**原生模型**（它就是 `MarriageAction` 内部真正用的那个）⇒ 不自己复述规则。
-            if (!WillOurHeroKeepClan(hero, candidate))
-            {
-                reason = HeroName(candidate) + "这门亲事会把你方的人嫁进对方家族（原生归属规则）";
-                return false;
-            }
             return true;
         }
 
         /// <summary>
-        /// ⭐ **归属方向判据（唯一出口）**：这门亲事之后，**我方的人必须还在我方家族**。
-        ///
-        /// ⚠️ 直接问原生 `MarriageModel.GetClanAfterMarriage(我方, 候选)` ——
-        ///   它就是 `MarriageAction.ApplyInternal` 内部真正用来决定归属的那个方法
-        ///   ⇒ 我们**绝不自己复述那套规则**（复述一份，迟早与原生分叉，而且分叉时零报错）。
-        /// ⚠️ 判不了（模型未就绪 / 异常）时**一律不让过**：宁可少一个候选人，
-        ///   也不能让"我方的人被带走"这种不可逆的事发生。
+        /// ⭐ **婚后归属的「目标家族」**（维护者 2026-10-04 定案）：
+        ///   · 被安排者**自己是族长**（= 已分封的骑士 / 附庸）⇒ 用**他自己的家族**（骑士领绑在那儿）；
+        ///   · 其余（侍从，还在玩家家族）⇒ 用**玩家家族** ⇒ 双方都归我方。
+        /// ⚠️ 这就是"**无论男女，婚后都归我的家族；分封出去的骑士则放到自己家族**"的唯一出口。
         /// </summary>
-        private static bool WillOurHeroKeepClan(Hero ourHero, Hero candidate)
+        private static Clan ResolveMarriageTargetClan(Hero ourHero)
         {
             try
             {
-                if (ourHero == null || candidate == null || ourHero.Clan == null) return false;
-                var model = (Campaign.Current != null && Campaign.Current.Models != null)
-                    ? Campaign.Current.Models.MarriageModel : null;
-                if (model == null) return false;
-                Clan after = model.GetClanAfterMarriage(ourHero, candidate);
-                return after == ourHero.Clan;
+                if (ourHero == null) return Clan.PlayerClan;
+                Clan c = ourHero.Clan;
+                if (c == null) return Clan.PlayerClan;
+                if (c.Leader == ourHero) return c;      // 已分封的附庸（族长）⇒ 自家
+                return Clan.PlayerClan;                  // 侍从 ⇒ 玩家家族
             }
-            catch (Exception ex)
+            catch { return Clan.PlayerClan; }
+        }
+
+        /// <summary>
+        /// **婚后把某人纠正到目标家族**（维护者定案的落地）。
+        ///
+        /// ⚠️ 必须在 `MarriageAction.Apply` **之后**调 —— 那时原生已经把
+        ///   "摘人出队 / `MakeHeroFugitiveAction` / 解散领主部队 / 卸总督"整套副作用做完了
+        ///   ⇒ 我们**只改归属**，绝不重复那套（重复摘人会让原队伍的领袖变 null，本项目记过这条）。
+        /// ⚠️ 改完刷一次 `UpdateHomeSettlement()`（原生同款收尾）。
+        /// ⚠️ 成功路径也留一行**永远可见**的日志：归属是"人的去向"，事后必须能查。
+        /// </summary>
+        private static void EnsureClanAfterMarriage(Hero h, Clan target)
+        {
+            try
             {
-                MeritDebug.Log(LogTag, "[婚配] 归属方向判据异常（本对按不通过处理）：" + ex.Message);
-                return false;
+                if (h == null || target == null) return;
+                if (h.Clan == target) return;      // 已经对 ⇒ 不动（原生多数情况已满足）
+
+                string before = ClanName(h.Clan);
+                h.Clan = target;
+                try
+                {
+                    foreach (Hero m in target.Heroes) m.UpdateHomeSettlement();
+                }
+                catch { }
+
+                MeritModSubModule.LogInfo(string.Format(
+                    "[婚配] 归属纠正：{0}「{1}」⇒「{2}」（按定案：侍从双方归我方 / 分封骑士进自家）",
+                    HeroName(h), before, ClanName(target)));
             }
+            catch (Exception ex) { MeritModSubModule.LogError("婚配：归属纠正异常（该人的归属可能不符设计）", ex); }
         }
 
         /// <summary>
