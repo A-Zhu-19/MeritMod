@@ -209,18 +209,6 @@ namespace MeritMod
         [SettingPropertyGroup("基础功能/晋升设置/附庸家族")]
         public bool VassalIgnoreMeritLimits { get; set; } = false;
 
-        // ⭐⭐⭐ 2026-10-04 深夜（第五十九轮·止血）：**婚礼过场开关**，默认**关闭（不播）**。
-        //   原因：维护者实测**在婚礼过场场景加载时崩溃**（`scn_cutscene_wedding`，原生访问违例 `0xC0000005`）。
-        //   ⚠️ 为什么 try/catch 救不了：`0xC0000005` 是**访问违例**，C# 的 `catch` **抓不住**（进程直接死），
-        //     所以只能"不调用它"。过场只是演出，**不影响婚配结果**（下面的扣款 / `MarriageAction` 照旧执行）。
-        //   ⚠️ 想看过场就把本项**打开**（可能仍会崩）；根因查清前建议保持关闭。
-        [SettingPropertyBool(
-            "播放婚礼过场动画",
-            RequireRestart = false,
-            HintText = "开启后：成婚时播放原生婚礼过场（scn_cutscene_wedding）。⚠️ 实测该过场会导致崩溃（访问违例），默认关闭；关闭时直接成婚，不影响婚配结果")]
-        [SettingPropertyGroup("基础功能/晋升设置/附庸家族")]
-        public bool MarriageCutsceneEnabled { get; set; } = false;
-
         // ── 战斗统计设置（双互斥开关：恒有且仅有一个为true）──
 
         private bool _useRealisticDistribution = true;
@@ -387,16 +375,6 @@ namespace MeritMod
         public static bool VassalIgnoreMeritLimitsOn
         {
             get { MeritModSettings s = Instance; return s != null && s.VassalIgnoreMeritLimits; }
-        }
-
-        /// <summary>
-        /// **婚礼过场开关**（第五十九轮·止血）—— ⚠️ 取不到设置时按 **false（不播）** 处理：
-        /// 播过场会在 `scn_cutscene_wedding` 场景加载时**崩访问违例 `0xC0000005`**（C# 的 catch 抓不住），
-        /// 所以"取不到设置"时宁可**不播**（过场只是演出，不影响婚配结果）。
-        /// </summary>
-        public static bool MarriageCutsceneOn
-        {
-            get { MeritModSettings s = Instance; return s != null && s.MarriageCutsceneEnabled; }
         }
 
         // ⚠️ 下面三个是**骑士领收入的读取口**（唯一出口，别在业务代码里直接摸 Instance）：

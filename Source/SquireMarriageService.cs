@@ -458,17 +458,10 @@ namespace MeritMod.Core
                 {
                     Hero groom = hero.IsFemale ? spouse : hero;
                     Hero bride = hero.IsFemale ? hero : spouse;
-                    // ⭐⭐⭐ 2026-10-04 深夜（第五十九轮·止血）：**过场默认不播**。
-                    //   维护者实测：播这个过场会在 `scn_cutscene_wedding` 场景加载时**崩溃**（原生访问违例 `0xC0000005`）。
-                    //   ⚠️ `0xC0000005` C# 的 catch **抓不住**（进程直接死）⇒ 唯一的办法就是**别调用它**。
-                    //   ⚠️ 过场只是演出、**不影响婚配结果**（扣款 / `MarriageAction` / 安置照旧走下面）。
-                    //   ⚠️ 想看过场：MCM「播放婚礼过场动画」打开（可能仍崩，根因未清）。
-                    if (!MeritModSettings.MarriageCutsceneOn)
-                    {
-                        MeritModSubModule.LogInfo(
-                            "[婚配] 已跳过婚礼过场（MCM「播放婚礼过场动画」为关闭）—— 直接成婚，避免过场崩溃");
-                    }
-                    else
+                    // ⚠️ 不再有任何"开关 / 跳过"分支：**照原生默认播**（维护者 2026-10-04 定案）。
+                    //   历史：第五十九轮曾因实测崩溃而临时默认关掉，第六十轮查明真因并修好 ——
+                    //   崩的原因是**旧场景（大地图对话 tableau）没退干净就加载 `scn_cutscene_wedding`**，
+                    //   与过场本身无关；判据已由 `MeritScreenHelper.IsClearForCutscene()`（段 2 那里）保证。
                     try
                     {
                         MBInformationManager.ShowSceneNotification(
