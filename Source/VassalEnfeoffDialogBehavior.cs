@@ -127,7 +127,9 @@ namespace MeritMod.Core
                         string boundName = (v.Village != null && v.Village.Bound != null && v.Village.Bound.Name != null)
                             ? v.Village.Bound.Name.ToString() : "（无所属）";
                         int hearth = (int)(v.Village != null ? v.Village.Hearth : 0f);   // ⚠️ Hearth 是 float
-                        string label = string.Format("{0}（属 {1}｜炉火 {2}）",
+                        // ⚠️ 2026-10-04 维护者指出：这里原写「炉火 N」= hearths 的直译，而**游戏中文版用的是「户数」**
+                        //    ⇒ 玩家可见文本必须跟原生文案对齐，不能自己直译。
+                        string label = string.Format("{0}（属 {1}｜户数 {2}）",
                             v.Name != null ? v.Name.ToString() : v.StringId, boundName, (int)hearth);
                         elements.Add(new InquiryElement(v.StringId, label, null));
                     }
