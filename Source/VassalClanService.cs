@@ -401,6 +401,35 @@ namespace MeritMod.Core
                     MeritModSubModule.LogError("附庸：出列/建部队失败（分封本身已完成）", ex);
                 }
 
+                // ⭐⭐⭐ 2026-10-04 维护者定案：**已婚侍从受封时，配偶一起跟走、并升成骑士**。
+                //   背景（维护者问"这条线有没有 bug"时查出来的）：侍从阶段配偶按"婚后归属"定案归在
+                //   **玩家家族** ⇒ 若分封只转他本人，夫妻就被拆到两个家族；而她**又不在附庸家族的管辖里**
+                //   （住不了骑士领、带兵栏位管不到、子女归属也不可控）。
+                //   ⇒ 这里把配偶一并转进新家族，并让她的身份跟上（`squire_` ⇒ `knight_`）。
+                try
+                {
+                    Hero spouse = squire.Spouse;
+                    if (spouse != null && spouse.IsAlive && spouse.Clan != created)
+                    {
+                        // ⚠️ 与 `SquireMarriageService.EnsureClanAfterMarriage` 同款：**只改归属**，
+                        //    绝不重复"摘人出队 / 解散部队 / fugitive"那套 —— 原生在婚配那一刻已经做过一次了。
+                        spouse.Clan = created;
+                        try { foreach (Hero m in created.Heroes) m.UpdateHomeSettlement(); } catch { }
+
+                        string idDetail;
+                        bool idOk = HeroIdentitySwapService.TrySwap(spouse, SquireManager.PromoteIdentity.Lord, out idDetail);
+
+                        // ⭐ 走 `LogInfo`（永远可见）：这是"人的去向与编制"，默认设置下也必须能查到。
+                        MeritModSubModule.LogInfo(string.Format(
+                            "[附庸] {0} 的配偶 {1} 已随迁入新家族并转为骑士身份｜身份转换：{2}",
+                            SafeName(squire), SafeName(spouse), idOk ? "成功" : ("失败：" + (idDetail ?? "原因未知"))));
+                    }
+                }
+                catch (Exception sex)
+                {
+                    MeritModSubModule.LogError("附庸：配偶随迁失败（分封本身已完成，配偶可能仍在玩家家族）", sex);
+                }
+
                 return true;
             }
             catch (Exception ex)
