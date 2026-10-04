@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -36,6 +36,16 @@ namespace MeritMod.UI
         private string _lifeText;
         private int _filter;    // 0=存活, 1=阵亡
         private int _sortMode;  // 0战功 1击杀 2巨大战功 3服役
+        // ⭐ 2026-10-04 维护者要求：加「家族」筛选 —— **第 1 档固定是玩家家族**（不要"全部"这一档），
+        //   其后是各附庸家族。用途：把"英雄功勋面板看不到的人"放出来 ——
+        //   原先列表用 `IsTrackedHero` 过滤（侍从被排除、附庸家族成员因 `Clan != PlayerClan` 也被排除），
+        //   而这两类人其实都有档案（附庸成员走 `EnsureVassalRecord`，侍从的参战/击杀由
+        //   `MeritDataManager.ProcessHeroKills` 维护）⇒ 只要按家族取人就能看到。
+        //   ⚠️ `_clanList[i]` 与 `_clanIndex == i` 一一对应；`_clanIndex = 0` 恒为玩家家族。
+        private CampaignOptionSelectorVM _clanSelector;
+        private int _clanIndex;
+        private readonly List<Clan> _clanList = new List<Clan>();
+        private readonly List<string> _clanNames = new List<string>();
 
         [DataSourceProperty]
         public CampaignOptionSelectorVM FilterSelector
@@ -49,6 +59,14 @@ namespace MeritMod.UI
         {
             get => _sortSelector;
             set { _sortSelector = value; OnPropertyChanged(); }
+        }
+
+        /// <summary>家族筛选下拉（母本绑定 `{ClanSelector}`）—— 第 1 档 = 玩家家族</summary>
+        [DataSourceProperty]
+        public CampaignOptionSelectorVM ClanSelector
+        {
+            get => _clanSelector;
+            set { _clanSelector = value; OnPropertyChanged(); }
         }
 
         /// <summary>列表数据源（母本绑定 `{Heroes}`）</summary>
@@ -129,6 +147,12 @@ namespace MeritMod.UI
             SortSelector = new CampaignOptionSelectorVM(
                 new List<string> { "按战功", "按击杀", "按巨大战功", "按服役" }, 0, OnSortSelected);
 
+            // ⭐ 家族筛选（2026-10-04 维护者要求）：第 1 档固定 = **玩家家族**，其后 = 各附庸家族。
+            //   ⚠️ 每次打开面板都重建 ⇒ 新分封的家族立刻出现在下拉里。
+            BuildClanList();
+            ClanSelector = new CampaignOptionSelectorVM(_clanNames, 0, OnClanSelected);
+            _clanIndex = 0;
+
             Refresh();
         }
 
@@ -155,6 +179,75 @@ namespace MeritMod.UI
             }
         }
 
+        // ══════════════════════ 家族筛选（⭐ 2026-10-04 维护者要求）══════════════════════
+
+        /// <summary>
+        /// 重建家族下拉：**第 0 档固定 = 玩家家族**（维护者定：不要"全部"这一档），其后按附庸家族顺序追加。
+        /// ⚠️ `_clanList[i]` ⇄ `_clanNames[i]` 一一对应（下标即家族）。
+        /// ⚠️ 顺手给每个附庸家族**补一次成员档案**（`EnsureMemberArchives` 幂等）——
+        ///   否则刚分封出来、当天日结算还没跑过的家族，成员会因"没档案"被跳过（表现为"下拉里有家族、列表却是空的"）。
+        /// ⚠️ 家族名取不到就跳过（宁缺勿假），异常只记日志、绝不阻断面板。
+        /// </summary>
+        private void BuildClanList()
+        {
+            _clanList.Clear();
+            _clanNames.Clear();
+            try
+            {
+                Clan pc = Clan.PlayerClan;
+                if (pc != null)
+                {
+                    _clanList.Add(pc);
+                    _clanNames.Add(string.Format("玩家家族（{0}）", SafeClanName(pc)));
+                }
+
+                var recs = VassalClanManager.Vassals;
+                if (recs != null)
+                {
+                    for (int i = 0; i < recs.Count; i++)
+                    {
+                        VassalClanRecord rec = recs[i];
+                        if (rec == null || !rec.IsActive) continue;
+                        Clan c = VassalClanManager.ResolveClan(rec.ClanId);
+                        if (c == null || c == pc || _clanList.Contains(c)) continue;
+                        try { VassalFamilyRankService.EnsureMemberArchives(c); }
+                        catch (Exception eex) { MeritDebug.Log("英雄功勋", "家族成员补档异常: " + eex.Message); }
+                        _clanList.Add(c);
+                        _clanNames.Add(string.Format("{0}（附庸 · {1} 级）", SafeClanName(c), rec.FamilyRank));
+                    }
+                }
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("英雄功勋面板：家族列表构建异常", ex); }
+
+            if (_clanNames.Count == 0) _clanNames.Add("玩家家族");   // 兜底：绝不出现空下拉
+            MeritModSubModule.LogInfo(string.Format(
+                "[英雄功勋] 家族筛选已就绪：{0} 个家族（第 1 档 = 玩家家族）", _clanNames.Count));
+        }
+
+        private static string SafeClanName(Clan c)
+        {
+            try { if (c != null && c.Name != null) return c.Name.ToString(); } catch { }
+            return "?";
+        }
+
+        private void OnClanSelected(SelectorVM<SelectorItemVM> selector)
+        {
+            _clanIndex = selector.SelectedIndex;
+            Refresh();
+        }
+
+        /// <summary>当前选中的家族（下标越界一律回退到第 0 档 = 玩家家族）</summary>
+        private Clan SelectedClan()
+        {
+            try
+            {
+                if (_clanIndex < 0 || _clanIndex >= _clanList.Count)
+                    return _clanList.Count > 0 ? _clanList[0] : null;
+                return _clanList[_clanIndex];
+            }
+            catch { return null; }
+        }
+
         private void Refresh()
         {
             Heroes.Clear();
@@ -163,22 +256,45 @@ namespace MeritMod.UI
             IdentityText = CombatText = LifeText = "";
 
             bool wantAlive = _filter == 0;
+            Clan wantClan = SelectedClan();
 
             try
             {
                 var resolved = new List<KeyValuePair<VeteranRecord, Hero>>();
-                foreach (Hero h in HeroMeritArchiveService.CollectHeroes())
+                int noArchive = 0;
+
+                // ⭐ 2026-10-04：**按家族取人**取代了原来的 `IsTrackedHero` 过滤 ——
+                //   原过滤把两类人双双挡在面板外：① 侍从（`IsTrackedHero` 对侍从恒 false，注释写着"侍从归侍从体系"）；
+                //   ② 附庸家族成员（判据是 `h.Clan == Clan.PlayerClan`，而他们的 Clan 是自己那个附庸家族）。
+                //   而这两类人**都是有档案的**（附庸走 `EnsureVassalRecord`、侍从的参战/击杀由
+                //   `MeritDataManager.ProcessHeroKills` 维护）⇒ 换判据即可全部放出来。
+                //   ⚠️ 取人来源要分开：玩家家族用 `CollectHeroes()`（**含家族同伴**），
+                //     附庸家族必须直接遍历 `clan.Heroes` —— `CollectHeroes()` **只覆盖玩家家族**，
+                //     用它去查附庸家族会恒为空（"下拉里有家族、列表空"的另一种成因）。
+                List<Hero> pool;
+                if (wantClan != null && wantClan != Clan.PlayerClan)
+                    pool = new List<Hero>(wantClan.Heroes);
+                else
+                    pool = HeroMeritArchiveService.CollectHeroes();
+
+                foreach (Hero h in pool)
                 {
                     if (h == null || string.IsNullOrEmpty(h.StringId)) continue;
-                    if (!HeroMeritArchiveService.IsTrackedHero(h)) continue;   // 侍从不在本面板
+                    if (wantClan != null && h.Clan != wantClan) continue;      // 双保险：去重前再核一次归属
 
                     VeteranRecord rec = HeroMeritArchiveService.FindRecord(h);
-                    if (rec == null) continue;                                  // 还没建档（异常情况）⇒ 不显示假数据
+                    if (rec == null) { noArchive++; continue; }               // 没档案 ⇒ 不编假数据，只计数
                     if (h.IsAlive != wantAlive) continue;
-                    if (h.CharacterObject == null) continue;                    // 拿不到形象就不进列表（同侍从档案）
+                    if (h.CharacterObject == null) continue;                  // 拿不到形象就不进列表（同侍从档案）
 
                     resolved.Add(new KeyValuePair<VeteranRecord, Hero>(rec, h));
                 }
+
+                // ⚠️ 失败路径绝不静默：有人因"没档案"被跳过就把家族与人数打出来（永远可见）
+                if (noArchive > 0)
+                    MeritModSubModule.LogInfo(string.Format(
+                        "[英雄功勋] 家族筛选「{0}」：{1} 人**没有档案**被跳过（侍从若在此列，请把这行发我）",
+                        SafeClanName(wantClan), noArchive));
 
                 var key = SortKey();
                 foreach (var kv in resolved
