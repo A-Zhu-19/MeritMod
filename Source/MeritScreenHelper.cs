@@ -137,62 +137,72 @@ namespace MeritMod.Core
 
         // ══════════════════════ 「拦界面激活」= 封锁"界面被自动恢复"这个渠道 ══════════════════════
 
-        /// <summary>封锁窗时长（秒）：我方对话结束后这段时间内，家族 / 部队界面一被激活就**当场关掉**。</summary>
-        private const double SuppressWindowSeconds = 1.5;
+        /// <summary>
+        /// 待拦标志：**我方对话结束后，下一次被激活的家族 / 部队界面要拦掉**（拦一次即清）。
+        /// ⭐⭐ 2026-10-04 深夜第二版（维护者实测"窗太短"）：
+        ///   第一版是"对话结束后 1.5 秒的窗"，**不成立** —— 实测日志（`rgl_log_25668.txt`）里
+        ///   `已标记/打封锁窗`（`18:35:42.327`）与界面被激活（`18:36:31.491`）**隔了 48 秒**
+        ///   （对话结束后玩家还会停留 / 过场 / 连续对话）⇒ 窗早就过期 ⇒ **一次都没拦住**。
+        ///   ⇒ 改成**标志式**：**只认"下一次"激活**，与时间无关。
+        /// ⚠️ 只拦**一次**（拦住后立刻清标志）⇒ 玩家之后自己开界面**不受影响**。
+        /// </summary>
+        private static bool _suppressNextOverlay = false;
 
-        /// <summary>封锁窗的截止时刻（⚠️ **真实时间** —— 游戏时间在场景里可能停）。</summary>
-        private static DateTime _suppressOverlayUntilUtc = DateTime.MinValue;
+        /// <summary>兜底时限（秒）：标志最多存活这么久，防止"很久之后的那次激活"被误拦。</summary>
+        private const double SuppressDeadlineSeconds = 60;
+
+        /// <summary>兜底时限的截止时刻（⚠️ **真实时间** —— 游戏时间在场景里可能停）。</summary>
+        private static DateTime _suppressDeadlineUtc = DateTime.MinValue;
 
         /// <summary>
-        /// 我方对话结束时打一个**真实时间窗**（默认 1.5 秒）——
-        /// 窗内若有"家族界面 / 部队界面"被激活，就**当场关掉**（见 `OnGameStateActivated`）。
+        /// 我方对话结束时**标记"下一次家族 / 部队界面激活要拦掉"**（见 `OnGameStateActivated`）。
         ///
-        /// ⚠️ 为什么必须这么干（时序实证：`rgl_log_4712.txt` / `rgl_log_8156.txt`）：
+        /// ⚠️ 为什么必须这么干（时序实证：`rgl_log_4712` / `8156` / `25668.txt`）：
         ///   界面（`PartyState` / `ClanState`）**一直躺在 GameState 栈里**，对话只是盖在它上面的
         ///   `MissionState`；对话一结束，引擎 Pop 掉 `MissionState` ⇒ **栈顶自然又轮到那个界面** ⇒
         ///   它被重新激活（日志里 `PopScreen - MissionScreen` 与 `GauntletPartyScreen::HandleActivate`
-        ///   是**同一毫秒**，`18:17:36.249`）。
-        ///   ⇒ "事后关"永远慢一拍（那 67ms 里玩家已经看到界面、只能自己关）；
+        ///   是**同一毫秒**，如 `18:36:31.491`）。
+        ///   ⇒ "事后关"永远慢一拍（玩家已经看到界面、只能自己关）；
         ///     而"在对话结束时 Pop"**又不能做** —— 那时栈顶是 `MissionState`，弹它 = **崩溃**（已实测）。
         ///   ⇒ 唯一来得及的时机 = **界面被激活的那一帧**，当场把它弹掉（玩家看不到）。
-        ///
-        /// ⚠️ 窗口只在"我方对话结束"时打开；**窗外的激活一概不管**（不影响玩家自己开界面）。
         /// </summary>
         public static void MarkOurConversationEnded()
         {
             try
             {
-                _suppressOverlayUntilUtc = DateTime.UtcNow.AddSeconds(SuppressWindowSeconds);
+                _suppressNextOverlay = true;
+                _suppressDeadlineUtc = DateTime.UtcNow.AddSeconds(SuppressDeadlineSeconds);
                 MeritModSubModule.LogInfo(string.Format(
-                    "[界面] 已打「开启渠道封锁窗」（{0} 秒）：窗内被激活的家族 / 部队界面会当场关闭", SuppressWindowSeconds));
+                    "[界面] 已标记：我方对话结束 ⇒ 下一次「家族/部队界面」被激活时当场拦掉（兜底 {0} 秒）",
+                    SuppressDeadlineSeconds));
             }
-            catch (Exception ex) { MeritModSubModule.LogError("界面：打封锁窗异常", ex); }
+            catch (Exception ex) { MeritModSubModule.LogError("界面：标记待拦异常", ex); }
         }
 
-        /// <summary>锁窗是否还开着（⚠️ 热路径第一道判据：一个时间比较，关着就立刻返回）</summary>
-        private static bool IsSuppressWindowOpen()
+        /// <summary>待拦标志是否有效（⚠️ 热路径第一道判据：先看 bool，再看一次时间比较）</summary>
+        private static bool IsSuppressArmed()
         {
-            return _suppressOverlayUntilUtc > DateTime.UtcNow;
+            return _suppressNextOverlay && _suppressDeadlineUtc > DateTime.UtcNow;
         }
 
         /// <summary>
         /// ⭐ 由 `MeritGameStateActivatePatch`（Postfix `GameState.OnActivate`）调用：
-        /// **封锁窗内** + 是**我们认识的那两个界面** ⇒ **当场 `PopState` 掉**。
+        /// **待拦标志有效** + 是**我们认识的那两个界面** ⇒ **当场 `PopState` 掉**（随后清标志 ⇒ **只拦一次**）。
         ///
         /// ⚠️ **判据必须严格**：这个 Postfix 会经过**每一个** GameState 的激活
         ///   （`ClanState` / `PartyState` 都没重写 `OnActivate` ⇒ 只能挂基类）⇒
-        ///   先查时间窗（一个比较）、再查类型名，两条不满足就直接返回。
+        ///   先看 bool 标志、再看一次时间比较、最后查类型名；任一不过就直接返回。
         /// ⚠️ **只认"家族界面 / 部队界面"两个名字**（白名单）—— 绝不要"不是地图就弹"
         ///   （那会把 `MissionState` 弹掉并**崩溃**，这是已经付过代价的教训）。
-        /// ⚠️ `PopState()` 会引发新一轮激活 ⇒ 本方法被再调一次；但那时被激活的是 `MapState`，
-        ///   类型名不匹配 ⇒ **自然终止**（不会递归）。
+        /// ⚠️ `PopState()` 会引发新一轮激活 ⇒ 本方法被再调一次；那时**标志已清**、且被激活的是 `MapState`，
+        ///   类型名也不匹配 ⇒ **自然终止**（不会递归）。
         /// </summary>
         public static void OnGameStateActivated(GameState activated)
         {
             try
             {
                 if (activated == null) return;
-                if (!IsSuppressWindowOpen()) return;
+                if (!IsSuppressArmed()) return;
 
                 string n = activated.GetType().Name;
                 bool isClan = n.IndexOf("ClanState", StringComparison.OrdinalIgnoreCase) >= 0;
@@ -202,9 +212,11 @@ namespace MeritMod.Core
                 GameStateManager gsm = (Game.Current != null) ? Game.Current.GameStateManager : null;
                 if (gsm == null || gsm.ActiveState != activated) return;
 
+                // ⚠️ **只拦一次**：拦住就清标志 ⇒ 玩家之后自己开界面完全不受影响
+                _suppressNextOverlay = false;
                 gsm.PopState();
                 MeritModSubModule.LogInfo(string.Format(
-                    "[界面] ⭐ 拦下界面恢复：{0} 在我方对话结束的封锁窗内被激活 ⇒ 当场关闭（回到大地图）", n));
+                    "[界面] ⭐ 拦下界面恢复：{0} 在我方对话结束后被激活 ⇒ 当场关闭（回到大地图）", n));
             }
             catch (Exception ex)
             {
