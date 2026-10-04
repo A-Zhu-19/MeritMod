@@ -260,6 +260,12 @@ namespace MeritMod.Core
 
                             InformationManager.DisplayMessage(new InformationMessage(
                                 ok ? detail : ((mode == EnfeoffMode.Initial ? "受封未执行：" : "操作未执行：") + detail)));
+
+                            // ⭐⭐ 2026-10-04 深夜（维护者报：「分封关闭了对话，但没有回到大地图，
+                            //   而是留在部队或者家族界面」）：分封是从**氏族界面 / 部队界面**里的侍从对话发起的
+                            //   ⇒ 对话关掉之后底下那个界面还在。⇒ 执行成功后统一收尾
+                            //   （`MeritScreenHelper` 负责"部队界面 + 家族界面"两类，幂等、失败只记日志）。
+                            if (ok) MeritScreenHelper.CloseMapOverlays();
                         }
                         catch (Exception ex) { MeritModSubModule.LogError("附庸：分封/重新安排/搬迁执行异常", ex); }
                     },

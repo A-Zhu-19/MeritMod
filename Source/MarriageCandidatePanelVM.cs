@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Conversation;
@@ -400,18 +400,12 @@ namespace MeritMod.Core
         {
             // ⓪ ⭐ 2026-10-04 维护者实测：**从部队界面发起的对话**，成婚时部队界面还开着
             //    ⇒ 婚礼过场被压在它底下，玩家必须自己退到大地图才看得见。
-            //    ⇒ 这里先把部队界面关掉 —— `Helpers.PartyScreenHelper.CloseScreen` 是 **public**
-            //      （原生 `PartyVM.cs:3243` 自己就在用它，`isForced: true` = 强制关，不问"有没有未确认的操作"）。
-            //    ⚠️ try-catch 兜住：关不掉也**不该**阻断成婚（失败留 `LogError`，绝不静默）。
-            try
-            {
-                Helpers.PartyScreenHelper.CloseScreen(true);
-                MeritModSubModule.LogInfo("[婚配] 已请求关闭部队界面（让婚礼过场独占画面）");
-            }
-            catch (Exception pex)
-            {
-                MeritModSubModule.LogError("婚配：关闭部队界面失败（过场可能仍被界面挡住）", pex);
-            }
+            // ⭐⭐ 2026-10-04 深夜（维护者再报：「结婚和分封都关闭了对话，但没有回到大地图，
+            //    而是留在部队或者家族界面」）：原来这里**只关部队界面**，
+            //    而对话也可能从**家族界面**（家族页点成员）发起 ⇒ 家族界面一直盖在大地图上。
+            //    ⇒ 统一走 `MeritScreenHelper.CloseMapOverlays()`：**部队界面 + 家族界面都关**，
+            //      内含幂等与失败日志（关不掉也绝不阻断成婚）。
+            MeritScreenHelper.CloseMapOverlays();
 
             // ① 各自 behavior 的遭遇收尾
             try

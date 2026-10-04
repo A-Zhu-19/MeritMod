@@ -400,6 +400,8 @@
     <Compile Include="..\Source\MeritIndustryPanelVM.cs" />
     <Compile Include="..\Source\MeritIndustryPanelManager.cs" />
     <Compile Include="..\Source\MeritHallPatrolService.cs" />
+
+    <Compile Include="..\Source\MeritScreenHelper.cs" />
     <Compile Include="..\Source\MeritMobilePartyFoodConsumptionModel.cs" />
     <Compile Include="..\Source\MeritHallGarrisonService.cs" />
     <Compile Include="..\Source\MeritGarrisonPatch.cs" />
