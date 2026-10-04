@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.AgentOrigins;
@@ -74,8 +74,11 @@ namespace MeritMod.Core
             public Vec2 LastPushed;
             public bool HasPushed;
             public float LastPushTime;
-            // ── [归位] 首次 tick 补做一次瞬移（生成时的 teleport 可能因 navmesh 未就绪而无效）──
-            public bool Placed;
+            // ⚠️ 2026-10-04：这里原本有个 `Placed` 字段（供"首次 tick 补做一次瞬移"用），
+            //   ⚠️⚠️ 那套归位瞬移已在 **2026-09-15 随 `b574a3c` 整体撤销**（撤销理由见上方 `RegisterFormation`：
+            //   `TeleportToPosition` 不做地形/碰撞校验，落点在墙里/树下会让 Agent 卡住、寻路反复重算 = **持续卡顿**）
+            //   ⇒ 逻辑删了、字段却留了下来，成了"声明了但从没读写"的死字段（每版都报 `CS0649`）。
+            //   **已删除该字段**；开局聚拢仍由 `4e17859` 的"落后超过 3m 就跑着归位"负责 —— **别再把瞬移加回来**。
             public bool LoggedFirstPush;
         }
 
