@@ -188,18 +188,27 @@ namespace MeritMod.Core
 
                 int nBattle = 0, nCivil = 0;
                 var list = new MBList<Equipment>();
+
+                // 供体池：**只从"同类型"的套里取**（战斗套只由战斗套补、民用套只由民用套补），
+                // 最后一层兜底 = 该文化的默认 roster（`Culture.DefaultBattle/CivilianEquipmentRoster`）。
+                List<Equipment> battleDonors = CollectDonors(co, hero, true);
+                List<Equipment> civilDonors = CollectDonors(co, hero, false);
+
+                int cleared = 0, filled = 0;
                 foreach (Equipment e in co.BattleEquipments)
                 {
                     if (e == null) continue;
                     nBattle++;
-                    list.Add(e.Clone());
+                    Equipment c = e.Clone();
+                    filled += FillKeySlots(c, battleDonors);
+                    list.Add(c);
                 }
-                int cleared = 0;
                 foreach (Equipment e in co.CivilianEquipments)
                 {
                     if (e == null) continue;
                     nCivil++;
                     Equipment c = e.Clone();
+                    // ① 民用套去旗（照抄原生 `MapConversationTableau.cs:330-336` 对"对话模型"的做法）
                     for (int i = 0; i < 12; i++)
                     {
                         try
@@ -213,6 +222,8 @@ namespace MeritMod.Core
                         }
                         catch { }
                     }
+                    // ② 补空槽（⭐ 维护者报的"部分装备透明" = 民用套缺「头」「披风」）
+                    filled += FillKeySlots(c, civilDonors);
                     list.Add(c);
                 }
                 if (list.Count == 0) return;                    // 一套都没有 ⇒ 保持现状
@@ -221,8 +232,8 @@ namespace MeritMod.Core
                 fRoster.SetValue(co, own);
 
                 MeritModSubModule.LogInfo(string.Format(
-                    "[装备守卫] ✅ 已换专属装备套：{0}｜战斗 {1} 套 + 民用 {2} 套（共 {3}）｜民用去旗 {4} 处｜roster={5}（不再与兵种模板共享）",
-                    SafeName(hero), nBattle, nCivil, list.Count, cleared, own.StringId));
+                    "[装备守卫] ✅ 已换专属装备套：{0}｜战斗 {1} 套 + 民用 {2} 套（共 {3}）｜民用去旗 {4} 处｜补空槽 {5} 处｜roster={6}（不再与兵种模板共享）",
+                    SafeName(hero), nBattle, nCivil, list.Count, cleared, filled, own.StringId));
             }
             catch (Exception ex)
             {
@@ -244,6 +255,61 @@ namespace MeritMod.Core
                     || id.StartsWith(SquireManager.CompanionIdPrefix, StringComparison.Ordinal);
             }
             catch { return false; }
+        }
+
+        /// <summary>
+        /// 供体池：**同类型**的套（战斗套只喂战斗池、民用套只喂民用池），外加该英雄**文化的默认 roster** 兜底
+        /// （`Culture.DefaultBattleEquipmentRoster` / `DefaultCivilianEquipmentRoster` —— 例：巴旦尼亚的默认民用 roster
+        /// 就是 `bat_civ_template_default`，见 `SandBoxCore\spcultures.xml:2657-2658`）。
+        /// ⚠️ **只读**供体，绝不改它们。
+        /// </summary>
+        private static List<Equipment> CollectDonors(CharacterObject co, Hero hero, bool battle)
+        {
+            var donors = new List<Equipment>();
+            try
+            {
+                IEnumerable<Equipment> src = battle ? co.BattleEquipments : co.CivilianEquipments;
+                foreach (Equipment e in src) if (e != null) donors.Add(e);
+
+                CultureObject cul = null;
+                try { cul = hero.Culture; } catch { }
+                if (cul != null)
+                {
+                    MBEquipmentRoster def = battle ? cul.DefaultBattleEquipmentRoster : cul.DefaultCivilianEquipmentRoster;
+                    if (def != null && def.AllEquipments != null)
+                        foreach (Equipment e in def.AllEquipments) if (e != null) donors.Add(e);
+                }
+            }
+            catch { }
+            return donors;
+        }
+
+        /// <summary>
+        /// 关键防具槽（**头 / 身 / 腿 / 手 / 披风** = `EquipmentIndex.Head..Cape`）为空时，
+        /// 从供体池里补一件**同槽位**的物品。返回补了几处。
+        /// ⚠️ 只补这五个槽：武器/马/备用（旗帜位）一律不碰（动它们会影响数值与战斗表现）。
+        /// </summary>
+        private static int FillKeySlots(Equipment target, List<Equipment> donors)
+        {
+            if (target == null || donors == null || donors.Count == 0) return 0;
+            int filled = 0;
+            for (int i = (int)EquipmentIndex.Head; i <= (int)EquipmentIndex.Cape; i++)
+            {
+                try
+                {
+                    if (!target[i].IsEmpty) continue;
+                    for (int d = 0; d < donors.Count; d++)
+                    {
+                        EquipmentElement el = donors[d][i];
+                        if (el.IsEmpty || el.Item == null) continue;
+                        target[i] = el;
+                        filled++;
+                        break;
+                    }
+                }
+                catch { }   // `IsItemFitsToSlot` 可能拒绝某件 ⇒ 跳过继续试下一件
+            }
+            return filled;
         }
 
         /// <summary>
