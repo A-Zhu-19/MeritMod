@@ -242,16 +242,17 @@ namespace MeritMod.Core
                 GameMenu menu = ctx.GameMenu;
                 if (menu == null || menu.StringId != MenuId) return;
 
+                // ⭐ 量具甲′（2026-10-04）：**先打"改之前"的样子** —— 这才是排查泄漏的关键：
+                //   若这里就已经是荣军院措辞，说明泄漏发生在**上一个菜单**（在我们清场之前）。
+                LogMenuTexts("预初始化·改前", menu, Settlement.CurrentSettlement, null);
+
                 TextObject title = menu.GetText();
                 if (title != null && title.Value != NativeVillageMenuText)
                 {
                     title.Value = NativeVillageMenuText;
                     MeritDebug.Log("荣军院", "[菜单] 预初始化清场：村庄标题已还原为原生占位符");
                 }
-
-                // ⭐ 量具甲（2026-10-04）：把"进菜单那一刻"的**真实文本**也留一份底 ——
-                //   若这里就已经是荣军院措辞，说明泄漏发生在**上一个菜单**（我们清场之前）。
-                LogMenuTexts("预初始化", menu, Settlement.CurrentSettlement, null);
+                LogMenuTexts("预初始化·改后", menu, Settlement.CurrentSettlement, null);
             }
             catch (Exception ex)
             {
@@ -337,7 +338,7 @@ namespace MeritMod.Core
                 try { if (tv != null) shown = tv.ToString(); } catch (Exception ex) { shown = "(解析异常:" + ex.Message + ")"; }
 
                 MeritDebug.Log("荣军院", string.Format(
-                    "[菜单体检:{0}] 村庄={1} isHall={2}｜顶层Value={3}｜顶层显示={4}",
+                    "[菜单体检:{0}] 村庄={1} isHall={2}｜顶层Value={3}｜顶层ToString={4}",
                     phase, s != null ? s.StringId : "(null)",
                     isHall.HasValue ? (isHall.Value ? "True" : "False") : "?",
                     Clip(raw, 60), Clip(shown, 60)));
@@ -350,7 +351,11 @@ namespace MeritMod.Core
                         if (opt == null) continue;
                         string t = "";
                         try { t = opt.Text != null ? opt.Text.Value : ""; } catch { }
-                        opts += opt.IdString + "=" + Clip(t, 16) + "｜";
+                        // ⭐ 甲′：把"是否可用"也打出来 —— 荣军院那几项是靠 condition 隐藏/置灰的，
+                        //   只看文案分不清"该项本就不该出现"和"判据失效了没置灰"。
+                        string en = "";
+                        try { en = opt.IsEnabled ? "" : "✗禁用"; } catch { }
+                        opts += opt.IdString + "=" + Clip(t, 16) + en + "｜";
                     }
                 }
                 catch { }

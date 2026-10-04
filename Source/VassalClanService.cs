@@ -456,7 +456,8 @@ namespace MeritMod.Core
                             "[附庸] {0} 的配偶 {1} 已随迁入新家族并转为骑士身份｜身份转换：{2}",
                             SafeName(squire), SafeName(spouse), idOk ? "成功" : ("失败：" + (idDetail ?? "原因未知"))));
 
-                        // 配偶的对照体检（同「受封-建家族后」口径）
+                        // 配偶的对照体检（同「受封-建家族后」口径）；⭐ 先整理装备套、再体检
+                        MeritEquipmentGuard.SanitizeRoster(spouse);
                         MeritHeroProbe.Log("受封后-配偶", spouse);
                     }
                 }
@@ -465,8 +466,9 @@ namespace MeritMod.Core
                     MeritModSubModule.LogError("附庸：配偶随迁失败（分封本身已完成，配偶可能仍在玩家家族）", sex);
                 }
 
-                // ⭐ 受封流程**末尾**再打一次体检（此时"出列 / 建队 / 配偶随迁"都已做完）
+                // ⭐ 受封流程**末尾**：先"整理装备套"（真修复），再打体检（看的是修完的状态）
                 //   ⇒ 与上面「受封-建家族后」对照，能把"是建家族改的"和"是后面某步改的"分开。
+                MeritEquipmentGuard.SanitizeRoster(squire);
                 MeritHeroProbe.Log("受封后", squire);
 
                 return true;

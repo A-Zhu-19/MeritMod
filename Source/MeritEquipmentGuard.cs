@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.Core;
+using TaleWorlds.Library;
+using TaleWorlds.ObjectSystem;
 
 namespace MeritMod.Core
 {
@@ -133,6 +135,98 @@ namespace MeritMod.Core
             {
                 // ⚠️ 绝不把异常抛回原生
                 try { MeritDebug.Log(LogTag, "装备守卫异常（已按原样放行，不影响渲染）: " + ex.Message); } catch { }
+            }
+        }
+
+        // ══════════════════════ 装备套整理（真修复 · 2026-10-04 维护者「修一下看看」）══════════════════════
+
+        /// <summary>专属 roster 的 id 前缀 —— 兼作"已整理过"的幂等标记</summary>
+        public const string OwnRosterPrefix = "merit_own_";
+
+        /// <summary>
+        /// **给受管英雄一份专属 `MBEquipmentRoster`**：克隆他现有的战斗 / 民用套 ⇒ **不再与兵种模板共享**，
+        /// 然后**清掉民用套里 `ItemType == Banner` 的槽**（`备用` 位）。
+        ///
+        /// ⚠️ 为什么要这么修（2026-10-04 查证 + 实测）：
+        ///   · 维护者报「骑士领的驻留领主**头像 + 村子对话**都透明」，而他的装备数据**逐槽完整**（体检证明）
+        ///     ⇒ 问题不在"缺什么"，而在**渲染**；
+        ///   · ⭐ **原生自己就忌惮装备里的旗帜**：`MapConversationTableau.cs:330-336` 在**建对话模型之前**
+        ///     专门 `if (item.Type == ItemObject.ItemTypeEnum.Banner) equipment[i] = EquipmentElement.Invalid;`，
+        ///     而**头像那条路（`CharacterViewModel.FillFrom`）不清** ⇒ 两条路口径不一致，这是唯一"有原生背书的可疑物"；
+        ///   · ⚠️ 但**不能就地清共享 roster 里的那一套**（会污染整个兵种模板 —— ⑩ 的旧坑）
+        ///     ⇒ 所以先换成**克隆出来的专属 roster**，再在专属副本上整理。
+        ///
+        /// ⚠️ **幂等**：靠新 roster 的 id 前缀 `merit_own_` 判定，已整理过直接返回（不会反复克隆）。
+        /// ⚠️ **读档会丢**：`BasicCharacterObject.InitializeEquipmentsOnLoad` 是**引用赋值**（`:173-176`）
+        ///     ⇒ 每次读档 roster 又指回模板那份 ⇒ **必须在「读档后 / 每日巡检 / 受封安置」时重跑**。
+        /// ⚠️ 任何失败都留日志、**绝不抛回原生**。
+        /// </summary>
+        public static void SanitizeRoster(Hero hero)
+        {
+            if (hero == null) return;
+            try
+            {
+                if (!IsManagedHero(hero)) return;
+                CharacterObject co = hero.CharacterObject;
+                if (co == null) return;
+                if (MBObjectManager.Instance == null) return;
+
+                System.Reflection.FieldInfo fRoster = typeof(BasicCharacterObject).GetField("_equipmentRoster",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                System.Reflection.FieldInfo fList = typeof(MBEquipmentRoster).GetField("_equipments",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                if (fRoster == null || fList == null) return;   // 结构变了 ⇒ 静默让位
+
+                MBEquipmentRoster cur = fRoster.GetValue(co) as MBEquipmentRoster;
+                if (cur != null && !string.IsNullOrEmpty(cur.StringId)
+                    && cur.StringId.StartsWith(OwnRosterPrefix, StringComparison.Ordinal))
+                    return;                                     // ✅ 已整理过（幂等）
+
+                MBEquipmentRoster own = MBObjectManager.Instance.CreateObject<MBEquipmentRoster>(
+                    OwnRosterPrefix + co.StringId);
+                if (own == null) return;
+
+                int nBattle = 0, nCivil = 0;
+                var list = new MBList<Equipment>();
+                foreach (Equipment e in co.BattleEquipments)
+                {
+                    if (e == null) continue;
+                    nBattle++;
+                    list.Add(e.Clone());
+                }
+                int cleared = 0;
+                foreach (Equipment e in co.CivilianEquipments)
+                {
+                    if (e == null) continue;
+                    nCivil++;
+                    Equipment c = e.Clone();
+                    for (int i = 0; i < 12; i++)
+                    {
+                        try
+                        {
+                            EquipmentElement el = c[i];
+                            if (!el.IsEmpty && el.Item != null && el.Item.Type == ItemObject.ItemTypeEnum.Banner)
+                            {
+                                c[i] = EquipmentElement.Invalid;
+                                cleared++;
+                            }
+                        }
+                        catch { }
+                    }
+                    list.Add(c);
+                }
+                if (list.Count == 0) return;                    // 一套都没有 ⇒ 保持现状
+
+                fList.SetValue(own, list);
+                fRoster.SetValue(co, own);
+
+                MeritModSubModule.LogInfo(string.Format(
+                    "[装备守卫] ✅ 已换专属装备套：{0}｜战斗 {1} 套 + 民用 {2} 套（共 {3}）｜民用去旗 {4} 处｜roster={5}（不再与兵种模板共享）",
+                    SafeName(hero), nBattle, nCivil, list.Count, cleared, own.StringId));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("装备守卫：换专属装备套失败（已保持原样）", ex);
             }
         }
 

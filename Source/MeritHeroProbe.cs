@@ -4,6 +4,7 @@ using HarmonyLib;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.Core;
+using TaleWorlds.ObjectSystem;
 
 namespace MeritMod.Core
 {
@@ -132,7 +133,46 @@ namespace MeritMod.Core
                     int nb = 0, nc = 0;
                     try { foreach (Equipment e in co.BattleEquipments) nb++; } catch { }
                     try { foreach (Equipment e in co.CivilianEquipments) nc++; } catch { }
-                    sb.Append(string.Format("｜套数[军={0} 民={1}]", nb, nc));
+                    // ⭐⭐ 量具乙′（2026-10-04）：**总套数**是关键 —— 实测发现 `bat_bat_template_heavy` 的 XML 有 **3 套**、
+                    //   `bat_civ_template_default` 有 **2 套**，而运行时这里只数到 `军=1 民=1`
+                    //   ⇒ 必须知道"总共还剩几套"（`AllEquipments` 是 protected ⇒ 反射读 `_equipments`）。
+                    int nAll = -1;
+                    try
+                    {
+                        var fr = typeof(BasicCharacterObject).GetField("_equipmentRoster",
+                            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                        MBEquipmentRoster r = fr != null ? fr.GetValue(co) as MBEquipmentRoster : null;
+                        if (r != null)
+                        {
+                            var fl = typeof(MBEquipmentRoster).GetField("_equipments",
+                                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                            var list = fl != null ? fl.GetValue(r) as System.Collections.ICollection : null;
+                            if (list != null) nAll = list.Count;
+                        }
+                    }
+                    catch { }
+                    sb.Append(string.Format("｜套数[总={0} 军={1} 民={2}]", nAll, nb, nc));
+
+                    // ⭐ 量具乙′：**id 自证** —— 我们改过英雄的 StringId（注销→改→重注册），
+                    //   而头像控件是**按这个 id 认人**的 ⇒ 反查拿不回自己就是"透明"的直接嫌疑。
+                    try
+                    {
+                        bool idOk = true;
+                        MBObjectManager om = MBObjectManager.Instance;
+                        if (om != null) idOk = om.GetObject<CharacterObject>(co.StringId) == co;
+                        sb.Append(idOk ? "｜id自证=OK" : "｜⚠️id自证失败(按id反查拿不到自己)");
+                    }
+                    catch { sb.Append("｜id自证=读异常"); }
+
+                    try { sb.Append("｜Race=").Append(co.Race); } catch { }
+                    try { sb.Append(co.IsFemale ? " 女" : " 男"); } catch { }
+                    try
+                    {
+                        string bp = co.GetBodyProperties(co.Equipment, -1).ToString();
+                        if (!string.IsNullOrEmpty(bp) && bp.Length > 28) bp = bp.Substring(0, 28) + "…";
+                        sb.Append("｜头像体型串=").Append(bp);
+                    }
+                    catch (Exception ex) { sb.Append("｜头像体型串异常:").Append(ex.Message); }
                 }
             }
             catch (Exception ex) { sb.Append("｜模板装备异常:").Append(ex.Message); }
