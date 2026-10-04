@@ -71,10 +71,24 @@ namespace MeritMod.Core
                 //     "{=!}随我出征。", IsVassalLeader, OnSortie);
                 starter.AddPlayerLine("merit_vassal_info", "merit_vassal_root", "close_window",
                     "{=!}你的封地情况如何？", IsVassalLeader, OnShowInfo);
-                starter.AddPlayerLine("merit_vassal_revoke", "merit_vassal_root", "merit_vassal_revoke_node",
-                    "{=!}我要收回你的封地。", IsVassalLeader, null);
+                // ⭐ 2026-10-04 维护者要求：**把「改变」与「收回」收进一个子菜单**「我要调整你的封地」。
+                //    根节点只留这一条入口 —— 免得根菜单被"收回 / 重封"两条平行项塞满、还看不出它们是同一件事。
+                starter.AddPlayerLine("merit_vassal_estate", "merit_vassal_root", "merit_vassal_estate_node",
+                    "{=!}我要调整你的封地。", IsVassalLeader, null);
                 starter.AddPlayerLine("merit_vassal_leave", "merit_vassal_root", "close_window",
                     "{=!}没事了。", null, OnLeaveConversation);
+
+                // ── 封地调整子节点：**改变（换个地方） / 收回** ──
+                starter.AddDialogLine("merit_vassal_estate_prompt", "merit_vassal_estate_node", "merit_vassal_estate_node",
+                    "{=!}您说，是要给我换个地方，还是收回去？", null, null);
+                // 「换个地方」= 复用 B4 那套"重新安排封地"（⚠️ 目前**只在他名下没有骑士领时出现**；
+                //   有封地时的一步换地需要"拆旧 + 立新"，见待办）
+                starter.AddPlayerLine("merit_vassal_estate_change", "merit_vassal_estate_node", "merit_vassal_regrant_node",
+                    "{=!}我想给你换个地方。", CanRegrantEstate, null);
+                starter.AddPlayerLine("merit_vassal_estate_revoke", "merit_vassal_estate_node", "merit_vassal_revoke_node",
+                    "{=!}我要收回你的封地。", IsVassalLeader, null);
+                starter.AddPlayerLine("merit_vassal_estate_back", "merit_vassal_estate_node", "merit_vassal_root",
+                    "{=!}算了，这事以后再说。", null, null);
 
                 // ── 纳贡子节点 ──
                 starter.AddDialogLine("merit_vassal_tribute_prompt", "merit_vassal_tribute_node", "merit_vassal_tribute_node",
@@ -97,10 +111,8 @@ namespace MeritMod.Core
                 // ── ⭐ 2026-10-03（B4）：**给"没有封地"的附庸重新安排一处封地** ──
                 //    维护者对"收回封地"的定调是**调动**（家族/身份/行为逻辑全不变）⇒ 必须能**再派回去**，
                 //    否则收回成了单向操作、他的家族再无发展（他的家族只剩他一个人孤零零的）。
-                //    ⚠️ 只在**他名下确实没有骑士领**时出现（`CanRegrantEstate` ⇒ 唯一判据 `IsLandless`）；
+                //    ⚠️ 入口已收进「我要调整你的封地」子菜单（2026-10-04）。
                 //    ⚠️ 弹窗与二次确认**复用分封那套实现**（`VassalEnfeoffDialogBehavior.ShowVillagePickerFor`）。
-                starter.AddPlayerLine("merit_vassal_regrant", "merit_vassal_root", "merit_vassal_regrant_node",
-                    "{=!}我想给你安排一处新的封地。", CanRegrantEstate, null);
                 starter.AddDialogLine("merit_vassal_regrant_prompt", "merit_vassal_regrant_node", "merit_vassal_regrant_node",
                     "{=!}……{PLAYER_TITLE}，我还以为您不要我了。您指哪里，我就去哪里。", null, null);
                 starter.AddPlayerLine("merit_vassal_regrant_yes", "merit_vassal_regrant_node", "close_window",
