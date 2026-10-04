@@ -246,6 +246,30 @@ namespace MeritMod.Core
         ///   （玩家有王国 ⇒ 并回玩家王国；玩家无王国 ⇒ 脱离王国回归独立）。
         /// ⚠️ 只在**真的纠偏**时打日志（每日巡检不能刷屏）。
         /// </summary>
+        /// <summary>
+        /// ⭐ **立即同步**（维护者 2026-10-04 要求）：玩家**转换阵营的当场**就把附庸一起带过去 ——
+        /// 否则会有"敌对真空期"：玩家进了新王国、附庸还挂旧王国，若新旧王国正交战，
+        /// 附庸当场变成敌人，而要等**次日**每日巡检才纠正（那一整天的仗就白打了）。
+        ///
+        /// ⚠️ **判据完全复用 `DailyGuard`**（交战纠正 + 王国归属纠偏）—— 这里只换入口、多打一行
+        ///   "为什么现在跑"，**绝不另写一套判据**（两套口径早晚分裂，这正是本项目反复吃的亏）。
+        /// ⚠️ 触发点：`MeritCampaignBehavior.OnClanChangedKingdom`（玩家家族换王国）/ `OnKingdomCreated`（建国）。
+        /// ⚠️ 幂等：`DailyGuard` 只在"归属与玩家不一致"时才动手 ⇒ 连调多次无害。
+        /// </summary>
+        public static void SyncNowForPlayerKingdomChange(string reason)
+        {
+            try
+            {
+                MeritModSubModule.LogInfo(string.Format(
+                    "[附庸外交] 玩家阵营变化（{0}）⇒ 立即同步全部附庸（不等每日巡检）", reason));
+                DailyGuard();
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("附庸外交：即时同步异常", ex);
+            }
+        }
+
         public static void DailyGuard()
         {
             try

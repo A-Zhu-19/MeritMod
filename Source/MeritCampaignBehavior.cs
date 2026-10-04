@@ -58,6 +58,49 @@ namespace MeritMod.Core
             // 新游戏/读档
             CampaignEvents.OnNewGameCreatedEvent.AddNonSerializedListener(this, OnNewGame);
             CampaignEvents.OnGameLoadedEvent.AddNonSerializedListener(this, OnGameLoaded);
+
+            // ⭐ 2026-10-04 维护者要求：**玩家一转阵营，附庸立刻跟着转**。
+            //   否则有"敌对真空期"：玩家进了新王国、附庸还挂旧王国 ⇒ 若新旧王国交战，
+            //   附庸当场变成敌人，而要等**次日**每日巡检才纠正（那一整天的仗就白打了）。
+            //  ⚠️ 事件在 `ChangeKingdomAction.ApplyInternal` 的**末尾**派发（`ChangeKingdomAction.cs:161`）
+            //     ⇒ 此刻玩家家族的 `Kingdom` 已经改完；我们改的是**别的** clan，不会重入；
+            //     附庸那次事件回来时 `clan != PlayerClan` 直接返回 ⇒ 不递归、不刷屏。
+            CampaignEvents.OnClanChangedKingdomEvent.AddNonSerializedListener(this, OnClanChangedKingdom);
+            CampaignEvents.KingdomCreatedEvent.AddNonSerializedListener(this, OnKingdomCreated);
+        }
+
+        /// <summary>
+        /// ⭐ 玩家家族换王国 ⇒ **立刻**把附庸一起带过去（维护者 2026-10-04）。
+        /// ⚠️ 第一句就是 `clan != Clan.PlayerClan ⇒ return` —— 我们纠偏附庸时会**再次**触发本事件，
+        ///   但那时 clan 是附庸家族，会在这里被挡掉（这是防递归的关键）。
+        /// </summary>
+        private void OnClanChangedKingdom(Clan clan, Kingdom oldKingdom, Kingdom newKingdom,
+            TaleWorlds.CampaignSystem.Actions.ChangeKingdomAction.ChangeKingdomActionDetail detail, bool showNotification)
+        {
+            try
+            {
+                if (clan == null || clan != Clan.PlayerClan) return;
+
+                string from = oldKingdom != null && oldKingdom.Name != null ? oldKingdom.Name.ToString() : "独立";
+                string to = newKingdom != null && newKingdom.Name != null ? newKingdom.Name.ToString() : "独立";
+                VassalDiplomacyGuard.SyncNowForPlayerKingdomChange(string.Format("{0} ⇒ {1}（{2}）", from, to, detail));
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("MeritCampaignBehavior.OnClanChangedKingdom异常", ex); }
+        }
+
+        /// <summary>
+        /// ⭐ 玩家**建国**当场同步附庸（双保险：建国走 `ApplyByCreateKingdom`，本身也会派发上一条事件）。
+        /// </summary>
+        private void OnKingdomCreated(Kingdom kingdom)
+        {
+            try
+            {
+                if (kingdom == null || kingdom.RulingClan == null) return;
+                if (kingdom.RulingClan != Clan.PlayerClan) return;
+                VassalDiplomacyGuard.SyncNowForPlayerKingdomChange("玩家建国：" +
+                    (kingdom.Name != null ? kingdom.Name.ToString() : "?"));
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("MeritCampaignBehavior.OnKingdomCreated异常", ex); }
         }
 
         public override void SyncData(IDataStore dataStore)
