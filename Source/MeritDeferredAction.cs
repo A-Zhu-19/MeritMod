@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 
 namespace MeritMod.Core
@@ -19,11 +19,22 @@ namespace MeritMod.Core
     ///     （原生结束对话只有两条：走 `close_window` 行、或按 ESC，都由引擎自己收尾）⇒ 卡死。
     ///
     ///   **先例**：`MeritHideoutHotkeyBehavior._pendingOpen`（同样是"等下一帧界面真关了再开"）。
-    ///   **驱动**：`MeritDeferredActionPatch`（Postfix `Campaign.Tick()`，该方法是**每帧无条件**被调的，
-    ///   与 `SquireFollowTickPatch` / `MeritHideoutHotkeyPatch` 同一套已验证范式）。
+    ///
+    ///   ⭐⭐ **驱动有两条，互补**（2026-10-04 深夜补第二条）：
+    ///     ① `MeritDeferredActionPatch`（Postfix **`Campaign.Tick()`**）—— 管**场景之外**（大地图，含暂停）；
+    ///     ② `MeritMissionBehavior.OnMissionTick()` —— 管**场景之内**（对话 / 战斗）。
+    ///   ⚠️⚠️ **只有 ① 时是整个坏掉的**：`Campaign.Tick` 在 Mission（对话 tableau）期间**根本不跑**
+    ///     ⇒ 队列冻结，而婚配里「关对话」恰恰**只有在对话场景里做才有意义**
+    ///     ⇒ 每次跑到时对话早已结束（日志实证：入队到执行差 **8 秒 / 52 秒**；三次
+    ///     `[婚配] 结束对话：当前没有进行中的对话，跳过` = **我们一次都没关过对话**）。
+    ///     补 ② 之后，"下一帧"才真的是一帧（原生 `ConversationMissionLogic.OnMissionTick` 里
+    ///     就是直接调 `EndConversation()` 的 ⇒ 这条驱动方式是**照抄原生**）。
+    ///   ⚠️ 代价：原本靠"队列冻结"意外躲开的重活（婚礼过场 / 改归属）现在**会**在对话还开着时被跑到
+    ///     ⇒ 那类重活必须走 `MeritScreenHelper.RunWhenSceneClear(...)` 显式等场景退出。
     ///
     /// ⚠️ 本类**不做任何业务判断**，只负责"排队 + 下一帧执行 + 异常不扩散"。
     /// ⚠️ 执行异常**绝不静默**（`LogError`），但也不会让整个队列停摆（逐条 try）。
+    /// ⚠️ 可重入安全：`RunPending()` 先把整批取走再执行 ⇒ 重入只会拿到空队列。
     /// </summary>
     public static class MeritDeferredAction
     {
@@ -40,7 +51,11 @@ namespace MeritMod.Core
             catch (Exception ex) { MeritModSubModule.LogError("MeritDeferredAction.Enqueue异常", ex); }
         }
 
-        /// <summary>每帧由 `MeritDeferredActionPatch` 调用（`Campaign.Tick` 的 Postfix）。</summary>
+        /// <summary>
+        /// 每帧由**两条驱动**调用：`MeritDeferredActionPatch`（`Campaign.Tick` Postfix，场景外）
+        /// 与 `MeritMissionBehavior.OnMissionTick`（场景内）。
+        /// ⚠️ 可重入安全：先把整批取走再执行 ⇒ 重入只会拿到空队列，不会重复执行。
+        /// </summary>
         public static void RunPending()
         {
             if (_pending.Count == 0) return;   // ⚠️ 热路径：先判空再 try（每帧都会走到这里）

@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.MapEvents;
@@ -103,6 +103,27 @@ namespace MeritMod.Core
                 TickFirstOverWall();   // 先登检测（内部三重节流，非攻城/非攻方一次判死）
                 TickCaptainSampling(); // 队长身份采样（内部 1 秒节流；补救"结算时阵型已拆、抓不到队长"）
                 FlushIfDirty();        // ⚠️ 实时落盘：判定成立后还会清场数秒，靠它把那段击杀也收进 CurrentBattle
+
+                // ⭐⭐ 2026-10-04 深夜（维护者报「你连对话本身都没关闭」）—— **补第二条"下一帧待办"驱动**。
+                //
+                //   根因：`MeritDeferredAction` 原来只挂 `Campaign.Tick()` 的 Postfix，而
+                //   **`Campaign.Tick` 在 Mission（对话 tableau / 场景）期间根本不跑** ⇒ 队列整个冻结。
+                //   日志实证（`rgl_log_25668.txt`）：入队 `18:35:41.170` → 真正执行 `18:36:32.933`（**52 秒**）；
+                //   另一轮 `18:36:56.256` → `18:37:04.196`（**8 秒**）。而婚配里「关对话」那一步
+                //   **恰恰只有在对话场景里做才有意义** ⇒ 每次跑到时对话早已结束
+                //   （三次 `[婚配] 结束对话：当前没有进行中的对话，跳过` = 我们一次都没关过对话）。
+                //
+                //   ⚠️ 这不是野路子：原生 `ConversationMissionLogic.cs:361 OnMissionTick()` 里就是直接调
+                //     `Campaign.Current.ConversationManager.EndConversation()`（`:387`），而大地图对话的
+                //     mission 里正注册着它（`SandBoxMissions.OpenConversationMission`，`SandBoxMissions.cs:982-995`）
+                //     ⇒「在 Mission 的每帧里收尾对话」**是官方自己的写法**。
+                //
+                //   ⚠️ 两条驱动互补、不重复：**场景里**靠这条，**场景外**靠 `Campaign.Tick`。
+                //   ⚠️ `RunPending()` 自带"空队列直接 return" ⇒ 每帧热路径零成本；异常不外抛（本块已有 catch）。
+                //   ⚠️⚠️ 补了这条之后，原本靠"队列冻结"意外躲开的重活（婚礼过场 / 改英雄归属）
+                //     会**在对话还开着时**被执行 ⇒ 那类重活必须走 `MeritScreenHelper.RunWhenSceneClear(...)`
+                //     显式等场景退出（否则回到"卡死 1 分 45 秒"的形态）。
+                MeritDeferredAction.RunPending();
             }
             catch { }
         }

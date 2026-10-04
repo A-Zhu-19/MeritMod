@@ -28,8 +28,14 @@ namespace MeritMod.Core
     ///   实测时序（`rgl_log_4712.txt`）：`ConversationEnded` 触发的那一刻，`ActiveState` **仍然是 `MissionState`**
     ///   （对话场景还没退出）⇒ 若此时直接跳过，等家族 / 部队界面被原生恢复出来时就**没人再管了**
     ///   （实测那 1.1 秒里玩家只能自己关）。
-    ///   ⇒ 现在：发现"Mission 还在" ⇒ **排到下一帧再试**（最多 `MaxRetry` 次，**含"放弃"终态**）；
+    ///   ⇒ 现在：发现"Mission 还在" ⇒ **排到下一帧再试**（**真实时间上限 15 秒**，**含"放弃"终态**）；
     ///     等场景退掉、界面刚恢复 ⇒ 白名单命中 ⇒ 关掉它。
+    ///   ⚠️⚠️ **2026-10-04 深夜续修（维护者报「你连对话本身都没关闭」）**：重试"排到下一帧"能成立，
+    ///     前提是**队列真的在推进** —— 而原来 `MeritDeferredAction` 只挂 `Campaign.Tick` 的 Postfix，
+    ///     **`Campaign.Tick` 在 Mission（对话 / 场景）期间根本不跑** ⇒ 队列整个冻结
+    ///     （日志实证：入队到执行差 **8 秒 / 52 秒**）⇒ 这里的重试与"关对话"全部晚到。
+    ///     根治 = `MeritMissionBehavior.OnMissionTick` 补第二条驱动（原生 `ConversationMissionLogic`
+    ///     就是在 `OnMissionTick` 里调 `EndConversation()` 的）。
     ///
     /// ⚠️⚠️ **崩溃教训（务必记牢）**：曾经把判据写成"**不是 `MapState` 就弹**"，结果把
     ///   `MissionState`（对话 / 场景）也弹掉了 ⇒ 日志 `已请求关闭叠加界面（MissionState）` 之后紧跟
@@ -41,12 +47,92 @@ namespace MeritMod.Core
     /// </summary>
     internal static class MeritScreenHelper
     {
-        /// <summary>延迟重试上限（帧）。30 帧 ≈ 半秒；到点仍未退干净 ⇒ 放弃并留一行日志。</summary>
-        private const int MaxRetry = 30;
+        /// <summary>
+        /// 收尾重试的**真实时间**上限（秒）。
+        /// ⚠️⚠️ 2026-10-04 深夜：判据从「30 帧」改成「15 秒」—— 给 `MeritDeferredAction` 补了
+        ///   `MeritMissionBehavior.OnMissionTick` 这条驱动之后，队列**在场景里也跑得飞快**
+        ///   （30 帧 ≈ 半秒就烧完），而"对话 / 场景退干净"实测要 **1~2 秒**
+        ///   ⇒ 原来的帧数上限**每次都在场景结束前就放弃**，等于白重试（这本身就违反"重试要有意义"）。
+        /// ⚠️ 用 `DateTime.UtcNow` 而不是游戏时间：场景里游戏时间可能停。
+        /// </summary>
+        private const double RetryDeadlineSeconds = 15;
+
+        /// <summary>收尾重试的截止时刻（⚠️ **真实时间**）。每次 `CloseMapOverlays()` 重新计时。</summary>
+        private static DateTime _retryDeadlineUtc = DateTime.MinValue;
+
+        /// <summary>「等场景退干净」的等待上限（帧）。300 帧 ≈ 5 秒；到点**照常执行**，绝不丢弃。</summary>
+        private const int MaxSceneWaitFrames = 300;
 
         public static void CloseMapOverlays()
         {
+            _retryDeadlineUtc = DateTime.UtcNow.AddSeconds(RetryDeadlineSeconds);
             Run(firstAttempt: true, attempt: 0);
+        }
+
+        /// <summary>
+        /// 【唯一出口】场景（对话 / 战斗 / 任何 `Mission*` 场景）是否还压在 GameState 栈顶。
+        /// ⚠️ 判据**只能有这一处**：`Run()` 的收尾重试、婚配「段 2 等场景退干净」都读它 ——
+        ///   别处再各写一套「ActiveState 名字里有没有 Mission」⇒ 口径分裂且零报错。
+        /// ⚠️ 判不出来（拿不到 `Game` / 抛异常）一律返回 **false（= 不忙）**：宁可照常执行，绝不因此卡住业务。
+        /// </summary>
+        public static bool IsSceneBusy()
+        {
+            try
+            {
+                GameStateManager gsm = (Game.Current != null) ? Game.Current.GameStateManager : null;
+                GameState active = (gsm != null) ? gsm.ActiveState : null;
+                if (active == null) return false;
+                return active.GetType().Name.IndexOf("Mission", StringComparison.OrdinalIgnoreCase) >= 0;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>
+        /// 【等场景退干净再执行】—— 把 `action` 排到「`IsSceneBusy()` 变 false」的那一帧调用。
+        ///
+        /// ⭐⭐ 2026-10-04 深夜（维护者报「你连对话本身都没关闭」）：给 `MeritDeferredAction` 补了
+        ///   `MeritMissionBehavior.OnMissionTick` 这条驱动之后，队列**在对话场景里也能推进**了 ——
+        ///   好处是「关对话」终于赶得上；**代价**是原本靠"队列冻结"**意外躲开**的重活
+        ///   （婚礼过场 `ShowSceneNotification` / 改英雄归属）现在会**在对话还开着时**被执行 ——
+        ///   那正是当初卡死 1 分 45 秒的形态（在 UI 还没拆干净时播过场）。
+        ///   ⇒ 这类重活必须**显式等一步**：等 `MissionState` 退掉再播。
+        /// ⚠️ 到上限仍没退 ⇒ **照常执行**并留一行正面日志（绝不静默丢弃 —— 否则"过场没播"与
+        ///   "根本没排过"在日志里同形）。
+        /// ⚠️ 日志只在 **首次等待 / 等到 / 放弃** 三个状态变化点打（本函数是每帧级的）。
+        /// </summary>
+        public static void RunWhenSceneClear(string tag, Action action, int attempt = 0)
+        {
+            try
+            {
+                if (action == null) return;
+
+                if (IsSceneBusy())
+                {
+                    if (attempt >= MaxSceneWaitFrames)
+                    {
+                        MeritModSubModule.LogInfo(string.Format(
+                            "{0}：等场景退出已达上限（{1} 帧），**照常执行**（不丢弃）", tag, MaxSceneWaitFrames));
+                    }
+                    else
+                    {
+                        if (attempt == 0)
+                            MeritModSubModule.LogInfo(string.Format(
+                                "{0}：场景还没退干净 ⇒ 排队等它退出（上限 {1} 帧）", tag, MaxSceneWaitFrames));
+                        MeritDeferredAction.Enqueue(() => RunWhenSceneClear(tag, action, attempt + 1));
+                        return;
+                    }
+                }
+                else if (attempt > 0)
+                {
+                    MeritModSubModule.LogInfo(string.Format("{0}：场景已退出（等了 {1} 帧）⇒ 开始执行", tag, attempt));
+                }
+
+                action();
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("等场景退出后执行失败（该动作已丢弃）：" + tag, ex);
+            }
         }
 
         /// <summary>
@@ -68,12 +154,20 @@ namespace MeritMod.Core
                     MeritModSubModule.LogError("界面收尾：关闭部队界面失败（可能仍停留在部队界面）", ex);
             }
 
-            // ── ② 安全闸：遭遇中 / 定居点内一律不动（保护 PlayerEncounter / LocationEncounter）──
+            // ── ② 安全闸：**只有"正在打仗"和"在定居点内"才不动** ──
+            //   ⚠️⚠️ 2026-10-04 深夜修正（维护者报「两个界面一个都没解决」）：原来写的是
+            //     `PlayerEncounter.Current != null ⇒ 跳过`，这个判据**太宽** ——
+            //     **对话本身就是一种遭遇**（`encounter_meeting`），所以"对话刚结束"那一刻
+            //     `PlayerEncounter.Current` **常常还非 null**（日志实证：`[界面] 收尾跳过：当前处于遭遇中`
+            //     紧挨着 `[婚配] 成婚前收尾：已调用对话方自己的遭遇收尾`，而遭遇收尾是**之后**才做的）
+            //     ⇒ 把关界面的动作**整个跳过了** —— 这才是"两个界面一个都没解决"的真因之一。
+            //   ⇒ 收窄成：**只有真在打仗**（`PlayerEncounter.Battle != null`，static 属性）才跳过；
+            //     定居点内那条**保留**（`LocationEncounter` 是 `0xC0000005` 的雷区，一个字都别动）。
             try
             {
-                if (PlayerEncounter.Current != null)
+                if (PlayerEncounter.Battle != null)
                 {
-                    if (firstAttempt) MeritModSubModule.LogInfo("[界面] 收尾跳过：当前处于遭遇中（保护 PlayerEncounter）");
+                    if (firstAttempt) MeritModSubModule.LogInfo("[界面] 收尾跳过：当前正在战斗遭遇中（保护战斗流程）");
                     return;
                 }
                 if (MobileParty.MainParty != null && MobileParty.MainParty.CurrentSettlement != null)
@@ -99,18 +193,21 @@ namespace MeritMod.Core
                     MeritModSubModule.LogInfo(string.Format("[界面] 收尾检查：当前 GameState = {0}", activeName));
 
                 // ⚠️ 场景（对话 / 战斗）还在 ⇒ **绝不碰**（碰了就崩），排下一帧再试（有上限、有放弃终态）
-                bool missionBusy = (active != null)
-                    && activeName.IndexOf("Mission", StringComparison.OrdinalIgnoreCase) >= 0;
+                // ⚠️ 判据走 `IsSceneBusy()`（**唯一出口**），别在这里重写一遍类型名匹配
+                bool missionBusy = IsSceneBusy();
                 if (missionBusy)
                 {
-                    if (attempt < MaxRetry)
+                    // ⚠️ 上限是**真实时间**（15 秒）不是帧数：补了 `OnMissionTick` 驱动之后队列在场景里
+                    //    跑得飞快，帧数上限会在场景结束前就烧完 ⇒ 永远重试不到点。
+                    if (DateTime.UtcNow < _retryDeadlineUtc)
                     {
                         MeritDeferredAction.Enqueue(() => Run(false, attempt + 1));
                     }
                     else
                     {
                         MeritModSubModule.LogInfo(string.Format(
-                            "[界面] 收尾放弃：场景仍未退出（已重试 {0} 帧）—— 本次不再管，交给原生", MaxRetry));
+                            "[界面] 收尾放弃：等了 {0} 秒场景仍未退出（当前 {1}）—— 本次不再管，交给原生",
+                            RetryDeadlineSeconds, activeName));
                     }
                     return;
                 }

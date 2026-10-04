@@ -354,12 +354,19 @@ namespace MeritMod.Core
         /// <summary>
         /// **下一帧**才执行的成婚流程（由 `MeritDeferredAction` 驱动；闭包捕获了本 VM 实例，不会被提前回收）。
         ///
-        /// 顺序：① 收尾遭遇（**必须在对话还活着时做** —— 回调里读 `Hero.OneToOneConversationHero`）
-        ///      → ② 关掉对话 → ③ `Marry`（内部：彩礼 → 过场 → `MarriageAction` → 配偶安置）。
+        /// ⭐⭐ 2026-10-04 深夜**拆成两段**（维护者报「你连对话本身都没关闭」后定案）：
+        ///   · **段 1**（下一帧即可，场景里也跑得动）：关界面 → 收尾遭遇 → **`EndConversation()`** ⇒ 对话真关掉；
+        ///   · **段 2**（**等 `MissionState` 退干净之后**）：`Marry()`（彩礼 → 婚礼过场 → `MarriageAction` → 安置）。
         ///
-        /// ⚠️ 为什么整段搬到这里：上面那条注释说的卡死，根因就是**在 UI 回调栈里拆 UI**。
-        ///   原生结束对话只有两条路（走 `close_window` 行 / 按 ESC），都由引擎自己收尾；
-        ///   我们主动 `EndConversation()` 本来就已经是"非原生路径"，绝不能还在按钮回调里做。
+        /// ⚠️⚠️ **为什么必须拆**：给 `MeritDeferredAction` 补了 `MeritMissionBehavior.OnMissionTick`
+        ///   这条驱动之后，队列**在对话场景里也能推进**了 —— 好处是段 1 终于赶得上关对话；
+        ///   但如果还像原来那样一口气做完四件事，段里的「播婚礼过场」就会**在对话还开着时**执行，
+        ///   而那正是当初卡死 **1 分 45 秒** 的形态（在 UI 没拆干净时播过场 + 切通知层）。
+        ///   ⇒ 过场必须**显式等场景退出**（`MeritScreenHelper.RunWhenSceneClear`）。
+        ///
+        /// ⚠️ 顺序不能反（段 1 内部）：收尾回调必须在**对话还活着**时调 ——
+        ///   `SquireDialogCampaignBehavior.OnSquireConversationLeave()` 开头就读 `Hero.OneToOneConversationHero`，
+        ///   对话一结束它就是 null 了。
         /// </summary>
         private void RunMarriageDeferred(Hero spouse)
         {
@@ -367,7 +374,25 @@ namespace MeritMod.Core
             {
                 if (spouse == null || _targetHero == null) return;
 
+                // ── 段 1：收拾界面与对话（下一帧就能做）──
                 LeaveConversationBeforeMarriage();
+
+                // ── 段 2：等场景退干净，再播过场 + 改归属 ──
+                MeritScreenHelper.RunWhenSceneClear("[婚配] 婚礼过场", () => RunMarriageStageTwo(spouse));
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("MarriageCandidatePanelVM.RunMarriageDeferred异常", ex); }
+        }
+
+        /// <summary>
+        /// 段 2：**场景已退出之后**才跑的成婚主体（彩礼 → 过场 → `MarriageAction` → 配偶安置）。
+        /// ⚠️ 由 `MeritScreenHelper.RunWhenSceneClear` 保证"`MissionState` 已不在栈顶"；
+        ///   到上限仍未退也会照常执行（那边会留一行正面日志，绝不静默丢弃）。
+        /// </summary>
+        private void RunMarriageStageTwo(Hero spouse)
+        {
+            try
+            {
+                if (spouse == null || _targetHero == null) return;
 
                 string detail;
                 bool ok = SquireMarriageService.Marry(_targetHero, spouse, out detail);
@@ -379,7 +404,7 @@ namespace MeritMod.Core
                 MeritDebug.Log(SquireMarriageService.LogTag, string.Format("[婚配] 面板完成：{0}（{1}）",
                     ok ? "成功" : "失败", detail));
             }
-            catch (Exception ex) { MeritModSubModule.LogError("MarriageCandidatePanelVM.RunMarriageDeferred异常", ex); }
+            catch (Exception ex) { MeritModSubModule.LogError("MarriageCandidatePanelVM.RunMarriageStageTwo异常", ex); }
         }
 
         /// <summary>
@@ -400,6 +425,14 @@ namespace MeritMod.Core
         {
             // ⓪ ⭐ 2026-10-04 维护者实测：**从部队界面发起的对话**，成婚时部队界面还开着
             //    ⇒ 婚礼过场被压在它底下，玩家必须自己退到大地图才看得见。
+            // ⭐⭐ 2026-10-04 深夜（维护者报「你连对话本身都没关闭」）：**先打「拦界面恢复」的标记，再关界面**。
+            //   界面（`PartyState` / `ClanState`）一直躺在 GameState 栈里，对话只是盖在它上面的 `MissionState`；
+            //   下面 ② 的 `EndConversation()` 一执行，引擎就会 Pop 掉 `MissionState` ⇒ **栈顶又轮回到那个界面**
+            //   ⇒ 靠"事后关"永远慢一拍（实测只差 67ms）。打了标记之后，界面**被激活的那一帧**会被
+            //   `MeritGameStateActivatePatch` 当场弹掉（玩家看不到）。
+            //   ⚠️ 标记只生效**一次**且带 60 秒兜底 ⇒ 玩家之后自己开界面不受影响。
+            MeritScreenHelper.MarkOurConversationEnded();
+
             // ⭐⭐ 2026-10-04 深夜（维护者再报：「结婚和分封都关闭了对话，但没有回到大地图，
             //    而是留在部队或者家族界面」）：原来这里**只关部队界面**，
             //    而对话也可能从**家族界面**（家族页点成员）发起 ⇒ 家族界面一直盖在大地图上。
