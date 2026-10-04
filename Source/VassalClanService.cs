@@ -431,11 +431,18 @@ namespace MeritMod.Core
                             MeritModSubModule.LogError("附庸：配偶出列失败（他可能仍挂在玩家队伍里）", pex);
                         }
 
-                        spouse.Clan = created;
-                        try { foreach (Hero m in created.Heroes) m.UpdateHomeSettlement(); } catch { }
-
+                        // ⚠️⚠️ 2026-10-04 深夜（维护者实测："侍从没跟着族长出去，而且还变成了领主"）：
+                        //   **身份转换必须排在设置家族之前** —— `HeroIdentitySwapService.TrySwap` 转"领主"时
+                        //   会**无条件** `hero.Clan = Clan.PlayerClan`（`HeroIdentitySwapService.cs:286`）
+                        //   ⇒ 原来"先设家族、后转换"的顺序会被它**整个覆盖掉**：
+                        //     日志实证 = `开始 …Clan=player_faction_vassal_xxx` ⇒ `完成 …Clan=player_faction`，
+                        //     结果配偶明明出了列、却依然挂在**玩家家族**（= 维护者看到的"没跟着族长出去"）。
+                        //   ⇒ 现在：**先转换，再把家族钉到新家族上**（这一行的顺序**不能反**）。
                         string idDetail;
                         bool idOk = HeroIdentitySwapService.TrySwap(spouse, SquireManager.PromoteIdentity.Lord, out idDetail);
+
+                        spouse.Clan = created;
+                        try { foreach (Hero m in created.Heroes) m.UpdateHomeSettlement(); } catch { }
 
                         // ⭐ 走 `LogInfo`（永远可见）：这是"人的去向与编制"，默认设置下也必须能查到。
                         MeritModSubModule.LogInfo(string.Format(
