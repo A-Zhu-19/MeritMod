@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
@@ -83,26 +83,39 @@ namespace MeritMod.Core
                     "{=!}请在弹出的框中填写您希望的称呼。", null, null);
                 // ⭐ 2026-10-04 维护者要求：**把「改变」与「收回」收进一个子菜单**「我要调整你的封地」。
                 //    根节点只留这一条入口 —— 免得根菜单被"收回 / 重封"两条平行项塞满、还看不出它们是同一件事。
+                // ⭐⭐ 2026-10-04 晚（维护者要求 · 方案Ⅱ）：**入口本身也按状态分** ——
+                //    这条**只有他名下有骑士领时才出现**；无封地时根节点直接给「我想给你安排一处新的封地。」，
+                //    ⇒ 玩家一眼就能看出他到底有没有地，也不必让无地的人进子菜单后被问"还是收回去？"（他没地可收）。
                 starter.AddPlayerLine("merit_vassal_estate", "merit_vassal_root", "merit_vassal_estate_node",
-                    "{=!}我要调整你的封地。", IsVassalLeader, null);
+                    "{=!}我要调整你的封地。", CanRevokeEstate, null);
                 // ⚠️⚠️ 2026-10-04 补回（维护者报"忘了加这个导致无骑士领了"）：
                 //   「安排新封地」**必须留在根节点**——无封地的附庸（被收回后）要能**一眼看到**这条路，
-                //   而不该逼玩家进子菜单里翻。它与子菜单里的「换个地方」**同条件、同目标节点**，
-                //   两条入口指向同一个 `merit_vassal_regrant_node`（一份实现）。
+                //   而不该逼玩家进子菜单里翻。它与子菜单里的「我想给你重新安排一处封地。」
+                //   **同条件（`CanRegrantEstate`）、同目标节点（`merit_vassal_regrant_node`）** ⇒ 一份实现。
                 starter.AddPlayerLine("merit_vassal_regrant", "merit_vassal_root", "merit_vassal_regrant_node",
                     "{=!}我想给你安排一处新的封地。", CanRegrantEstate, null);
                 starter.AddPlayerLine("merit_vassal_leave", "merit_vassal_root", "close_window",
                     "{=!}没事了。", null, OnLeaveConversation);
 
-                // ── 封地调整子节点：**改变（换个地方） / 收回** ──
-                starter.AddDialogLine("merit_vassal_estate_prompt", "merit_vassal_estate_node", "merit_vassal_estate_node",
-                    "{=!}您说，是要给我换个地方，还是收回去？", null, null);
-                // 「换个地方」= 复用 B4 那套"重新安排封地"（⚠️ 目前**只在他名下没有骑士领时出现**；
-                //   有封地时的一步换地需要"拆旧 + 立新"，见待办）
+                // ── 封地调整子节点（⚠️ 2026-10-04 晚起：**只有他名下有骑士领时**才进得来，见根节点那条的条件）──
+                //    台词按状态分两句：有地 ⇒ 问"换个地方 / 收回"；无地 ⇒ 问"重新安排到哪里"。
+                starter.AddDialogLine("merit_vassal_estate_prompt_has", "merit_vassal_estate_node", "merit_vassal_estate_node",
+                    "{=!}您说，是要给我换个地方，还是收回去？", CanRevokeEstate, null);
+                starter.AddDialogLine("merit_vassal_estate_prompt_none", "merit_vassal_estate_node", "merit_vassal_estate_node",
+                    "{=!}您说，要给我重新安排到哪里？", CanRegrantEstate, null);
+                // ⭐⭐ 2026-10-04 晚（维护者要求）：**同一位置按状态互斥** ——
+                //    有骑士领 ⇒ 「我要收回你的封地。」；无骑士领 ⇒ 「我想给你重新安排一处封地。」
+                //    （改前：无地时也照样显示"收回"，点了只弹一句「他现在没有封地。」—— 维护者报的就是这个）
+                starter.AddPlayerLine("merit_vassal_estate_revoke", "merit_vassal_estate_node", "merit_vassal_revoke_node",
+                    "{=!}我要收回你的封地。", CanRevokeEstate, null);
+                starter.AddPlayerLine("merit_vassal_estate_regrant", "merit_vassal_estate_node", "merit_vassal_regrant_node",
+                    "{=!}我想给你重新安排一处封地。", CanRegrantEstate, null);
+                // ⚠️ 2026-10-04 晚：`merit_vassal_estate_change`（「我想给你换个地方。」）**暂时不可达** ——
+                //    它的条件是无地（`CanRegrantEstate`），而子菜单现在**只有有地的人**进得来 ⇒ 条件恒假。
+                //    **保留不删**：它是"有封地时一步换地"（拆旧 + 立新，见 `内部资料` §3.5）的落点，
+                //    那边做完就把它改成 `CanRevokeEstate`。⚠️ 别再误删入口（2026-10-04 已经犯过一次）。
                 starter.AddPlayerLine("merit_vassal_estate_change", "merit_vassal_estate_node", "merit_vassal_regrant_node",
                     "{=!}我想给你换个地方。", CanRegrantEstate, null);
-                starter.AddPlayerLine("merit_vassal_estate_revoke", "merit_vassal_estate_node", "merit_vassal_revoke_node",
-                    "{=!}我要收回你的封地。", IsVassalLeader, null);
                 starter.AddPlayerLine("merit_vassal_estate_back", "merit_vassal_estate_node", "merit_vassal_root",
                     "{=!}算了，这事以后再说。", null, null);
 
@@ -120,7 +133,7 @@ namespace MeritMod.Core
                 starter.AddDialogLine("merit_vassal_revoke_confirm", "merit_vassal_revoke_node", "merit_vassal_revoke_node",
                     "{=!}……{PLAYER_TITLE}，是要把我调离这里吗？（骑士领会拆除，但我的家族与部队照旧）", null, null);
                 starter.AddPlayerLine("merit_vassal_revoke_yes", "merit_vassal_revoke_node", "close_window",
-                    "{=!}是，收回。", IsVassalLeader, OnRevoke);
+                    "{=!}是，收回。", CanRevokeEstate, OnRevoke);
                 starter.AddPlayerLine("merit_vassal_revoke_no", "merit_vassal_revoke_node", "merit_vassal_root",
                     "{=!}不，当我没说。", null, null);
 
@@ -140,7 +153,7 @@ namespace MeritMod.Core
                 // ⚠️ 第 5 个参数 = **成婚前的遭遇收尾**（幂等：`PlayerEncounter.Current == null` 直接返回）
                 SquireMarriageDialogHelper.Register(starter, "merit_vassal_root", "merit_marriage",
                     IsVassalLeader, () => FinishEncounterIfNeeded());
-                MeritDebug.Log(LogTag, "[附庸对话] 已注册：调整纳贡 / 查看封地 / 收回封地（二次确认）/ **安排新封地（仅在他无封地时出现）**｜⚠️「随我出征」按维护者要求**已先关闭**（入口已摘，功能代码保留）");
+                MeritDebug.Log(LogTag, "[附庸对话] 已注册：调整纳贡 / 查看封地 / 更改称呼 / **我要调整你的封地（仅在他有骑士领时出现 ⇒ 子菜单：收回）** / **我想给你安排一处新的封地（仅在他无封地时出现）**｜⚠️「随我出征」按维护者要求**已先关闭**（入口已摘，功能代码保留）");
             }
             catch (Exception ex)
             {
@@ -308,39 +321,97 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// 「**我想给你安排一处新的封地**」入口的显示条件 = 他是有效附庸领袖 **且** 他名下现在没有骑士领。
+        /// 附庸领袖对话的**统一入口判据**：拿到人 + 档案 + **"有没有骑士领"**。
+        ///
+        /// ⚠️⚠️ 2026-10-04 晚（维护者要求"加个区分"）："有没有地"这件事**只在这里算一次** ——
+        ///   `CanRegrantEstate`（无地）与 `CanRevokeEstate`（有地）**都从它取值**，
+        ///   绝不允许各写一份 `FindEstateByClan == null`（同一概念两处判据 = 口径分裂且零报错，这是吃过的亏）。
+        /// ⚠️ 内部先调 `IsVassalLeader()`：它顺带把 `{PLAYER_TITLE}` 设好（我们从 `start` 抢进来的对话
+        ///   不经过侍从那段代码，不设就会原样显示字面量）。
+        /// ⚠️ 代价：对话条件被 Gauntlet **每帧反复求值** ⇒ 这里只做"一次字符串查表 + 一次集合查找"，
+        ///   **绝不能**出现 `Settlement.All` 之类全表遍历。
+        /// </summary>
+        private static bool TryGetVassalContext(out Hero hero, out VassalClanRecord rec, out bool landless)
+        {
+            hero = null; rec = null; landless = false;
+            try
+            {
+                if (!IsVassalLeader()) return false;
+                Hero h = Hero.OneToOneConversationHero;
+                if (h == null) return false;
+                VassalClanRecord r = VassalClanManager.FindByFounder(h.StringId);
+                if (r == null) return false;
+
+                hero = h;
+                rec = r;
+                landless = VassalClanManager.IsLandless(r);   // ⭐ "有没有地"的唯一判据
+                return true;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>
+        /// 「**我想给你安排一处新的封地**」的显示条件 = 有效附庸领袖 **且** 他名下现在**没有**骑士领。
+        /// （根节点一条 + 子菜单里「我想给你重新安排一处封地」一条 ⇒ **同条件、同目标节点、一份实现**）
         ///
         /// ⚠️ 只判这两条（都便宜）；**"有没有可用的村"交给弹窗去说**
         ///   —— 对话条件会被 Gauntlet 每帧反复求值，热路径上**绝不能**跑 `Settlement.All` 全表遍历。
-        /// ⚠️ "没封地"的唯一判据 = `VassalClanManager.IsLandless`（别在这里另写一份 `FindEstateByClan == null`）。
         /// ⚠️ 日志按**状态变化**打（每帧都算 ⇒ 直接打会刷屏，这是踩过的坑）：维护者看不到这个选项时，
-        ///   搜 `[附庸对话] 「安排新封地」入口判定` 就知道"他到底有没有地"。
+        ///   搜 `[附庸对话] 封地入口判定` 就知道"他到底有没有地"。
         /// </summary>
-        private static string _lastRegrantProbe = "";   // 只为"状态变化时打一行日志"，不参与任何逻辑
-
         private static bool CanRegrantEstate()
         {
             try
             {
-                if (!IsVassalLeader()) return false;   // ⚠️ 它顺带设好 `{PLAYER_TITLE}`
-                Hero h = Hero.OneToOneConversationHero;
-                if (h == null) return false;
-
-                VassalClanRecord rec = VassalClanManager.FindByFounder(h.StringId);
-                bool landless = VassalClanManager.IsLandless(rec);   // ⭐ 唯一判据
-
-                string probe = h.StringId + "|" + (landless ? "无地" : "有地");
-                if (probe != _lastRegrantProbe)
-                {
-                    _lastRegrantProbe = probe;
-                    MeritDebug.Log(LogTag, string.Format(
-                        "[附庸对话] 「安排新封地」入口判定：{0}｜{1}（只有无封地时该选项才出现）",
-                        h.Name != null ? h.Name.ToString() : h.StringId, landless ? "现无封地" : "现已有封地"));
-                }
-
+                Hero h; VassalClanRecord rec; bool landless;
+                if (!TryGetVassalContext(out h, out rec, out landless)) return false;
+                LogEstateGateProbe(h, landless);
                 return landless;
             }
             catch { return false; }
+        }
+
+        /// <summary>
+        /// ⭐ 2026-10-04 晚新增：「**我要调整你的封地**」（根节点）与「**我要收回你的封地**」（子菜单）的显示条件
+        /// = 有效附庸领袖 **且** 他名下**确实有**骑士领。
+        ///
+        /// ⚠️ 这就是维护者报的那件事：原来"收回"只挂 `IsVassalLeader` ⇒ **无地时照样显示**，
+        ///   点下去 `TryRevoke` 只会得到一句「他现在没有封地。」（`VassalClanService.cs:699`）——
+        ///   白点一次，看着就像坏掉了。
+        /// </summary>
+        private static bool CanRevokeEstate()
+        {
+            try
+            {
+                Hero h; VassalClanRecord rec; bool landless;
+                if (!TryGetVassalContext(out h, out rec, out landless)) return false;
+                LogEstateGateProbe(h, landless);
+                return !landless;
+            }
+            catch { return false; }
+        }
+
+        private static string _lastRegrantProbe = "";   // 只为"状态变化时打一行日志"，不参与任何逻辑
+
+        /// <summary>
+        /// 给"有没有地"留一行**永远看得见的证据**（维护者看不到某个选项时，搜这行就知道他到底有没有地）。
+        /// ⚠️ 只在**状态变化**时打：对话条件每帧都算，直接打会刷屏（踩过的坑）。
+        /// ⚠️ 两个条件都调它 ⇒ 同一状态只会打一行，结尾说明**当前会显示哪条入口**。
+        /// </summary>
+        private static void LogEstateGateProbe(Hero h, bool landless)
+        {
+            try
+            {
+                string probe = h.StringId + "|" + (landless ? "无地" : "有地");
+                if (probe == _lastRegrantProbe) return;
+                _lastRegrantProbe = probe;
+                MeritDebug.Log(LogTag, string.Format(
+                    "[附庸对话] 封地入口判定：{0}｜{1} ⇒ 显示「{2}」",
+                    h.Name != null ? h.Name.ToString() : h.StringId,
+                    landless ? "现无封地" : "现已有骑士领",
+                    landless ? "我想给你安排一处新的封地" : "我要调整你的封地"));
+            }
+            catch { }
         }
 
         /// <summary>
