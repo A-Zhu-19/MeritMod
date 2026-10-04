@@ -144,101 +144,125 @@ namespace MeritMod.Core
         public const string OwnRosterPrefix = "merit_own_";
 
         /// <summary>
-        /// **给受管英雄一份专属 `MBEquipmentRoster`**：克隆他现有的战斗 / 民用套 ⇒ **不再与兵种模板共享**，
-        /// 然后**清掉民用套里 `ItemType == Banner` 的槽**（`备用` 位）。
+        /// 【受管英雄装备整理 · 真修复】（2026-10-04 第五十七轮）—— **直接改英雄自己那两套**。
         ///
-        /// ⚠️ 为什么要这么修（2026-10-04 查证 + 实测）：
-        ///   · 维护者报「骑士领的驻留领主**头像 + 村子对话**都透明」，而他的装备数据**逐槽完整**（体检证明）
-        ///     ⇒ 问题不在"缺什么"，而在**渲染**；
-        ///   · ⭐ **原生自己就忌惮装备里的旗帜**：`MapConversationTableau.cs:330-336` 在**建对话模型之前**
-        ///     专门 `if (item.Type == ItemObject.ItemTypeEnum.Banner) equipment[i] = EquipmentElement.Invalid;`，
-        ///     而**头像那条路（`CharacterViewModel.FillFrom`）不清** ⇒ 两条路口径不一致，这是唯一"有原生背书的可疑物"；
-        ///   · ⚠️ 但**不能就地清共享 roster 里的那一套**（会污染整个兵种模板 —— ⑩ 的旧坑）
-        ///     ⇒ 所以先换成**克隆出来的专属 roster**，再在专属副本上整理。
+        /// ⚠️ 为什么**不再**动 roster（第五十五/五十六那版已撤）：`CharacterObject` 对**英雄**把装备读取**全部重写**
+        ///   成 `HeroObject.BattleEquipment` / `HeroObject.CivilianEquipment`（`CharacterObject.cs:100-172`）：
+        ///   · `Equipment` / `FirstBattleEquipment` ⇒ `Hero.BattleEquipment`
+        ///   · `FirstCivilianEquipment` ⇒ `Hero.CivilianEquipment`
+        ///   · `BattleEquipments` / `CivilianEquipments` ⇒ `{ Hero.xxxEquipment }`（**只有一套，根本不是 roster**）
+        ///   ⇒ **roster 对英雄完全用不上**（只有普通兵 `IsHero == false` 才走 base 分支）
+        ///   ⇒ 所以"改 roster"对英雄渲染**毫无作用**，那一版是错的。
         ///
-        /// ⚠️ **幂等**：靠新 roster 的 id 前缀 `merit_own_` 判定，已整理过直接返回（不会反复克隆）。
-        /// ⚠️ **读档会丢**：`BasicCharacterObject.InitializeEquipmentsOnLoad` 是**引用赋值**（`:173-176`）
-        ///     ⇒ 每次读档 roster 又指回模板那份 ⇒ **必须在「读档后 / 每日巡检 / 受封安置」时重跑**。
+        /// ⚠️ 本方法做三件事（**全部只动 `Hero` 自己的对象 ⇒ 不与任何模板共享 ⇒ 零污染**）：
+        ///   ① **补空防具槽**（头/身/腿/手/披风）：战斗套从 `Culture.DefaultBattleEquipmentRoster` 取、
+        ///      民用套从 `Culture.DefaultCivilianEquipmentRoster` 取（**同类型才补**；武器/马/备用一律不碰）；
+        ///   ② **民用套去旗**（照抄原生 `MapConversationTableau.cs:330-336` 对"对话模型"的做法）；
+        ///   ③ ⭐ **A/B 试验**：把民用套的「身」换成该文化默认民用 roster 里 **id 最小**的另一件民用身甲
+        ///      （规则确定 ⇒ 幂等、不会来回换）—— 目的是**二分**："是这一件物品坏" 还是 "整个民用套/上下文坏"。
+        ///
+        /// ⚠️ 幂等：三个动作都是"条件成立才改"，改完条件即不成立 ⇒ 反复调用无害。
         /// ⚠️ 任何失败都留日志、**绝不抛回原生**。
         /// </summary>
-        public static void SanitizeRoster(Hero hero)
+        public static void SanitizeHeroEquipment(Hero hero)
         {
             if (hero == null) return;
             try
             {
                 if (!IsManagedHero(hero)) return;
-                CharacterObject co = hero.CharacterObject;
-                if (co == null) return;
-                if (MBObjectManager.Instance == null) return;
 
-                System.Reflection.FieldInfo fRoster = typeof(BasicCharacterObject).GetField("_equipmentRoster",
-                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
-                System.Reflection.FieldInfo fList = typeof(MBEquipmentRoster).GetField("_equipments",
-                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
-                if (fRoster == null || fList == null) return;   // 结构变了 ⇒ 静默让位
+                CultureObject cul = null;
+                try { cul = hero.Culture; } catch { }
 
-                MBEquipmentRoster cur = fRoster.GetValue(co) as MBEquipmentRoster;
-                if (cur != null && !string.IsNullOrEmpty(cur.StringId)
-                    && cur.StringId.StartsWith(OwnRosterPrefix, StringComparison.Ordinal))
-                    return;                                     // ✅ 已整理过（幂等）
+                int filled = 0, cleared = 0;
+                string swap = "";
 
-                MBEquipmentRoster own = MBObjectManager.Instance.CreateObject<MBEquipmentRoster>(
-                    OwnRosterPrefix + co.StringId);
-                if (own == null) return;
+                // ① 战斗套：补空防具槽（供体 = 该文化的默认战斗 roster）
+                Equipment battle = null;
+                try { battle = hero.BattleEquipment; } catch { }
+                if (battle != null && cul != null && cul.DefaultBattleEquipmentRoster != null)
+                    filled += FillKeySlots(battle, AsDonors(cul.DefaultBattleEquipmentRoster));
 
-                int nBattle = 0, nCivil = 0;
-                var list = new MBList<Equipment>();
-
-                // 供体池：**只从"同类型"的套里取**（战斗套只由战斗套补、民用套只由民用套补），
-                // 最后一层兜底 = 该文化的默认 roster（`Culture.DefaultBattle/CivilianEquipmentRoster`）。
-                List<Equipment> battleDonors = CollectDonors(co, hero, true);
-                List<Equipment> civilDonors = CollectDonors(co, hero, false);
-
-                int cleared = 0, filled = 0;
-                foreach (Equipment e in co.BattleEquipments)
+                // ② 民用套：补空槽 + A/B 换身甲 + 去旗
+                Equipment civil = null;
+                try { civil = hero.CivilianEquipment; } catch { }
+                if (civil != null)
                 {
-                    if (e == null) continue;
-                    nBattle++;
-                    Equipment c = e.Clone();
-                    filled += FillKeySlots(c, battleDonors);
-                    list.Add(c);
-                }
-                foreach (Equipment e in co.CivilianEquipments)
-                {
-                    if (e == null) continue;
-                    nCivil++;
-                    Equipment c = e.Clone();
-                    // ① 民用套去旗（照抄原生 `MapConversationTableau.cs:330-336` 对"对话模型"的做法）
+                    if (cul != null && cul.DefaultCivilianEquipmentRoster != null)
+                    {
+                        List<Equipment> civilDonors = AsDonors(cul.DefaultCivilianEquipmentRoster);
+                        filled += FillKeySlots(civil, civilDonors);
+                        swap = TrySwapCivilianBody(civil, civilDonors);
+                    }
                     for (int i = 0; i < 12; i++)
                     {
                         try
                         {
-                            EquipmentElement el = c[i];
+                            EquipmentElement el = civil[i];
                             if (!el.IsEmpty && el.Item != null && el.Item.Type == ItemObject.ItemTypeEnum.Banner)
                             {
-                                c[i] = EquipmentElement.Invalid;
+                                civil[i] = EquipmentElement.Invalid;
                                 cleared++;
                             }
                         }
                         catch { }
                     }
-                    // ② 补空槽（⭐ 维护者报的"部分装备透明" = 民用套缺「头」「披风」）
-                    filled += FillKeySlots(c, civilDonors);
-                    list.Add(c);
                 }
-                if (list.Count == 0) return;                    // 一套都没有 ⇒ 保持现状
 
-                fList.SetValue(own, list);
-                fRoster.SetValue(co, own);
+                if (filled == 0 && cleared == 0 && string.IsNullOrEmpty(swap)) return;   // 无事可做 ⇒ 静默（幂等）
 
                 MeritModSubModule.LogInfo(string.Format(
-                    "[装备守卫] ✅ 已换专属装备套：{0}｜战斗 {1} 套 + 民用 {2} 套（共 {3}）｜民用去旗 {4} 处｜补空槽 {5} 处｜roster={6}（不再与兵种模板共享）",
-                    SafeName(hero), nBattle, nCivil, list.Count, cleared, filled, own.StringId));
+                    "[装备守卫] ✅ 已整理英雄装备：{0}｜补空防具槽 {1} 处｜民用去旗 {2} 处｜{3}",
+                    SafeName(hero), filled, cleared,
+                    string.IsNullOrEmpty(swap) ? "民用身甲未动（已是最小 id 那件或无可换）" : swap));
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("装备守卫：换专属装备套失败（已保持原样）", ex);
+                MeritModSubModule.LogError("装备守卫：整理英雄装备失败（已保持原样）", ex);
             }
+        }
+
+        /// <summary>把一个 roster 的全部套当成供体（**只读**）</summary>
+        private static List<Equipment> AsDonors(MBEquipmentRoster r)
+        {
+            var list = new List<Equipment>();
+            try
+            {
+                if (r == null || r.AllEquipments == null) return list;
+                foreach (Equipment e in r.AllEquipments) if (e != null) list.Add(e);
+            }
+            catch { }
+            return list;
+        }
+
+        /// <summary>
+        /// A/B 试验：把民用套的「身」换成供体池里 **id 最小**的一件民用身甲（且 ≠ 当前件）。
+        /// 规则确定 ⇒ **幂等、不会来回换**。返回一行说明（没换则空串）。
+        /// </summary>
+        private static string TrySwapCivilianBody(Equipment civil, List<Equipment> donors)
+        {
+            try
+            {
+                EquipmentElement cur = civil[EquipmentIndex.Body];
+                string curId = cur.Item != null ? cur.Item.StringId : "(空)";
+
+                ItemObject best = null;
+                string bestId = null;
+                for (int i = 0; i < donors.Count; i++)
+                {
+                    ItemObject it = null;
+                    try { it = donors[i][EquipmentIndex.Body].Item; } catch { }
+                    if (it == null) continue;
+                    if (it.Type != ItemObject.ItemTypeEnum.BodyArmor) continue;      // 只认身甲
+                    if (cur.Item != null && it.StringId == curId) continue;          // 跳过当前这件
+                    if (bestId == null || string.CompareOrdinal(it.StringId, bestId) < 0) { best = it; bestId = it.StringId; }
+                }
+                if (best == null) return "";
+                if (cur.Item != null && string.CompareOrdinal(cur.Item.StringId, bestId) <= 0) return "";  // 已是最小 ⇒ 保持
+                civil[EquipmentIndex.Body] = new EquipmentElement(best);
+                return string.Format("⭐ 民用身甲 A/B 换件：{0} ⇒ {1}（同文化民用身甲·取 id 最小）", curId, bestId);
+            }
+            catch { return ""; }
         }
 
         // ══════════════════════ 内部工具 ══════════════════════

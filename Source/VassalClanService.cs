@@ -457,7 +457,7 @@ namespace MeritMod.Core
                             SafeName(squire), SafeName(spouse), idOk ? "成功" : ("失败：" + (idDetail ?? "原因未知"))));
 
                         // 配偶的对照体检（同「受封-建家族后」口径）；⭐ 先整理装备套、再体检
-                        MeritEquipmentGuard.SanitizeRoster(spouse);
+                        MeritEquipmentGuard.SanitizeHeroEquipment(spouse);
                         MeritHeroProbe.Log("受封后-配偶", spouse);
                     }
                 }
@@ -468,7 +468,7 @@ namespace MeritMod.Core
 
                 // ⭐ 受封流程**末尾**：先"整理装备套"（真修复），再打体检（看的是修完的状态）
                 //   ⇒ 与上面「受封-建家族后」对照，能把"是建家族改的"和"是后面某步改的"分开。
-                MeritEquipmentGuard.SanitizeRoster(squire);
+                MeritEquipmentGuard.SanitizeHeroEquipment(squire);
                 MeritHeroProbe.Log("受封后", squire);
 
                 return true;

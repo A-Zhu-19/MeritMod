@@ -106,12 +106,12 @@ namespace MeritMod.Core
                     {
                         // ⭐ 先"整理装备套"（真修复：换专属 roster + 民用去旗），**再**体检
                         //   ⇒ 体检行看到的是**修完之后**的状态（能立刻看出修没修上）
-                        MeritEquipmentGuard.SanitizeRoster(founder);
+                        MeritEquipmentGuard.SanitizeHeroEquipment(founder);
                         MeritHeroProbe.Log("驻留-始祖", founder);
                         Hero spouse = founder.Spouse;
                         if (spouse != null && spouse.IsAlive)
                         {
-                            MeritEquipmentGuard.SanitizeRoster(spouse);
+                            MeritEquipmentGuard.SanitizeHeroEquipment(spouse);
                             MeritHeroProbe.Log("驻留-配偶", spouse);
                         }
                     }

@@ -173,6 +173,46 @@ namespace MeritMod.Core
                         sb.Append("｜头像体型串=").Append(bp);
                     }
                     catch (Exception ex) { sb.Append("｜头像体型串异常:").Append(ex.Message); }
+
+                    // ⭐⭐ 量具丙（第五十七轮）：维护者报「**只有个脑袋悬空，还有手套和剑悬空**」
+                    //   ⇒ 说明**身体网格没画出来**（身甲/腿甲蒙在身体网格上，头/手/武器挂在骨骼上）
+                    //   ⇒ 这里把"身体为什么没画出来"的直接判据一次打全：
+                    //   ① 两套各自的**类型标记**（`Equipment.ItemEquipmentType`）；
+                    //   ② `SyncEquipments` 标志（`CharacterObject.AfterRegister` 会置它 —— 而**我们改 id 时会重新注册**）；
+                    //   ③ ⭐ **民用「身」那件的渲染字段**：`BodyMeshType`/`BodyDeformType`/`MultiMeshHasGenderVariations`/`MeshesMask`
+                    //      （`covers_body` 就体现在 `MeshesMask` 里）。
+                    try
+                    {
+                        Equipment be = h.BattleEquipment, ce = h.CivilianEquipment;
+                        // ⚠️ `ItemEquipmentType` 是 **1.4 才有的属性**（1.3 的参考 DLL 里没有 ⇒ v1.3.15 编译会 CS1061）
+                        //    ⇒ 必须用条件编译符号隔开（本项目：`VERSION_1_3` / `VERSION_1_4`）。
+#if VERSION_1_4
+                        sb.Append("｜套类型[军=").Append(be != null ? be.ItemEquipmentType.ToString() : "null")
+                          .Append(" 民=").Append(ce != null ? ce.ItemEquipmentType.ToString() : "null").Append(']');
+#else
+                        sb.Append("｜套类型[1.3 无 ItemEquipmentType 属性]");
+#endif
+                        sb.Append("｜Sync[军=").Append(be != null && be.SyncEquipments ? "Y" : "N")
+                          .Append(" 民=").Append(ce != null && ce.SyncEquipments ? "Y" : "N").Append(']');
+                    }
+                    catch (Exception ex) { sb.Append("｜套类型读取异常:").Append(ex.Message); }
+
+                    try
+                    {
+                        ItemObject bodyItem = null;
+                        try { if (h.CivilianEquipment != null) bodyItem = h.CivilianEquipment[EquipmentIndex.Body].Item; } catch { }
+                        if (bodyItem == null) sb.Append("｜民用身=空（无物品）");
+                        else
+                        {
+                            ArmorComponent ac = bodyItem.ArmorComponent;
+                            sb.Append("｜民用身件[").Append(SafeId(bodyItem));
+                            if (ac == null) sb.Append("｜ArmorComponent=null]");
+                            else
+                                sb.Append(string.Format("｜BodyMeshType={0}｜BodyDeform={1}｜性别变体={2}｜MeshesMask={3}]",
+                                    ac.BodyMeshType, ac.BodyDeformType, ac.MultiMeshHasGenderVariations, ac.MeshesMask));
+                        }
+                    }
+                    catch (Exception ex) { sb.Append("｜民用身件读取异常:").Append(ex.Message); }
                 }
             }
             catch (Exception ex) { sb.Append("｜模板装备异常:").Append(ex.Message); }
