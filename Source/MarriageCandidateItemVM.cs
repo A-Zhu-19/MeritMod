@@ -73,7 +73,9 @@ namespace MeritMod.Core
             try
             {
                 NameText = HeroName(h);
-                DetailText = string.Format("{0}｜{1}｜{2}", ClanName(h), KingdomName(h), AgeText(h));
+                // ⚠️ 彩礼金额走 `SquireMarriageService.GetDowry`（**唯一出口**）——
+                //    本类不自己判"是不是外族"，否则面板显示的金额与实际扣款会分裂。
+                DetailText = string.Format("{0}｜{1}｜{2}{3}", ClanName(h), KingdomName(h), AgeText(h), DowrySuffix(h));
             }
             catch (Exception ex)
             {
@@ -156,6 +158,18 @@ namespace MeritMod.Core
             }
             catch { }
             return "年龄未知";
+        }
+
+        /// <summary>彩礼后缀（自家亲事返回空串 ⇒ 行里不显示）。金额来自唯一出口。</summary>
+        private static string DowrySuffix(Hero h)
+        {
+            try
+            {
+                int dowry = SquireMarriageService.GetDowry(h);
+                if (dowry <= 0) return "";
+                return string.Format("｜彩礼 {0}", dowry);
+            }
+            catch { return ""; }
         }
     }
 }

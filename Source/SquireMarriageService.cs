@@ -173,6 +173,65 @@ namespace MeritMod.Core
         //  对外接口（对话树调用）
         // ════════════════════════════════════════════════════════════════
 
+        /// <summary>
+        /// 彩礼单价：**人物等级 × 本值**（2026-10-04 维护者定：外族亲事要缴彩礼，人物等级 × 10）。
+        /// </summary>
+        public const int DowryPerLevel = 10;
+
+        /// <summary>
+        /// 「娶这个人要不要彩礼、要多少」—— 返回 0 表示**不需要**。**唯一出口**：
+        /// 面板显示 / 面板点「完成」前的预检 / `Marry` 里真正的扣款，三处都调它，不许各写一套
+        /// （否则会出现"面板说不花钱、实际扣了"这类零报错的口径分裂）。
+        ///
+        /// 口径（维护者原话"结婚如果是**家族外**的人，需要缴纳大额彩礼"）：
+        ///   · 候选人**不在你的家族** ⇒ 外族 ⇒ 彩礼 = `Hero.Level × DowryPerLevel`；
+        ///   · 候选人**在你家族**里 ⇒ 自家人 ⇒ 免费。
+        /// ⚠️ 判据锚在 **`Clan.PlayerClan`**，不是"被安排者（侍从）的家族"：
+        ///   分封后的附庸以**他自己**为家族，若拿他当锚，"娶你自家的人"也会被算成外族，
+        ///   与"自家人不要彩礼"的初衷正好相反。
+        /// ⚠️ `Hero.Level` 是 public **字段**（反编译核实 `Hero.cs:79` `public int Level;`），不是属性。
+        /// </summary>
+        public static int GetDowry(Hero candidate)
+        {
+            try
+            {
+                if (candidate == null) return 0;
+                Clan playerClan = Clan.PlayerClan;
+                if (playerClan != null && candidate.Clan != null && candidate.Clan == playerClan) return 0;   // 自家人，免费
+
+                int level = candidate.Level;
+                if (level < 1) level = 1;   // 防御：等级异常时也别算出 0 或负数
+                return level * DowryPerLevel;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquireMarriageService.GetDowry异常（按不需要彩礼处理）", ex);
+                return 0;
+            }
+        }
+
+        /// <summary>玩家当前金币（拿不到就 0）。⚠️ 只读，不参与任何判定以外的副作用。</summary>
+        public static int MainHeroGold()
+        {
+            try { return Hero.MainHero != null ? Hero.MainHero.Gold : 0; }
+            catch { return 0; }
+        }
+
+        /// <summary>
+        /// 彩礼收款人 = **候选人所在家族的领袖**（彩礼按习俗是给对家的）；
+        /// 他自己就是家主、或没有家族时 ⇒ 给他本人。
+        /// </summary>
+        private static Hero ResolveDowryReceiver(Hero candidate)
+        {
+            try
+            {
+                Clan c = candidate != null ? candidate.Clan : null;
+                if (c != null && c.Leader != null && c.Leader != candidate) return c.Leader;
+            }
+            catch { }
+            return candidate;
+        }
+
         /// <summary>取最多 max 个候选人（家族内优先，不够再从本地补）。返回的列表可能为空（没合适的）。</summary>
         public static List<Hero> GetCandidates(Hero hero, int max, out string logSummary)
         {
@@ -298,6 +357,39 @@ namespace MeritMod.Core
                     detail = "婚配失败：" + (guardReason != null ? guardReason : "原生裁定不合适") + "。";
                     MeritModSubModule.LogInfo("[婚配] 放弃：" + detail);
                     return false;
+                }
+
+                // ⭐⭐ 彩礼（2026-10-04 维护者要求）：**家族外的人要缴彩礼**，金额 = **人物等级 × 10**。
+                //    ⚠️ 判据的唯一出口是 `GetDowry`（面板显示 / 面板预检 / 这里扣款 三处共用），不许各写一套。
+                //    ⚠️ 扣款放在**原生终审通过之后、过场与 `MarriageAction.Apply` 之前** ——
+                //       终审已经把"根本结不成"的组合挡掉了，此时扣款不会白扣；
+                //       放太早会出现"钱扣了、婚没结成"（本项目最忌讳的静默副作用）。
+                int dowry = GetDowry(spouse);
+                if (dowry > 0)
+                {
+                    int gold = MainHeroGold();
+                    if (gold < dowry)
+                    {
+                        detail = string.Format("婚配失败：彩礼不够（{0} 是外族，需要 {1} 金币，你只有 {2}）。",
+                            HeroName(spouse), dowry, gold);
+                        MeritModSubModule.LogInfo("[婚配] 放弃：" + detail);
+                        return false;
+                    }
+                    Hero receiver = ResolveDowryReceiver(spouse);
+                    try
+                    {
+                        GiveGoldAction.ApplyBetweenCharacters(Hero.MainHero, receiver, dowry, false);
+                        // ⭐ 给量具：金额 + 算法 + 收款人一起打（"钱去哪了"事后必须能查）
+                        MeritModSubModule.LogInfo(string.Format(
+                            "[婚配] 彩礼：{0} 金币（{1}，人物等级 {2} × {3}）⇒ 支付给 {4}",
+                            dowry, HeroName(spouse), spouse.Level, DowryPerLevel, HeroName(receiver)));
+                    }
+                    catch (Exception dex)
+                    {
+                        detail = "婚配失败：支付彩礼时发生异常，已中止（详见运行日志）。";
+                        MeritModSubModule.LogError("SquireMarriageService 彩礼支付异常", dex);
+                        return false;
+                    }
                 }
 
                 // 记录"婚配前"的家族，供提示与日志使用（原生动作会把配偶迁走，事后再读就晚了）

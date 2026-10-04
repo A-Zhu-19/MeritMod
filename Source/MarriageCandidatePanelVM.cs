@@ -54,6 +54,9 @@ namespace MeritMod.Core
         private string _selectedClanText = "";
         private string _selectedKingdomText = "";
         private string _selectedAgeText = "";
+        private string _selectedDowryText = "";
+        private string _selectedDowryColor = "#FFF0C060";
+        private string _playerGoldText = "";
         private string _emptyHintText = "";
         private bool _hasCandidates;
 
@@ -142,6 +145,30 @@ namespace MeritMod.Core
             set { if (value != _emptyHintText) { _emptyHintText = value; OnPropertyChanged("EmptyHintText"); } }
         }
 
+        /// <summary>右栏「彩礼」一行（自家亲事时写明"本族，无需彩礼"）</summary>
+        [DataSourceProperty]
+        public string SelectedDowryText
+        {
+            get { return _selectedDowryText; }
+            set { if (value != _selectedDowryText) { _selectedDowryText = value; OnPropertyChanged("SelectedDowryText"); } }
+        }
+
+        /// <summary>彩礼那一行的颜色：钱够 = 金、不够 = 红（字符串色值，绑到 `Brush.FontColor`）</summary>
+        [DataSourceProperty]
+        public string SelectedDowryColor
+        {
+            get { return _selectedDowryColor; }
+            set { if (value != _selectedDowryColor) { _selectedDowryColor = value; OnPropertyChanged("SelectedDowryColor"); } }
+        }
+
+        /// <summary>右栏「你的金币」—— 付彩礼时必须有参照物，否则玩家没法判断够不够</summary>
+        [DataSourceProperty]
+        public string PlayerGoldText
+        {
+            get { return _playerGoldText; }
+            set { if (value != _playerGoldText) { _playerGoldText = value; OnPropertyChanged("PlayerGoldText"); } }
+        }
+
         /// <summary>右栏头像：优先选中者的头像，没有选中就给空 VM（**绝不给 null**）</summary>
         [DataSourceProperty]
         public CharacterImageIdentifierVM SelectedVisual
@@ -170,6 +197,20 @@ namespace MeritMod.Core
                     return;
                 }
                 Hero spouse = _selected.Candidate;
+
+                // ⭐ 彩礼预检（金额来自**唯一出口** `GetDowry`，与 `Marry` 里的实际扣款同一套判据）。
+                //    ⚠️ 这里只负责"当场告诉玩家够不够"，**真正的扣款在 `Marry` 里** ——
+                //    在这里扣会造出"面板扣了钱、成婚又失败"的双重副作用。
+                int dowry = SquireMarriageService.GetDowry(spouse);
+                int gold = SquireMarriageService.MainHeroGold();
+                if (dowry > 0 && gold < dowry)
+                {
+                    ShowMessage(string.Format("彩礼不够：{0} 是外族，需要 {1} 金币（人物等级 {2} × {3}），你目前只有 {4}。",
+                        _selected.NameText, dowry, spouse.Level, SquireMarriageService.DowryPerLevel, gold));
+                    RefreshGoldLine();
+                    OnRowSelected(_selected);   // 重算彩礼那一行的颜色（红色提示）
+                    return;
+                }
 
                 // ⚠️⚠️ **先关面板、再成婚**：`Marry` 内部会播婚礼过场（`MarriageSceneNotificationItem`）并切通知层，
                 //    面板（全局层、order 取到 1_000_000、且锁了输入）还压在最上面时会和过场抢焦点。
@@ -255,6 +296,8 @@ namespace MeritMod.Core
                     + "（原生只允许领主身份的人结亲，近亲 / 交战等由原生终审裁定）";
             }
 
+            RefreshGoldLine();
+
             MeritDebug.Log(SquireMarriageService.LogTag, string.Format(
                 "[婚配] 打开人选面板：{0}，候选 {1} 位", _targetName, _candidateRows.Count));
         }
@@ -275,9 +318,32 @@ namespace MeritMod.Core
                 SelectedKingdomText = "王国：" + ReadKingdom(c);
                 SelectedAgeText = "年龄：" + ReadAge(c);
 
+                // ⭐ 彩礼：金额来自**唯一出口**；颜色按"够不够"**实时算**
+                //    （玩家金币可能在对话/面板期间变过，不能缓存一次就算数）
+                int dowry = SquireMarriageService.GetDowry(c);
+                int gold = SquireMarriageService.MainHeroGold();
+                if (dowry <= 0)
+                {
+                    SelectedDowryText = "本族亲事，无需彩礼";
+                    SelectedDowryColor = "#FF90EE90";
+                }
+                else
+                {
+                    SelectedDowryText = string.Format("彩礼 {0} 金币（你们不在同一家族）", dowry);
+                    SelectedDowryColor = gold >= dowry ? "#FFF0C060" : "#FFE0A0A0";
+                }
+                RefreshGoldLine();
+
                 OnPropertyChanged("SelectedVisual");
             }
             catch (Exception ex) { MeritModSubModule.LogError("MarriageCandidatePanelVM.OnRowSelected异常", ex); }
+        }
+
+        /// <summary>刷新右栏「你的金币」（面板打开时 + 每次改选 + 彩礼预检失败时各调一次）</summary>
+        private void RefreshGoldLine()
+        {
+            try { PlayerGoldText = string.Format("你的金币：{0}", SquireMarriageService.MainHeroGold()); }
+            catch { }
         }
 
         private void ClosePanel()
