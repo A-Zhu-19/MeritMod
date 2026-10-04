@@ -195,7 +195,35 @@ namespace MeritMod.Core
         ///   与"自家人不要彩礼"的初衷正好相反。
         /// ⚠️ `Hero.Level` 是 public **字段**（反编译核实 `Hero.cs:79` `public int Level;`），不是属性。
         /// </summary>
-        public static int GetDowry(Hero candidate)
+        /// <summary>
+        /// **家族等级修正系数**（维护者 2026-10-04 定）：**下标 = 家族等级，0 = 未分封/无等级**。
+        /// `1.0 / 1.1 / 1.2 / 1.3 / 1.5 / 2.0` —— 我方家族越显赫，娶亲越贵。
+        /// ⚠️ 长度固定 6（0~5 级）；越界一律夹到两端，绝不抛。
+        /// </summary>
+        public static readonly float[] DowryRankMultiplier = { 1.0f, 1.1f, 1.2f, 1.3f, 1.5f, 2.0f };
+
+        /// <summary>
+        /// 取"我方被安排者"的家族等级修正（唯一出口）。
+        /// ⚠️ 侍从（未分封）⇒ 查不到 `VassalClanRecord` ⇒ 用 **0 档（1.0）**，不报错也不拦。
+        /// </summary>
+        public static float GetDowryRankMultiplier(Hero ourHero)
+        {
+            try
+            {
+                int rank = 0;
+                if (ourHero != null && ourHero.Clan != null)
+                {
+                    VassalClanRecord rec = VassalClanManager.FindByClanId(ourHero.Clan.StringId);
+                    if (rec != null && rec.FamilyRank > 0) rank = rec.FamilyRank;
+                }
+                if (rank < 0) rank = 0;
+                if (rank >= DowryRankMultiplier.Length) rank = DowryRankMultiplier.Length - 1;
+                return DowryRankMultiplier[rank];
+            }
+            catch { return 1.0f; }
+        }
+
+        public static int GetDowry(Hero ourHero, Hero candidate)
         {
             try
             {
@@ -205,7 +233,11 @@ namespace MeritMod.Core
 
                 int level = candidate.Level;
                 if (level < 1) level = 1;   // 防御：等级异常时也别算出 0 或负数
-                return level * DowryPerLevel;
+
+                // ⭐ 2026-10-04 维护者要求：再乘一个**家族等级修正**（1.0/1.1/1.2/1.3/1.5/2.0）
+                float mult = GetDowryRankMultiplier(ourHero);
+                int amount = (int)((float)level * DowryPerLevel * mult);
+                return amount < 0 ? 0 : amount;
             }
             catch (Exception ex)
             {
@@ -378,7 +410,7 @@ namespace MeritMod.Core
                 //    ⚠️ 扣款放在**原生终审通过之后、过场与 `MarriageAction.Apply` 之前** ——
                 //       终审已经把"根本结不成"的组合挡掉了，此时扣款不会白扣；
                 //       放太早会出现"钱扣了、婚没结成"（本项目最忌讳的静默副作用）。
-                int dowry = GetDowry(spouse);
+                int dowry = GetDowry(hero, spouse);
                 if (dowry > 0)
                 {
                     int gold = MainHeroGold();

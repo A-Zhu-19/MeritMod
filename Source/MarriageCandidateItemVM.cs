@@ -24,11 +24,15 @@ namespace MeritMod.Core
     public class MarriageCandidateItemVM : ViewModel
     {
         private readonly Action<MarriageCandidateItemVM> _onSelect;
+
+        /// <summary>我方被安排者（侍从/附庸领袖）—— 彩礼的**家族等级修正**要按他的等级算，所以必须带上。</summary>
+        private readonly Hero _ourHero;
         private bool _isSelected;
 
-        public MarriageCandidateItemVM(Hero candidate, Action<MarriageCandidateItemVM> onSelect)
+        public MarriageCandidateItemVM(Hero candidate, Hero ourHero, Action<MarriageCandidateItemVM> onSelect)
         {
             Candidate = candidate;
+            _ourHero = ourHero;
             _onSelect = onSelect;
             Build();
         }
@@ -75,7 +79,7 @@ namespace MeritMod.Core
                 NameText = HeroName(h);
                 // ⚠️ 彩礼金额走 `SquireMarriageService.GetDowry`（**唯一出口**）——
                 //    本类不自己判"是不是外族"，否则面板显示的金额与实际扣款会分裂。
-                DetailText = string.Format("{0}｜{1}｜{2}{3}", ClanName(h), KingdomName(h), AgeText(h), DowrySuffix(h));
+                DetailText = string.Format("{0}｜{1}｜{2}{3}", ClanName(h), KingdomName(h), AgeText(h), DowrySuffix(h, _ourHero));
             }
             catch (Exception ex)
             {
@@ -159,11 +163,11 @@ namespace MeritMod.Core
         }
 
         /// <summary>彩礼后缀（自家亲事返回空串 ⇒ 行里不显示）。金额来自唯一出口。</summary>
-        private static string DowrySuffix(Hero h)
+        private static string DowrySuffix(Hero h, Hero ourHero)
         {
             try
             {
-                int dowry = SquireMarriageService.GetDowry(h);
+                int dowry = SquireMarriageService.GetDowry(ourHero, h);
                 if (dowry <= 0) return "";
                 return string.Format("｜彩礼 {0}", dowry);
             }

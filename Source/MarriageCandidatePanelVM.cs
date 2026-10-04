@@ -206,7 +206,7 @@ namespace MeritMod.Core
                 // ⭐ 彩礼预检（金额来自**唯一出口** `GetDowry`，与 `Marry` 里的实际扣款同一套判据）。
                 //    ⚠️ 这里只负责"当场告诉玩家够不够"，**真正的扣款在 `Marry` 里** ——
                 //    在这里扣会造出"面板扣了钱、成婚又失败"的双重副作用。
-                int dowry = SquireMarriageService.GetDowry(spouse);
+                int dowry = SquireMarriageService.GetDowry(_targetHero, spouse);
                 int gold = SquireMarriageService.MainHeroGold();
                 if (dowry > 0 && gold < dowry)
                 {
@@ -271,7 +271,7 @@ namespace MeritMod.Core
 
             for (int i = 0; i < list.Count; i++)
             {
-                try { _candidateRows.Add(new MarriageCandidateItemVM(list[i], OnRowSelected)); }
+                try { _candidateRows.Add(new MarriageCandidateItemVM(list[i], _targetHero, OnRowSelected)); }
                 catch (Exception ex) { MeritModSubModule.LogError("MarriageCandidatePanelVM 建行异常", ex); }
             }
 
@@ -325,7 +325,7 @@ namespace MeritMod.Core
 
                 // ⭐ 彩礼：金额来自**唯一出口**；颜色按"够不够"**实时算**
                 //    （玩家金币可能在对话/面板期间变过，不能缓存一次就算数）
-                int dowry = SquireMarriageService.GetDowry(c);
+                int dowry = SquireMarriageService.GetDowry(_targetHero, c);
                 int gold = SquireMarriageService.MainHeroGold();
                 if (dowry <= 0)
                 {
