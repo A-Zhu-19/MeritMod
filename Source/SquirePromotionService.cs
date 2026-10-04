@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -1093,31 +1093,69 @@ namespace MeritMod.Core
                 // 我们只替换了Hero.BattleEquipment，但FirstBattleEquipment还是兵种模板的旧装备
                 // 导致刚建立的侍从Reset时恢复旧装备（或空装备），装备消失
                 // 经历游戏时间后原生逻辑自动同步两者，所以正常
+                //
+                // ⭐⭐ 2026-10-04 深夜（维护者实测"衣服位置透明、能看到背后"+ 排查到底）：
+                //   ⚠️⚠️ 下面那句 `FillFrom` 是**就地写对象**，而 `CharacterObject` 的装备**可能是和兵种模板共享的**！
+                //   反编译铁证：`BasicCharacterObject.cs:173-176`
+                //     `public void InitializeEquipmentsOnLoad(BasicCharacterObject character) { _equipmentRoster = character._equipmentRoster; }`
+                //   —— 以及 `:309`（`_equipmentRoster = originCharacter._equipmentRoster;`）都是**引用赋值**；
+                //   而 `FirstBattleEquipment => AllEquipments.FirstOrDefaultQ(e => e.IsBattle)`（`:108`）
+                //   就是**从那个共享 roster 里取出来的 Equipment 对象**。
+                //   ⇒ 就地写它 = **把整个兵种的装备模板覆盖成"这个英雄身上那几件"** ❌
+                //     表现 = 该兵种**所有人**的装备都缺件/看不见（与场景无关）、玩家自己不带那个兵种所以没事。
+                //   ⇒ 现在：**先判"是不是共享对象"，共享就一律跳过**（交给原生自己同步，`:1090` 那条注释也说了原生会同步），
+                //     只有确实不共享时才就地写。**跳过也打日志**（绝不静默让位）。
                 try
                 {
                     var charObj = hero.CharacterObject;
                     if (charObj != null)
                     {
-                        int synced = 0;
+                        int synced = 0, skipped = 0;
+
                         // 同步战斗装备
                         if (hero.BattleEquipment != null && charObj.FirstBattleEquipment != null)
                         {
-                            charObj.FirstBattleEquipment.FillFrom(hero.BattleEquipment);
-                            synced++;
+                            if (IsEquipmentSharedWithTemplate(charObj, charObj.FirstBattleEquipment, Equipment.EquipmentType.Battle))
+                            {
+                                skipped++;
+                                MeritDebug.Log("晋升", "⚠️ 跳过同步 BattleEquipment：它与兵种模板**共享同一对象** ⇒ 就地写会污染整个兵种（装备透明/缺件的根因）");
+                            }
+                            else
+                            {
+                                charObj.FirstBattleEquipment.FillFrom(hero.BattleEquipment);
+                                synced++;
+                            }
                         }
                         // 同步民用装备
                         if (hero.CivilianEquipment != null && charObj.FirstCivilianEquipment != null)
                         {
-                            charObj.FirstCivilianEquipment.FillFrom(hero.CivilianEquipment);
-                            synced++;
+                            if (IsEquipmentSharedWithTemplate(charObj, charObj.FirstCivilianEquipment, Equipment.EquipmentType.Civilian))
+                            {
+                                skipped++;
+                                MeritDebug.Log("晋升", "⚠️ 跳过同步 CivilianEquipment：与兵种模板共享同一对象（同上）");
+                            }
+                            else
+                            {
+                                charObj.FirstCivilianEquipment.FillFrom(hero.CivilianEquipment);
+                                synced++;
+                            }
                         }
                         // 同步潜行装备
                         if (hero.StealthEquipment != null && charObj.FirstStealthEquipment != null)
                         {
-                            charObj.FirstStealthEquipment.FillFrom(hero.StealthEquipment);
-                            synced++;
+                            if (IsEquipmentSharedWithTemplate(charObj, charObj.FirstStealthEquipment, Equipment.EquipmentType.Stealth))
+                            {
+                                skipped++;
+                                MeritDebug.Log("晋升", "⚠️ 跳过同步 StealthEquipment：与兵种模板共享同一对象（同上）");
+                            }
+                            else
+                            {
+                                charObj.FirstStealthEquipment.FillFrom(hero.StealthEquipment);
+                                synced++;
+                            }
                         }
-                        MeritDebug.Log("晋升", string.Format("已同步CharacterObject的FirstEquipment: {0}/3套", synced));
+
+                        MeritDebug.Log("晋升", string.Format("已同步CharacterObject的FirstEquipment: {0}/3套（因共享模板而跳过 {1} 套）", synced, skipped));
                     }
                 }
                 catch (Exception ex)
@@ -1205,6 +1243,41 @@ namespace MeritMod.Core
         /// <summary>
         /// 克隆Equipment对象（优先用Clone方法，后备用FillFrom）
         /// </summary>
+        /// <summary>
+        /// ⭐⭐ 2026-10-04 深夜新增：这套装备**是不是与兵种模板共享同一个对象**。
+        ///
+        /// 【为什么必须有这个判据】反编译铁证：
+        /// · `BasicCharacterObject.cs:173-176`
+        ///   `public void InitializeEquipmentsOnLoad(BasicCharacterObject character) { _equipmentRoster = character._equipmentRoster; }`
+        /// · `BasicCharacterObject.cs:309`：`_equipmentRoster = originCharacter._equipmentRoster;`
+        /// ⇒ `CharacterObject` 的 `_equipmentRoster` 是**从兵种模板引用赋值**来的；
+        ///   而 `FirstBattleEquipment => AllEquipments.FirstOrDefaultQ(e => e.IsBattle)`（`:108`）
+        ///   返回的就是**那个共享 roster 里的 Equipment 对象**。
+        /// ⇒ **就地写它 = 改整个兵种的装备模板**（表现为该兵种所有人装备缺件 / 看不见，与场景无关）。
+        ///
+        /// 判据：拿**兵种模板**（`CharacterObject.OriginalCharacter`）的同类装备做**引用比较**。
+        /// ⚠️ 模板取不到（null）时返回 false（= 允许写，保持原行为）；任何异常同样返回 false ——
+        ///   宁可退回旧行为，也不凭空跳过（不过一旦跳过**一定会打日志**，不静默）。
+        /// </summary>
+        private static bool IsEquipmentSharedWithTemplate(CharacterObject charObj, Equipment eq, Equipment.EquipmentType type)
+        {
+            try
+            {
+                if (charObj == null || eq == null) return false;
+                CharacterObject tpl = charObj.OriginalCharacter;
+                if (tpl == null) return false;
+
+                Equipment tplEq = null;
+                if (type == Equipment.EquipmentType.Battle) tplEq = tpl.FirstBattleEquipment;
+                else if (type == Equipment.EquipmentType.Civilian) tplEq = tpl.FirstCivilianEquipment;
+                else if (type == Equipment.EquipmentType.Stealth) tplEq = tpl.FirstStealthEquipment;
+
+                if (tplEq == null) return false;
+                return ReferenceEquals(eq, tplEq);
+            }
+            catch { return false; }
+        }
+
         private static Equipment CloneEquipment(Equipment source)
         {
             try
