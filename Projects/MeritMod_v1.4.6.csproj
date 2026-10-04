@@ -288,6 +288,9 @@
     <Compile Include="..\Source\MeritNavigationElement.cs" />
     <Compile Include="..\Source\MapNavigationButtonPatch.cs" />
     <Compile Include="..\Source\MarriageOfferPatch.cs" />
+    <Compile Include="..\Source\MarriageCandidateItemVM.cs" />
+    <Compile Include="..\Source\MarriageCandidatePanelVM.cs" />
+    <Compile Include="..\Source\MarriageCandidatePanelManager.cs" />
     <Compile Include="..\Source\NameLibrary.cs" />
     <Compile Include="..\Source\SurnamePanelVM.cs" />
     <Compile Include="..\Source\TroopBatch.cs" />

@@ -1,0 +1,354 @@
+using System;
+using System.Collections.Generic;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.Core.ViewModelCollection.ImageIdentifiers;
+using TaleWorlds.Library;
+
+namespace MeritMod.Core
+{
+    /// <summary>
+    /// 「安排亲事」人选面板的 ViewModel（2026-10-04 维护者要求：把选对象从**对话行**改成**对话内可关闭的面板**，
+    /// 带着人物头像 / 家族 / 所处王国 / 年龄）。
+    ///
+    /// 对应母本 `PrefabTemplates\Panels\MarriageCandidatePanel.v1.3.xml / .v1.4.xml`
+    /// （两版**内容相同**，与 `SquireRecruitPrefPanel` 同例），部署成副本 `MeritMod\GUI\Prefabs\MarriageCandidatePanel.xml`。
+    ///
+    /// ⚠️⚠️ **为什么不直接在面板里读候选**：候选判据的唯一出口是 `SquireMarriageService.GetCandidates`
+    ///   （性别 / 单身 / 成年 / 原生终审都在那边），本类**只负责展示与点选**，绝不自己写第二套判据 ——
+    ///   否则"面板里能点的人"与"真能结婚的人"会分裂，而且失败时零报错。
+    ///
+    /// ⚠️ 成婚一律转交 `SquireMarriageService.Marry`（一行不改）：过场动画 / 原生终审 / 归属提示 / 日志全在那边，
+    ///   本类**不重复实现**。失败原因由 `Marry` 的 `detail` 带回来，本类负责**显示出来**（失败路径绝不静默）。
+    ///
+    /// 绑定对照（改 Prefab 时务必同步）：
+    ///   TitleText          → 顶部大标题（固定「安排亲事」）
+    ///   SubtitleText       → 顶部第二行「为 &lt;目标&gt; 挑选一位配偶（共 N 位人选）」
+    ///   HintText           → 底部提示（含原生门槛说明）
+    ///   CandidateRows      → 左栏列表（`MarriageCandidateItemVM`；**行上的 ExecuteSelect 必须写在行 VM 上**）
+    ///   HasCandidates      → 左栏列表与空状态互斥
+    ///   IsEmpty            → 空状态提示（⚠️ 必须放在**根 DataSource 作用域内**，
+    ///                        放进 `DataSource="{CandidateRows}"` 的列表里会被解析成"行 VM 的属性"⇒ 永远 false）
+    ///   SelectedNameText /
+    ///   SelectedClanText /
+    ///   SelectedKingdomText /
+    ///   SelectedAgeText    → 右栏「对方情况」四行
+    ///   SelectedVisual     → 右栏头像（永远非 null，避免 `ImageIdentifierWidget` 拿到 null 数据源）
+    ///   ExecuteConfirm     → 底部「完成」（根 VM 上）
+    ///   ExecuteClose       → 右上 X 与底部「关闭」（根 VM 上）
+    /// </summary>
+    public class MarriageCandidatePanelVM : ViewModel
+    {
+        /// <summary>候选上限。⚠️ 面板不像对话行那样有"必须静态注册固定条数"的限制，所以放宽到 12 条（可滚动）。</summary>
+        public const int MaxCandidateRows = 12;
+
+        private readonly Hero _targetHero;
+        private readonly string _targetName;
+
+        private MBBindingList<MarriageCandidateItemVM> _candidateRows = new MBBindingList<MarriageCandidateItemVM>();
+        private MarriageCandidateItemVM _selected;
+
+        private string _titleText = "安排亲事";
+        private string _subtitleText = "";
+        private string _hintText = "";
+        private string _selectedNameText = "";
+        private string _selectedClanText = "";
+        private string _selectedKingdomText = "";
+        private string _selectedAgeText = "";
+        private string _emptyHintText = "";
+        private bool _hasCandidates;
+
+        /// <summary>⚠️ `ImageIdentifierWidget` 的 DataSource 为 null 时行为不可预期 ⇒ 一律给一个空 VM 兜底。</summary>
+        private CharacterImageIdentifierVM _emptyVisual;
+
+        public MarriageCandidatePanelVM(Hero targetHero)
+        {
+            _targetHero = targetHero;
+            _targetName = ResolveName(targetHero);
+            try { _emptyVisual = new CharacterImageIdentifierVM(null); }
+            catch { _emptyVisual = null; }
+            Build();
+        }
+
+        // ══════════════════════ 对外绑定 ══════════════════════
+
+        [DataSourceProperty]
+        public MBBindingList<MarriageCandidateItemVM> CandidateRows { get { return _candidateRows; } }
+
+        [DataSourceProperty]
+        public bool HasCandidates
+        {
+            get { return _hasCandidates; }
+            set { if (value != _hasCandidates) { _hasCandidates = value; OnPropertyChanged("HasCandidates"); OnPropertyChanged("IsEmpty"); } }
+        }
+
+        /// <summary>空状态（⚠️ 只在这里取反一次，XML 里不要写取反表达式）</summary>
+        [DataSourceProperty]
+        public bool IsEmpty { get { return !_hasCandidates; } }
+
+        [DataSourceProperty]
+        public string TitleText
+        {
+            get { return _titleText; }
+            set { if (value != _titleText) { _titleText = value; OnPropertyChanged("TitleText"); } }
+        }
+
+        [DataSourceProperty]
+        public string SubtitleText
+        {
+            get { return _subtitleText; }
+            set { if (value != _subtitleText) { _subtitleText = value; OnPropertyChanged("SubtitleText"); } }
+        }
+
+        [DataSourceProperty]
+        public string HintText
+        {
+            get { return _hintText; }
+            set { if (value != _hintText) { _hintText = value; OnPropertyChanged("HintText"); } }
+        }
+
+        [DataSourceProperty]
+        public string SelectedNameText
+        {
+            get { return _selectedNameText; }
+            set { if (value != _selectedNameText) { _selectedNameText = value; OnPropertyChanged("SelectedNameText"); } }
+        }
+
+        [DataSourceProperty]
+        public string SelectedClanText
+        {
+            get { return _selectedClanText; }
+            set { if (value != _selectedClanText) { _selectedClanText = value; OnPropertyChanged("SelectedClanText"); } }
+        }
+
+        [DataSourceProperty]
+        public string SelectedKingdomText
+        {
+            get { return _selectedKingdomText; }
+            set { if (value != _selectedKingdomText) { _selectedKingdomText = value; OnPropertyChanged("SelectedKingdomText"); } }
+        }
+
+        [DataSourceProperty]
+        public string SelectedAgeText
+        {
+            get { return _selectedAgeText; }
+            set { if (value != _selectedAgeText) { _selectedAgeText = value; OnPropertyChanged("SelectedAgeText"); } }
+        }
+
+        /// <summary>空状态第二行：**为什么没有候选人**（来自 `GetCandidates` 的驳回统计）</summary>
+        [DataSourceProperty]
+        public string EmptyHintText
+        {
+            get { return _emptyHintText; }
+            set { if (value != _emptyHintText) { _emptyHintText = value; OnPropertyChanged("EmptyHintText"); } }
+        }
+
+        /// <summary>右栏头像：优先选中者的头像，没有选中就给空 VM（**绝不给 null**）</summary>
+        [DataSourceProperty]
+        public CharacterImageIdentifierVM SelectedVisual
+        {
+            get
+            {
+                try
+                {
+                    if (_selected != null && _selected.Visual != null) return _selected.Visual;
+                }
+                catch { }
+                return _emptyVisual;
+            }
+        }
+
+        // ══════════════════════ 动作（根 VM） ══════════════════════
+
+        /// <summary>底部「完成」：把选中者交给 `SquireMarriageService.Marry` 成婚。</summary>
+        public void ExecuteConfirm()
+        {
+            try
+            {
+                if (_selected == null || _selected.Candidate == null)
+                {
+                    ShowMessage("请先在左侧选中一位人选，再点完成。");
+                    return;
+                }
+                Hero spouse = _selected.Candidate;
+
+                // ⚠️⚠️ **先关面板、再成婚**：`Marry` 内部会播婚礼过场（`MarriageSceneNotificationItem`）并切通知层，
+                //    面板（全局层、order 取到 1_000_000、且锁了输入）还压在最上面时会和过场抢焦点。
+                //    顺序反过来的话表现为"过场不播 / 播完面板还在"这类难查现象。
+                ClosePanel();
+
+                string detail;
+                bool ok = SquireMarriageService.Marry(_targetHero, spouse, out detail);
+
+                // ⚠️ `Marry` 只负责在**成功**时弹提示；失败时它只写运行日志并把原因塞进 `detail`
+                //    ⇒ 这里必须把失败原因也显示出来（失败路径绝不静默）。
+                if (!string.IsNullOrEmpty(detail)) ShowMessage(detail);
+
+                MeritDebug.Log(SquireMarriageService.LogTag, string.Format("[婚配] 面板完成：{0}（{1}）",
+                    ok ? "成功" : "失败", detail));
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("MarriageCandidatePanelVM.ExecuteConfirm异常", ex); }
+        }
+
+        /// <summary>右上 X 与底部「关闭」</summary>
+        public void ExecuteClose()
+        {
+            try
+            {
+                MeritDebug.Log(SquireMarriageService.LogTag,
+                    string.Format("[婚配] 关闭人选面板（未成婚）：{0}", _targetName));
+                ClosePanel();
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("MarriageCandidatePanelVM.ExecuteClose异常", ex); }
+        }
+
+        // ══════════════════════ 构建 ══════════════════════
+
+        private void Build()
+        {
+            _candidateRows.Clear();
+            _selected = null;
+
+            // ⚠️ 必须初始化：`GetCandidates` 走 `out` 赋值，但它抛异常时不会赋值，
+            //    而下面空状态分支要读它（C# 确定性赋值规则 ⇒ CS0165）。
+            string summary = string.Empty;
+            List<Hero> list = new List<Hero>();
+            try
+            {
+                // ⭐ 候选判据的唯一出口；它自己会打一行 `[婚配] ...检索到 N 位候选人...`（`LogInfo`，永远可见）
+                list = SquireMarriageService.GetCandidates(_targetHero, MaxCandidateRows, out summary);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MarriageCandidatePanelVM.Build 取候选人异常", ex);
+            }
+            if (list == null) list = new List<Hero>();
+
+            for (int i = 0; i < list.Count; i++)
+            {
+                try { _candidateRows.Add(new MarriageCandidateItemVM(list[i], OnRowSelected)); }
+                catch (Exception ex) { MeritModSubModule.LogError("MarriageCandidatePanelVM 建行异常", ex); }
+            }
+
+            HasCandidates = _candidateRows.Count > 0;
+
+            SubtitleText = string.Format("为 {0} 挑选一位配偶（共 {1} 位人选）", _targetName, _candidateRows.Count);
+
+            if (!HasCandidates)
+            {
+                // ⚠️ 空状态必须把**为什么是 0** 讲清楚（`GetCandidates` 的 summary 里带了驳回统计），
+                //    否则"池子里没异性"与"原生全驳回"在玩家眼里同形。
+                SelectedNameText = "暂无可选人选";
+                SelectedClanText = "";
+                SelectedKingdomText = "";
+                SelectedAgeText = "";
+                // ⭐ 空状态必须把**为什么是 0 位**讲清楚：`GetCandidates` 的 summary 里带了
+                //    「筛选驳回 / 原生驳回」的统计，否则"池子里没异性"与"原生全驳回"在玩家眼里同形。
+                EmptyHintText = string.IsNullOrEmpty(summary) ? "没有符合条件的人选。" : summary;
+                HintText = "没有能牵线的人选。原生只允许「领主身份、成年、单身」的人结亲，"
+                    + "且近亲 / 交战状态等由原生终审裁定。";
+            }
+            else
+            {
+                // 默认选中第一位，让「完成」按钮一进来就是可用的（避免玩家以为要额外点一下才有反应）
+                OnRowSelected(_candidateRows[0]);
+                HintText = "点左侧人选可在右边查看其家族与所处王国；确认后点「完成」即成婚。"
+                    + "（原生只允许领主身份的人结亲，近亲 / 交战等由原生终审裁定）";
+            }
+
+            MeritDebug.Log(SquireMarriageService.LogTag, string.Format(
+                "[婚配] 打开人选面板：{0}，候选 {1} 位", _targetName, _candidateRows.Count));
+        }
+
+        /// <summary>行被点选 ⇒ 更新右栏「对方情况」</summary>
+        private void OnRowSelected(MarriageCandidateItemVM row)
+        {
+            try
+            {
+                if (row == null) return;
+                _selected = row;
+                for (int i = 0; i < _candidateRows.Count; i++)
+                    _candidateRows[i].IsSelected = ReferenceEquals(_candidateRows[i], row);
+
+                Hero c = row.Candidate;
+                SelectedNameText = row.NameText;
+                SelectedClanText = "家族：" + ReadClan(c);
+                SelectedKingdomText = "王国：" + ReadKingdom(c);
+                SelectedAgeText = "年龄：" + ReadAge(c);
+
+                OnPropertyChanged("SelectedVisual");
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("MarriageCandidatePanelVM.OnRowSelected异常", ex); }
+        }
+
+        private void ClosePanel()
+        {
+            // ⚠️ Manager 在 `MeritMod.UI` 命名空间（照抄 `SquireRecruitPrefPanelVM.ExecuteClose` 的写法）
+            try { MeritMod.UI.MarriageCandidatePanelManager.Close(); }
+            catch (Exception ex) { MeritModSubModule.LogError("MarriageCandidatePanelVM.ClosePanel异常", ex); }
+        }
+
+        private static void ShowMessage(string text)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(text)) return;
+                InformationManager.DisplayMessage(new InformationMessage(text));
+            }
+            catch { }
+        }
+
+        // ═══════════════ 小工具（null-safe；不抛异常） ═══════════════
+
+        private static string ResolveName(Hero h)
+        {
+            try
+            {
+                if (h == null) return "（未知）";
+                if (h.Name != null) return h.Name.ToString();
+                if (!string.IsNullOrEmpty(h.StringId)) return h.StringId;
+            }
+            catch { }
+            return "（无名）";
+        }
+
+        private static string ReadClan(Hero h)
+        {
+            try
+            {
+                if (h == null || h.Clan == null) return "无家族";
+                if (h.Clan.Name != null) return h.Clan.Name.ToString();
+                if (!string.IsNullOrEmpty(h.Clan.StringId)) return h.Clan.StringId;
+            }
+            catch { }
+            return "（未知家族）";
+        }
+
+        /// <summary>⚠️ 用 `Clan.Kingdom`；**不能**用 `Clan.MapFaction`（它 = `Kingdom ?? this`，无王国时返回家族自己）。</summary>
+        private static string ReadKingdom(Hero h)
+        {
+            try
+            {
+                if (h == null || h.Clan == null) return "无家族";
+                Kingdom k = h.Clan.Kingdom;
+                if (k == null) return "独立（无王国）";
+                if (k.Name != null) return k.Name.ToString();
+                if (!string.IsNullOrEmpty(k.StringId)) return k.StringId;
+            }
+            catch { }
+            return "（未知王国）";
+        }
+
+        private static string ReadAge(Hero h)
+        {
+            try
+            {
+                if (h == null) return "未知";
+                int age = (int)h.Age;
+                if (h.IsChild) return string.Format("{0} 岁（未成年）", age);
+                return string.Format("{0} 岁", age);
+            }
+            catch { }
+            return "未知";
+        }
+    }
+}

@@ -224,6 +224,16 @@ namespace MeritMod.Core
                     anchor != null && anchor.Name != null ? anchor.Name.ToString() : "无（目标不在任何定居点）",
                     nativeRejected);
 
+                // ⭐ 2026-10-04 新增：**把候选名单原样列出来**（给量具）。
+                //   起因：维护者报"候选里出了好多同一个人名"，而旧日志只打了**数量**、没打**名字**
+                //   ⇒ "到底是不是同一个人"当时只能靠反编译推断。有了这一行，下次一眼可核对。
+                if (result.Count > 0)
+                {
+                    List<string> names = new List<string>();
+                    for (int i = 0; i < result.Count; i++) names.Add(HeroName(result[i]));
+                    logSummary += "；名单：" + string.Join("、", names.ToArray());
+                }
+
                 // ⚠️ 一条都没找到时，把"为什么"讲清楚：否则"池子里没异性"与"原生全驳回"在日志里同形
                 if (result.Count == 0)
                     logSummary += "；驳回原因：" + NativeRejectSummary();
@@ -606,11 +616,16 @@ namespace MeritMod.Core
 
         /// <summary>
         /// 「这个人本身能不能被安排婚姻」—— 维护者说的**适用所有侍从状态**（分封前 / 后）在这里落地。
+        /// ⚠️⚠️ **本方法同时是「对话入口可不可见」的唯一出口**（2026-10-04 提为 public）：
+        ///   `SquireMarriageDialogHelper.CanOfferMarriage` 直接调它来决定「我想给你安排一门亲事。」
+        ///   要不要出现 —— 维护者点名的**「已婚侍从没有这个选项」**就是 `Spouse != null` 这一条落的。
+        ///   收在这里的理由：入口可见性、候选池、成婚前复核**必须共用同一套判据**，
+        ///   各写一套会出现"入口看得到但池子是空的"这种**零报错**的口径分裂。
         /// ⚠️ `IsSquire` 是唯一身份判据（`SquireManager.IsSquire` 已同时覆盖 `squire_` 与 `knight_`），
         ///   我们只是**提示性**检查（对不上就打一行日志），不做硬拦截 ——
         ///   免得对话树那边传进来一个非侍从却死活不干活、又不告诉为什么。
         /// </summary>
-        private static bool IsTargetEligible(Hero hero, out string reason)
+        public static bool IsTargetEligible(Hero hero, out string reason)
         {
             reason = null;
             if (hero == null) { reason = "英雄为空"; return false; }
