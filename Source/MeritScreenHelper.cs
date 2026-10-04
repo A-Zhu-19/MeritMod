@@ -60,8 +60,22 @@ namespace MeritMod.Core
         /// <summary>收尾重试的截止时刻（⚠️ **真实时间**）。每次 `CloseMapOverlays()` 重新计时。</summary>
         private static DateTime _retryDeadlineUtc = DateTime.MinValue;
 
-        /// <summary>「等场景退干净」的等待上限（帧）。300 帧 ≈ 5 秒；到点**照常执行**，绝不丢弃。</summary>
-        private const int MaxSceneWaitFrames = 300;
+        /// <summary>「等场景退干净」的等待上限（帧）。600 帧 ≈ 10 秒；到点**照常执行**，绝不丢弃。</summary>
+        /// ⚠️ 2026-10-04 深夜从 300 提到 600：`forCutscene` 现在要等**两段**
+        ///   （① 判据变干净 ② 再等 `CutsceneSettleFrames` 帧稳定期）⇒ 原来那 300 帧会不够用。
+        private const int MaxSceneWaitFrames = 600;
+
+        /// <summary>
+        /// 【过场专用 · 最短稳定期】判据已经干净之后，**再等这么多帧**才真的去播过场。
+        ///
+        /// ⚠️ 为什么判据之外还要加这一段（实测两个端点）：
+        ///   · ✅ 成功那次（21:49，定居点内对话）：从"对话结束"到"加载 `scn_cutscene_wedding`"**隔了 3 秒**；
+        ///   · ❌ 崩溃那两次（22:06 / 23:04，大地图对话）：只隔了 **84 / 80 毫秒**，紧接着就是原生访问违例（`0xC0000005`）。
+        ///   ⇒ `IsOverlaySuspended()` 落下只证明**界面对象**拆完了，引擎侧的**场景资源释放**可能还有尾巴
+        ///     ⇒ 用这 60 帧（60fps 下 ≈ 1 秒）把尾巴兜住。
+        /// ⚠️ **只对 `forCutscene: true` 生效** —— 界面收尾（`Run()` 的重试）一秒都不多等。
+        /// </summary>
+        private const int CutsceneSettleFrames = 60;
 
         public static void CloseMapOverlays()
         {
@@ -114,16 +128,53 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// 【播过场动画专用的唯一出口】= 场景退干净 **且** 大地图对话也退干净。
+        /// 【地图是不是被叠加层挂起】—— 唯一出口，读 `GameStateManager.ActiveStateDisabledByUser`
+        /// （`GameStateManager.cs:74` = `_activeStateDisableRequests.Count > 0`）。
+        ///
+        /// ⭐⭐ 2026-10-04 深夜（**队外骑士结婚 · 过场闪退**第二轮定案）：
+        ///   **这是"对话界面连同它的场景资源已经拆完"的原生开关**。证据在 `GauntletMapConversationView`：
+        ///     · `CreateConversationView()`（`:193-215`）**最后一行** `RegisterActiveStateDisableRequest(this)`；
+        ///     · `DestroyConversationView()`（`:229-253`）的顺序是
+        ///       `_dataSource.OnFinalize()` → `MapScreen.RemoveLayer` → **`_conversationCategory.Unload()`**
+        ///       （这一步才会打出引擎的 `Scene_view::clear_all(scn_conversation_tableau)`）
+        ///       → `ConversationManager.Handler = null` → **最后**才 `UnregisterActiveStateDisableRequest(this)`。
+        ///   ⇒ **"挂起解除"这个信号必然晚于"对话场景开始清理"**，正是要等的那一刻。
+        ///   ⚠️ 而 `MapState.MapConversationActive`（第六十轮用的那个）**太早** ——
+        ///     它在 `Conversation End` 那一刻就落下了（比 tableau 拆完早得多）。
+        ///
+        /// ⚠️ 判不出来（拿不到 `Game` / 抛异常）一律返回 **true（= 当作"还挂着"）** ——
+        ///   与 `IsSceneBusy()` 的默认值相反：那边宁可照常执行也别卡业务，**这边宁可多等一会儿也绝不崩**。
+        /// </summary>
+        public static bool IsOverlaySuspended()
+        {
+            try
+            {
+                GameStateManager gsm = (Game.Current != null) ? Game.Current.GameStateManager : null;
+                if (gsm == null) return true;
+                return gsm.ActiveStateDisabledByUser;
+            }
+            catch { return true; }
+        }
+
+        /// <summary>
+        /// 【播过场动画专用的唯一出口】= 场景退干净 **且** 大地图对话退干净 **且** 地图不再被叠加层挂起。
+        ///
+        /// ⭐⭐ 2026-10-04 深夜（队外骑士 vs 队内侍从的**唯一实质差别**，日志铁证）：
+        ///   · **队内侍从**的对话是 **`MissionState`**（真 Mission）—— 实测 `rgl_log_13868`：
+        ///     `[界面] 收尾检查：当前 GameState = MissionState` ⇒ `IsSceneBusy()` **为真**
+        ///     ⇒ 我们的"主动关对话 → 等它退干净 → 再播"整条链**恰好生效** ⇒ 过场正常播完；
+        ///   · **队外骑士**的对话是 `MapState` 上的 `encounter_meeting`（tableau）⇒ 上面那条**恒为假**
+        ///     ⇒ 一步不等就播 ⇒ 旧场景（对话 tableau）还没拆完就开始加载 `scn_cutscene_wedding` ⇒ 原生访问违例。
+        ///   ⇒ 这个出口就是**把侍从身上"恰好成立"的条件，在骑士这条路上显式补出来**。
         ///
         /// ⚠️⚠️ **只给"会加载新场景的重活"用**（`ShowSceneNotification` 这类）——
-        ///   **绝不能**拿它去驱动 `Run()` 的界面收尾重试：收尾**正是负责关对话 / 关界面**的那一步，
+        ///   **绝不能**拿它去驱动 `Run()` 的界面收尾：收尾**正是负责关对话 / 关界面**的那一步，
         ///   若判据里含"对话还在"，就变成"**等对话关掉才去关对话**"的**自锁**
         ///   ⇒ 一直空转到 15 秒死线才放弃（这正是当初卡死 1 分 45 秒那一类形态）。
         /// </summary>
         public static bool IsClearForCutscene()
         {
-            return !IsSceneBusy() && !IsMapConversationBusy();
+            return !IsSceneBusy() && !IsMapConversationBusy() && !IsOverlaySuspended();
         }
 
         /// <summary>
@@ -155,7 +206,14 @@ namespace MeritMod.Core
                 string what = forCutscene ? "场景/大地图对话" : "场景";
                 bool busy = forCutscene ? !IsClearForCutscene() : IsSceneBusy();
 
-                if (busy)
+                // ⭐ 过场专用：判据变干净之后**再等一段稳定期**（`CutsceneSettleFrames` 帧）才真的播。
+                //   ⚠️ 依据见那个常量的注释：判据只证明**界面对象**拆完，引擎侧的**场景资源释放**可能还有尾巴
+                //      （队内侍从那次是 `MissionState`、等到 `IsSceneBusy()` 落下才播 ⇒ 成功；
+                //        队外骑士那次判据恒假 ⇒ 0 帧就播 ⇒ 闪退）。
+                //   ⚠️ 只对 `forCutscene` 生效：界面收尾（`Run()` 的重试）一秒都不多等。
+                bool settling = forCutscene && !busy && attempt < CutsceneSettleFrames;
+
+                if (busy || settling)
                 {
                     if (attempt >= MaxSceneWaitFrames)
                     {
@@ -165,8 +223,15 @@ namespace MeritMod.Core
                     else
                     {
                         if (attempt == 0)
-                            MeritModSubModule.LogInfo(string.Format(
-                                "{0}：{1}还没退干净 ⇒ 排队等它退出（上限 {2} 帧）", tag, what, MaxSceneWaitFrames));
+                        {
+                            if (busy)
+                                MeritModSubModule.LogInfo(string.Format(
+                                    "{0}：{1}还没退干净 ⇒ 排队等它退出（上限 {2} 帧）", tag, what, MaxSceneWaitFrames));
+                            else
+                                MeritModSubModule.LogInfo(string.Format(
+                                    "{0}：{1}已清空 ⇒ 再等 {2} 帧稳定期后执行（防引擎侧场景资源释放的尾巴）",
+                                    tag, what, CutsceneSettleFrames));
+                        }
                         MeritDeferredAction.Enqueue(() => RunWhenSceneClear(tag, action, attempt + 1, forCutscene));
                         return;
                     }
