@@ -69,8 +69,18 @@ namespace MeritMod.Core
                 //    恢复时把下面这行 `AddPlayerLine` 取消注释即可（功能本体一行没动）。
                 // starter.AddPlayerLine("merit_vassal_sortie", "merit_vassal_root", "close_window",
                 //     "{=!}随我出征。", IsVassalLeader, OnSortie);
-                starter.AddPlayerLine("merit_vassal_info", "merit_vassal_root", "close_window",
+                // ⭐ 2026-10-04 维护者要求：**让她自己说出来**（原来是"退对话 + 屏幕播报"）。
+                //   ⚠️ 动态文本走 `GameTexts.SetVariable` ⇒ **必须一行一个变量名**（多条行共用会全显示同一个值）；
+                //     本路口**只有一句台词**用这个变量，所以安全。
+                starter.AddPlayerLine("merit_vassal_info", "merit_vassal_root", "merit_vassal_info_node",
                     "{=!}你的封地情况如何？", IsVassalLeader, OnShowInfo);
+                starter.AddDialogLine("merit_vassal_info_line", "merit_vassal_info_node", "merit_vassal_root",
+                    "{=!}{VASSAL_ESTATE_INFO}", null, null);
+                // ⭐ 2026-10-04 维护者要求：附庸对话补上「更改称呼」（侍从对话本来就有，附庸漏了）
+                starter.AddPlayerLine("merit_vassal_title", "merit_vassal_root", "merit_vassal_title_hint",
+                    "{=!}更改你对我的称呼。", IsVassalLeader, OpenTitleInput);
+                starter.AddDialogLine("merit_vassal_title_hint_line", "merit_vassal_title_hint", "merit_vassal_root",
+                    "{=!}请在弹出的框中填写您希望的称呼。", null, null);
                 // ⭐ 2026-10-04 维护者要求：**把「改变」与「收回」收进一个子菜单**「我要调整你的封地」。
                 //    根节点只留这一条入口 —— 免得根菜单被"收回 / 重封"两条平行项塞满、还看不出它们是同一件事。
                 starter.AddPlayerLine("merit_vassal_estate", "merit_vassal_root", "merit_vassal_estate_node",
@@ -427,10 +437,60 @@ namespace MeritMod.Core
                     "{0}：{1}｜驻军 {2}｜家族金库 {3}｜家族战功 {4}｜累计纳贡 {5}",
                     rec.ClanNameSnapshot, VassalFamilyRankService.GetRankName(rec.FamilyRank),
                     garrison, gold, rec.FamilyMerit, rec.TotalTribute)));
+
+                // ⭐⭐ 2026-10-04 维护者要求：**让她自己说出这段话**（原来是"退对话 + 屏幕播报"）。
+                //   ⚠️⚠️ 用原生文本变量把内容喂给**台词行**（`merit_vassal_info_line`，模板 `{VASSAL_ESTATE_INFO}`）。
+                //   ⚠️ 变量名**只有这一条行在用** ⇒ 不会踩"多条行共用变量 ⇒ 全显示同一个值"的坑。
+                try
+                {
+                    string said = string.Format("回{0}：{1}，驻军 {2} 人，金库 {3}，至今为您纳贡 {4}。",
+                        rec.ClanNameSnapshot, VassalFamilyRankService.GetRankName(rec.FamilyRank),
+                        garrison, gold, rec.TotalTribute);
+                    TaleWorlds.Core.GameTexts.SetVariable("VASSAL_ESTATE_INFO", said);
+                }
+                catch (Exception tex) { MeritModSubModule.LogError("附庸对话：设置封地台词变量失败", tex); }
+
                 MeritDebug.Log(LogTag, string.Format("[附庸对话] 查看封地：{0}（{1}）｜战功 {2}｜累计纳贡 {3}",
                     rec.ClanNameSnapshot, VassalFamilyRankService.GetRankName(rec.FamilyRank), rec.FamilyMerit, rec.TotalTribute));
             }
             catch (Exception ex) { MeritModSubModule.LogError("VassalLordDialogBehavior.OnShowInfo异常", ex); }
+        }
+
+        /// <summary>
+        /// ⭐ 2026-10-04 维护者要求：附庸对话也要能改称呼（侍从对话本来就有，附庸漏了）。
+        /// ⚠️ 复用**同一个输入面板**（`SquireTitleInputManager`）—— 不另造一套输入 UI。
+        /// ⚠️ 持久化：他分封后已不是侍从身份，`SquireInfo` 可能取不到 ⇒ 能写回就写回，
+        ///   取不到就只设**运行时文本变量**（至少本次游戏生效）。**两条路都留日志**，绝不静默。
+        /// </summary>
+        private void OpenTitleInput()
+        {
+            try
+            {
+                Hero h = Hero.OneToOneConversationHero;
+                if (h == null) return;
+
+                string current = "";
+                try
+                {
+                    SquireInfo info = SquireManager.GetSquireByHero(h);
+                    if (info != null && !string.IsNullOrEmpty(info.PlayerTitle)) current = info.PlayerTitle;
+                }
+                catch { }
+
+                MeritMod.UI.SquireTitleInputManager.Open(current, (text) =>
+                {
+                    try
+                    {
+                        SquireInfo info2 = SquireManager.GetSquireByHero(h);
+                        if (info2 != null) info2.PlayerTitle = text;
+                        TaleWorlds.Core.GameTexts.SetVariable("PLAYER_TITLE", text);
+                        MeritModSubModule.LogInfo(string.Format("[附庸对话] 称呼已改为「{0}」（存档字段：{1}）",
+                            text, info2 != null ? "已写回" : "未写回，仅本次游戏生效（他不是侍从身份）"));
+                    }
+                    catch (Exception ex) { MeritModSubModule.LogError("附庸对话：改称呼回调异常", ex); }
+                }, null);
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("VassalLordDialogBehavior.OpenTitleInput异常", ex); }
         }
 
         private void OnRevoke()
