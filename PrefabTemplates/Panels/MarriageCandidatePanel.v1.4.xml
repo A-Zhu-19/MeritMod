@@ -5,13 +5,22 @@
     <Constant Name="Panel.Height" Value="720" />
     <Constant Name="Column.Width" Value="500" />
     <Constant Name="Row.Height" Value="76" />
-    <!-- ⚠️⚠️ 英雄头像是**正方形**纹理，不是兵种的横条！2026-10-04 首版照抄 130×63 被维护者实测为"扁了"。
-         铁证（原生 prefab）：`ClanScreen.xml` 的英雄头像 `SuggestedHeight="100"` + 宽度撑满宿主（≈100×100）；
-         `ClanParties.xml` 家族成员格 `DefaultCellWidth="49" DefaultCellHeight="46"`（去掉 margin ≈39×36，也是方的）。
-         而 **130×63 是「兵种」头像**的尺寸（`PartyTroopTuple.xml` 的 `Image.Width`/`Image.Height`）——
-         本项目 `HeroMeritPanel` 用 130×63 是因为它显示的是**士兵**（`VeteranRecord`），不是英雄。 -->
-    <Constant Name="Avatar.Size" Value="64" />
-    <Constant Name="Avatar.Big.Size" Value="130" />
+    <!-- ⚠️⚠️ 头像尺寸的来龙去脉（2026-10-04 维护者两次实测反馈后定的）：
+         ① 首版 130×63（列表）/ 130×63（右栏）⇒ 维护者实测"**扁了**"；
+         ② 二版改 64×64 / 130×130（假定英雄头像是正方形）⇒ 维护者实测"**太窄了**"；
+         ③ 现版 = 维护者给的**宽度取两次平均值**： (130 + 64) / 2 = **97**；高度**保持二版的 64**（维护者未要求动高度）。
+            右栏按**同一比例**放大到宽 130 ⇒ 高 130 × 64 / 97 ≈ **86**，这样两处观感一致。
+         ⚠️ 我原先引的"原生 ClanScreen 英雄头像 100×100"是**误读**：那个控件是
+            `HeightSizePolicy="StretchToParent"`，**`SuggestedHeight` 在该策略下不生效**（只作编辑器提示），
+            所以 100×100 是我推出来的假数。**仍可信**的原生参照只有家族成员格：
+            `ClanParties.xml` `DefaultCellWidth="49" DefaultCellHeight="46"` 去掉 5px margin ⇒ ≈39×36。
+         ⚠️ 130×63 则是**兵种**头像的尺寸（`PartyTroopTuple.xml:41-45` 的 `Image.Width`/`Image.Height`），
+            不能直接拿来做英雄。
+         ⇒ 若比例还要再调：**只改下面这四个常量**即可（宽高已拆开，不再共用一个值）。 -->
+    <Constant Name="Avatar.Width" Value="97" />
+    <Constant Name="Avatar.Height" Value="64" />
+    <Constant Name="Avatar.Big.Width" Value="130" />
+    <Constant Name="Avatar.Big.Height" Value="86" />
     <Constant Name="CloseButton.Size" Value="36" />
   </Constants>
   <Window>
@@ -67,15 +76,15 @@
                                 <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="!Row.Height" MarginTop="2" MarginBottom="2" Brush="Popup.SelectionElement.Tuple" IsSelected="@IsSelected" Command.Click="ExecuteSelect">
                                   <Children>
 
-                                    <!-- 头像（⚠️ 正方形：英雄头像是方的；130×63 那个尺寸是给「兵种」用的） -->
-                                    <Widget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="!Avatar.Size" SuggestedHeight="!Avatar.Size" HorizontalAlignment="Left" VerticalAlignment="Center" MarginLeft="8" Sprite="BlankWhiteSquare_9" Color="#FF1A1A1A">
+                                    <!-- 头像（宽 97 × 高 64 = 两次实测宽度的平均；比例要再调就改 Constants 里的常量） -->
+                                    <Widget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="!Avatar.Width" SuggestedHeight="!Avatar.Height" HorizontalAlignment="Left" VerticalAlignment="Center" MarginLeft="8" Sprite="BlankWhiteSquare_9" Color="#FF1A1A1A">
                                       <Children>
                                         <ImageIdentifierWidget DataSource="{Visual}" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" MarginLeft="2" MarginRight="2" MarginTop="2" MarginBottom="2" AdditionalArgs="@AdditionalArgs" ImageId="@Id" TextureProviderName="@TextureProviderName" />
                                       </Children>
                                     </Widget>
 
-                                    <TextWidget WidthSizePolicy="Fixed" SuggestedWidth="380" HeightSizePolicy="Fixed" SuggestedHeight="26" HorizontalAlignment="Left" MarginLeft="84" MarginTop="12" Brush="Popup.Tuple.Text" Brush.FontSize="19" Brush.TextVerticalAlignment="Center" Text="@NameText" />
-                                    <TextWidget WidthSizePolicy="Fixed" SuggestedWidth="380" HeightSizePolicy="Fixed" SuggestedHeight="22" HorizontalAlignment="Left" MarginLeft="84" MarginTop="40" Brush.FontSize="14" Brush.TextVerticalAlignment="Center" Text="@DetailText" Brush.FontColor="#FFAAAAAA" />
+                                    <TextWidget WidthSizePolicy="Fixed" SuggestedWidth="350" HeightSizePolicy="Fixed" SuggestedHeight="26" HorizontalAlignment="Left" MarginLeft="117" MarginTop="12" Brush="Popup.Tuple.Text" Brush.FontSize="19" Brush.TextVerticalAlignment="Center" Text="@NameText" />
+                                    <TextWidget WidthSizePolicy="Fixed" SuggestedWidth="350" HeightSizePolicy="Fixed" SuggestedHeight="22" HorizontalAlignment="Left" MarginLeft="117" MarginTop="40" Brush.FontSize="14" Brush.TextVerticalAlignment="Center" Text="@DetailText" Brush.FontColor="#FFAAAAAA" />
                                   </Children>
                                 </ButtonWidget>
                               </ItemTemplate>
@@ -107,18 +116,18 @@
               <Children>
                 <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="26" Brush.FontSize="18" Brush.TextVerticalAlignment="Center" Text="对方情况" Brush.FontColor="#FFCCCCCC" />
 
-                <Widget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="!Avatar.Big.Size" SuggestedHeight="!Avatar.Big.Size" HorizontalAlignment="Center" VerticalAlignment="Top" MarginTop="40" Sprite="BlankWhiteSquare_9" Color="#FF1A1A1A">
+                <Widget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="!Avatar.Big.Width" SuggestedHeight="!Avatar.Big.Height" HorizontalAlignment="Center" VerticalAlignment="Top" MarginTop="40" Sprite="BlankWhiteSquare_9" Color="#FF1A1A1A">
                   <Children>
                     <ImageIdentifierWidget DataSource="{SelectedVisual}" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" MarginLeft="2" MarginRight="2" MarginTop="2" MarginBottom="2" AdditionalArgs="@AdditionalArgs" ImageId="@Id" TextureProviderName="@TextureProviderName" />
                   </Children>
                 </Widget>
 
-                <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="30" MarginTop="182" Brush.FontSize="22" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="@SelectedNameText" Brush.FontColor="#FFF0E0C0" />
-                <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="24" MarginTop="218" Brush.FontSize="16" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="@SelectedClanText" />
-                <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="24" MarginTop="246" Brush.FontSize="16" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="@SelectedKingdomText" />
-                <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="24" MarginTop="274" Brush.FontSize="16" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="@SelectedAgeText" />
-                <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="26" MarginTop="308" Brush.FontSize="17" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="@SelectedDowryText" Brush.FontColor="@SelectedDowryColor" />
-                <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="24" MarginTop="340" Brush.FontSize="16" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="@PlayerGoldText" Brush.FontColor="#FF90EE90" />
+                <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="30" MarginTop="140" Brush.FontSize="22" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="@SelectedNameText" Brush.FontColor="#FFF0E0C0" />
+                <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="24" MarginTop="176" Brush.FontSize="16" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="@SelectedClanText" />
+                <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="24" MarginTop="204" Brush.FontSize="16" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="@SelectedKingdomText" />
+                <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="24" MarginTop="232" Brush.FontSize="16" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="@SelectedAgeText" />
+                <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="26" MarginTop="266" Brush.FontSize="17" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="@SelectedDowryText" Brush.FontColor="@SelectedDowryColor" />
+                <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="24" MarginTop="298" Brush.FontSize="16" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="@PlayerGoldText" Brush.FontColor="#FF90EE90" />
               </Children>
             </Widget>
 
