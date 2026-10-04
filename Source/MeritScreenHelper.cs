@@ -1,4 +1,5 @@
 ﻿using System;
+using HarmonyLib;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.Party;
@@ -134,6 +135,83 @@ namespace MeritMod.Core
             }
         }
 
+        // ══════════════════════ 「拦界面激活」= 封锁"界面被自动恢复"这个渠道 ══════════════════════
+
+        /// <summary>封锁窗时长（秒）：我方对话结束后这段时间内，家族 / 部队界面一被激活就**当场关掉**。</summary>
+        private const double SuppressWindowSeconds = 1.5;
+
+        /// <summary>封锁窗的截止时刻（⚠️ **真实时间** —— 游戏时间在场景里可能停）。</summary>
+        private static DateTime _suppressOverlayUntilUtc = DateTime.MinValue;
+
+        /// <summary>
+        /// 我方对话结束时打一个**真实时间窗**（默认 1.5 秒）——
+        /// 窗内若有"家族界面 / 部队界面"被激活，就**当场关掉**（见 `OnGameStateActivated`）。
+        ///
+        /// ⚠️ 为什么必须这么干（时序实证：`rgl_log_4712.txt` / `rgl_log_8156.txt`）：
+        ///   界面（`PartyState` / `ClanState`）**一直躺在 GameState 栈里**，对话只是盖在它上面的
+        ///   `MissionState`；对话一结束，引擎 Pop 掉 `MissionState` ⇒ **栈顶自然又轮到那个界面** ⇒
+        ///   它被重新激活（日志里 `PopScreen - MissionScreen` 与 `GauntletPartyScreen::HandleActivate`
+        ///   是**同一毫秒**，`18:17:36.249`）。
+        ///   ⇒ "事后关"永远慢一拍（那 67ms 里玩家已经看到界面、只能自己关）；
+        ///     而"在对话结束时 Pop"**又不能做** —— 那时栈顶是 `MissionState`，弹它 = **崩溃**（已实测）。
+        ///   ⇒ 唯一来得及的时机 = **界面被激活的那一帧**，当场把它弹掉（玩家看不到）。
+        ///
+        /// ⚠️ 窗口只在"我方对话结束"时打开；**窗外的激活一概不管**（不影响玩家自己开界面）。
+        /// </summary>
+        public static void MarkOurConversationEnded()
+        {
+            try
+            {
+                _suppressOverlayUntilUtc = DateTime.UtcNow.AddSeconds(SuppressWindowSeconds);
+                MeritModSubModule.LogInfo(string.Format(
+                    "[界面] 已打「开启渠道封锁窗」（{0} 秒）：窗内被激活的家族 / 部队界面会当场关闭", SuppressWindowSeconds));
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("界面：打封锁窗异常", ex); }
+        }
+
+        /// <summary>锁窗是否还开着（⚠️ 热路径第一道判据：一个时间比较，关着就立刻返回）</summary>
+        private static bool IsSuppressWindowOpen()
+        {
+            return _suppressOverlayUntilUtc > DateTime.UtcNow;
+        }
+
+        /// <summary>
+        /// ⭐ 由 `MeritGameStateActivatePatch`（Postfix `GameState.OnActivate`）调用：
+        /// **封锁窗内** + 是**我们认识的那两个界面** ⇒ **当场 `PopState` 掉**。
+        ///
+        /// ⚠️ **判据必须严格**：这个 Postfix 会经过**每一个** GameState 的激活
+        ///   （`ClanState` / `PartyState` 都没重写 `OnActivate` ⇒ 只能挂基类）⇒
+        ///   先查时间窗（一个比较）、再查类型名，两条不满足就直接返回。
+        /// ⚠️ **只认"家族界面 / 部队界面"两个名字**（白名单）—— 绝不要"不是地图就弹"
+        ///   （那会把 `MissionState` 弹掉并**崩溃**，这是已经付过代价的教训）。
+        /// ⚠️ `PopState()` 会引发新一轮激活 ⇒ 本方法被再调一次；但那时被激活的是 `MapState`，
+        ///   类型名不匹配 ⇒ **自然终止**（不会递归）。
+        /// </summary>
+        public static void OnGameStateActivated(GameState activated)
+        {
+            try
+            {
+                if (activated == null) return;
+                if (!IsSuppressWindowOpen()) return;
+
+                string n = activated.GetType().Name;
+                bool isClan = n.IndexOf("ClanState", StringComparison.OrdinalIgnoreCase) >= 0;
+                bool isParty = n.IndexOf("PartyState", StringComparison.OrdinalIgnoreCase) >= 0;
+                if (!isClan && !isParty) return;
+
+                GameStateManager gsm = (Game.Current != null) ? Game.Current.GameStateManager : null;
+                if (gsm == null || gsm.ActiveState != activated) return;
+
+                gsm.PopState();
+                MeritModSubModule.LogInfo(string.Format(
+                    "[界面] ⭐ 拦下界面恢复：{0} 在我方对话结束的封锁窗内被激活 ⇒ 当场关闭（回到大地图）", n));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("界面：拦界面激活异常（已放行，界面可能仍会显示）", ex);
+            }
+        }
+
         /// <summary>
         /// 这个 GameState 是不是"**家族界面**"（`ClanState`）—— ⚠️ **白名单：只认它**。
         /// ⚠️ 按**类型名**匹配而不是直接引类型：家族界面在 NavalDLC 下有派生类（`NavalClanState`），
@@ -151,6 +229,26 @@ namespace MeritMod.Core
                 return n.IndexOf("ClanState", StringComparison.OrdinalIgnoreCase) >= 0;
             }
             catch { return false; }
+        }
+    }
+
+    /// <summary>
+    /// 【补丁】`GameState.OnActivate`（`protected virtual`，反编译 `GameState.cs:127`）——
+    /// 拦"**家族 / 部队界面被我方对话的收尾重新激活**"。
+    ///
+    /// ⚠️ 为什么挂**基类**：`ClanState` / `PartyState` **都没有重写 `OnActivate`**
+    ///   （反编译核实：它们只 override 了 `IsMenuState`）⇒ 只能挂基类这一个。
+    ///   代价 = **每个** GameState 的激活都会经过本 Postfix ⇒ 判据必须**极便宜且严格**
+    ///   （先是时间窗的一个时间比较、再是类型名白名单；都不过就直接返回）。
+    /// ⚠️ 本补丁走 `PatchAll`（模块启动时统一挂）—— 挂没挂上可在启动日志的
+    ///   `补丁调试：共补丁N个方法`（`GetPatchedMethods()`）里核对。
+    /// </summary>
+    [HarmonyPatch(typeof(GameState), "OnActivate")]
+    internal static class MeritGameStateActivatePatch
+    {
+        static void Postfix(GameState __instance)
+        {
+            MeritScreenHelper.OnGameStateActivated(__instance);
         }
     }
 }

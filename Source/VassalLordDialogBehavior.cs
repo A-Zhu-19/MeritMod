@@ -218,6 +218,14 @@ namespace MeritMod.Core
                 //   ⇒ 在这里补一刀正好盖住那 5 秒（婚配/分封那两处的收尾**保留**，两处都调、幂等）。
                 //   ⚠️ `CloseMapOverlays()` 自带安全闸：**遭遇中 / 定居点内一律不动**
                 //      （保护 `PlayerEncounter` / `LocationEncounter`，那是 0xC0000005 的雷区），失败只记日志。
+                //
+                //   ⭐⭐ 2026-10-04 深夜（维护者报「两个界面一个都没解决」+ 给出正解思路）：
+                //     **先打「开启渠道封锁窗」，再关界面** —— 界面（`ClanState`/`PartyState`）一直躺在
+                //     GameState 栈里，对话只是盖在它上面的 `MissionState`；对话一结束引擎 Pop 掉 `MissionState`
+                //     ⇒ **栈顶又轮回到那个界面** ⇒ 靠"事后关"永远慢一拍（实测只差 67ms）。
+                //     打窗之后，界面**被激活的那一帧**会被 `MeritGameStateActivatePatch` 当场弹掉（玩家看不到）。
+                MeritScreenHelper.MarkOurConversationEnded();
+
                 MeritScreenHelper.CloseMapOverlays();
             }
             catch (Exception ex)

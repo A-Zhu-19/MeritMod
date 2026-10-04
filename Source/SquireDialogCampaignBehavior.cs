@@ -1034,6 +1034,13 @@ namespace MeritMod.Core
             //   ⚠️ 侍从侧**没有**订阅 `CampaignEvents.ConversationEnded`（本项目既有情况：只在每条
             //      `close_window` 选项的 consequence 里手动收尾）⇒ 只能补在这个统一收尾点上。
             //   ⚠️ `CloseMapOverlays()` 自带安全闸（遭遇中 / 定居点内一律不动），幂等，失败只记日志。
+            // ⭐⭐ 2026-10-04 深夜（维护者报「两个界面一个都没解决」+ 给出正解思路）：
+            //   **先打「开启渠道封锁窗」，再关界面** —— 界面（`ClanState`/`PartyState`）一直躺在
+            //   GameState 栈里，对话只是盖在它上面的 `MissionState`；对话一结束引擎 Pop 掉 `MissionState`
+            //   ⇒ **栈顶又轮回到那个界面** ⇒ 靠"事后关"永远慢一拍（实测只差 67ms）。
+            //   打窗之后，界面**被激活的那一帧**会被 `MeritGameStateActivatePatch` 当场弹掉（玩家看不到）。
+            MeritScreenHelper.MarkOurConversationEnded();
+
             MeritScreenHelper.CloseMapOverlays();
         }
     }
