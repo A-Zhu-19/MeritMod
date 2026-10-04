@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Conversation;
@@ -89,19 +89,27 @@ namespace MeritMod.Core
         // ══════════════════════ 村庄列表 → 二次确认 → 受封 ══════════════════════
 
         /// <summary>见习骑士受封（原入口）：转调共用实现 —— **一份实现、两个入口**</summary>
+        /// <summary>
+        /// 弹窗的三种用途（2026-10-04 深夜把原来的 `bool regrant` 提成枚举 —— 因为多了「搬迁」这第三种）：
+        /// · `Initial` = 见习骑士**初次受封**（`TryEnfeoff`：换身份 + 建家族 + 立骑士领）
+        /// · `Regrant` = **无封地**的附庸**重新安排**（`TryGrantEstate`：只立骑士领）
+        /// · `Move`    = **有封地**的附庸**搬迁**（`TryMoveEstate`：拆旧 + 立新，驻军随迁）
+        /// </summary>
+        public enum EnfeoffMode { Initial = 0, Regrant = 1, Move = 2 }
+
         private static void ShowVillagePicker()
         {
-            ShowVillagePickerFor(Hero.OneToOneConversationHero, false);
+            ShowVillagePickerFor(Hero.OneToOneConversationHero, EnfeoffMode.Initial);
         }
 
         /// <summary>
-        /// **弹「可用的村庄」列表 → 二次确认 → 执行**（⚠️ **两个入口共用这一份实现**）：
-        /// · `regrant == false` ⇒ 见习骑士**初次受封**（`TryEnfeoff`：换身份 + 建家族 + 立骑士领）；
-        /// · `regrant == true`  ⇒ 已受封、但**封地被收回**的附庸 ⇒ **重新安排**（`TryGrantEstate`：只立骑士领）。
-        ///   ⭐ 这就是维护者「收回封地只是调动 ⇒ 必须能再派回去」的落点（调用方 `VassalLordDialogBehavior`）。
+        /// **弹「可用的村庄」列表 → 二次确认 → 执行**（⚠️ **三个入口共用这一份实现**）：
+        /// · `Initial` ⇒ 见习骑士**初次受封**；`Regrant` ⇒ 无封地的附庸**重新安排**；
+        ///   `Move` ⇒ 有封地的附庸**搬迁**（⭐ 2026-10-04 深夜，维护者报"调整封地里只有收回没移动"）。
+        ///   ⭐ `Regrant` 就是维护者「收回封地只是调动 ⇒ 必须能再派回去」的落点（调用方 `VassalLordDialogBehavior`）。
         /// ⚠️ 判定与执行**全在 `VassalClanService`**（唯一出口）；本文件只负责"问"和"显示"。
         /// </summary>
-        public static void ShowVillagePickerFor(Hero target, bool regrant)
+        public static void ShowVillagePickerFor(Hero target, EnfeoffMode mode)
         {
             try
             {
@@ -142,18 +150,29 @@ namespace MeritMod.Core
                 }
 
                 string targetName = squire.Name != null ? squire.Name.ToString() : "他";
+
+                // ⚠️ 三种用途的标题 / 说明 / 按钮文案（2026-10-04 深夜按 mode 分流；费用口径同一个 `TotalCost`）
+                string titleText = mode == EnfeoffMode.Initial ? "择一处立骑士领"
+                    : (mode == EnfeoffMode.Move ? "把他的骑士领挪到哪一处" : "给他安排一处新的封地");
+                string descText;
+                if (mode == EnfeoffMode.Initial)
+                    descText = string.Format("封 {0} 为骑士，仪式与建设共需 {1} 金币。村庄归属不变，只是把该村作为他的骑士领。",
+                        targetName, VassalClanService.TotalCost);
+                else if (mode == EnfeoffMode.Move)
+                    descText = string.Format("把 {0} 的骑士领整座搬到新村庄，费用同样是 {1} 金币。他的家族、部队与身份都不变；旧村的驻军会一起搬过去。",
+                        targetName, VassalClanService.TotalCost);
+                else
+                    descText = string.Format("「{0}」的封地已经收回。现在重新给他安排一处骑士领，建设费同样是 {1} 金币（他的家族、部队与身份都不变）。",
+                        targetName, VassalClanService.TotalCost);
+
                 var data = new MultiSelectionInquiryData(
-                    titleText: regrant ? "给他安排一处新的封地" : "择一处立骑士领",
-                    descriptionText: regrant
-                        ? string.Format("「{0}」的封地已经收回。现在重新给他安排一处骑士领，建设费同样是 {1} 金币（他的家族、部队与身份都不变）。",
-                            targetName, VassalClanService.TotalCost)
-                        : string.Format("封 {0} 为骑士，仪式与建设共需 {1} 金币。村庄归属不变，只是把该村作为他的骑士领。",
-                            targetName, VassalClanService.TotalCost),
+                    titleText: titleText,
+                    descriptionText: descText,
                     inquiryElements: elements,
                     isExitShown: true,
                     minSelectableOptionCount: 1,
                     maxSelectableOptionCount: 1,
-                    affirmativeText: regrant ? "就这里" : "选这里",
+                    affirmativeText: mode == EnfeoffMode.Regrant ? "就这里" : "选这里",
                     negativeText: "取消",
                     affirmativeAction: new Action<List<InquiryElement>>(chosen =>
                     {
@@ -161,7 +180,7 @@ namespace MeritMod.Core
                         {
                             if (chosen == null || chosen.Count == 0) return;
                             if (!(chosen[0].Identifier is string villageId)) return;
-                            ConfirmAndExecute(squire, villageId, regrant);
+                            ConfirmAndExecute(squire, villageId, mode);
                         }
                         catch (Exception ex) { MeritModSubModule.LogError("附庸：选中村庄后处理异常", ex); }
                     }),
@@ -179,9 +198,9 @@ namespace MeritMod.Core
 
         /// <summary>
         /// 二次确认（写明村庄与费用）⇒ 通过则执行。
-        /// ⚠️ `regrant` 分流的是**执行入口**（受封 / 重新安排），提示文案也随之换（但费用口径同一个 `TotalCost`）。
+        /// ⚠️ `mode` 分流的是**执行入口**（受封 / 重新安排 / 搬迁），提示文案随之换（但费用口径同一个 `TotalCost`）。
         /// </summary>
-        private static void ConfirmAndExecute(Hero squire, string villageId, bool regrant)
+        private static void ConfirmAndExecute(Hero squire, string villageId, EnfeoffMode mode)
         {
             try
             {
@@ -195,13 +214,22 @@ namespace MeritMod.Core
                 string squireName = squire != null && squire.Name != null ? squire.Name.ToString() : "他";
                 string villageName = village.Name != null ? village.Name.ToString() : villageId;
 
+                string titleText = mode == EnfeoffMode.Initial ? "确认受封"
+                    : (mode == EnfeoffMode.Move ? "确认搬迁" : "确认安排");
+                string bodyText;
+                if (mode == EnfeoffMode.Initial)
+                    bodyText = string.Format("将 {0} 封为骑士，在其上建立骑士领「{1}」，消耗 {2} 金币。",
+                        squireName, villageName, VassalClanService.TotalCost);
+                else if (mode == EnfeoffMode.Move)
+                    bodyText = string.Format("把 {0} 的骑士领迁到「{1}」，消耗 {2} 金币；旧村的驻军会一起搬过去。",
+                        squireName, villageName, VassalClanService.TotalCost);
+                else
+                    bodyText = string.Format("把「{0}」作为 {1} 的新骑士领，消耗 {2} 金币。",
+                        villageName, squireName, VassalClanService.TotalCost);
+
                 var inquiry = new InquiryData(
-                    regrant ? "确认安排" : "确认受封",
-                    regrant
-                        ? string.Format("把「{0}」作为 {1} 的新骑士领，消耗 {2} 金币。",
-                            villageName, squireName, VassalClanService.TotalCost)
-                        : string.Format("将 {0} 封为骑士，在其上建立骑士领「{1}」，消耗 {2} 金币。",
-                            squireName, villageName, VassalClanService.TotalCost),
+                    titleText,
+                    bodyText,
                     isAffirmativeOptionShown: true,
                     isNegativeOptionShown: true,
                     affirmativeText: "确认",
@@ -211,13 +239,27 @@ namespace MeritMod.Core
                         try
                         {
                             string detail;
-                            bool ok = regrant
-                                ? VassalClanService.TryGrantEstate(squire, village, out detail)
-                                : VassalClanService.TryEnfeoff(squire, village, null, out detail);
+                            bool ok;
+                            if (mode == EnfeoffMode.Initial)
+                            {
+                                ok = VassalClanService.TryEnfeoff(squire, village, null, out detail);
+                            }
+                            else if (mode == EnfeoffMode.Move)
+                            {
+                                // ⭐ 搬迁走 `TryMoveEstate`（拆旧 + 立新，一次事务；立新失败会把旧骑士领原样放回）
+                                VassalClanRecord rec = VassalClanManager.FindByFounder(squire != null ? squire.StringId : null);
+                                if (rec == null) { detail = "找不到他的附庸档案。"; ok = false; }
+                                else ok = VassalClanService.TryMoveEstate(rec, village, out detail);
+                            }
+                            else
+                            {
+                                ok = VassalClanService.TryGrantEstate(squire, village, out detail);
+                            }
+
                             InformationManager.DisplayMessage(new InformationMessage(
-                                ok ? detail : ((regrant ? "安排未执行：" : "受封未执行：") + detail)));
+                                ok ? detail : ((mode == EnfeoffMode.Initial ? "受封未执行：" : "操作未执行：") + detail)));
                         }
-                        catch (Exception ex) { MeritModSubModule.LogError("附庸：分封/重新安排执行异常", ex); }
+                        catch (Exception ex) { MeritModSubModule.LogError("附庸：分封/重新安排/搬迁执行异常", ex); }
                     },
                     negativeAction: null);
 
@@ -225,7 +267,7 @@ namespace MeritMod.Core
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("附庸：ConfirmAndEnfeoff异常", ex);
+                MeritModSubModule.LogError("附庸：ConfirmAndExecute异常", ex);
             }
         }
     }

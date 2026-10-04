@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
@@ -127,6 +127,140 @@ namespace MeritMod.Core
                 return mp != null && mp.MemberRoster != null ? mp.MemberRoster.TotalManCount : 0;
             }
             catch { return 0; }
+        }
+
+        // ══════════════════════ 撤编 / 随迁（2026-10-04 深夜新增，维护者拍板）══════════════════════
+
+        /// <summary>
+        /// 把该村的驻军**整队撤编**（该村没有驻军 ⇒ 返回 0，**不算失败**）。
+        ///
+        /// ⚠️⚠️ **必须在"骑士领记录被移除之前"调用** —— `IsEstateGarrison` 是靠
+        ///   `FindEstateByVillage(mp.HomeSettlement)` 认亲的（`HomeSettlement` 只读、改不了），
+        ///   Estate 一旦被移除，那支部队就**再也认不出来** ⇒ 变成停在旧村的"**失联孤儿部队**"：
+        ///   不扣军饷、任何面板都不显示它、却还占着村子吃粮。⇒ 这就是"收回封地"原先漏掉的那一步。
+        /// </summary>
+        public static int DismissGarrison(Settlement village, out string detail)
+        {
+            MobileParty mp = GetGarrison(village);
+            if (mp == null) { detail = "该村没有驻军。"; return 0; }
+            return DismissGarrison(mp, out detail);
+        }
+
+        /// <summary>
+        /// 撤编**指定**的驻军部队（直接收引用 —— 供"搬迁"在骑士领记录已经移除之后仍然能收尾）。
+        /// ⚠️ 与荣军院 `MeritHallGarrisonService` 同款：销毁后**必须回读 `IsActive` 校验**，
+        ///   否则会静默留下一支"半死"的部队（这也是那边用三次崩溃换来的纪律）。
+        /// </summary>
+        public static int DismissGarrison(MobileParty mp, out string detail)
+        {
+            detail = "";
+            if (mp == null) { detail = "驻军部队为空。"; return 0; }
+            int men = 0;
+            try
+            {
+                try { if (mp.MemberRoster != null) men = mp.MemberRoster.TotalManCount; } catch { }
+                string id = mp.StringId;
+                DestroyPartyAction.Apply(null, mp);
+
+                if (mp.IsActive)
+                {
+                    MeritModSubModule.LogError(
+                        string.Format("{0} 撤编后仍处于活跃状态 ⇒ DestroyPartyAction 未生效", id),
+                        new InvalidOperationException("vassal estate garrison still active after DestroyPartyAction"));
+                    detail = "撤编未生效（详见运行日志）";
+                    return men;
+                }
+
+                detail = string.Format("驻军 {0} 人已撤编", men);
+                MeritDebug.Log(LogTag, string.Format("驻军撤编：{0}（{1} 人）", id, men));
+                return men;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("VassalEstateGarrisonService.DismissGarrison异常", ex);
+                detail = "撤编异常（详见运行日志）";
+                return men;
+            }
+        }
+
+        /// <summary>
+        /// **把旧驻军的兵整队搬到新村驻军**（骑士领"移动"用，维护者拍板"跟着搬、兵一个不丢"）。
+        ///
+        /// ⚠️ 顺序**不能反**：先把兵写进新队 ⇒ 再销毁旧队。反过来的话，兵会跟着旧队一起消失。
+        /// ⚠️ 上限按**新驻军**算（等级相同 ⇒ 上限相同；超出部分随旧队撤编，并在日志里写明人数）。
+        /// ⚠️ 调用前提：新村驻军已建好（`TryGrantEstate` 里会 `EnsureGarrison`）；万一没建起来，
+        ///   这里**自己补建一次**，仍失败则把旧队撤编并把这件事**当错误报出来**（绝不静默丢兵）。
+        /// </summary>
+        public static int TransferTroops(Settlement newVillage, MobileParty oldParty, out string detail)
+        {
+            detail = "";
+            if (oldParty == null) { detail = "旧驻军部队为空（本来就没有驻军）"; return 0; }
+            try
+            {
+                MobileParty target = GetGarrison(newVillage);
+                if (target == null)
+                {
+                    KnightEstateRecord estate = VassalClanManager.FindEstateByVillage(newVillage.StringId);
+                    VassalClanRecord vassal = estate != null ? VassalClanManager.FindByClanId(estate.VassalClanId) : null;
+                    if (estate != null && vassal != null) target = EnsureGarrison(vassal, estate, newVillage);
+                }
+                if (target == null || target == oldParty)
+                {
+                    string ignore;
+                    DismissGarrison(oldParty, out ignore);
+                    MeritModSubModule.LogError("骑士领搬迁：新村驻军未能建立 ⇒ 旧驻军只能撤编",
+                        new InvalidOperationException("target garrison is null or same as old"));
+                    detail = "新村驻军未能建立，旧驻军已撤编";
+                    return 0;
+                }
+
+                // 先把旧队名册**读出来**（下面要一边写新队一边冲旧队，不能边读边写同一个集合）
+                var troops = new List<KeyValuePair<CharacterObject, int>>();
+                try
+                {
+                    foreach (TroopRosterElement e in oldParty.MemberRoster.GetTroopRoster())
+                    {
+                        if (e.Character == null || e.Number <= 0) continue;
+                        troops.Add(new KeyValuePair<CharacterObject, int>(e.Character, e.Number));
+                    }
+                }
+                catch (Exception rex) { MeritModSubModule.LogError("骑士领搬迁：读取旧驻军名册异常", rex); }
+
+                int limit = GetGarrisonPartySizeLimit(target);
+                int moved = 0, dropped = 0;
+                foreach (KeyValuePair<CharacterObject, int> kv in troops)
+                {
+                    int room = limit - moved;
+                    if (room <= 0) { dropped += kv.Value; continue; }
+                    int take = kv.Value < room ? kv.Value : room;      // ⚠️ 手写 min（`Math.Clamp` 在本框架不存在）
+                    try
+                    {
+                        target.MemberRoster.AddToCounts(kv.Key, take);
+                        moved += take;
+                    }
+                    catch (Exception aex)
+                    {
+                        MeritModSubModule.LogError("骑士领搬迁：写入新驻军名册异常", aex);
+                        dropped += take;
+                    }
+                    dropped += kv.Value - take;
+                }
+
+                string dismissDetail;
+                DismissGarrison(oldParty, out dismissDetail);
+
+                detail = string.Format("驻军 {0} 人已随迁（新村上限 {1}{2}）", moved, limit,
+                    dropped > 0 ? string.Format("，{0} 人超编撤编", dropped) : "");
+                MeritDebug.Log(LogTag, string.Format("骑士领搬迁：旧驻军 ⇒ {0} 村｜{1}（{2}）",
+                    newVillage.Name != null ? newVillage.Name.ToString() : newVillage.StringId, detail, dismissDetail));
+                return moved;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("VassalEstateGarrisonService.TransferTroops异常", ex);
+                detail = "驻军随迁异常（详见运行日志）";
+                return 0;
+            }
         }
 
         // ══════════════════════ 建军 ══════════════════════

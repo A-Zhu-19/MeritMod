@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
@@ -688,7 +688,9 @@ namespace MeritMod.Core
 /// （`VassalEstateDailyService.SettleMaintenanceForLandlessVassals`，按家族等级 100/200/300/500/800），
 /// 并且附庸对话里会出现「**我想给你安排一处新的封地**」。
 /// </summary>
-public static bool TryRevoke(VassalClanRecord rec, out string detail)
+/// ⚠️ `dismissGarrison`（2026-10-04 深夜新增，维护者拍板"一起修"）：要不要顺手把旧村驻军**撤编** ——
+///   默认 `true`（玩家点「收回封地」）；**骑士领搬迁**（`TryMoveEstate`）传 `false`（兵要留着搬到新村去）。
+public static bool TryRevoke(VassalClanRecord rec, out string detail, bool dismissGarrison = true)
 {
     detail = "";
     try
@@ -699,6 +701,25 @@ public static bool TryRevoke(VassalClanRecord rec, out string detail)
         if (estate == null) { detail = "他现在没有封地。"; return false; }
 
         string estateName = estate.DisplayName;
+
+        // ⭐⭐ 2026-10-04 深夜（维护者报"收回封地也不管驻军"）：**必须在 `Estates.Remove` 之前**处理驻军 ——
+        //   `IsEstateGarrison` 靠 `FindEstateByVillage(mp.HomeSettlement)` 认亲，而 `HomeSettlement` 是**只读**的
+        //   ⇒ Estate 一移除，那支部队就再也认不出来 ⇒ 变成停在旧村的「**失联孤儿部队**」
+        //   （不扣军饷、任何面板都不显示它、却仍占着村子吃粮）。
+        string garrisonNote = "";
+        if (dismissGarrison)
+        {
+            try
+            {
+                Settlement gv = VassalClanManager.ResolveVillage(estate.VillageId);
+                string gDetail;
+                int gMen = VassalEstateGarrisonService.DismissGarrison(gv, out gDetail);
+                if (gMen > 0) garrisonNote = string.Format("；其驻军 {0} 人已撤编", gMen);
+                MeritDebug.Log(LogTag, string.Format("[附庸] 收回封地：驻军处理 ⇒ {0}", gDetail));
+            }
+            catch (Exception gex) { MeritModSubModule.LogError("附庸：收回封地时撤编驻军异常", gex); }
+        }
+
         VassalClanManager.Estates.Remove(estate);
         rec.MaintenanceArrearsDays = 0;          // 刚变成无封地，欠款天数从 0 起算
         // ⚠️ 顺手把记录里的村庄字段也清掉：`ValidateAndHeal` 的自愈判据看的是 `EstateVillageId`，
@@ -706,8 +727,8 @@ public static bool TryRevoke(VassalClanRecord rec, out string detail)
         //    单清 estate 会让自愈那侧一直以为"他还有地"。这里对齐，避免同一概念两处判据。
         rec.EstateVillageId = "";
 
-        detail = string.Format("已收回 {0} 的封地「{1}」（他仍是你的附庸：家族、部队与对话照旧）",
-            rec.ClanNameSnapshot, estateName);
+        detail = string.Format("已收回 {0} 的封地「{1}」（他仍是你的附庸：家族、部队与对话照旧{2}）",
+            rec.ClanNameSnapshot, estateName, garrisonNote);
         MeritDebug.Log(LogTag, string.Format(
             "[附庸] 骑士领已收回（调动）：{0}｜家族保留、关系不变；此后由你支付维系费", estateName));
         return true;
@@ -719,6 +740,121 @@ public static bool TryRevoke(VassalClanRecord rec, out string detail)
         return false;
     }
 }
+
+/// <summary>
+/// ⭐ 2026-10-04 深夜新增（维护者报「调整封地里只有收回、没有移动」）：**骑士领搬迁 = 拆旧 + 立新**。
+///
+/// 与"先收回、再重新安排"的区别 = **一次事务**（费用与"重新安排"**同价**，维护者拍板）：
+/// ① **先只读**拿住旧驻军部队的引用（⚠️ 必须在拆之前 —— 拆完就认不出来了，`HomeSettlement` 只读）；
+/// ② 拆旧：`TryRevoke(dismissGarrison: false)` ⇒ 骑士领记录移除，但那支部队**先留着**；
+/// ③ 立新：`TryGrantEstate`（含扣费；失败时它自己会退款）；
+/// ④ ⚠️ **立新失败 ⇒ 把旧骑士领原样放回**（同一个记录对象 Add 回去 + 恢复 `EstateVillageId`
+///    + 把家族首页指回旧村）。此时驻军**一格没动** ⇒ 不需要回滚驻军 —— 这个顺序是**刻意选的**；
+/// ⑤ 立新成功 ⇒ 把旧驻军的兵**整队倒进新村驻军**（`TransferTroops`），旧队随之撤编。
+/// </summary>
+public static bool TryMoveEstate(VassalClanRecord rec, Settlement newVillage, out string detail)
+{
+    detail = "";
+    try
+    {
+        if (rec == null || !rec.IsActive) { detail = "这个家族已经不在册了。"; return false; }
+        if (newVillage == null) { detail = "没有选择村庄。"; return false; }
+
+        KnightEstateRecord old = VassalClanManager.FindEstateByClan(rec.ClanId);
+        if (old == null)
+        {
+            detail = "他现在没有骑士领 —— 用「我想给你安排一处新的封地」即可。";
+            MeritDebug.Log(LogTag, "[附庸] 搬迁被拦：他名下没有骑士领（应走「重新安排」那条路）");
+            return false;
+        }
+        if (string.Equals(old.VillageId, newVillage.StringId, StringComparison.Ordinal))
+        {
+            detail = "他就住在那处村庄，不用挪。";
+            MeritDebug.Log(LogTag, "[附庸] 搬迁被拦：新旧村庄是同一个");
+            return false;
+        }
+
+        Hero founder = VassalClanManager.ResolveHero(rec.FounderHeroId);
+        if (founder == null) { detail = "找不到这位附庸本人（档案里的始祖 id 失效）。"; return false; }
+
+        Settlement oldVillage = VassalClanManager.ResolveVillage(old.VillageId);
+        Clan clan = VassalClanManager.ResolveClan(rec.ClanId);
+
+        // ① 只读：拆之前拿住旧驻军
+        MobileParty oldGarrison = oldVillage != null ? VassalEstateGarrisonService.GetGarrison(oldVillage) : null;
+        int oldGarrisonMen = 0;
+        try
+        {
+            if (oldGarrison != null && oldGarrison.MemberRoster != null)
+                oldGarrisonMen = oldGarrison.MemberRoster.TotalManCount;
+        }
+        catch { }
+
+        MeritDebug.Log(LogTag, string.Format(
+            "[附庸] 开始搬迁骑士领：{0}（家族 {1}）｜{2} ⇒ {3}｜费用 {4}｜旧驻军 {5} 人",
+            old.DisplayName, rec.ClanNameSnapshot,
+            oldVillage != null ? oldVillage.Name.ToString() : old.VillageId,
+            newVillage.Name != null ? newVillage.Name.ToString() : newVillage.StringId,
+            TotalCost, oldGarrisonMen));
+
+        // ② 拆旧（驻军先留着）
+        string revokeDetail;
+        if (!TryRevoke(rec, out revokeDetail, false))
+        {
+            detail = "拆旧失败：" + revokeDetail;
+            return false;
+        }
+
+        // ③ 立新
+        string grantDetail;
+        if (!TryGrantEstate(founder, newVillage, out grantDetail))
+        {
+            // ④ 回滚：旧骑士领原样放回（驻军没动过 ⇒ 不用管驻军）
+            try
+            {
+                VassalClanManager.Estates.Add(old);
+                rec.EstateVillageId = old.VillageId;
+                if (clan != null && oldVillage != null) clan.SetInitialHomeSettlement(oldVillage);
+                MeritDebug.Log(LogTag, string.Format("[附庸] 搬迁失败 ⇒ 旧骑士领已原样放回：{0}", old.DisplayName));
+            }
+            catch (Exception rex) { MeritModSubModule.LogError("附庸：搬迁失败后的回滚异常（旧骑士领可能没放回）", rex); }
+            detail = "搬迁未完成（原地保留）：" + grantDetail;
+            return false;
+        }
+
+        // ⑤ 搬兵 + 撤编旧队
+        string transferDetail;
+        try
+        {
+            int moved = VassalEstateGarrisonService.TransferTroops(newVillage, oldGarrison, out transferDetail);
+            MeritDebug.Log(LogTag, string.Format("[附庸] 搬迁：驻军随迁 {0} 人｜{1}", moved, transferDetail));
+        }
+        catch (Exception tex)
+        {
+            MeritModSubModule.LogError("附庸：搬迁时转移驻军异常", tex);
+            transferDetail = "驻军随迁异常（详见运行日志）";
+        }
+
+        string vassalName = string.IsNullOrEmpty(rec.ClanNameSnapshot) ? SafeName(founder) : rec.ClanNameSnapshot;
+        detail = string.Format("已把 {0} 的骑士领从「{1}」迁到「{2}」（{3}）",
+            vassalName,
+            oldVillage != null ? oldVillage.Name.ToString() : old.VillageId,
+            newVillage.Name != null ? newVillage.Name.ToString() : newVillage.StringId,
+            transferDetail);
+        MeritDebug.Log(LogTag, string.Format(
+            "[附庸] 骑士领已搬迁：{0} ⇒ {1}｜家族 / 关系 / 身份全程不变｜{2}",
+            old.DisplayName,
+            newVillage.Name != null ? newVillage.Name.ToString() : newVillage.StringId, transferDetail));
+        return true;
+    }
+    catch (Exception ex)
+    {
+        MeritModSubModule.LogError("VassalClanService.TryMoveEstate异常", ex);
+        detail = "搬迁失败（详见运行日志）。";
+        return false;
+    }
+}
+
 private static void Refund(Hero player, bool paid)
         {
             if (!paid || player == null) return;

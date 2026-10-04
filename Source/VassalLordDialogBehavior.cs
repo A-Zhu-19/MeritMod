@@ -103,21 +103,28 @@ namespace MeritMod.Core
                     "{=!}您说，是要给我换个地方，还是收回去？", CanRevokeEstate, null);
                 starter.AddDialogLine("merit_vassal_estate_prompt_none", "merit_vassal_estate_node", "merit_vassal_estate_node",
                     "{=!}您说，要给我重新安排到哪里？", CanRegrantEstate, null);
-                // ⭐⭐ 2026-10-04 晚（维护者要求）：**同一位置按状态互斥** ——
-                //    有骑士领 ⇒ 「我要收回你的封地。」；无骑士领 ⇒ 「我想给你重新安排一处封地。」
-                //    （改前：无地时也照样显示"收回"，点了只弹一句「他现在没有封地。」—— 维护者报的就是这个）
+                // ⭐⭐ 2026-10-04 深夜（维护者报"调整封地里只有收回、没移动"）：**「换个地方」从这里接上了** ——
+                //    原来它挂的是"**无地**"条件（`CanRegrantEstate`），而子菜单只让**有地**的人进来
+                //    ⇒ 两者互斥、条件恒假 ⇒ 玩家永远看不到它（我上一轮把它当"待办"留着了，是错的）。
+                //    现在改成 `CanRevokeEstate`（有地时出现），并指向**它自己的节点** `merit_vassal_move_node`
+                //    （⚠️ 不能复用 `merit_vassal_regrant_node` —— 那句台词是「我还以为您不要我了」，对**有地**的人说不通）。
+                //    执行 ⇒ `VassalClanService.TryMoveEstate`（拆旧 + 立新，一次事务；驻军随迁、失败把旧领放回）。
+                starter.AddPlayerLine("merit_vassal_estate_change", "merit_vassal_estate_node", "merit_vassal_move_node",
+                    "{=!}我想给你换个地方。", CanRevokeEstate, null);
                 starter.AddPlayerLine("merit_vassal_estate_revoke", "merit_vassal_estate_node", "merit_vassal_revoke_node",
                     "{=!}我要收回你的封地。", CanRevokeEstate, null);
                 starter.AddPlayerLine("merit_vassal_estate_regrant", "merit_vassal_estate_node", "merit_vassal_regrant_node",
                     "{=!}我想给你重新安排一处封地。", CanRegrantEstate, null);
-                // ⚠️ 2026-10-04 晚：`merit_vassal_estate_change`（「我想给你换个地方。」）**暂时不可达** ——
-                //    它的条件是无地（`CanRegrantEstate`），而子菜单现在**只有有地的人**进得来 ⇒ 条件恒假。
-                //    **保留不删**：它是"有封地时一步换地"（拆旧 + 立新，见 `内部资料` §3.5）的落点，
-                //    那边做完就把它改成 `CanRevokeEstate`。⚠️ 别再误删入口（2026-10-04 已经犯过一次）。
-                starter.AddPlayerLine("merit_vassal_estate_change", "merit_vassal_estate_node", "merit_vassal_regrant_node",
-                    "{=!}我想给你换个地方。", CanRegrantEstate, null);
                 starter.AddPlayerLine("merit_vassal_estate_back", "merit_vassal_estate_node", "merit_vassal_root",
                     "{=!}算了，这事以后再说。", null, null);
+
+                // ── ⭐ 2026-10-04 深夜：**搬迁（换个地方）** —— 有封地时的"一步换地" ──
+                starter.AddDialogLine("merit_vassal_move_prompt", "merit_vassal_move_node", "merit_vassal_move_node",
+                    "{=!}您说搬去哪里，我就去哪里，那边的事我这就去张罗。", null, null);
+                starter.AddPlayerLine("merit_vassal_move_yes", "merit_vassal_move_node", "close_window",
+                    "{=!}我这就给你挑一处。", CanRevokeEstate, OnMove);
+                starter.AddPlayerLine("merit_vassal_move_no", "merit_vassal_move_node", "merit_vassal_root",
+                    "{=!}再等等。", null, null);
 
                 // ── 纳贡子节点 ──
                 starter.AddDialogLine("merit_vassal_tribute_prompt", "merit_vassal_tribute_node", "merit_vassal_tribute_node",
@@ -153,7 +160,7 @@ namespace MeritMod.Core
                 // ⚠️ 第 5 个参数 = **成婚前的遭遇收尾**（幂等：`PlayerEncounter.Current == null` 直接返回）
                 SquireMarriageDialogHelper.Register(starter, "merit_vassal_root", "merit_marriage",
                     IsVassalLeader, () => FinishEncounterIfNeeded());
-                MeritDebug.Log(LogTag, "[附庸对话] 已注册：调整纳贡 / 查看封地 / 更改称呼 / **我要调整你的封地（仅在他有骑士领时出现 ⇒ 子菜单：收回）** / **我想给你安排一处新的封地（仅在他无封地时出现）**｜⚠️「随我出征」按维护者要求**已先关闭**（入口已摘，功能代码保留）");
+                MeritDebug.Log(LogTag, "[附庸对话] 已注册：调整纳贡 / 查看封地 / 更改称呼 / **我要调整你的封地（仅在他有骑士领时出现 ⇒ 子菜单：换个地方 / 收回）** / **我想给你安排一处新的封地（仅在他无封地时出现）**｜⚠️「随我出征」按维护者要求**已先关闭**（入口已摘，功能代码保留）");
             }
             catch (Exception ex)
             {
@@ -415,8 +422,9 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// 「安排新封地」的执行：**复用分封那套弹窗**（村庄列表 → 二次确认 → `VassalClanService.TryGrantEstate`）。
-        /// ⚠️ 这里**不自己弹任何 Inquiry** —— 一份实现两个入口，改一处两个入口一起变。
+        /// 「安排新封地」的执行（⚠️ **只对"无骑士领"的附庸**）：**复用分封那套弹窗**
+        /// （村庄列表 → 二次确认 → `VassalClanService.TryGrantEstate`）。
+        /// ⚠️ 这里**不自己弹任何 Inquiry** —— 一份实现多个入口，改一处所有入口一起变。
         /// </summary>
         private static void OnRegrant()
         {
@@ -424,9 +432,26 @@ namespace MeritMod.Core
             {
                 Hero h = Hero.OneToOneConversationHero;
                 if (h == null) return;
-                VassalEnfeoffDialogBehavior.ShowVillagePickerFor(h, true);
+                VassalEnfeoffDialogBehavior.ShowVillagePickerFor(h, VassalEnfeoffDialogBehavior.EnfeoffMode.Regrant);
             }
             catch (Exception ex) { MeritModSubModule.LogError("附庸：安排新封地入口异常", ex); }
+        }
+
+        /// <summary>
+        /// ⭐ 2026-10-04 深夜新增：「**搬迁**」的执行（⚠️ **只对"有骑士领"的附庸** ——
+        /// 维护者报"调整封地里只有收回、没移动"）。同一个村庄列表弹窗（`EnfeoffMode.Move`），
+        /// 执行落在 `VassalClanService.TryMoveEstate`：拆旧 + 立新**一次事务**、旧村驻军随迁、
+        /// 立新失败会把旧骑士领**原样放回**。费用与"重新安排"同价（维护者拍板）。
+        /// </summary>
+        private static void OnMove()
+        {
+            try
+            {
+                Hero h = Hero.OneToOneConversationHero;
+                if (h == null) return;
+                VassalEnfeoffDialogBehavior.ShowVillagePickerFor(h, VassalEnfeoffDialogBehavior.EnfeoffMode.Move);
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("附庸：搬迁（换个地方）入口异常", ex); }
         }
 
         private static VassalClanRecord CurrentVassal()
@@ -510,11 +535,10 @@ namespace MeritMod.Core
                     if (clan != null) gold = clan.Gold;
                 }
                 catch { }
-                InformationManager.DisplayMessage(new InformationMessage(string.Format(
-                    "{0}：{1}｜驻军 {2}｜家族金库 {3}｜家族战功 {4}｜累计纳贡 {5}",
-                    rec.ClanNameSnapshot, VassalFamilyRankService.GetRankName(rec.FamilyRank),
-                    garrison, gold, rec.FamilyMerit, rec.TotalTribute)));
-
+                // ⚠️⚠️ 2026-10-04 深夜（维护者报）：**这条屏幕播报已删除** ——
+                //   自从改成台词行（下面的 `{VASSAL_ESTATE_INFO}`）之后，它就变成**重复播报**了
+                //   （对话框里她说一遍、屏幕右上角又弹一遍）。⇒ 内容**只留"她当面说"这一条路**；
+                //   运行日志照旧走本方法末尾的 `MeritDebug.Log`（排查用，玩家看不见）。
                 // ⭐⭐ 2026-10-04 维护者要求：**让她自己说出这段话**（原来是"退对话 + 屏幕播报"）。
                 //   ⚠️⚠️ 用原生文本变量把内容喂给**台词行**（`merit_vassal_info_line`，模板 `{VASSAL_ESTATE_INFO}`）。
                 //   ⚠️ 变量名**只有这一条行在用** ⇒ 不会踩"多条行共用变量 ⇒ 全显示同一个值"的坑。
