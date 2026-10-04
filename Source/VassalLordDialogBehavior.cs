@@ -56,8 +56,11 @@ namespace MeritMod.Core
 
                 // ── 入口：**从对话起点 `start` 直接抢进我们的根**（全权接管；原生领主树不会被展示）──
                 //    ⚠️ `AddDialogLine` 的 priority 默认就是 100，这里给 120 确保压过原生 start 入口。
+                // ⭐ 2026-10-04 深夜（维护者要求：按集权理念 + 侍从身份统一口吻）：
+                //   加个「回」字起句 —— 与侍从对话那套（「回{PLAYER_TITLE}，甲胄未冷，听候差遣」）**同一个说法**，
+                //   体现他是**您门下出身**的人，而不是平起平坐的独立领主。
                 starter.AddDialogLine("merit_vassal_entry_line", "start", "merit_vassal_root",
-                    "{=!}{PLAYER_TITLE}，听候您的吩咐。", IsVassalLeader, null, EntryPriority);
+                    "{=!}回{PLAYER_TITLE}，听候吩咐。", IsVassalLeader, null, EntryPriority);
 
                 // ── 根节点提示（附庸口吻；称呼一律用原生的 `{PLAYER_TITLE}`，不自造「宗主」之类）──
                 starter.AddDialogLine("merit_vassal_prompt", "merit_vassal_root", "merit_vassal_root",
@@ -95,7 +98,7 @@ namespace MeritMod.Core
                 starter.AddPlayerLine("merit_vassal_regrant", "merit_vassal_root", "merit_vassal_regrant_node",
                     "{=!}我想给你安排一处新的封地。", CanRegrantEstate, null);
                 starter.AddPlayerLine("merit_vassal_leave", "merit_vassal_root", "close_window",
-                    "{=!}没事了。", null, OnLeaveConversation);
+                    "{=!}就这样吧。", null, OnLeaveConversation);
 
                 // ── 封地调整子节点（⚠️ 2026-10-04 晚起：**只有他名下有骑士领时**才进得来，见根节点那条的条件）──
                 //    台词按状态分两句：有地 ⇒ 问"换个地方 / 收回"；无地 ⇒ 问"重新安排到哪里"。
@@ -120,7 +123,7 @@ namespace MeritMod.Core
 
                 // ── ⭐ 2026-10-04 深夜：**搬迁（换个地方）** —— 有封地时的"一步换地" ──
                 starter.AddDialogLine("merit_vassal_move_prompt", "merit_vassal_move_node", "merit_vassal_move_node",
-                    "{=!}您说搬去哪里，我就去哪里，那边的事我这就去张罗。", null, null);
+                    "{=!}您指哪儿，我就搬去哪儿。", null, null);
                 starter.AddPlayerLine("merit_vassal_move_yes", "merit_vassal_move_node", "close_window",
                     "{=!}我这就给你挑一处。", CanRevokeEstate, OnMove);
                 starter.AddPlayerLine("merit_vassal_move_no", "merit_vassal_move_node", "merit_vassal_root",
@@ -132,25 +135,29 @@ namespace MeritMod.Core
                 AddTributeOption(starter, "merit_vassal_tribute_0", 0f, "不用纳贡了，你自己留着用。");
                 AddTributeOption(starter, "merit_vassal_tribute_10", 0.1f, "还是老规矩，一成。");
                 AddTributeOption(starter, "merit_vassal_tribute_20", 0.2f, "交两成上来。");
-                AddTributeOption(starter, "merit_vassal_tribute_30", 0.3f, "交三成，我知道你撑得住。");
+                AddTributeOption(starter, "merit_vassal_tribute_30", 0.3f, "交三成，你撑得住。");
                 starter.AddPlayerLine("merit_vassal_tribute_back", "merit_vassal_tribute_node", "merit_vassal_root",
                     "{=!}算了，这事以后再说。", null, null);
 
                 // ── 收回封地：二次确认 ──
+                // ⚠️ 原来开头那个「……」是"犹豫 / 委屈"的语气，与受封领主的身份不符 ⇒ 去掉。
                 starter.AddDialogLine("merit_vassal_revoke_confirm", "merit_vassal_revoke_node", "merit_vassal_revoke_node",
-                    "{=!}……{PLAYER_TITLE}，是要把我调离这里吗？（骑士领会拆除，但我的家族与部队照旧）", null, null);
+                    "{=!}{PLAYER_TITLE}，是要把我调走吗？（骑士领会拆掉，但我的家族和部队照旧）", null, null);
                 starter.AddPlayerLine("merit_vassal_revoke_yes", "merit_vassal_revoke_node", "close_window",
                     "{=!}是，收回。", CanRevokeEstate, OnRevoke);
                 starter.AddPlayerLine("merit_vassal_revoke_no", "merit_vassal_revoke_node", "merit_vassal_root",
-                    "{=!}不，当我没说。", null, null);
+                    "{=!}先放着。", null, null);
 
                 // ── ⭐ 2026-10-03（B4）：**给"没有封地"的附庸重新安排一处封地** ──
                 //    维护者对"收回封地"的定调是**调动**（家族/身份/行为逻辑全不变）⇒ 必须能**再派回去**，
                 //    否则收回成了单向操作、他的家族再无发展（他的家族只剩他一个人孤零零的）。
                 //    ⚠️ 入口已收进「我要调整你的封地」子菜单（2026-10-04）。
                 //    ⚠️ 弹窗与二次确认**复用分封那套实现**（`VassalEnfeoffDialogBehavior.ShowVillagePickerFor`）。
+                // ⭐⭐ 2026-10-04 深夜（维护者点名）：原句是「……{PLAYER_TITLE}，**我还以为您不要我了**。您指哪里，我就去哪里。」
+                //   —— 那是"被冷落的侍从"的委屈语气，**一个受封的领主说这话很诡异**（维护者原话）。
+                //   ⇒ 改成家臣式的听命：不撒娇、不抱怨，只认「您指哪儿，我就去哪儿」。
                 starter.AddDialogLine("merit_vassal_regrant_prompt", "merit_vassal_regrant_node", "merit_vassal_regrant_node",
-                    "{=!}……{PLAYER_TITLE}，我还以为您不要我了。您指哪里，我就去哪里。", null, null);
+                    "{=!}{PLAYER_TITLE}，您指哪儿，我就去哪儿。", null, null);
                 starter.AddPlayerLine("merit_vassal_regrant_yes", "merit_vassal_regrant_node", "close_window",
                     "{=!}我这就给你挑一处。", CanRegrantEstate, OnRegrant);
                 starter.AddPlayerLine("merit_vassal_regrant_no", "merit_vassal_regrant_node", "merit_vassal_root",
@@ -544,9 +551,21 @@ namespace MeritMod.Core
                 //   ⚠️ 变量名**只有这一条行在用** ⇒ 不会踩"多条行共用变量 ⇒ 全显示同一个值"的坑。
                 try
                 {
-                    string said = string.Format("回{0}：{1}，驻军 {2} 人，金库 {3}，至今为您纳贡 {4}。",
-                        rec.ClanNameSnapshot, VassalFamilyRankService.GetRankName(rec.FamilyRank),
-                        garrison, gold, rec.TotalTribute);
+                    // ⚠️ 2026-10-04 深夜（维护者要求统一口吻）：原来是「回**家族名**：…」——
+                    //   对着**家族**回话说不通（而且后面紧跟着"男爵家"，两句叠着更怪）
+                    //   ⇒ 改成「回**{PLAYER_TITLE}**：…」，与其它台词同为"向您回话"；
+                    //   称呼口径与 `IsVassalLeader` 里**完全一致**（沿用它侍从时代的 `PlayerTitle`，默认「老大」）。
+                    string addrTitle = SquireInfo.DefaultPlayerTitle;
+                    try
+                    {
+                        Hero talk = VassalClanManager.ResolveHero(rec.FounderHeroId);
+                        SquireInfo si = talk != null ? SquireManager.GetSquireByHero(talk) : null;
+                        if (si != null && !string.IsNullOrEmpty(si.PlayerTitle)) addrTitle = si.PlayerTitle;
+                    }
+                    catch { }
+
+                    string said = string.Format("回{0}：{1}，驻军 {2} 人，金库 {3}，至今纳贡 {4}。",
+                        addrTitle, VassalFamilyRankService.GetRankName(rec.FamilyRank), garrison, gold, rec.TotalTribute);
                     TaleWorlds.Core.GameTexts.SetVariable("VASSAL_ESTATE_INFO", said);
                 }
                 catch (Exception tex) { MeritModSubModule.LogError("附庸对话：设置封地台词变量失败", tex); }
