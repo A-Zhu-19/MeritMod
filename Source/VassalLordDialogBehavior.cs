@@ -59,8 +59,12 @@ namespace MeritMod.Core
                 // ⭐ 2026-10-04 深夜（维护者要求：按集权理念 + 侍从身份统一口吻）：
                 //   加个「回」字起句 —— 与侍从对话那套（「回{PLAYER_TITLE}，甲胄未冷，听候差遣」）**同一个说法**，
                 //   体现他是**您门下出身**的人，而不是平起平坐的独立领主。
+                // ⭐⭐ 2026-10-04 深夜（维护者实测报的洞）：入口条件从 `IsVassalLeader`（**只认族长**）
+                //   放宽成 `IsVassalMember`（**家族维度**，覆盖随迁进来的配偶 / 族人）——
+                //   否则配偶的对话不被接管、走原生领主菜单，玩家能把他「换个身份」转走。
+                //   ⚠️ 放宽的**只是入口**：纳贡 / 封地情况 / 调整封地等族长专属选项各自仍挂领袖判据。
                 starter.AddDialogLine("merit_vassal_entry_line", "start", "merit_vassal_root",
-                    "{=!}回{PLAYER_TITLE}，听候吩咐。", IsVassalLeader, null, EntryPriority);
+                    "{=!}回{PLAYER_TITLE}，听候吩咐。", IsVassalMember, null, EntryPriority);
 
                 // ── 根节点提示（附庸口吻；称呼一律用原生的 `{PLAYER_TITLE}`，不自造「宗主」之类）──
                 starter.AddDialogLine("merit_vassal_prompt", "merit_vassal_root", "merit_vassal_root",
@@ -81,7 +85,7 @@ namespace MeritMod.Core
                     "{=!}{VASSAL_ESTATE_INFO}", null, null);
                 // ⭐ 2026-10-04 维护者要求：附庸对话补上「更改称呼」（侍从对话本来就有，附庸漏了）
                 starter.AddPlayerLine("merit_vassal_title", "merit_vassal_root", "merit_vassal_title_hint",
-                    "{=!}更改你对我的称呼。", IsVassalLeader, OpenTitleInput);
+                    "{=!}更改你对我的称呼。", IsVassalMember, OpenTitleInput);
                 starter.AddDialogLine("merit_vassal_title_hint_line", "merit_vassal_title_hint", "merit_vassal_root",
                     "{=!}请在弹出的框中填写您希望的称呼。", null, null);
                 // ⭐ 2026-10-04 维护者要求：**把「改变」与「收回」收进一个子菜单**「我要调整你的封地」。
@@ -303,7 +307,57 @@ namespace MeritMod.Core
 
         // ══════════════════════ 条件 ══════════════════════
 
-        /// <summary>对话对象是不是某个**有效附庸家族**的领袖（四项共用一个判据）</summary>
+        /// <summary>
+        /// 对话对象是不是**我方附庸家族的成员**（含族长）—— ⭐ 2026-10-04 深夜新增。
+        ///
+        /// 【为什么要加它】维护者实测报的洞：**分封后随迁进附庸家族的配偶，对话没有被我们接管**
+        ///   ⇒ 他走的是**原生领主菜单**（换身份 / 送礼 / 交易 / 让他加入王国…）⇒
+        ///   玩家点「换个身份」就能把他**转走**（脱离附庸家族、回玩家家族当侍从）。
+        ///   ⚠️ 根因 = 我们的入口判据原来是 `IsVassalLeader`（要求 `h.IsClanLeader`）⇒ **只认族长**。
+        ///   ⇒ 入口改用本判据（**家族维度**：他现在在不在我方附庸家族里）；
+        ///     族长专属的选项（纳贡 / 封地情况 / 调整封地）仍各自挂 `IsVassalLeader` / `CanXxxEstate` ⇒ 成员看不到。
+        /// ⚠️ 身份转换侧另有**硬门槛**（`HeroIdentitySwapService.CanSwap` 已按家族维度拦）——
+        ///   两条彼此独立，即使对话没接管也转不走。
+        /// </summary>
+        private static bool IsVassalMember()
+        {
+            try
+            {
+                Hero h = Hero.OneToOneConversationHero;
+                if (h == null) return false;
+
+                bool ours = false;
+
+                // ① 家族维度（覆盖配偶 / 族人 / 随迁进来的所有人）
+                try
+                {
+                    if (h.Clan != null)
+                    {
+                        VassalClanRecord byClan = VassalClanManager.FindByClanId(h.Clan.StringId);
+                        if (byClan != null && byClan.IsActive) ours = true;
+                    }
+                }
+                catch { }
+
+                // ② 始祖维度兜底（家族 id 还没同步、或他暂不在那个家族时，按建档时的始祖 id 认）
+                if (!ours)
+                {
+                    try
+                    {
+                        VassalClanRecord rec = VassalClanManager.FindByFounder(h.StringId);
+                        if (rec != null && rec.IsActive && VassalClanManager.ResolveClan(rec.ClanId) != null) ours = true;
+                    }
+                    catch { }
+                }
+
+                if (!ours) return false;
+                SetPlayerTitleVariable(h);
+                return true;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>对话对象是不是某个**有效附庸家族**的领袖（族长专属选项共用这一个判据）</summary>
         private static bool IsVassalLeader()
         {
             try
@@ -315,23 +369,31 @@ namespace MeritMod.Core
                 if (VassalClanManager.ResolveClan(rec.ClanId) == null) return false;
                 if (!h.IsClanLeader) return false;
 
-                // ⭐ 称呼：**沿用他"原来的称呼"**（侍从时代的 `PlayerTitle`，默认「老大」）。
-                //   ⚠️⚠️ `{PLAYER_TITLE}` 这个文本变量**原生根本没有**（全局搜 `SetVariable("PLAYER_TITLE")` 为空）——
-                //     它是侍从对话自己发明并设置的（`SquireDialogCampaignBehavior.IsSquireConversation` 里）。
-                //     ⇒ 我们从 `start` 抢进来的对话**不会经过那段代码** ⇒ **必须自己设**，
-                //       否则对话里会原样显示字面量 `{PLAYER_TITLE}`（本轮差点踩到，已修）。
-                try
-                {
-                    SquireInfo info = SquireManager.GetSquireByHero(h);
-                    string title = (info != null && !string.IsNullOrEmpty(info.PlayerTitle))
-                        ? info.PlayerTitle : SquireInfo.DefaultPlayerTitle;
-                    GameTexts.SetVariable("PLAYER_TITLE", title);
-                }
-                catch { }
-
+                SetPlayerTitleVariable(h);
                 return true;
             }
             catch { return false; }
+        }
+
+        /// <summary>
+        /// 把 `{PLAYER_TITLE}` 设成"他原来对我们的称呼"（侍从时代的 `PlayerTitle`，默认「老大」）。
+        ///
+        /// ⚠️⚠️ `{PLAYER_TITLE}` 这个文本变量**原生根本没有**（全局搜 `SetVariable("PLAYER_TITLE")` 为空）——
+        ///   它是侍从对话自己发明并设置的（`SquireDialogCampaignBehavior.IsSquireConversation` 里）。
+        ///   ⇒ 我们从 `start` 抢进来的对话**不经过那段代码** ⇒ **必须自己设**，
+        ///     否则对话里会原样显示字面量 `{PLAYER_TITLE}`（踩过，已修）。
+        /// ⚠️ 抽成**唯一出口**：`IsVassalLeader` 与 `IsVassalMember` 都从它走，不再两处各写一份。
+        /// </summary>
+        private static void SetPlayerTitleVariable(Hero h)
+        {
+            try
+            {
+                SquireInfo info = SquireManager.GetSquireByHero(h);
+                string title = (info != null && !string.IsNullOrEmpty(info.PlayerTitle))
+                    ? info.PlayerTitle : SquireInfo.DefaultPlayerTitle;
+                GameTexts.SetVariable("PLAYER_TITLE", title);
+            }
+            catch { }
         }
 
         /// <summary>

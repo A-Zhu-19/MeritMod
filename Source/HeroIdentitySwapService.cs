@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
@@ -114,6 +114,25 @@ namespace MeritMod.Core
                 reason = "他已经受封建领、自立门户，不能再改身份";
                 return false;
             }
+
+            // ⭐⭐ 2026-10-04 深夜（维护者实测报的洞）：**附庸家族的任何成员**（不只是始祖）也不能转职。
+            //   上面那条只查 `FindByFounder`（= **家族始祖**），而**随迁进附庸家族的配偶 / 族人不是始祖**
+            //   ⇒ 原来的判据**拦不住他们**；再叠加下面的 `IsOurs`（`knight_` 属于我方三身份之一 ⇒ 放行）
+            //   ⇒ 玩家跟他对话（他没被我们接管，走的是原生领主菜单）就能把他**转走**：
+            //     日志实证 = `身份转换 开始：库尔哈恩（领主）⇒ 侍从｜Clan=player_faction_vassal_0825173a`
+            //     ⇒ `完成：…｜Clan=player_faction`（**脱离附庸家族、回玩家家族当侍从**）。
+            //   ⇒ 判据改成**按家族维度**认人：只要他现在的家族是有效附庸家族，就不许改身份。
+            //   ⚠️ 玩家自己家族的人不受影响（`FindByClanId(PlayerClan)` 返回 null ⇒ 直接放行）。
+            try
+            {
+                VassalClanRecord byClan = (h.Clan != null) ? VassalClanManager.FindByClanId(h.Clan.StringId) : null;
+                if (byClan != null && byClan.IsActive)
+                {
+                    reason = "他是你附庸家族的人，不能再改身份";
+                    return false;
+                }
+            }
+            catch { }
 
             if (IsOurs(h)) return true;                        // 我们体系内三种身份：可互转
             if (h.CompanionOf == Clan.PlayerClan) return true;  // 原生同伴（已经在你家族里）：可收编

@@ -50,9 +50,11 @@ namespace MeritMod.Core
                     "{=!}你功勋卓著。我封你为骑士，替你在我的领地上择一处立骑士领。",
                     CanEnfeoffCondition, ShowVillagePicker);
 
-                // 玩家选项②：算了
+                // 玩家选项②：再想想
+                // ⭐ 2026-10-04 深夜（维护者报）：原来目标写的是 `close_window` ⇒ 选它会**直接退出对话**；
+                //   ⇒ 改成退回侍从对话根节点 `squire_root` = **退到上一级**，玩家还能接着聊别的。
                 starter.AddPlayerLine(
-                    "merit_enfeoff_later", "merit_enfeoff_choice", "close_window",
+                    "merit_enfeoff_later", "merit_enfeoff_choice", "squire_root",
                     "{=!}容我再想想。", null, null);
 
                 MeritDebug.Log(VassalClanService.LogTag,
