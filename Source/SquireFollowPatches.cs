@@ -604,12 +604,22 @@ namespace MeritMod.Core
                 if (fromCancel) return;                                  // 取消 ⇒ 没真的建队
                 string lid = PartyScreenSession.PendingCreatePartyLeaderId;
                 if (string.IsNullOrEmpty(lid)) return;                   // 不是建队流程 ⇒ 放行
+
                 Hero hero = (Game.Current != null && Game.Current.ObjectManager != null)
                     ? Game.Current.ObjectManager.GetObject<Hero>(lid) : null;
+
+                // ⭐⭐ 2026-10-05 纪律：**新增补丁 / 关键分支必须有「我跑到了」的正面日志** ——
+                //   否则"没执行"与"执行了但判据没过"在日志里**完全同形**（上一轮就是这么白做一轮的）。
+                //   本行只在"建队流程"里打 ⇒ 每次带队一行，不刷屏。
+                MeritModSubModule.LogInfo(string.Format(
+                    "[头衔] 建队收尾已进入：leaderId={0}｜取到英雄={1}｜是侍从={2}",
+                    lid, hero != null, hero != null && SquireManager.IsSquire(hero)));
                 if (hero == null || !SquireManager.IsSquire(hero)) return;
 
                 VeteranRecord rec = HeroMeritArchiveService.FindRecord(hero);
                 MeritTitleKind had = rec != null ? MeritTitleService.GetKind(rec) : null;
+                MeritModSubModule.LogInfo(string.Format("[头衔] 建队收尾判据：有档案={0}｜当前头衔={1}",
+                    rec != null, had != null ? had.Name : "无"));
                 if (had != null && MeritTitleService.Revoke(rec))
                 {
                     MeritModSubModule.LogInfo(string.Format(
