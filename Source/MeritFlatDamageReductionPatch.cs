@@ -7,7 +7,7 @@ using TaleWorlds.MountAndBlade.ComponentInterfaces;
 namespace MeritMod.Core
 {
     /// <summary>
-    /// ⛔ **已停用（2026-09-26）**：护佑者（原「鼓舞」）已从"固定减伤"改成"**加血量上限**"（见 `MeritTitleAuraBehavior.HealthAdd` +
+    /// ⛔ **已停用（2026-09-26）**：护佑者（原「鼓舞」）已从"固定减伤"改成"**加血量上限**"（见 `MeritCombatRoleAuraBehavior.HealthAdd` +
 ///    `MeritAgentStatPatches.ApplyHealthBonus`）⇒ **本类不再被挂载**，文件**保留不删**（静默归档，将来要用还能捡回来）。
 ///   ⚠️ 停用原因：固定减伤是"把伤害抹成 0"，战功一高就"打不死"（模拟过：3 万战功 ⇒ 减伤 31 ⇒ 25 伤攻击全归零）；
 ///   血量是有限资源，加多少都还能被打死。
@@ -46,7 +46,7 @@ namespace MeritMod.Core
                 Harmony harmony = MeritModSubModule.HarmonyInstance;
                 if (harmony == null)
                 {
-                    MeritModSubModule.LogError("[头衔] Harmony 实例为空，固定减伤补丁未挂载", new Exception("HarmonyInstance == null"));
+                    MeritModSubModule.LogError("[职位] Harmony 实例为空，固定减伤补丁未挂载", new Exception("HarmonyInstance == null"));
                     return;
                 }
 
@@ -60,7 +60,7 @@ namespace MeritMod.Core
                 MethodInfo target = AccessTools.Method(typeof(AgentApplyDamageModel), "CalculateDamage", signature);
                 if (target == null)
                 {
-                    MeritModSubModule.LogError("[头衔] 找不到 AgentApplyDamageModel.CalculateDamage，固定减伤未生效（其余功能不受影响）",
+                    MeritModSubModule.LogError("[职位] 找不到 AgentApplyDamageModel.CalculateDamage，固定减伤未生效（其余功能不受影响）",
                         new Exception("target == null"));
                     return;
                 }
@@ -76,7 +76,7 @@ namespace MeritMod.Core
                         {
                             _target = target;
                             _attached = true;
-                            MeritModSubModule.LogInfo("[头衔] 固定减伤补丁已存在（同类型），跳过重复挂载");
+                            MeritModSubModule.LogInfo("[职位] 固定减伤补丁已存在（同类型），跳过重复挂载");
                             return;
                         }
                     }
@@ -87,11 +87,11 @@ namespace MeritMod.Core
 
                 _target = target;
                 _attached = true;
-                MeritModSubModule.LogInfo("[头衔] 固定减伤补丁已挂载：AgentApplyDamageModel.CalculateDamage（护佑者头衔用）");
+                MeritModSubModule.LogInfo("[职位] 固定减伤补丁已挂载：AgentApplyDamageModel.CalculateDamage（护佑者头衔用）");
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("[头衔] 固定减伤补丁挂载失败", ex);
+                MeritModSubModule.LogError("[职位] 固定减伤补丁挂载失败", ex);
             }
         }
 
@@ -105,12 +105,12 @@ namespace MeritMod.Core
                 if (harmony != null)
                 {
                     harmony.Unpatch(_target, HarmonyPatchType.Postfix, harmony.Id);
-                    MeritModSubModule.LogInfo("[头衔] 固定减伤补丁已卸载（" + source + "）");
+                    MeritModSubModule.LogInfo("[职位] 固定减伤补丁已卸载（" + source + "）");
                 }
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("[头衔] 固定减伤补丁卸载异常", ex);
+                MeritModSubModule.LogError("[职位] 固定减伤补丁卸载异常", ex);
             }
             finally
             {
@@ -131,7 +131,7 @@ namespace MeritMod.Core
             {
                 if (_loggedDisabled) return;
                 _loggedDisabled = true;
-                MeritModSubModule.LogInfo("[头衔] 注意：固定减伤补丁已被调用，但它**已停用**（护佑者现在是加血量上限）⇒ 伤害原样放行");
+                MeritModSubModule.LogInfo("[职位] 注意：固定减伤补丁已被调用，但它**已停用**（护佑者现在是加血量上限）⇒ 伤害原样放行");
             }
             catch
             {

@@ -59,7 +59,7 @@ namespace MeritMod.Core
             get { return _layer != null; }
         }
 
-        /// <summary>每帧调用（由 `MeritTitleAuraBehavior.OnMissionTick` 驱动）</summary>
+        /// <summary>每帧调用（由 `MeritCombatRoleAuraBehavior.OnMissionTick` 驱动）</summary>
         public static void Tick(MissionScreen screen, float dt)
         {
             try
@@ -115,7 +115,7 @@ namespace MeritMod.Core
                     _vm.SetTargetsDirty();
                     if (maskChanged)
                     {
-                        MeritDebug.Log("头衔", "[头衔] 标识开关已变化（老兵绿点="
+                        MeritDebug.Log("职位", "[职位] 标识开关已变化（老兵绿点="
                             + (((dotMask & DotMaskVeteran) != 0) ? "开" : "关")
                             + "、头衔金点=" + (((dotMask & DotMaskTitled) != 0) ? "开" : "关")
                             + "）⇒ 已重建头顶标记（按住 Alt 可见的那批点已按新开关重算）");
@@ -187,7 +187,7 @@ namespace MeritMod.Core
                 _lastDotMask = -1;
                 _loggedCreate = false;
 
-                MeritDebug.Log("头衔", "[头衔] 老兵标记层已收起（" + reason + "）");
+                MeritDebug.Log("职位", "[职位] 老兵标记层已收起（" + reason + "）");
             }
             catch (Exception ex)
             {
@@ -224,7 +224,7 @@ namespace MeritMod.Core
                 if (!_loggedCreate)
                 {
                     _loggedCreate = true;
-                    MeritModSubModule.LogInfo("[头衔] 老兵标记层已建立（复用原生名牌母本；**按住 Alt 显示**，同原生）");
+                    MeritModSubModule.LogInfo("[职位] 老兵标记层已建立（复用原生名牌母本；**按住 Alt 显示**，同原生）");
                 }
             }
             catch (Exception ex)
@@ -248,7 +248,7 @@ namespace MeritMod.Core
         private static bool IsSystemEnabled()
         {
             MeritMod.MeritModSettings cfg = MeritMod.MeritModSettings.Instance;
-            return cfg == null || cfg.MeritTitleSystemEnabled;
+            return cfg == null || cfg.MeritCombatRoleSystemEnabled;
         }
 
         /// <summary>
@@ -259,11 +259,11 @@ namespace MeritMod.Core
         {
             MeritMod.MeritModSettings cfg = MeritMod.MeritModSettings.Instance;
             if (cfg == null) return DotMaskVeteran | DotMaskTitled;   // 读不到设置 ⇒ 按"都开"（与以往行为一致）
-            if (!cfg.MeritTitleSystemEnabled) return 0;
+            if (!cfg.MeritCombatRoleSystemEnabled) return 0;
 
             int mask = 0;
             if (cfg.MeritVeteranMarkerEnabled) mask |= DotMaskVeteran;
-            if (cfg.MeritTitledMarkerEnabled) mask |= DotMaskTitled;
+            if (cfg.MeritCombatRoleMarkerEnabled) mask |= DotMaskTitled;
             return mask;
         }
 

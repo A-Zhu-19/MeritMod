@@ -129,7 +129,7 @@ namespace MeritMod.UI
             // 战功头衔前缀：只有**本人还活着**才带 —— 撤销头衔（`TitleKindId` 变 null）或本人阵亡后都不再显示。
             // ⚠️ 已晋升的侍从**同样要带**：旧实现里"已晋升"分支直接 return 英雄名 ⇒ 晋升后【头衔】凭空消失
             //    （维护者 2026-09-27 报的那个冲突）。
-            string title = MeritTitleData.GetName(Record.TitleKindId);
+            string title = MeritCombatRoleData.GetName(Record.TitleKindId);
             string titlePrefix = (!string.IsNullOrEmpty(title) && Record.IsAlive)
                 ? string.Format("【{0}】", title)
                 : null;

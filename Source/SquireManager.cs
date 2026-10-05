@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -594,6 +594,29 @@ namespace MeritMod.Core
             return character != null && IsSquireId(character.StringId);
         }
 
+
+        /// <summary>
+        /// 把【头衔（称呼）】同步进侍从记录 —— `SquireInfo.CustomPrefix` 是称呼的**权威源之一**
+        /// （英灵快照、侍从面板都从它取）。未晋升的士兵没有侍从记录，直接跳过。
+        /// ⚠️ 2026-10-05 口径改造：从 `MeritPanelVM` 搬到这里（称呼是数据层的事，UI 不该互相依赖）。
+        /// </summary>
+        public static void SyncCustomPrefix(VeteranRecord record, string newPrefix)
+        {
+            try
+            {
+                if (record == null || string.IsNullOrEmpty(record.BoundHeroStringId)) return;
+
+                SquireInfo info = Squires.Find(s => s != null && s.HeroStringId == record.BoundHeroStringId);
+                if (info == null) return;
+
+                info.CustomPrefix = newPrefix ?? "";
+                MeritDebug.Log("称呼", string.Format("称呼已同步到侍从记录：「{0}」", info.CustomPrefix));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquireManager.SyncCustomPrefix异常", ex);
+            }
+        }
         /// <summary>
         /// 实时统计当前存活侍从数量（遍历 AliveHeroes 用 IsSquire 判定，不依赖账本是否加载完整）
         /// </summary>

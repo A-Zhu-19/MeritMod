@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Text;
 using TaleWorlds.CampaignSystem;
@@ -7,18 +7,18 @@ using TaleWorlds.ObjectSystem;
 namespace MeritMod.Core
 {
     /// <summary>
-    /// 【头衔总览】面板的**数据层**（2026-09-27 维护者要求：「显示当前的总头衔增益」）。
+    /// 【战斗职位】面板的**数据层**（2026-09-27 维护者要求：「显示当前的总职位加成」）。
     /// **纯只读**：不改任何数据、不碰存档。
     ///
     /// ⚠️ 两条口径必须分清（面板里也会写出来，免得误读）：
-    /// · **合计增益**（面板主体）= 按「这些持衔者在**同一编队**里」算，**同一属性取最强**（与战斗中完全同一套叠加规则）；
+    /// · **合计增益**（面板主体）= 按「这些持有职位者在**同一编队**里」算，**同一属性取最强**（与战斗中完全同一套叠加规则）；
     /// · 战斗中真实生效时是**按编队分别发**的 ⇒ 同一项在不同编队可能不一样；
     ///   面板底部会给出「本场实际覆盖人数」作对照。
     ///
-    /// ⚠️ 数值算法**一律复用 `MeritTitleAuraBehavior`**（`BuildSingleBuff` / `Accumulate` / `DescribeHolderEffect`），
+    /// ⚠️ 数值算法**一律复用 `MeritCombatRoleAuraBehavior`**（`BuildSingleBuff` / `Accumulate` / `DescribeHolderEffect`），
     ///    绝不在这里另写一套 —— 否则面板显示会和实战不一致（这正是"两处各写一遍公式"的老坑）。
     /// </summary>
-    public static class MeritTitleOverviewService
+    public static class MeritCombatRoleOverviewService
     {
         /// <summary>全部持衔档案（存活 + 阵亡都给，调用方自己筛）</summary>
         public static List<VeteranRecord> BuildRoster()
@@ -37,7 +37,7 @@ namespace MeritMod.Core
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("头衔总览：读取名册异常", ex);
+                MeritModSubModule.LogError("战斗职位：读取名册异常", ex);
             }
             return list;
         }
@@ -65,62 +65,62 @@ namespace MeritMod.Core
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("头衔总览：取兵种形象异常", ex);
+                MeritModSubModule.LogError("战斗职位：取兵种形象异常", ex);
                 return null;
             }
         }
 
-        /// <summary>名额一行（上限 = 2 × 家族等级；已用 = 还活着的持衔者）</summary>
+        /// <summary>名额一行（上限 = 2 × 家族等级；已用 = 还活着的持有职位者）</summary>
         public static string BuildQuotaText()
         {
             try
             {
-                int cap = MeritTitleService.GetTitleCap();
-                int tier = MeritTitleService.GetClanTier();
-                int used = MeritTitleService.CountTitledActive();
+                int cap = MeritCombatRoleService.GetTitleCap();
+                int tier = MeritCombatRoleService.GetClanTier();
+                int used = MeritCombatRoleService.CountTitledActive();
                 int left = cap - used;
                 if (left < 0) left = 0;
                 return string.Format("名额：{0}/{1}（家族等级 {2} × 2）／剩余 {3}", used, cap, tier, left);
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("头衔总览：名额统计异常", ex);
+                MeritModSubModule.LogError("战斗职位：名额统计异常", ex);
                 return "名额：统计失败（见运行日志）";
             }
         }
 
-        /// <summary>选中者自己的头衔信息（多行）</summary>
+        /// <summary>选中者自己的职位信息（多行）</summary>
         public static string BuildHolderText(VeteranRecord rec)
         {
             var sb = new StringBuilder();
             try
             {
                 if (rec == null) return "";
-                MeritTitleKind kind = MeritTitleData.Find(rec.TitleKindId);
+                MeritCombatRoleKind kind = MeritCombatRoleData.Find(rec.TitleKindId);
 
-                sb.AppendLine(string.Format("头衔：{0}", kind != null ? kind.Name : "（未知 id，老档？）"));
+                sb.AppendLine(string.Format("职位：{0}", kind != null ? kind.Name : "（未知 id，老档？）"));
                 sb.AppendLine();
-                sb.AppendLine(string.Format("战功：{0}（档 {1} 倍）", rec.MeritScore, MeritTitleAuraBehavior.TierFactor(rec)));
+                sb.AppendLine(string.Format("战功：{0}（档 {1} 倍）", rec.MeritScore, MeritCombatRoleAuraBehavior.TierFactor(rec)));
                 sb.AppendLine();
-                sb.AppendLine(string.Format("本人效果：{0}", MeritTitleAuraBehavior.DescribeHolderEffect(rec)));
+                sb.AppendLine(string.Format("本人效果：{0}", MeritCombatRoleAuraBehavior.DescribeHolderEffect(rec)));
                 sb.AppendLine();
                 sb.AppendLine(kind != null && kind.SelfOnly
                     ? "作用范围：只加本人（六条全吃 + 上三路熟练度）"
                     : "作用范围：他所在的整个编队（无距离判定）");
                 sb.AppendLine();
                 sb.AppendLine(rec.IsPromoted
-                    ? string.Format("身份：已晋升（{0}）", MeritTitleService.DescribeVeteran(rec))
+                    ? string.Format("身份：已晋升（{0}）", MeritCombatRoleService.DescribeVeteran(rec))
                     : "身份：在役士兵");
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("头衔总览：生成头衔信息异常", ex);
+                MeritModSubModule.LogError("战斗职位：生成职位信息异常", ex);
             }
             return sb.ToString();
         }
 
         /// <summary>
-        /// ⭐ **总头衔增益**（面板主体）：把每位持衔者算成"自己那一条"，再**逐属性取最强**（与战斗中同一规则）。
+        /// ⭐ **总职位加成**（面板主体）：把每位持有职位者算成"自己那一条"，再**逐属性取最强**（与战斗中同一规则）。
         /// 每条都标出"是哪位在起作用"，这样一眼能看出该给谁升档。
         /// </summary>
         public static string BuildSummaryText()
@@ -129,16 +129,16 @@ namespace MeritMod.Core
             try
             {
                 MeritModSettings cfg = MeritModSettings.Instance;
-                float scale = cfg != null ? cfg.MeritTitlePowerScale / 100f : 1f;
+                float scale = cfg != null ? cfg.MeritCombatRolePowerScale / 100f : 1f;
 
                 List<VeteranRecord> roster = BuildRoster();
                 if (roster.Count == 0)
                 {
-                    sb.AppendLine("当前没有任何持衔者。");
+                    sb.AppendLine("当前没有任何持有职位者。");
                     return sb.ToString();
                 }
 
-                // 逐属性取最强（同时记下"谁最强"）—— 数值本身来自 MeritTitleAuraBehavior.BuildSingleBuff
+                // 逐属性取最强（同时记下"谁最强"）—— 数值本身来自 MeritCombatRoleAuraBehavior.BuildSingleBuff
                 float speed = 1f, melee = 0f, armor = 0f, acc = 1f, reload = 1f, health = 0f, mount = 1f;
                 string speedWho = null, meleeWho = null, armorWho = null, accWho = null, reloadWho = null, healthWho = null, mountWho = null;
                 var selfOnly = new List<string>();
@@ -146,11 +146,11 @@ namespace MeritMod.Core
                 for (int i = 0; i < roster.Count; i++)
                 {
                     VeteranRecord rec = roster[i];
-                    MeritTitleKind kind = MeritTitleData.Find(rec.TitleKindId);
+                    MeritCombatRoleKind kind = MeritCombatRoleData.Find(rec.TitleKindId);
                     if (kind == null) continue;
 
-                    int factor = MeritTitleAuraBehavior.TierFactor(rec);
-                    MeritTitleBuff one = MeritTitleAuraBehavior.BuildSingleBuff(kind, factor, scale, rec);
+                    int factor = MeritCombatRoleAuraBehavior.TierFactor(rec);
+                    MeritCombatRoleBuff one = MeritCombatRoleAuraBehavior.BuildSingleBuff(kind, factor, scale, rec);
                     if (one == null) continue;
 
                     string who = string.Format("{0}「{1}」（档 {2}）", kind.Name, ShortName(rec), factor);
@@ -170,8 +170,8 @@ namespace MeritMod.Core
                     if (one.MountSpeedMult > mount) { mount = one.MountSpeedMult; mountWho = who; }
                 }
 
-                sb.AppendLine(string.Format("【总头衔增益】同一属性取最强、编队内不叠加（基础数值 × MCM 强度 {0}%）",
-                    cfg != null ? cfg.MeritTitlePowerScale : 100));
+                sb.AppendLine(string.Format("【总职位加成】同一属性取最强、编队内不叠加（基础数值 × MCM 强度 {0}%）",
+                    cfg != null ? cfg.MeritCombatRolePowerScale : 100));
                 sb.AppendLine();
                 if (speedWho != null) sb.AppendLine(string.Format("· 移速 ×{0:F3}　← {1}", speed, speedWho));
                 if (meleeWho != null) sb.AppendLine(string.Format("· 近战伤害 ×{0:F2}　← {1}", 1f + melee, meleeWho));
@@ -183,7 +183,7 @@ namespace MeritMod.Core
                 if (speedWho == null && meleeWho == null && armorWho == null && accWho == null
                     && reloadWho == null && healthWho == null && mountWho == null)
                 {
-                    sb.AppendLine("（当前持衔者全是「只加本人」的种类，编队合计为空）");
+                    sb.AppendLine("（当前持有职位者全是「只加本人」的种类，编队合计为空）");
                 }
 
                 sb.AppendLine();
@@ -195,11 +195,11 @@ namespace MeritMod.Core
 
                 sb.AppendLine();
                 sb.AppendLine("⚠️ 实战中这些加成是**按编队分别发**的（同编队才一起吃）⇒ 上面的合计是「若同一编队」的上限；");
-                sb.AppendLine("   未被任何持衔者覆盖的编队拿不到（落单的老兵只加自己）。");
+                sb.AppendLine("   未被任何持有职位者覆盖的编队拿不到（落单的老兵只加自己）。");
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("头衔总览：生成总增益异常", ex);
+                MeritModSubModule.LogError("战斗职位：生成总增益异常", ex);
                 sb.AppendLine("总增益生成失败，请看运行日志。");
             }
             return sb.ToString();
@@ -211,12 +211,12 @@ namespace MeritMod.Core
             try
             {
                 if (TaleWorlds.MountAndBlade.Mission.Current == null) return "";
-                if (!MeritTitleAuraState.HasAny) return "本场：光环已挂载，但暂时没人吃到（老兵可能还没进编队）";
-                return string.Format("本场实际：光环覆盖我方 {0} 人（按编队分别生效）", MeritTitleAuraState.Count);
+                if (!MeritCombatRoleAuraState.HasAny) return "本场：光环已挂载，但暂时没人吃到（老兵可能还没进编队）";
+                return string.Format("本场实际：光环覆盖我方 {0} 人（按编队分别生效）", MeritCombatRoleAuraState.Count);
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("头衔总览：读取本场状态异常", ex);
+                MeritModSubModule.LogError("战斗职位：读取本场状态异常", ex);
                 return "";
             }
         }
@@ -226,7 +226,7 @@ namespace MeritMod.Core
         {
             if (rec == null) return "?";
             if (!string.IsNullOrEmpty(rec.DisplayName)) return rec.DisplayName;
-            return MeritTitleService.DescribeTroop(rec.TroopId);
+            return MeritCombatRoleService.DescribeTroop(rec.TroopId);
         }
     }
 }

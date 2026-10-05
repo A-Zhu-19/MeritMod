@@ -10,7 +10,7 @@ using TaleWorlds.Localization;
 namespace MeritMod.Core
 {
     /// <summary>
-    /// 【骑士领分封】—— 分封流程的**唯一出口**（照 `MeritTitleService` / `HeroIdentitySwapService` 的"唯一出口"纪律）。
+    /// 【骑士领分封】—— 分封流程的**唯一出口**（照 `MeritCombatRoleService` / `HeroIdentitySwapService` 的"唯一出口"纪律）。
     ///
     /// 【设计依据】`内部资料` §2（分封条件与流程）+ §13（技术要点）。
     ///

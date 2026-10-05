@@ -7,7 +7,7 @@ using TaleWorlds.MountAndBlade;
 namespace MeritMod.Core
 {
     /// <summary>
-    /// 一名友军身上**最终生效**的光环加成（由 `MeritTitleAuraBehavior` 每秒重算，由 `MeritAgentStatPatches` 读取后叠加）。
+    /// 一名友军身上**最终生效**的光环加成（由 `MeritCombatRoleAuraBehavior` 每秒重算，由 `MeritAgentStatPatches` 读取后叠加）。
     ///
     /// ⭐ 【叠加规则（2026-09-26 维护者拍板定稿）】**同一属性只取最强的那一条，不叠加**：
     ///   编队里 1 个还是 12 个同类头衔，效果**完全一样**（`Accumulate` 里逐属性取最优，乘算项取更优的一侧）。
@@ -16,7 +16,7 @@ namespace MeritMod.Core
     ///   不同属性之间**照旧各自生效**（移速 / 近战伤害 / 护甲 / 散布装填 / 血量上限互不干扰）。
     ///   数值本身在 `MergeKind` 里，全部乘 MCM 的「头衔强度倍率」。
     /// </summary>
-    public sealed class MeritTitleBuff
+    public sealed class MeritCombatRoleBuff
     {
         /// <summary>移速乘算（1 = 无加成）</summary>
         public float SpeedMult = 1f;
@@ -58,7 +58,7 @@ namespace MeritMod.Core
         }
 
         /// <summary>数值是否与另一条相同（判断要不要立刻刷新该单位的属性）</summary>
-        public bool SameAs(MeritTitleBuff other)
+        public bool SameAs(MeritCombatRoleBuff other)
         {
             if (other == null) return false;
             return SpeedMult == other.SpeedMult
@@ -76,9 +76,9 @@ namespace MeritMod.Core
     /// ⚠️ 每个 Mission 一份（`Clear()` 在战后/卸载时调）；键是 Agent 实例 —— 由于战斗内 Agent 不会被回收复用，
     ///   配合 `OnAgentRemoved` 摘除即可，不需要实体指针。
     /// </summary>
-    public static class MeritTitleAuraState
+    public static class MeritCombatRoleAuraState
     {
-        private static Dictionary<Agent, MeritTitleBuff> _buffs = new Dictionary<Agent, MeritTitleBuff>();
+        private static Dictionary<Agent, MeritCombatRoleBuff> _buffs = new Dictionary<Agent, MeritCombatRoleBuff>();
 
         public static int Count
         {
@@ -90,16 +90,16 @@ namespace MeritMod.Core
             get { return _buffs.Count > 0; }
         }
 
-        public static bool TryGet(Agent agent, out MeritTitleBuff buff)
+        public static bool TryGet(Agent agent, out MeritCombatRoleBuff buff)
         {
             buff = null;
             if (agent == null) return false;
             return _buffs.TryGetValue(agent, out buff);
         }
 
-        public static void Replace(Dictionary<Agent, MeritTitleBuff> next)
+        public static void Replace(Dictionary<Agent, MeritCombatRoleBuff> next)
         {
-            _buffs = next ?? new Dictionary<Agent, MeritTitleBuff>();
+            _buffs = next ?? new Dictionary<Agent, MeritCombatRoleBuff>();
         }
 
         public static void Remove(Agent agent)
@@ -135,9 +135,9 @@ namespace MeritMod.Core
         {
             if (_buffs.Count > 0)
             {
-                MeritDebug.Log("头衔", string.Format("[头衔] 光环状态已清空（覆盖过 {0} 名友军）", _buffs.Count));
+                MeritDebug.Log("职位", string.Format("[职位] 光环状态已清空（覆盖过 {0} 名友军）", _buffs.Count));
             }
-            _buffs = new Dictionary<Agent, MeritTitleBuff>();
+            _buffs = new Dictionary<Agent, MeritCombatRoleBuff>();
             _healthApplied.Clear();
         }
     }
@@ -158,7 +158,7 @@ namespace MeritMod.Core
     ///   （重新跑模型 ⇒ 覆盖旧值 ⇒ 我们的 Postfix 再按新表叠加），这样撤销加成也是"重算 + 不叠加"，
     ///   **不需要我们手动回滚任何数值**。
     /// </summary>
-    public sealed class MeritTitleAuraBehavior : MissionBehavior
+    public sealed class MeritCombatRoleAuraBehavior : MissionBehavior
     {
         public override MissionBehaviorType BehaviorType
         {
@@ -170,7 +170,7 @@ namespace MeritMod.Core
         /// <summary>范围检索的复用容器（原生约定：调用方提供、被调方 Clear 后填充，**不要存引用**）</summary>
 
         /// <summary>上一轮"谁吃到了加成"，用于检测进入/离开</summary>
-        private readonly Dictionary<Agent, MeritTitleBuff> _previous = new Dictionary<Agent, MeritTitleBuff>();
+        private readonly Dictionary<Agent, MeritCombatRoleBuff> _previous = new Dictionary<Agent, MeritCombatRoleBuff>();
 
         private float _timer = RecalcInterval;   // 进场立刻算一次（省得等 1 秒）
         private int _lastLoggedAllies = -1;
@@ -188,7 +188,7 @@ namespace MeritMod.Core
                 //    万一怀疑属性叠加那条路有问题，把 MCM 的「头衔光环加成」关掉再进一场战斗即可隔离
                 //    （标记功能不受影响）。
                 MeritMod.MeritModSettings cfg = MeritMod.MeritModSettings.Instance;
-                if (cfg == null || cfg.MeritTitleAuraEnabled)
+                if (cfg == null || cfg.MeritCombatRoleAuraEnabled)
                 {
                     MeritAgentStatPatches.Attach();
                 // ⛔ `MeritFlatDamageReductionPatch` **已停用**（2026-09-26 维护者把护佑者从"固定减伤"改成"加血量上限"）
@@ -196,7 +196,7 @@ namespace MeritMod.Core
                 }
                 else
                 {
-                    MeritDebug.Log("头衔", "[头衔] 光环加成已关闭 ⇒ 本场不挂 Agent.UpdateAgentStats 补丁（标记照常显示）");
+                    MeritDebug.Log("职位", "[职位] 光环加成已关闭 ⇒ 本场不挂 Agent.UpdateAgentStats 补丁（标记照常显示）");
                 }
             }
             catch (Exception ex)
@@ -264,7 +264,7 @@ namespace MeritMod.Core
             try
             {
                 MeritVeteranBinder.RemoveAgent(affectedAgent);   // 老兵阵亡 ⇒ 摘下标记
-                MeritTitleAuraState.Remove(affectedAgent);
+                MeritCombatRoleAuraState.Remove(affectedAgent);
                 _previous.Remove(affectedAgent);
             }
             catch (Exception ex)
@@ -294,7 +294,7 @@ namespace MeritMod.Core
                 // ⛔ 伤害结算补丁已停用（见 OnBehaviorInitialize 里的说明），不再需要卸
                 MeritVeteranMarkerOverlay.Destroy(source);
 
-                MeritTitleAuraState.Clear();
+                MeritCombatRoleAuraState.Clear();
                 _previous.Clear();
                 MeritVeteranBinder.Clear();
             }
@@ -307,7 +307,7 @@ namespace MeritMod.Core
         /// <summary>每秒重算一次"谁吃到什么加成"；成员或数值变化时立刻刷新受影响单位的属性</summary>
         private void Recalculate()
         {
-            Dictionary<Agent, MeritTitleBuff> next = new Dictionary<Agent, MeritTitleBuff>();
+            Dictionary<Agent, MeritCombatRoleBuff> next = new Dictionary<Agent, MeritCombatRoleBuff>();
             List<string> detailLines = new List<string>();   // 日志用：每位带衔老兵一句人话
             int titled = 0;
             float scaleForLog = 1f;                          // 方法级：日志段也要用（try 里赋值）
@@ -318,8 +318,8 @@ namespace MeritMod.Core
                 MeritVeteranBinder.EnsureBuilt();
 
                 MeritMod.MeritModSettings cfg = MeritMod.MeritModSettings.Instance;
-                bool auraOn = cfg == null || cfg.MeritTitleAuraEnabled;
-                float scale = cfg != null ? cfg.MeritTitlePowerScale / 100f : 1f;
+                bool auraOn = cfg == null || cfg.MeritCombatRoleAuraEnabled;
+                float scale = cfg != null ? cfg.MeritCombatRolePowerScale / 100f : 1f;
                 scaleForLog = scale;
 
                 Mission mission = Mission.Current;
@@ -329,7 +329,7 @@ namespace MeritMod.Core
                     //   每位带衔老兵把加成并进**他自己所在的那个编队**（`veteran.Formation`）；
                     //   同编队里多个老兵 ⇒ **同一属性取最强、不叠加**；**「只加本人」的种类（`kind.SelfOnly`：战狂 / 冠军 / 神选）只加在自己一个人身上**、不发给编队。
                     //   ⚠️ 这类人**照旧吃编队里其他老兵的光环**（他的自加成与编队加成在他身上叠加）。
-                    Dictionary<Formation, MeritTitleBuff> byFormation = new Dictionary<Formation, MeritTitleBuff>();
+                    Dictionary<Formation, MeritCombatRoleBuff> byFormation = new Dictionary<Formation, MeritCombatRoleBuff>();
                     Dictionary<Formation, List<string>> namesByFormation = new Dictionary<Formation, List<string>>();
 
                     foreach (KeyValuePair<Agent, VeteranRecord> kv in MeritVeteranBinder.Pairs)
@@ -338,7 +338,7 @@ namespace MeritMod.Core
                         VeteranRecord rec = kv.Value;
                         if (veteran == null || !veteran.IsActive() || rec == null) continue;
 
-                        MeritTitleKind kind = MeritTitleData.Find(rec.TitleKindId);
+                        MeritCombatRoleKind kind = MeritCombatRoleData.Find(rec.TitleKindId);
                         if (kind == null) continue;      // 未授衔的老兵只挂标记、不给光环
                         titled++;
 
@@ -347,13 +347,13 @@ namespace MeritMod.Core
                         // 只加本人的种类（战狂 / 冠军 / 神选）：五条效果全给 + 上三路熟练度等效 —— **只加在他自己身上**
                         if (kind.SelfOnly)
                         {
-                            MeritTitleBuff self;
-                            if (!next.TryGetValue(veteran, out self)) { self = new MeritTitleBuff(); next[veteran] = self; }
+                            MeritCombatRoleBuff self;
+                            if (!next.TryGetValue(veteran, out self)) { self = new MeritCombatRoleBuff(); next[veteran] = self; }
                             MergeBerserkSelf(self, factor, scale, rec);
                             if (detailLines.Count < 12)
                             {
                                 detailLines.Add(string.Format("{0}（{1}·仅本人）：{2}",
-                                    MeritTitleService.DescribeVeteran(rec), kind.Name, DescribeEffect(kind, factor, scale)));
+                                    MeritCombatRoleService.DescribeVeteran(rec), kind.Name, DescribeEffect(kind, factor, scale)));
                             }
                             continue;
                         }
@@ -362,30 +362,30 @@ namespace MeritMod.Core
                         if (formation == null)
                         {
                             // 没有编队（落单等）⇒ 只加给自己
-                            MeritTitleBuff solo;
-                            if (!next.TryGetValue(veteran, out solo)) { solo = new MeritTitleBuff(); next[veteran] = solo; }
+                            MeritCombatRoleBuff solo;
+                            if (!next.TryGetValue(veteran, out solo)) { solo = new MeritCombatRoleBuff(); next[veteran] = solo; }
                             MergeKind(solo, kind, factor, scale, rec);
                             continue;
                         }
 
-                        MeritTitleBuff fb;
-                        if (!byFormation.TryGetValue(formation, out fb)) { fb = new MeritTitleBuff(); byFormation[formation] = fb; }
+                        MeritCombatRoleBuff fb;
+                        if (!byFormation.TryGetValue(formation, out fb)) { fb = new MeritCombatRoleBuff(); byFormation[formation] = fb; }
                         // ⭐ 先算成"这位老兵自己的一条"，再按"**同属性取最强、不叠加**"并进编队表
                         //   （⚠️ 不能直接 MergeKind 进编队表 —— 那是 `+=` / `*=`，会把同编队多个老兵加在一起）
-                        MeritTitleBuff one = new MeritTitleBuff();
+                        MeritCombatRoleBuff one = new MeritCombatRoleBuff();
                         MergeKind(one, kind, factor, scale, rec);
                         Accumulate(fb, one);
 
                         List<string> names;
                         if (!namesByFormation.TryGetValue(formation, out names)) { names = new List<string>(); namesByFormation[formation] = names; }
-                        if (names.Count < 4) names.Add(MeritTitleService.DescribeVeteran(rec) + "（" + DescribeEffect(kind, factor, scale) + "）");
+                        if (names.Count < 4) names.Add(MeritCombatRoleService.DescribeVeteran(rec) + "（" + DescribeEffect(kind, factor, scale) + "）");
                     }
 
                     // 把每个编队的加成发给它的全体成员（编队里"只加本人"的那几位身上于是"自加成 + 编队加成"叠加）
-                    foreach (KeyValuePair<Formation, MeritTitleBuff> kv in byFormation)
+                    foreach (KeyValuePair<Formation, MeritCombatRoleBuff> kv in byFormation)
                     {
                         Formation formation = kv.Key;
-                        MeritTitleBuff fb = kv.Value;
+                        MeritCombatRoleBuff fb = kv.Value;
                         int covered = 0;
                         List<string> names;
                         namesByFormation.TryGetValue(formation, out names);
@@ -393,8 +393,8 @@ namespace MeritMod.Core
                         formation.ApplyActionOnEachUnit(delegate(Agent unit)
                         {
                             if (unit == null || !unit.IsActive() || !unit.IsHuman) return;
-                            MeritTitleBuff buff;
-                            if (!next.TryGetValue(unit, out buff)) { buff = new MeritTitleBuff(); next[unit] = buff; }
+                            MeritCombatRoleBuff buff;
+                            if (!next.TryGetValue(unit, out buff)) { buff = new MeritCombatRoleBuff(); next[unit] = buff; }
                             Accumulate(buff, fb);
                             covered++;
                         });
@@ -413,18 +413,18 @@ namespace MeritMod.Core
             }
 
             // ① 先换表（补丁读的就是它），② 再挑出"进入 / 离开 / 数值变了"的单位强制刷新属性
-            MeritTitleAuraState.Replace(next);
+            MeritCombatRoleAuraState.Replace(next);
             try
             {
-                foreach (KeyValuePair<Agent, MeritTitleBuff> kv in _previous)
+                foreach (KeyValuePair<Agent, MeritCombatRoleBuff> kv in _previous)
                 {
                     Agent a = kv.Key;
                     if (a == null || !a.IsActive()) continue;
-                    MeritTitleBuff now;
+                    MeritCombatRoleBuff now;
                     bool stillIn = next.TryGetValue(a, out now);
                     if (!stillIn || !now.SameAs(kv.Value)) Refresh(a);
                 }
-                foreach (KeyValuePair<Agent, MeritTitleBuff> kv in next)
+                foreach (KeyValuePair<Agent, MeritCombatRoleBuff> kv in next)
                 {
                     Agent a = kv.Key;
                     if (a == null || !a.IsActive()) continue;
@@ -437,7 +437,7 @@ namespace MeritMod.Core
             }
 
             _previous.Clear();
-            foreach (KeyValuePair<Agent, MeritTitleBuff> kv in next) _previous[kv.Key] = kv.Value;
+            foreach (KeyValuePair<Agent, MeritCombatRoleBuff> kv in next) _previous[kv.Key] = kv.Value;
 
             // ⚠️ 日志降噪（2026-09-26 维护者反馈"每秒刷一行太吵"）：覆盖人数每帧都在抖（20→21→20…），
             //    所以**只在"带衔老兵数变化"或"距上次 ≥10 秒"时**打一行，其余静默
@@ -451,32 +451,32 @@ namespace MeritMod.Core
 
                 if (titled <= 0)
                 {
-                    MeritDebug.Log("头衔", "[头衔] 光环：本场没有带衔老兵，未加成任何人");
+                    MeritDebug.Log("职位", "[职位] 光环：本场没有带衔老兵，未加成任何人");
                 }
                 else if (next.Count <= 0)
                 {
-                    MeritDebug.Log("头衔", string.Format("[头衔] 光环：带衔老兵 {0} 位，但暂时没有任何编队成员吃到加成（老兵可能还没进编队）", titled));
+                    MeritDebug.Log("职位", string.Format("[职位] 光环：带衔老兵 {0} 位，但暂时没有任何编队成员吃到加成（老兵可能还没进编队）", titled));
                 }
                 else
                 {
-                    MeritDebug.Log("头衔", string.Format("[头衔] 光环生效：带衔老兵 {0} 位 ⇒ 覆盖我方 {1} 人（按编队生效、**同一属性取最强不叠加**、强度 {2}%）｜{3}",
+                    MeritDebug.Log("职位", string.Format("[职位] 光环生效：带衔老兵 {0} 位 ⇒ 覆盖我方 {1} 人（按编队生效、**同一属性取最强不叠加**、强度 {2}%）｜{3}",
                         titled, next.Count,
-                        MeritMod.MeritModSettings.Instance != null ? MeritMod.MeritModSettings.Instance.MeritTitlePowerScale : 100,
+                        MeritMod.MeritModSettings.Instance != null ? MeritMod.MeritModSettings.Instance.MeritCombatRolePowerScale : 100,
                         string.Join("；", detailLines.ToArray())));
                 }
             }
         }
 
         /// <summary>把该头衔的效果拼成人话（与 `MergeKind` 的数值一一对应，改数值记得一起改）</summary>
-        private static string DescribeEffect(MeritTitleKind kind, int factor, float scale)
+        private static string DescribeEffect(MeritCombatRoleKind kind, int factor, float scale)
         {
             float f = factor * scale;
-            if (kind == MeritTitleData.Command) return string.Format("移速 +{0:F0}%（战功档 {1} 倍）", 5f * f, factor);
-            if (kind == MeritTitleData.Vanguard) return string.Format("近战伤害 +{0:F2}（战功档 {1} 倍）", 0.10f * f, factor);
-            if (kind == MeritTitleData.Bulwark) return string.Format("四部位护甲各 +{0:F0}（战功档 {1} 倍）", 1f * f, factor);
-            if (kind == MeritTitleData.Marksman) return string.Format("散布 -{0:F0}%、装填 +{1:F0}%（战功档 {2} 倍）", 10f * f, 10f * f, factor);
-            if (kind == MeritTitleData.Inspire) return string.Format("血量上限 +{0:F0}（战功档 {1} 倍）", 5f * f, factor);
-            if (kind == MeritTitleData.Raider) return string.Format("骑乘速度 ×{0:F2}（战功档 {1} 倍）", 1f + 0.05f * f, factor);
+            if (kind == MeritCombatRoleData.Command) return string.Format("移速 +{0:F0}%（战功档 {1} 倍）", 5f * f, factor);
+            if (kind == MeritCombatRoleData.Vanguard) return string.Format("近战伤害 +{0:F2}（战功档 {1} 倍）", 0.10f * f, factor);
+            if (kind == MeritCombatRoleData.Bulwark) return string.Format("四部位护甲各 +{0:F0}（战功档 {1} 倍）", 1f * f, factor);
+            if (kind == MeritCombatRoleData.Marksman) return string.Format("散布 -{0:F0}%、装填 +{1:F0}%（战功档 {2} 倍）", 10f * f, 10f * f, factor);
+            if (kind == MeritCombatRoleData.Inspire) return string.Format("血量上限 +{0:F0}（战功档 {1} 倍）", 5f * f, factor);
+            if (kind == MeritCombatRoleData.Raider) return string.Format("骑乘速度 ×{0:F2}（战功档 {1} 倍）", 1f + 0.05f * f, factor);
             if (kind.SelfOnly) return string.Format("本人六条全吃（战功档 {0} 倍）+ 上三路熟练度 +{1:F0}", factor, 10f * f);
             return "效果未知";
         }
@@ -502,7 +502,7 @@ namespace MeritMod.Core
         ///     所以那三位**照旧吃得到**编队里更强的那些加成（谁的某项更强就用谁的）。
         ///   `Source`（谁给的加成）跟着"更强的那一条"走，日志才说得清是谁在起作用。
         /// </summary>
-        public static void Accumulate(MeritTitleBuff dst, MeritTitleBuff src)
+        public static void Accumulate(MeritCombatRoleBuff dst, MeritCombatRoleBuff src)
         {
             if (dst == null || src == null) return;
             bool srcWins = false;
@@ -520,9 +520,9 @@ namespace MeritMod.Core
         /// <summary>
         /// 【面板用】**单人单头衔**的加成（与战斗中完全同一算法 —— 面板显示 == 实战生效，别再另写一套）。
         /// </summary>
-        public static MeritTitleBuff BuildSingleBuff(MeritTitleKind kind, int factor, float scale, VeteranRecord source)
+        public static MeritCombatRoleBuff BuildSingleBuff(MeritCombatRoleKind kind, int factor, float scale, VeteranRecord source)
         {
-            MeritTitleBuff b = new MeritTitleBuff();
+            MeritCombatRoleBuff b = new MeritCombatRoleBuff();
             try
             {
                 if (kind != null) MergeKind(b, kind, factor, scale, source);
@@ -540,10 +540,10 @@ namespace MeritMod.Core
             try
             {
                 if (rec == null) return "—";
-                MeritTitleKind kind = MeritTitleData.Find(rec.TitleKindId);
+                MeritCombatRoleKind kind = MeritCombatRoleData.Find(rec.TitleKindId);
                 if (kind == null) return "未授衔";
                 MeritMod.MeritModSettings cfg = MeritMod.MeritModSettings.Instance;
-                float scale = cfg != null ? cfg.MeritTitlePowerScale / 100f : 1f;
+                float scale = cfg != null ? cfg.MeritCombatRolePowerScale / 100f : 1f;
                 return DescribeEffect(kind, TierFactor(rec), scale);
             }
             catch (Exception ex)
@@ -560,14 +560,14 @@ namespace MeritMod.Core
         ///   · 活力（单手/双手/长杆）→ 近战伤害 +2%；· 控制（弓/弩/投掷）→ 散布 -2%、装填 +2%；· 耐力（骑术/运动/锻造）→ 移速 +1%。
         /// </summary>
         /// ⚠️ 战狂 / 冠军 / 神选三个种类**效果完全相同**，都走本方法（调用方判定入口是 `kind.SelfOnly`，别再按 id 判）。
-        private static void MergeBerserkSelf(MeritTitleBuff buff, int factor, float scale, VeteranRecord source)
+        private static void MergeBerserkSelf(MeritCombatRoleBuff buff, int factor, float scale, VeteranRecord source)
         {
-            MergeKind(buff, MeritTitleData.Command, factor, scale, source);
-            MergeKind(buff, MeritTitleData.Vanguard, factor, scale, source);
-            MergeKind(buff, MeritTitleData.Bulwark, factor, scale, source);
-            MergeKind(buff, MeritTitleData.Marksman, factor, scale, source);
-            MergeKind(buff, MeritTitleData.Inspire, factor, scale, source);
-            MergeKind(buff, MeritTitleData.Raider, factor, scale, source);
+            MergeKind(buff, MeritCombatRoleData.Command, factor, scale, source);
+            MergeKind(buff, MeritCombatRoleData.Vanguard, factor, scale, source);
+            MergeKind(buff, MeritCombatRoleData.Bulwark, factor, scale, source);
+            MergeKind(buff, MeritCombatRoleData.Marksman, factor, scale, source);
+            MergeKind(buff, MeritCombatRoleData.Inspire, factor, scale, source);
+            MergeKind(buff, MeritCombatRoleData.Raider, factor, scale, source);
 
             float f = factor * scale;      // 熟练度也随战功档成长（+10 × 档数），**不封顶**
             buff.MeleeDamageAdd += 0.02f * f;
@@ -583,35 +583,35 @@ namespace MeritMod.Core
         /// 【数值】把某个种类的加成并进目标单位的 buff（**同一属性取最强、不叠加**，见 `Accumulate`）。
         /// 改数值只需要改这里；`scale` = MCM「头衔强度倍率」。
         /// </summary>
-        private static void MergeKind(MeritTitleBuff buff, MeritTitleKind kind, int factor, float scale, VeteranRecord source)
+        private static void MergeKind(MeritCombatRoleBuff buff, MeritCombatRoleKind kind, int factor, float scale, VeteranRecord source)
         {
             string who = source != null ? (!string.IsNullOrEmpty(source.DisplayName) ? source.DisplayName : source.TroopId) : "?";
             float f = factor * scale;      // 战功档 × MCM「头衔强度倍率」
 
-            if (kind == MeritTitleData.Command)              // 冲锋者（id 仍是 command）：移速 +5% × 战功档（同类叠加）
+            if (kind == MeritCombatRoleData.Command)              // 冲锋者（id 仍是 command）：移速 +5% × 战功档（同类叠加）
             {
                 buff.SpeedMult *= 1f + 0.05f * f;
             }
-            else if (kind == MeritTitleData.Vanguard)        // 武器工匠：近战伤害 +0.10 × 战功档
+            else if (kind == MeritCombatRoleData.Vanguard)        // 武器工匠：近战伤害 +0.10 × 战功档
             {
                 buff.MeleeDamageAdd += 0.10f * f;
             }
-            else if (kind == MeritTitleData.Bulwark)         // 盔甲工匠：**四部位各 +1 × 战功档**（维护者 2026-09-26："+5 改为 +1"）
+            else if (kind == MeritCombatRoleData.Bulwark)         // 盔甲工匠：**四部位各 +1 × 战功档**（维护者 2026-09-26："+5 改为 +1"）
             {
                 buff.ArmorAdd += 1f * f;
             }
-            else if (kind == MeritTitleData.Marksman)        // 弓弩匠：散布 -10%、装填 +10%（× 战功档）
+            else if (kind == MeritCombatRoleData.Marksman)        // 弓弩匠：散布 -10%、装填 +10%（× 战功档）
             {
                 float acc = 1f - 0.10f * f;
                 if (acc < 0.10f) acc = 0.10f;               // 守卫：再叠也不会叠到"零散布"
                 buff.AccuracyMult *= acc;
                 buff.ReloadMult *= 1f + 0.10f * f;
             }
-            else if (kind == MeritTitleData.Inspire)         // 护佑者（id 仍是 inspire）：**血量上限 +5 × 战功档**（维护者 2026-09-26："改为加 5 血量，这样就不是无敌了"）
+            else if (kind == MeritCombatRoleData.Inspire)         // 护佑者（id 仍是 inspire）：**血量上限 +5 × 战功档**（维护者 2026-09-26："改为加 5 血量，这样就不是无敌了"）
             {
                 buff.HealthAdd += 5f * f;
             }
-            else if (kind == MeritTitleData.Raider)          // 掠袭者（raider）：**骑乘速度 ×(1 + 5% × 战功档)**（维护者 2026-09-27："加一个掠袭者来增加骑兵速度"）
+            else if (kind == MeritCombatRoleData.Raider)          // 掠袭者（raider）：**骑乘速度 ×(1 + 5% × 战功档)**（维护者 2026-09-27："加一个掠袭者来增加骑兵速度"）
             {
                 buff.MountSpeedMult *= 1f + 0.05f * f;
             }

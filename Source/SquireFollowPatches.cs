@@ -558,12 +558,12 @@ namespace MeritMod.Core
                 try
                 {
                     VeteranRecord trec = HeroMeritArchiveService.FindRecord(hero);
-                    MeritTitleKind had = trec != null ? MeritTitleService.GetKind(trec) : null;
-                    if (had != null && MeritTitleService.Revoke(trec))
+                    MeritCombatRoleKind had = trec != null ? MeritCombatRoleService.GetKind(trec) : null;
+                    if (had != null && MeritCombatRoleService.Revoke(trec))
                     {
                         MeritModSubModule.LogInfo(string.Format(
-                            "[头衔] 侍从 {0} 独立带队 ⇒ 已撤销头衔「{1}」并释放名额（当前 {2}/{3}）",
-                            hero.Name, had.Name, MeritTitleService.CountTitledActive(), MeritTitleService.GetTitleCap()));
+                            "[职位] 侍从 {0} 独立带队 ⇒ 已撤销头衔「{1}」并释放名额（当前 {2}/{3}）",
+                            hero.Name, had.Name, MeritCombatRoleService.CountTitledActive(), MeritCombatRoleService.GetTitleCap()));
                     }
                 }
                 catch (System.Exception tex) { MeritModSubModule.LogError("带队撤衔异常（不影响带队）", tex); }
@@ -612,19 +612,19 @@ namespace MeritMod.Core
                 //   否则"没执行"与"执行了但判据没过"在日志里**完全同形**（上一轮就是这么白做一轮的）。
                 //   本行只在"建队流程"里打 ⇒ 每次带队一行，不刷屏。
                 MeritModSubModule.LogInfo(string.Format(
-                    "[头衔] 建队收尾已进入：leaderId={0}｜取到英雄={1}｜是侍从={2}",
+                    "[职位] 建队收尾已进入：leaderId={0}｜取到英雄={1}｜是侍从={2}",
                     lid, hero != null, hero != null && SquireManager.IsSquire(hero)));
                 if (hero == null || !SquireManager.IsSquire(hero)) return;
 
                 VeteranRecord rec = HeroMeritArchiveService.FindRecord(hero);
-                MeritTitleKind had = rec != null ? MeritTitleService.GetKind(rec) : null;
-                MeritModSubModule.LogInfo(string.Format("[头衔] 建队收尾判据：有档案={0}｜当前头衔={1}",
+                MeritCombatRoleKind had = rec != null ? MeritCombatRoleService.GetKind(rec) : null;
+                MeritModSubModule.LogInfo(string.Format("[职位] 建队收尾判据：有档案={0}｜当前头衔={1}",
                     rec != null, had != null ? had.Name : "无"));
-                if (had != null && MeritTitleService.Revoke(rec))
+                if (had != null && MeritCombatRoleService.Revoke(rec))
                 {
                     MeritModSubModule.LogInfo(string.Format(
-                        "[头衔] 侍从 {0} 独立带队 ⇒ 已撤销头衔「{1}」并释放名额（当前 {2}/{3}）",
-                        hero.Name, had.Name, MeritTitleService.CountTitledActive(), MeritTitleService.GetTitleCap()));
+                        "[职位] 侍从 {0} 独立带队 ⇒ 已撤销头衔「{1}」并释放名额（当前 {2}/{3}）",
+                        hero.Name, had.Name, MeritCombatRoleService.CountTitledActive(), MeritCombatRoleService.GetTitleCap()));
                 }
             }
             catch (System.Exception ex) { MeritModSubModule.LogError("带队撤衔异常（不影响带队）", ex); }

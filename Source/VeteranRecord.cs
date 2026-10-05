@@ -137,7 +137,7 @@ namespace MeritMod.Core
 
         /// <summary>
         /// 【头衔种类 id】（2026-09-25 新增，头衔机制 P2 数据层）。
-        /// 取值 = `MeritTitleData.All` 里的 `Id`（`command` / `vanguard` / `bulwark` / `marksman` / `inspire`），
+        /// 取值 = `MeritCombatRoleData.All` 里的 `Id`（`command` / `vanguard` / `bulwark` / `marksman` / `inspire`），
         /// **null / 空 = 未授衔**（老档读出来就是 null，行为与以前完全一致）。
         ///
         /// ⚠️ 与 `CustomName` 的分工：**种类决定效果**（光环 buff 打哪几个属性），**名字由玩家命名**（`CustomName`），

@@ -15,7 +15,7 @@ namespace MeritMod.Core
     ///   `MissionGauntletNameMarkerView.OnMissionScreenTick` 的 `Input.IsGameKeyDown(5)`）**是原生留了扩展点的**：
     ///   只要往 `MissionNameMarkerFactory.DefaultContext` 注册自己的 provider，我们的标记就会跟着 Alt 一起显示。
     ///
-    /// 【显示内容】**金色圆环（外框）**（`MeritTitleData.IconTypeVeteran`，样式由 `MeritSpriteLoader.EnsureMarkerStyles` 注入：
+    /// 【显示内容】**金色圆环（外框）**（`MeritCombatRoleData.IconTypeVeteran`，样式由 `MeritSpriteLoader.EnsureMarkerStyles` 注入：
     ///   原生白色圆环精灵 `BlankWhiteCircleOutlined` 染金，圈里**不放图标**）
     ///   + 一行**原生颜色**的名字：「头衔 · 角色名」，未授衔时只显示角色名。
     ///   ⚠️ 显示时机由 `MeritVeteranMarkerOverlay` 控制 = **按住 Alt**（同原生），不是常显。
@@ -69,7 +69,7 @@ namespace MeritMod.Core
             }
             if (string.IsNullOrEmpty(who)) who = "老兵";
 
-            string title = _record != null ? MeritTitleData.GetName(_record.TitleKindId) : string.Empty;
+            string title = _record != null ? MeritCombatRoleData.GetName(_record.TitleKindId) : string.Empty;
             return new TextObject(string.IsNullOrEmpty(title) ? who : title + " · " + who);
         }
     }

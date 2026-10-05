@@ -25,7 +25,7 @@ namespace MeritMod.Core
     ///   并按 **战功降序** 取 ⇒ "高战功老兵优先在场上"，可解释、可日志。
     ///
     /// 【生命周期】每场战斗建一次（`Mission` 实例作标记）；`OnAgentRemoved` 即时摘除单个；
-    ///   战后由 `MeritTitleAuraBehavior` 统一 `Clear()`。**绝不跨场复用**（Agent 是每场新实例）。
+    ///   战后由 `MeritCombatRoleAuraBehavior` 统一 `Clear()`。**绝不跨场复用**（Agent 是每场新实例）。
     ///
     /// ⚠️⚠️ **必须"重试到成功"（2026-09-25 实测踩坑，勿回退）**：
     ///   `Mission.AfterStart` 之后**约 1 秒内 Agent 还没生成**（实测指纹：我们扫的时候场上 0 人，
@@ -91,7 +91,7 @@ namespace MeritMod.Core
             {
                 if (_bound.Count > 0)
                 {
-                    MeritDebug.Log("头衔", string.Format("[头衔] 身份层已清空（本场认出过 {0} 位老兵）", _bound.Count));
+                    MeritDebug.Log("职位", string.Format("[职位] 身份层已清空（本场认出过 {0} 位老兵）", _bound.Count));
                 }
                 _bound.Clear();
                 _used.Clear();
@@ -174,7 +174,7 @@ namespace MeritMod.Core
                 }
 
                 MeritMod.MeritModSettings cfg = MeritMod.MeritModSettings.Instance;
-                if (cfg != null && !cfg.MeritTitleSystemEnabled)
+                if (cfg != null && !cfg.MeritCombatRoleSystemEnabled)
                 {
                     _idleAttempts++;
                     return _bound.Count > 0;
@@ -245,7 +245,7 @@ namespace MeritMod.Core
                     if (!_loggedNoAgents && _bound.Count == 0)
                     {
                         _loggedNoAgents = true;
-                        MeritDebug.Log("头衔", "[头衔] 场上暂时还没有我方普通兵（Agent 可能还在生成），1 秒后自动重试…");
+                        MeritDebug.Log("职位", "[职位] 场上暂时还没有我方普通兵（Agent 可能还在生成），1 秒后自动重试…");
                     }
                     _idleAttempts++;
                     return _bound.Count > 0;
@@ -285,7 +285,7 @@ namespace MeritMod.Core
                         if (!_loggedSanityCap)
                         {
                             _loggedSanityCap = true;
-                            MeritModSubModule.LogInfo("[头衔] 老兵数量触到保险丝 " + SanityMaxBound
+                            MeritModSubModule.LogInfo("[职位] 老兵数量触到保险丝 " + SanityMaxBound
                                 + "（极罕见；本场只处理前 " + SanityMaxBound + " 位，标记与光环照常）");
                         }
                         break;
@@ -298,7 +298,7 @@ namespace MeritMod.Core
                         newly++;
 
                         // 日志给人的看：头衔 + 称号/角色名 + 中文兵种名（而不是内部 id）
-                        if (picked.Count < 12) picked.Add(MeritTitleService.DescribeVeteran(pool[i]));
+                        if (picked.Count < 12) picked.Add(MeritCombatRoleService.DescribeVeteran(pool[i]));
                     }
                 }
 
@@ -324,7 +324,7 @@ namespace MeritMod.Core
                     _bound[heroAgent] = rec;
                     _used.Add(rec);
                     newlySquires++;
-                    if (squirePicked.Count < 12) squirePicked.Add(MeritTitleService.DescribeVeteran(rec));
+                    if (squirePicked.Count < 12) squirePicked.Add(MeritCombatRoleService.DescribeVeteran(rec));
                 }
 
                 if (newly <= 0 && newlySquires <= 0)
@@ -333,8 +333,8 @@ namespace MeritMod.Core
                     if (!_loggedNoAgents && _bound.Count == 0)
                     {
                         _loggedNoAgents = true;
-                        MeritDebug.Log("头衔", string.Format(
-                            "[头衔] 本场没认出人：场上我方 {0} 个兵种、英雄 {1} 位，都没有能对上的档案（在役老兵需位置=主队；侍从需带衔且本人到场）",
+                        MeritDebug.Log("职位", string.Format(
+                            "[职位] 本场没认出人：场上我方 {0} 个兵种、英雄 {1} 位，都没有能对上的档案（在役老兵需位置=主队；侍从需带衔且本人到场）",
                             byTroop.Count, heroAgents.Count));
                     }
                     _idleAttempts++;
@@ -345,15 +345,15 @@ namespace MeritMod.Core
                 _idleAttempts = 0;
                 if (newly > 0)
                 {
-                    MeritDebug.Log("头衔", string.Format(
-                        "[头衔] 认出 {0} 位老兵（本场累计 {1}；场上我方普通兵 {2} 位，其余还没到老兵门槛/没头衔）：{3}{4}",
+                    MeritDebug.Log("职位", string.Format(
+                        "[职位] 认出 {0} 位老兵（本场累计 {1}；场上我方普通兵 {2} 位，其余还没到老兵门槛/没头衔）：{3}{4}",
                         newly, _bound.Count, fieldSoldiers, string.Join("、", picked.ToArray()),
                         picked.Count < newly ? "…" : ""));
                 }
                 if (newlySquires > 0)
                 {
-                    MeritDebug.Log("头衔", string.Format(
-                        "[头衔] 另有 {0} 位侍从**继承**了头衔并照常生效（本场累计绑定 {1} 人）：{2}",
+                    MeritDebug.Log("职位", string.Format(
+                        "[职位] 另有 {0} 位侍从**继承**了头衔并照常生效（本场累计绑定 {1} 人）：{2}",
                         newlySquires, _bound.Count, string.Join("、", squirePicked.ToArray())));
                 }
                 return true;

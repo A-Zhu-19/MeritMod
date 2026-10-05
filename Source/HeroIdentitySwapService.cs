@@ -7,7 +7,7 @@ using TaleWorlds.ObjectSystem;
 namespace MeritMod.Core
 {
     /// <summary>
-    /// 【英雄身份转换服务】—— 全项目**唯一**的身份转换出口（同 `MeritPromotionReward` / `MeritTitleService` 的"唯一出口"纪律）。
+    /// 【英雄身份转换服务】—— 全项目**唯一**的身份转换出口（同 `MeritPromotionReward` / `MeritCombatRoleService` 的"唯一出口"纪律）。
     ///
     /// 【身份 = StringId 前缀】（`SquireManager.GetIdentityPrefix`，2026-10-02 维护者拍板走"改前缀"这条路）：
     ///   · `squire_`    = 我们的**侍从**（近卫私兵；走带队 AI / 荣军院 / 军饷体系）

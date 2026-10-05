@@ -46,7 +46,7 @@ namespace MeritMod
         [DataSourceMethod]
         public void ExecuteOpenTitleOverview()
         {
-            MeritTitlePanelManager.Open();
+            MeritCombatRolePanelManager.Open();
         }
     }
 }

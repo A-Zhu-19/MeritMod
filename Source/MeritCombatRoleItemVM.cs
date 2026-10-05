@@ -9,13 +9,13 @@ namespace MeritMod.UI
     /// 与 `HeroMeritItemVM` / `SquireItemVM` 同一套做法：继承 `VeteranItemVM`（复用名字/战功/状态/头像那套绑定），
     /// 只把"点选"改到本面板上 ⇒ 列表样式与英雄功勋、侍从档案 **1:1**。
     /// </summary>
-    public class MeritTitleItemVM : VeteranItemVM
+    public class MeritCombatRoleItemVM : VeteranItemVM
     {
-        public MeritTitleItemVM(VeteranRecord record, CharacterObject character) : base(record, character) { }
+        public MeritCombatRoleItemVM(VeteranRecord record, CharacterObject character) : base(record, character) { }
 
         public override void ExecuteSelect()
         {
-            MeritTitlePanelVM.Current?.SelectHero(this);
+            MeritCombatRolePanelVM.Current?.SelectHero(this);
         }
     }
 }

@@ -335,7 +335,7 @@ namespace MeritMod
                     Brush visual = context.BrushFactory.GetBrush("NameMarker.VisualBrush");
                     if (visual == null)
                     {
-                        MeritModSubModule.LogError("[头衔] 找不到 brush: NameMarker.VisualBrush", new Exception("GetBrush 返回 null"));
+                        MeritModSubModule.LogError("[职位] 找不到 brush: NameMarker.VisualBrush", new Exception("GetBrush 返回 null"));
                         return;
                     }
 
@@ -375,15 +375,15 @@ namespace MeritMod
 
                     if (iconSprite == null)
                     {
-                        MeritModSubModule.LogError("[头衔] 圆圈精灵取不到（原生白色圆环/白圆/贵族图标都取不到），金色外框样式未注入",
+                        MeritModSubModule.LogError("[职位] 圆圈精灵取不到（原生白色圆环/白圆/贵族图标都取不到），金色外框样式未注入",
                             new Exception("iconSprite == null"));
                         return;
                     }
 
                     // ② 两个点点样式（各一层）：**无头衔＝绿点**、**带头衔＝金点**
                     //    ⚠️ 样式名各自独立 ⇒ provider 按"这个兵有没有头衔"挑一个传进 `IconType`
-                    bool plainOk = EnsureIconStyle(visual, Core.MeritTitleData.IconTypeVeteran, iconSprite, MarkerGreen);
-                    bool titledOk = EnsureIconStyle(visual, Core.MeritTitleData.IconTypeVeteranTitled, iconSprite, MarkerGold);
+                    bool plainOk = EnsureIconStyle(visual, Core.MeritCombatRoleData.IconTypeVeteran, iconSprite, MarkerGreen);
+                    bool titledOk = EnsureIconStyle(visual, Core.MeritCombatRoleData.IconTypeVeteranTitled, iconSprite, MarkerGold);
                     bool iconOk = plainOk && titledOk;
 
                     // ③ 名字样式：**不再注入**（维护者 2026-09-26 明确"名字用正常颜色"，别改成金色）
@@ -396,13 +396,13 @@ namespace MeritMod
 
                     if (iconOk)
                     {
-                        MeritModSubModule.LogInfo("[头衔] 老兵点点样式已就绪：无头衔＝绿点、带头衔＝金点（" + spriteSource
+                        MeritModSubModule.LogInfo("[职位] 老兵点点样式已就绪：无头衔＝绿点、带头衔＝金点（" + spriteSource
                                                 + "，" + DotSize + "px）；名字＝原生颜色；按住 Alt 显示（同原生）");
                     }
                 }
                 catch (Exception ex)
                 {
-                    MeritModSubModule.LogError("[头衔] 注入老兵标记样式失败（退回原生样式）", ex);
+                    MeritModSubModule.LogError("[职位] 注入老兵标记样式失败（退回原生样式）", ex);
                     MarkerStylesReady = false;
                     MarkerTextStyleReady = false;
                 }
@@ -461,7 +461,7 @@ namespace MeritMod
                 if (check == null || check.GetLayer(0) == null || check.GetLayer(0).Sprite == null)
                 {
                     brush.RemoveStyle(styleName);
-                    MeritModSubModule.LogError("[头衔] 图标样式自证失败（已撤回）", new Exception("GetStyle/GetLayer(0)/Sprite 有空值"));
+                    MeritModSubModule.LogError("[职位] 图标样式自证失败（已撤回）", new Exception("GetStyle/GetLayer(0)/Sprite 有空值"));
                     return false;
                 }
                 return true;
@@ -469,7 +469,7 @@ namespace MeritMod
             catch (Exception ex)
             {
                 try { brush.RemoveStyle(styleName); } catch { }
-                MeritModSubModule.LogError("[头衔] 注入图标样式失败（已撤回，退回原生图标）", ex);
+                MeritModSubModule.LogError("[职位] 注入图标样式失败（已撤回，退回原生图标）", ex);
                 return false;
             }
         }
@@ -494,14 +494,14 @@ namespace MeritMod
                 if (style.Font == null)
                 {
                     brush.RemoveStyle(styleName);
-                    MeritModSubModule.LogError("[头衔] 名字样式拿不到字体（已撤回，名字用原生颜色）", new Exception("style.Font == null"));
+                    MeritModSubModule.LogError("[职位] 名字样式拿不到字体（已撤回，名字用原生颜色）", new Exception("style.Font == null"));
                     return false;
                 }
 
                 brush.AddStyle(style);
                 if (brush.GetStyle(styleName) == null)
                 {
-                    MeritModSubModule.LogError("[头衔] 名字样式自证失败（已撤回）", new Exception("GetStyle 返回 null"));
+                    MeritModSubModule.LogError("[职位] 名字样式自证失败（已撤回）", new Exception("GetStyle 返回 null"));
                     return false;
                 }
                 return true;
@@ -509,7 +509,7 @@ namespace MeritMod
             catch (Exception ex)
             {
                 try { brush.RemoveStyle(styleName); } catch { }
-                MeritModSubModule.LogError("[头衔] 注入名字样式失败（已撤回，名字用原生颜色）", ex);
+                MeritModSubModule.LogError("[职位] 注入名字样式失败（已撤回，名字用原生颜色）", ex);
                 return false;
             }
         }
@@ -530,25 +530,25 @@ namespace MeritMod
                     Brush visual = context.BrushFactory.GetBrush("NameMarker.VisualBrush");
                     if (visual != null)
                     {
-                        visual.RemoveStyle(Core.MeritTitleData.IconTypeVeteran);
-                        visual.RemoveStyle(Core.MeritTitleData.IconTypeVeteranTitled);
+                        visual.RemoveStyle(Core.MeritCombatRoleData.IconTypeVeteran);
+                        visual.RemoveStyle(Core.MeritCombatRoleData.IconTypeVeteranTitled);
                     }
                 }
                 catch { }
                 try
                 {
                     Brush text = context.BrushFactory.GetBrush("NameMarker.TextBrush");
-                    if (text != null) text.RemoveStyle(Core.MeritTitleData.NameTypeVeteran);
+                    if (text != null) text.RemoveStyle(Core.MeritCombatRoleData.NameTypeVeteran);
                 }
                 catch { }
 
                 MarkerStylesReady = false;
                 MarkerTextStyleReady = false;
-                MeritModSubModule.LogInfo("[头衔] 已撤回注入的标记样式（" + reason + "），下一帧改用原生样式重建");
+                MeritModSubModule.LogInfo("[职位] 已撤回注入的标记样式（" + reason + "），下一帧改用原生样式重建");
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("[头衔] 撤回标记样式失败", ex);
+                MeritModSubModule.LogError("[职位] 撤回标记样式失败", ex);
             }
         }
 

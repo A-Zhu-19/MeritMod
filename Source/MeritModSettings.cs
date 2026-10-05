@@ -78,14 +78,14 @@ namespace MeritMod
             };
 
             // 头衔机制（P2）测试按钮：给主队在役老兵随机授衔 / 清空，用于验收头顶标记与光环
-            GrantTitlesToAllVeterans = () =>
+            GrantCombatRolesToAllVeterans = () =>
             {
                 try
                 {
-                    int changed = MeritTitleService.GrantRandomToAll();
+                    int changed = MeritCombatRoleService.GrantRandomToAll();
                     InformationManager.DisplayMessage(new InformationMessage(changed > 0
                         ? string.Format("已给 {0} 名老兵随机授衔（在役共 {1} 名有衔）—— 进战斗按住 Alt 看头顶标记",
-                            changed, MeritTitleService.CountTitledActive())
+                            changed, MeritCombatRoleService.CountTitledActive())
                         : "没有可授衔的老兵（需在玩家主队里、在役且未晋升）"));
                 }
                 catch (Exception ex)
@@ -94,11 +94,11 @@ namespace MeritMod
                 }
             };
 
-            ClearAllTitles = () =>
+            ClearAllCombatRoles = () =>
             {
                 try
                 {
-                    int changed = MeritTitleService.ClearAll();
+                    int changed = MeritCombatRoleService.ClearAll();
                     InformationManager.DisplayMessage(new InformationMessage(changed > 0
                         ? string.Format("已清除 {0} 条头衔", changed)
                         : "当前没有任何头衔需要清除"));
@@ -550,64 +550,66 @@ namespace MeritMod
 
         private bool _debugLogMaster = false;
 
-        // ══════════════ 头衔机制（2026-09-25 新增；P2 = 头顶标记 + 范围光环）══════════════
-        // ⚠️ 5 个种类的**名字与数值都是占位**（等维护者定）：显示名在 `MeritTitleData.All`，
-        //    效果数值在 `MeritTitleAuraBehavior.MergeKind`，这里只放"系统级"开关。
+        // ══════════════ 战斗职位（2026-09-25 新增；2026-10-05 由「战功头衔」更名为「战斗职位」）══════════════
+        // ⚠️ 口径（2026-10-05 维护者定）：**战斗职位** = 9 种、有战场效果、占「2 × 家族等级」名额；
+        //    **头衔** = 纯称谓（`VeteranRecord.CustomName`），无战场效果、不占名额 —— 两者**完全分开、分别管理**。
+        // ⚠️ 9 个种类的**名字与数值都是占位**（等维护者定）：显示名在 `MeritCombatRoleData.All`，
+        //    效果数值在 `MeritCombatRoleAuraBehavior.MergeKind`，这里只放"系统级"开关。
 
         [SettingPropertyBool(
-            "头衔系统总开关",
+            "战斗职位系统总开关",
             RequireRestart = false,
-            HintText = "开启后：战斗里按住 Alt 能看到老兵头顶的金色标记，有头衔的老兵会给同一编队的友军加成。关闭等于本功能完全无痕。默认开启")]
-        [SettingPropertyGroup("头衔功能")]
-        public bool MeritTitleSystemEnabled { get; set; } = true;
+            HintText = "开启后：战斗里按住 Alt 能看到老兵头顶的金色标记，有战斗职位的老兵会给同一编队的友军加成。关闭等于本功能完全无痕。默认开启")]
+        [SettingPropertyGroup("战斗职位功能")]
+        public bool MeritCombatRoleSystemEnabled { get; set; } = true;
 
 
         [SettingPropertyBool(
             "显示老兵标识",
             RequireRestart = false,
-            HintText = "老兵的绿色点点（按住 Alt 可见）。只影响显示，光环加成与授勋照旧。默认开启")]
-        [SettingPropertyGroup("头衔功能")]
+            HintText = "老兵的绿色点点（按住 Alt 可见）。只影响显示，加成与任命照旧。默认开启")]
+        [SettingPropertyGroup("战斗职位功能")]
         public bool MeritVeteranMarkerEnabled { get; set; } = true;
 
 
         [SettingPropertyBool(
-            "显示头衔标识",
+            "显示职位标识",
             RequireRestart = false,
-            HintText = "有头衔者的金色点点（按住 Alt 可见；老兵与侍从都算）。只影响显示，光环加成与授勋照旧。默认开启")]
-        [SettingPropertyGroup("头衔功能")]
-        public bool MeritTitledMarkerEnabled { get; set; } = true;
+            HintText = "有战斗职位者的金色点点（按住 Alt 可见；老兵与侍从都算）。只影响显示，加成与任命照旧。默认开启")]
+        [SettingPropertyGroup("战斗职位功能")]
+        public bool MeritCombatRoleMarkerEnabled { get; set; } = true;
 
 
         [SettingPropertyBool(
-            "头衔光环加成",
+            "战斗职位加成",
             RequireRestart = false,
-            HintText = "开启后，有头衔的老兵会给同一编队的友军加成（效果见《头衔》说明）。默认开启；标记不受本开关影响")]
-        [SettingPropertyGroup("头衔功能")]
-        public bool MeritTitleAuraEnabled { get; set; } = true;
+            HintText = "开启后，有战斗职位的老兵会给同一编队的友军加成。默认开启；标记不受本开关影响")]
+        [SettingPropertyGroup("战斗职位功能")]
+        public bool MeritCombatRoleAuraEnabled { get; set; } = true;
 
 
         [SettingPropertyInteger(
-            "光环强度倍率",
+            "加成强度倍率",
             0,
             200,
             RequireRestart = false,
-            HintText = "所有头衔效果的统一倍率（100% = 占位数值原样）。想整体调弱调强调这一个就行。默认100")]
-        [SettingPropertyGroup("头衔功能")]
-        public int MeritTitlePowerScale { get; set; } = 100;
+            HintText = "所有战斗职位效果的统一倍率（100% = 占位数值原样）。想整体调弱调强调这一个就行。默认100")]
+        [SettingPropertyGroup("战斗职位功能")]
+        public int MeritCombatRolePowerScale { get; set; } = 100;
 
         [SettingPropertyButton(
-            "测试：给全体老兵随机授衔",
+            "测试：给全体老兵随机分配战斗职位",
             RequireRestart = false,
-            HintText = "把玩家主队里所有在役老兵随机分配一个头衔（仅用于验收头顶标记与光环；正式的授勋界面在下一批做）。结果同时打在屏幕与运行日志上")]
-        [SettingPropertyGroup("头衔功能")]
-        public Action GrantTitlesToAllVeterans { get; set; }
+            HintText = "把玩家主队里所有在役老兵随机分配一个战斗职位（仅用于验收头顶标记与加成）。结果同时打在屏幕与运行日志上")]
+        [SettingPropertyGroup("战斗职位功能")]
+        public Action GrantCombatRolesToAllVeterans { get; set; }
 
         [SettingPropertyButton(
-            "测试：清除所有头衔",
+            "测试：清除所有战斗职位",
             RequireRestart = false,
-            HintText = "清空全部档案的头衔（含驻留在荣军院/城镇的老兵）。用于把验收环境恢复干净")]
-        [SettingPropertyGroup("头衔功能")]
-        public Action ClearAllTitles { get; set; }
+            HintText = "清空全部档案的战斗职位（含驻留在荣军院/城镇的老兵）。用于把验收环境恢复干净")]
+        [SettingPropertyGroup("战斗职位功能")]
+        public Action ClearAllCombatRoles { get; set; }
 
         [SettingPropertyBool(
             "调试日志总开关",

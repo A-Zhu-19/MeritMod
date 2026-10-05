@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using TaleWorlds.Library;
 
@@ -15,7 +15,7 @@ namespace MeritMod.Core
     ///   且 `LocationId == MeritDataManager.PlayerPartyLocation`（只给**在玩家主队里**的老兵授衔，
     ///   驻留在荣军院/城镇的不会被算进来）。
     /// </summary>
-    public static class MeritTitleService
+    public static class MeritCombatRoleService
     {
         // ── ⭐ 头衔名额（维护者 2026-09-26 拍板）：**上限 = 2 × 家族等级**（等级 0~6 ⇒ 0~12 个）──
         //    · 名额数「**还活着的持衔者**」（`CountTitledActive`）：**在役老兵 + 已晋升的侍从**都算
@@ -48,12 +48,12 @@ namespace MeritMod.Core
         }
 
         /// <summary>给一名老兵授衔（`kind` 为 null ⇒ 拒绝并返回 false，**绝不写一个未知 id**）</summary>
-        public static bool Grant(VeteranRecord record, MeritTitleKind kind)
+        public static bool Grant(VeteranRecord record, MeritCombatRoleKind kind)
         {
             try
             {
                 if (record == null || kind == null) return false;
-                if (!MeritTitleData.IsValidId(kind.Id)) return false;
+                if (!MeritCombatRoleData.IsValidId(kind.Id)) return false;
 
                 // ⭐ 名额判定：只对"**还没头衔**"的档案卡（换头衔 / 重新授不额外占名额）
                 if (string.IsNullOrEmpty(record.TitleKindId))
@@ -65,7 +65,7 @@ namespace MeritMod.Core
                         LastGrantReject = string.Format(
                             "头衔名额已满：家族等级 {0} ⇒ 上限 {1} 个，现在已有 {2} 个（含继承头衔的侍从；阵亡的不占名额）",
                             GetClanTier(), cap, used);
-                        MeritModSubModule.LogInfo("[头衔] 授衔被拒（名额已满）：" + LastGrantReject);
+                        MeritModSubModule.LogInfo("[职位] 授衔被拒（名额已满）：" + LastGrantReject);
                         return false;
                     }
                 }
@@ -97,11 +97,49 @@ namespace MeritMod.Core
             }
         }
 
+
+        /// <summary>
+        /// 面板按钮的**共用前置判据**（战斗职位 / 头衔 两条线都用，口径唯一出口）。
+        /// 返回 false 时 `reason` 已填好，调用方原样写日志 + 给玩家一句提示。
+        /// </summary>
+        /// <param name="allowPromoted">士兵面板传 false（已晋升为侍从的归「侍从档案」面板）；侍从面板传 true</param>
+        public static bool CanEdit(VeteranRecord record, bool allowPromoted, out string reason)
+        {
+            reason = null;
+            if (record == null)
+            {
+                reason = "没有选中档案";
+                return false;
+            }
+
+            // ⚠️ 面板里"关联断裂"时会给出一条合成档案（InstanceId = display_xxx，不入数据层）
+            //    ⇒ 在它身上改什么都不会保存（下次打开就没了）⇒ 直接挡住并说清怎么办。
+            if (!string.IsNullOrEmpty(record.InstanceId)
+                && record.InstanceId.StartsWith("display_", StringComparison.Ordinal))
+            {
+                reason = "这条是「读档自愈」的临时展示档案，改了不会保存 ⇒ 先存/读一次档让他重新关联";
+                return false;
+            }
+
+            if (!record.IsAlive)
+            {
+                reason = "已阵亡的档案不再占名额，战斗职位与头衔都不能再改了";
+                return false;
+            }
+
+            if (record.IsPromoted && !allowPromoted)
+            {
+                reason = "已晋升为侍从的档案请在「侍从档案」面板里改";
+                return false;
+            }
+
+            return true;
+        }
         /// <summary>取该档案当前头衔种类（未授衔返回 null）</summary>
-        public static MeritTitleKind GetKind(VeteranRecord record)
+        public static MeritCombatRoleKind GetKind(VeteranRecord record)
         {
             if (record == null) return null;
-            return MeritTitleData.Find(record.TitleKindId);
+            return MeritCombatRoleData.Find(record.TitleKindId);
         }
 
         /// <summary>
@@ -118,7 +156,7 @@ namespace MeritMod.Core
                 List<VeteranRecord> all = MeritDataManager.Veterans;
                 if (all == null)
                 {
-                    MeritDebug.Log("头衔", "[头衔] 测试授衔：档案列表为空，没东西可授");
+                    MeritDebug.Log("职位", "[职位] 测试授衔：档案列表为空，没东西可授");
                     return 0;
                 }
 
@@ -129,7 +167,7 @@ namespace MeritMod.Core
                     if (v.LocationId != MeritDataManager.PlayerPartyLocation) continue;
                     scanned++;
 
-                    MeritTitleKind kind = MeritTitleData.PickRandom();
+                    MeritCombatRoleKind kind = MeritCombatRoleData.PickRandom();
                     if (kind == null) continue;
                     if (v.TitleKindId == kind.Id) continue;   // 已经就是这个衔 ⇒ 不算改动
                     // ⭐ 必须走唯一写入口 ⇒ 才会吃"名额 = 2 × 家族等级"的判定（满额就停手）
@@ -141,8 +179,8 @@ namespace MeritMod.Core
                     byKind[kind.Name] = n + 1;
                 }
 
-                MeritDebug.Log("头衔", string.Format(
-                    "[头衔] 测试授衔完成：主队在役老兵 {0} 位 ⇒ 授衔 {1} 位（{2}）；名额上限 {3}（家族等级 {4} × 2）{5}",
+                MeritDebug.Log("职位", string.Format(
+                    "[职位] 测试授衔完成：主队在役老兵 {0} 位 ⇒ 授衔 {1} 位（{2}）；名额上限 {3}（家族等级 {4} × 2）{5}",
                     scanned, changed, DescribeKindCounts(byKind), GetTitleCap(), GetClanTier(),
                     string.IsNullOrEmpty(LastGrantReject) ? "" : "；已停手：" + LastGrantReject));
             }
@@ -158,9 +196,9 @@ namespace MeritMod.Core
         {
             if (counts == null || counts.Count == 0) return "无";
             List<string> parts = new List<string>();
-            for (int i = 0; i < MeritTitleData.All.Count; i++)
+            for (int i = 0; i < MeritCombatRoleData.All.Count; i++)
             {
-                string name = MeritTitleData.All[i].Name;
+                string name = MeritCombatRoleData.All[i].Name;
                 int n;
                 if (counts.TryGetValue(name, out n) && n > 0)
                     parts.Add(string.Format("{0}×{1}", name, n));
@@ -185,7 +223,7 @@ namespace MeritMod.Core
                     changed++;
                 }
 
-                MeritDebug.Log("头衔", string.Format("[头衔] 已清除 {0} 位老兵的头衔（光环随之失效）", changed));
+                MeritDebug.Log("职位", string.Format("[职位] 已清除 {0} 位老兵的头衔（光环随之失效）", changed));
             }
             catch (Exception ex)
             {
@@ -252,7 +290,7 @@ namespace MeritMod.Core
             string who = !string.IsNullOrEmpty(record.CustomName)
                 ? record.CustomName
                 : (!string.IsNullOrEmpty(record.GivenName) ? record.GivenName : null);
-            string title = MeritTitleData.GetName(record.TitleKindId);
+            string title = MeritCombatRoleData.GetName(record.TitleKindId);
 
             string head;
             if (!string.IsNullOrEmpty(title) && !string.IsNullOrEmpty(who)) head = title + "「" + who + "」";
@@ -264,7 +302,7 @@ namespace MeritMod.Core
         }
 
         /// <summary>把一次授衔写成一句给玩家看的话（屏幕提示与日志共用同一句，避免两处口径不一）</summary>
-        public static string DescribeGrant(VeteranRecord record, MeritTitleKind kind, string customName)
+        public static string DescribeGrant(VeteranRecord record, MeritCombatRoleKind kind, string customName)
         {
             string troop = record != null ? DescribeTroop(record.TroopId) : "未知兵种";
             string title = kind != null ? kind.Name : "？";

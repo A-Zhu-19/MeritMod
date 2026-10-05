@@ -78,7 +78,7 @@ namespace MeritMod.Core
             _lastSweepTick = 0;
             _gildedCount = 0;
             _loggedReady = false;
-            MeritDebug.Log("头衔", "[头衔] 老兵金框：已复位（" + reason + "）");
+            MeritDebug.Log("职位", "[职位] 老兵金框：已复位（" + reason + "）");
         }
 
         /// <summary>本场已换成金框的老兵数（日志/自检用）</summary>
@@ -109,7 +109,7 @@ namespace MeritMod.Core
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("[头衔] 老兵金框：单兵上框异常", ex);
+                MeritModSubModule.LogError("[职位] 老兵金框：单兵上框异常", ex);
             }
         }
 
@@ -151,7 +151,7 @@ namespace MeritMod.Core
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("[头衔] 老兵金框：扫描异常", ex);
+                MeritModSubModule.LogError("[职位] 老兵金框：扫描异常", ex);
             }
         }
 
@@ -175,13 +175,13 @@ namespace MeritMod.Core
                 }
                 catch (Exception ex)
                 {
-                    MeritDebug.Log("头衔", "[头衔] 老兵金框：读原材质失败，改用资源材质（" + ex.Message + "）");
+                    MeritDebug.Log("职位", "[职位] 老兵金框：读原材质失败，改用资源材质（" + ex.Message + "）");
                 }
 
                 if (baseMaterial == null) baseMaterial = Material.GetFromResource(LabelMaterialResource);
                 if (baseMaterial == null)
                 {
-                    MeritModSubModule.LogError("[头衔] 老兵金框：材质取不到，本兵跳过",
+                    MeritModSubModule.LogError("[职位] 老兵金框：材质取不到，本兵跳过",
                         new Exception("agent_label_with_tableau 与原地材质都是 null"));
                     return;
                 }
@@ -189,7 +189,7 @@ namespace MeritMod.Core
                 Material copy = baseMaterial.CreateCopy();
                 if (copy == null)
                 {
-                    MeritModSubModule.LogError("[头衔] 老兵金框：材质复制失败，本兵跳过", new Exception("CreateCopy 返回 null"));
+                    MeritModSubModule.LogError("[职位] 老兵金框：材质复制失败，本兵跳过", new Exception("CreateCopy 返回 null"));
                     return;
                 }
 
@@ -202,17 +202,17 @@ namespace MeritMod.Core
                 if (!_loggedReady)
                 {
                     _loggedReady = true;
-                    MeritModSubModule.LogInfo("[头衔] 老兵金框已生效：" + _goldFrameSource
+                    MeritModSubModule.LogInfo("[职位] 老兵金框已生效：" + _goldFrameSource
                         + "；尺寸/位置/按住 Alt 的时机全部保持原生");
                 }
                 else if (_gildedCount % 5 == 0)
                 {
-                    MeritDebug.Log("头衔", "[头衔] 老兵金框：本场已换 " + _gildedCount + " 位老兵的牌子");
+                    MeritDebug.Log("职位", "[职位] 老兵金框：本场已换 " + _gildedCount + " 位老兵的牌子");
                 }
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("[头衔] 老兵金框：换贴图失败（本兵跳过）", ex);
+                MeritModSubModule.LogError("[职位] 老兵金框：换贴图失败（本兵跳过）", ex);
             }
         }
 
@@ -230,7 +230,7 @@ namespace MeritMod.Core
                 Texture original = Texture.GetFromResource(BorderTextureResource);
                 if (original == null)
                 {
-                    MeritModSubModule.LogError("[头衔] 老兵金框：取不到原生边框贴图 " + BorderTextureResource + "，本场不改贴图",
+                    MeritModSubModule.LogError("[职位] 老兵金框：取不到原生边框贴图 " + BorderTextureResource + "，本场不改贴图",
                         new Exception("Texture.GetFromResource 返回 null"));
                     return null;
                 }
@@ -239,7 +239,7 @@ namespace MeritMod.Core
                 int h = original.Height;
                 if (w <= 0 || h <= 0)
                 {
-                    MeritModSubModule.LogError("[头衔] 老兵金框：原生贴图尺寸异常 " + w + "×" + h, new Exception("尺寸非法"));
+                    MeritModSubModule.LogError("[职位] 老兵金框：原生贴图尺寸异常 " + w + "×" + h, new Exception("尺寸非法"));
                     return null;
                 }
 
@@ -265,7 +265,7 @@ namespace MeritMod.Core
 
                 if (dark == 0)
                 {
-                    MeritModSubModule.LogInfo("[头衔] 老兵金框：原图里一个近黑像素都没有 ⇒ **那道黑边不是这张贴图画出来的**，"
+                    MeritModSubModule.LogInfo("[职位] 老兵金框：原图里一个近黑像素都没有 ⇒ **那道黑边不是这张贴图画出来的**，"
                         + "本次不改贴图（请看上面的文字图诊断）");
                     return null;
                 }
@@ -278,7 +278,7 @@ namespace MeritMod.Core
                     return _goldFrame;
                 }
 
-                MeritDebug.Log("头衔", "[头衔] 老兵金框：CreateFromByteArray 不可用，改试 CreateFromMemory(DDS)");
+                MeritDebug.Log("职位", "[职位] 老兵金框：CreateFromByteArray 不可用，改试 CreateFromMemory(DDS)");
                 Texture gold2 = Texture.CreateFromMemory(BuildDds(pixels, w, h));
                 if (gold2 != null && gold2.IsLoaded())
                 {
@@ -287,12 +287,12 @@ namespace MeritMod.Core
                     return _goldFrame;
                 }
 
-                MeritModSubModule.LogError("[头衔] 老兵金框：两种运行时造贴图都失败 ⇒ 牌子仍是原生黑边",
+                MeritModSubModule.LogError("[职位] 老兵金框：两种运行时造贴图都失败 ⇒ 牌子仍是原生黑边",
                     new Exception("CreateFromByteArray 与 CreateFromMemory 都不可用"));
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("[头衔] 老兵金框：造贴图异常（本场不改贴图）", ex);
+                MeritModSubModule.LogError("[职位] 老兵金框：造贴图异常（本场不改贴图）", ex);
             }
             return _goldFrame;
         }
@@ -317,7 +317,7 @@ namespace MeritMod.Core
                     if (px[i] < DarkThreshold && px[i + 1] < DarkThreshold && px[i + 2] < DarkThreshold) dark++;
                 }
 
-                MeritModSubModule.LogInfo("[头衔] 边框贴图诊断（一次性）：" + w + "×" + h
+                MeritModSubModule.LogInfo("[职位] 边框贴图诊断（一次性）：" + w + "×" + h
                     + "，近黑 " + dark + " px、不透明 " + opaque + " px、全透明 " + clear + " px"
                     + "（下面 16×32 文字图：# = 近黑、O = 不透明、. = 透明）");
 
@@ -326,7 +326,7 @@ namespace MeritMod.Core
                 for (int r = 0; r < rows; r++)
                 {
                     StringBuilder line = new StringBuilder(cols + 24);
-                    line.Append("[头衔] 边框贴图#").Append(r.ToString("00")).Append('|');
+                    line.Append("[职位] 边框贴图#").Append(r.ToString("00")).Append('|');
                     for (int c = 0; c < cols; c++)
                     {
                         int x = (int)((c + 0.5) * w / cols);
@@ -342,13 +342,13 @@ namespace MeritMod.Core
                     MeritModSubModule.LogInfo(line.ToString());
                 }
 
-                MeritModSubModule.LogInfo("[头衔] 边框贴图采样字节：正上=" + SampleBytes(px, w, h, w / 2, 2)
+                MeritModSubModule.LogInfo("[职位] 边框贴图采样字节：正上=" + SampleBytes(px, w, h, w / 2, 2)
                     + " 左上1/8=" + SampleBytes(px, w, h, w / 8, h / 8)
                     + " 中心=" + SampleBytes(px, w, h, w / 2, h / 2));
             }
             catch (Exception ex)
             {
-                MeritDebug.Log("头衔", "[头衔] 边框贴图诊断失败（不影响功能）：" + ex.Message);
+                MeritDebug.Log("职位", "[职位] 边框贴图诊断失败（不影响功能）：" + ex.Message);
             }
         }
 
@@ -424,7 +424,7 @@ namespace MeritMod.Core
                         BindingFlags.NonPublic | BindingFlags.Instance);
                     if (_agentMeshesField == null)
                     {
-                        MeritModSubModule.LogError("[头衔] 老兵金框：找不到原生字段 " + AgentMeshesFieldName
+                        MeritModSubModule.LogError("[职位] 老兵金框：找不到原生字段 " + AgentMeshesFieldName
                             + "（原生改过？⇒ 金框不可用，其余功能不受影响）", new Exception("反射字段为 null"));
                     }
                 }
@@ -433,7 +433,7 @@ namespace MeritMod.Core
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("[头衔] 老兵金框：读原生牌子表异常", ex);
+                MeritModSubModule.LogError("[职位] 老兵金框：读原生牌子表异常", ex);
                 return null;
             }
         }
@@ -453,7 +453,7 @@ namespace MeritMod.Core
         private static bool IsEnabled()
         {
             MeritMod.MeritModSettings cfg = MeritMod.MeritModSettings.Instance;
-            return cfg == null || cfg.MeritTitleSystemEnabled;
+            return cfg == null || cfg.MeritCombatRoleSystemEnabled;
         }
     }
 }

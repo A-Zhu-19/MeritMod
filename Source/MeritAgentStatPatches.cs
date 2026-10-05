@@ -17,7 +17,7 @@ namespace MeritMod.Core
     ///   v1.3.15 / v1.4.x 都存在同名同签名方法）。
     /// · Postfix 跑在"重算 + 推送 native"之后 ⇒ 我们改完必须自己再 `UpdateCustomDrivenProperties()` 推一次。
     ///
-    /// 【挂载时机（本项目铁律）】**绝不在模块加载期 patch 引擎热方法** —— 由 `MeritTitleAuraBehavior`
+    /// 【挂载时机（本项目铁律）】**绝不在模块加载期 patch 引擎热方法** —— 由 `MeritCombatRoleAuraBehavior`
     ///   在 `OnBehaviorInitialize` 挂、`OnRemoveBehavior`/`OnEndMissionInternal` 精确卸（`Detach` 幂等）。
     ///   ⚠️ Patch 一律写**命名参数 `postfix:`**（历史上参数位置写错 ⇒ Postfix 被挂成 Prefix ⇒ 功能整条失效且零报错）。
     ///
@@ -40,14 +40,14 @@ namespace MeritMod.Core
                 Harmony harmony = MeritModSubModule.HarmonyInstance;
                 if (harmony == null)
                 {
-                    MeritModSubModule.LogError("[头衔] Harmony 实例为空，光环属性补丁未挂载", new Exception("HarmonyInstance == null"));
+                    MeritModSubModule.LogError("[职位] Harmony 实例为空，光环属性补丁未挂载", new Exception("HarmonyInstance == null"));
                     return;
                 }
 
                 MethodInfo target = AccessTools.Method(typeof(Agent), "UpdateAgentStats", new Type[0]);
                 if (target == null)
                 {
-                    MeritModSubModule.LogError("[头衔] 找不到 Agent.UpdateAgentStats，光环属性补丁未挂载", new Exception("target == null"));
+                    MeritModSubModule.LogError("[职位] 找不到 Agent.UpdateAgentStats，光环属性补丁未挂载", new Exception("target == null"));
                     return;
                 }
 
@@ -62,7 +62,7 @@ namespace MeritMod.Core
                         {
                             _target = target;
                             _attached = true;
-                            MeritModSubModule.LogInfo("[头衔] 光环属性补丁已存在（同类型），跳过重复挂载");
+                            MeritModSubModule.LogInfo("[职位] 光环属性补丁已存在（同类型），跳过重复挂载");
                             return;
                         }
                     }
@@ -73,11 +73,11 @@ namespace MeritMod.Core
 
                 _target = target;
                 _attached = true;
-                MeritModSubModule.LogInfo("[头衔] 光环属性补丁已挂载：Agent.UpdateAgentStats");
+                MeritModSubModule.LogInfo("[职位] 光环属性补丁已挂载：Agent.UpdateAgentStats");
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("[头衔] 光环属性补丁挂载失败", ex);
+                MeritModSubModule.LogError("[职位] 光环属性补丁挂载失败", ex);
             }
         }
 
@@ -91,14 +91,14 @@ namespace MeritMod.Core
                 if (harmony != null)
                 {
                     harmony.Unpatch(_target, HarmonyPatchType.Postfix, harmony.Id);
-                    MeritModSubModule.LogInfo("[头衔] 光环属性补丁已卸载（" + source + "）");
+                    MeritModSubModule.LogInfo("[职位] 光环属性补丁已卸载（" + source + "）");
                 }
                 _attached = false;
                 _target = null;
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("[头衔] 光环属性补丁卸载失败", ex);
+                MeritModSubModule.LogError("[职位] 光环属性补丁卸载失败", ex);
             }
         }
 
@@ -111,15 +111,15 @@ namespace MeritMod.Core
             if (_applying || __instance == null) return;
             try
             {
-                MeritTitleBuff buff = null;
-                bool hasBuff = MeritTitleAuraState.HasAny
-                               && MeritTitleAuraState.TryGet(__instance, out buff)
+                MeritCombatRoleBuff buff = null;
+                bool hasBuff = MeritCombatRoleAuraState.HasAny
+                               && MeritCombatRoleAuraState.TryGet(__instance, out buff)
                                && buff != null && !buff.IsEmpty;
 
                 // ⭐ 血量加成要**单独处理"加成被撤掉"**的情形（属性那部分靠重算覆盖，天然幂等；血量是直接写在 Agent 上的）
                 if (!hasBuff)
                 {
-                    if (MeritTitleAuraState.GetAppliedHealth(__instance) != 0f)
+                    if (MeritCombatRoleAuraState.GetAppliedHealth(__instance) != 0f)
                         ApplyHealthBonus(__instance, 0f);   // 光环没了 ⇒ 把血量上限加的那部分撤回去
                     return;
                 }
@@ -159,7 +159,7 @@ namespace MeritMod.Core
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("[头衔] 光环属性叠加异常", ex);
+                MeritModSubModule.LogError("[职位] 光环属性叠加异常", ex);
             }
             finally
             {
@@ -174,20 +174,20 @@ namespace MeritMod.Core
         /// ⭐【实装校验】只对**玩家本人**、且**内容变了**才打一行：把光环写入后的实际数值摊开。
         /// 用途：维护者不用靠"感觉"，日志里直接能看到 `移速 ×1.05 / 护甲 +1 / 近战 ×1.10 / 血量上限 +5` 这些有没有真写进去。
         /// </summary>
-        private static void LogAppliedForPlayer(Agent agent, AgentDrivenProperties props, MeritTitleBuff buff)
+        private static void LogAppliedForPlayer(Agent agent, AgentDrivenProperties props, MeritCombatRoleBuff buff)
         {
             try
             {
                 if (!MeritDebug.MasterEnabled) return;      // 关着调试日志时一行都不产生（也不拼串）
                 string msg = string.Format(
-                    "[头衔] 光环实装校验（玩家本人）：移速 ×{0:F3}｜近战伤害 ×{1:F2}｜护甲 头/身/腿/臂 = {2:F0}/{3:F0}/{4:F0}/{5:F0}｜散布 ×{6:F3}｜装填 ×{7:F3}｜血量上限 {8:F0}（光环补血上限 +{9:F0}）",
+                    "[职位] 光环实装校验（玩家本人）：移速 ×{0:F3}｜近战伤害 ×{1:F2}｜护甲 头/身/腿/臂 = {2:F0}/{3:F0}/{4:F0}/{5:F0}｜散布 ×{6:F3}｜装填 ×{7:F3}｜血量上限 {8:F0}（光环补血上限 +{9:F0}）",
                     props.MaxSpeedMultiplier, 1f + props.MeleeWeaponDamageMultiplierBonus,
                     props.ArmorHead, props.ArmorTorso, props.ArmorLegs, props.ArmorArms,
                     props.WeaponInaccuracy, props.ReloadSpeed,
-                    agent.HealthLimit, MeritTitleAuraState.GetAppliedHealth(agent));
+                    agent.HealthLimit, MeritCombatRoleAuraState.GetAppliedHealth(agent));
                 if (msg == _lastAppliedLog) return;         // 值没变 ⇒ 不重复
                 _lastAppliedLog = msg;
-                MeritDebug.Log("头衔", msg);
+                MeritDebug.Log("职位", msg);
             }
             catch (Exception ex)
             {
@@ -197,7 +197,7 @@ namespace MeritMod.Core
 
         private static void MeritMod_SafeLog(Exception ex)
         {
-            try { MeritModSubModule.LogError("[头衔] 实装校验日志异常", ex); } catch { }
+            try { MeritModSubModule.LogError("[职位] 实装校验日志异常", ex); } catch { }
         }
 
         /// <summary>
@@ -217,7 +217,7 @@ namespace MeritMod.Core
             {
                 if (agent == null || !agent.IsActive()) return;
 
-                float applied = MeritTitleAuraState.GetAppliedHealth(agent);
+                float applied = MeritCombatRoleAuraState.GetAppliedHealth(agent);
                 float delta = want - applied;
                 if (delta == 0f) return;
 
@@ -232,14 +232,14 @@ namespace MeritMod.Core
                     agent.Health = agent.HealthLimit;            // 撤：只夹上限，不主动扣血
                 }
 
-                MeritTitleAuraState.SetAppliedHealth(agent, want);
-                MeritDebug.Log("头衔", string.Format(
-                    "[头衔] 血量上限调整：{0:+0.#;-0.#;0} 点 ⇒ 上限 {1:F0}、当前 {2:F0}（护佑者，累计加成 {3:F0}）",
+                MeritCombatRoleAuraState.SetAppliedHealth(agent, want);
+                MeritDebug.Log("职位", string.Format(
+                    "[职位] 血量上限调整：{0:+0.#;-0.#;0} 点 ⇒ 上限 {1:F0}、当前 {2:F0}（护佑者，累计加成 {3:F0}）",
                     delta, agent.HealthLimit, agent.Health, want));
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("[头衔] 血量加成异常", ex);
+                MeritModSubModule.LogError("[职位] 血量加成异常", ex);
             }
         }
     }

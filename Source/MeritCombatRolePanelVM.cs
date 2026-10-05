@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -12,18 +12,18 @@ using TaleWorlds.Library;
 namespace MeritMod.UI
 {
     /// <summary>
-    /// 【头衔总览】面板（2026-09-27 维护者要求：「显示当前的总头衔增益」）。
+    /// 【战斗职位】面板（2026-09-27 维护者要求：「显示当前的总职位加成」）。
     ///
-    /// - 母本 = `MeritTitlePanel.v1.3/.v1.4.xml`（**从英雄功勋母本复制**，只改了标题/空列表文案/控件 Id 前缀），
+    /// - 母本 = `MeritCombatRolePanel.v1.3/.v1.4.xml`（**从英雄功勋母本复制**，只改了标题/空列表文案/控件 Id 前缀），
     ///   ⇒ 样式与英雄功勋、侍从档案 **1:1**：左列列表（筛选 + 排序）、右列三块详情，履历复用 `MeritHistoryVM`。
-    /// - 数据全部来自 `MeritTitleOverviewService`（**只读**，不改任何数据、不碰存档）。
-    /// - 右列「总增益」区块 = **当前所有头衔的合计增益**（同一属性取最强，与战斗同一算法）；
-    ///   选中某人时，上方显示**他本人**的头衔信息与战绩（复用 `VeteranItemVM` 那套绑定）。
+    /// - 数据全部来自 `MeritCombatRoleOverviewService`（**只读**，不改任何数据、不碰存档）。
+    /// - 右列「总增益」区块 = **当前所有战斗职位的合计加成**（同一属性取最强，与战斗同一算法）；
+    ///   选中某人时，上方显示**他本人**的职位信息与战绩（复用 `VeteranItemVM` 那套绑定）。
     /// - ⚠️ 合计增益是「若这些人在同一编队」的口径；实战按编队分别发 —— 面板里写明了，并给出本场实际覆盖人数。
     /// </summary>
-    public class MeritTitlePanelVM : ViewModel
+    public class MeritCombatRolePanelVM : ViewModel
     {
-        public static MeritTitlePanelVM Current { get; private set; }
+        public static MeritCombatRolePanelVM Current { get; private set; }
 
         private CampaignOptionSelectorVM _filterSelector;
         private CampaignOptionSelectorVM _sortSelector;
@@ -108,7 +108,7 @@ namespace MeritMod.UI
         [DataSourceProperty]
         public MeritHistoryVM History { get; }
 
-        public MeritTitlePanelVM()
+        public MeritCombatRolePanelVM()
         {
             Current = this;
             Heroes = new MBBindingList<VeteranItemVM>();
@@ -118,12 +118,12 @@ namespace MeritMod.UI
 
             // 打开前先把档案状态同步一次（阵亡/位置），与侍从档案、英雄功勋同一套
             try { MeritDataManager.SyncPromotedSquires(MeritDataManager.GetCurrentDay()); }
-            catch (Exception ex) { MeritModSubModule.LogError("头衔总览：状态同步异常", ex); }
+            catch (Exception ex) { MeritModSubModule.LogError("战斗职位：状态同步异常", ex); }
 
             FilterSelector = new CampaignOptionSelectorVM(
-                new List<string> { "存活持衔者", "阵亡持衔者" }, 0, OnFilterSelected);
+                new List<string> { "存活持有职位者", "阵亡持有职位者" }, 0, OnFilterSelected);
             SortSelector = new CampaignOptionSelectorVM(
-                new List<string> { "按头衔", "按战功", "按档位" }, 0, OnSortSelected);
+                new List<string> { "按职位", "按战功", "按档位" }, 0, OnSortSelected);
 
             Refresh();
         }
@@ -152,12 +152,12 @@ namespace MeritMod.UI
             try
             {
                 var resolved = new List<KeyValuePair<VeteranRecord, CharacterObject>>();
-                foreach (VeteranRecord rec in MeritTitleOverviewService.BuildRoster())
+                foreach (VeteranRecord rec in MeritCombatRoleOverviewService.BuildRoster())
                 {
                     if (rec == null || string.IsNullOrEmpty(rec.TitleKindId)) continue;
                     if (rec.IsAlive != wantAlive) continue;
 
-                    CharacterObject ch = MeritTitleOverviewService.ResolveCharacter(rec);
+                    CharacterObject ch = MeritCombatRoleOverviewService.ResolveCharacter(rec);
                     if (ch == null) continue;      // 拿不到形象就不进列表（同侍从档案/英雄功勋）
                     resolved.Add(new KeyValuePair<VeteranRecord, CharacterObject>(rec, ch));
                 }
@@ -168,26 +168,26 @@ namespace MeritMod.UI
                              .ThenByDescending(p => p.Key.MeritScore)
                              .ThenByDescending(p => p.Key.TotalKills))
                 {
-                    Heroes.Add(new MeritTitleItemVM(kv.Key, kv.Value));
+                    Heroes.Add(new MeritCombatRoleItemVM(kv.Key, kv.Value));
                 }
 
                 if (Heroes.Count > 0) SelectHero(Heroes[0]);
 
                 CountText = string.Format("{0}（{1} 人）｜{2}",
-                    wantAlive ? "存活持衔者" : "阵亡持衔者", Heroes.Count,
-                    MeritTitleOverviewService.BuildQuotaText());
+                    wantAlive ? "存活持有职位者" : "阵亡持有职位者", Heroes.Count,
+                    MeritCombatRoleOverviewService.BuildQuotaText());
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("头衔总览：刷新异常", ex);
+                MeritModSubModule.LogError("战斗职位：刷新异常", ex);
             }
 
-            // ⭐ 总增益区块**始终显示**（不依赖选中谁）：这就是维护者要的"当前总头衔增益"
+            // ⭐ 总增益区块**始终显示**（不依赖选中谁）：这就是维护者要的"当前总职位加成"
             try
             {
                 var sb = new StringBuilder();
-                sb.Append(MeritTitleOverviewService.BuildSummaryText());
-                string live = MeritTitleOverviewService.BuildLiveText();
+                sb.Append(MeritCombatRoleOverviewService.BuildSummaryText());
+                string live = MeritCombatRoleOverviewService.BuildLiveText();
                 if (!string.IsNullOrEmpty(live))
                 {
                     sb.AppendLine();
@@ -197,25 +197,25 @@ namespace MeritMod.UI
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("头衔总览：生成总增益异常", ex);
+                MeritModSubModule.LogError("战斗职位：生成总增益异常", ex);
                 LifeText = "总增益生成失败，请看运行日志。";
             }
 
             OnPropertyChanged(nameof(NoHeroes));
         }
 
-        /// <summary>排序键：0 按头衔（种类在表里的顺序）1 按战功 2 按档位</summary>
+        /// <summary>排序键：0 按职位（种类在表里的顺序）1 按战功 2 按档位</summary>
         private Func<VeteranRecord, int> SortKey()
         {
             switch (_sortMode)
             {
                 case 1: return v => v.MeritScore;
-                case 2: return v => MeritTitleAuraBehavior.TierFactor(v);
+                case 2: return v => MeritCombatRoleAuraBehavior.TierFactor(v);
                 default:
                     return v =>
                     {
-                        for (int i = 0; i < MeritTitleData.All.Count; i++)
-                            if (MeritTitleData.All[i].Id == v.TitleKindId) return MeritTitleData.All.Count - i;
+                        for (int i = 0; i < MeritCombatRoleData.All.Count; i++)
+                            if (MeritCombatRoleData.All[i].Id == v.TitleKindId) return MeritCombatRoleData.All.Count - i;
                         return 0;
                     };
             }
@@ -228,7 +228,7 @@ namespace MeritMod.UI
             if (_selected != null) _selected.IsSelected = true;
         }
 
-        /// <summary>右列两块：上＝他本人的头衔信息，下＝他本人的战绩（与英雄功勋同一排版）</summary>
+        /// <summary>右列两块：上＝他本人的职位信息，下＝他本人的战绩（与英雄功勋同一排版）</summary>
         private void BuildDetail()
         {
             if (_selected?.Record == null)
@@ -249,7 +249,7 @@ namespace MeritMod.UI
             id.AppendLine();
             id.AppendLine(string.Format("状态：{0}", state));
             id.AppendLine();
-            id.AppendLine(MeritTitleOverviewService.BuildHolderText(r));
+            id.AppendLine(MeritCombatRoleOverviewService.BuildHolderText(r));
             IdentityText = id.ToString();
 
             var cb = new StringBuilder();
@@ -275,7 +275,7 @@ namespace MeritMod.UI
 
         public void ExecuteClose()
         {
-            MeritTitlePanelManager.Close();
+            MeritCombatRolePanelManager.Close();
         }
 
         public override void OnFinalize()

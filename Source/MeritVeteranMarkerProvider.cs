@@ -42,7 +42,7 @@ namespace MeritMod.Core
         {
             base.OnInitialize(mission);
             _mission = mission;
-            MeritDebug.Log("头衔", "[头衔] 老兵名牌数据源已就绪（标记由我们的层显示，按住 Alt 可见）");
+            MeritDebug.Log("职位", "[职位] 老兵名牌数据源已就绪（标记由我们的层显示，按住 Alt 可见）");
         }
 
         protected override void OnDestroy(Mission mission)
@@ -108,7 +108,7 @@ namespace MeritMod.Core
                 //    ⚠️ 必须在**这里**逐条判，不能像以前那样在入口一刀切 —— 否则单关一种会把另一种也关掉。
                 MeritMod.MeritModSettings markerCfg = MeritMod.MeritModSettings.Instance;
                 bool showVeteranDots = markerCfg == null || markerCfg.MeritVeteranMarkerEnabled;
-                bool showTitledDots = markerCfg == null || markerCfg.MeritTitledMarkerEnabled;
+                bool showTitledDots = markerCfg == null || markerCfg.MeritCombatRoleMarkerEnabled;
 
                 // 金色圆环（外框）样式：注入到原生 brush（幂等；名字用原生颜色，不注入）
                 // ⚠️ 注入失败 ⇒ **退回原生已有的样式名**（图标 `character`、文字 `Friendly`），
@@ -132,20 +132,20 @@ namespace MeritMod.Core
                     if (titled && !showTitledDots) continue;      // 关掉「显示头衔标识」⇒ 有头衔的一个都不画
                     if (!titled && !showVeteranDots) continue;    // 关掉「显示老兵标识」⇒ 没头衔的一个都不画
                     string iconType = stylesReady
-                        ? (titled ? MeritTitleData.IconTypeVeteranTitled : MeritTitleData.IconTypeVeteran)
+                        ? (titled ? MeritCombatRoleData.IconTypeVeteranTitled : MeritCombatRoleData.IconTypeVeteran)
                         : "character";   // 样式没注入成功 ⇒ 退回原生图标（绝不传不存在的样式名）
                     if (stylesReady) { if (titled) goldDots++; else greenDots++; }
 
                     markers.Add(new MeritVeteranMarkerTargetVM(agent, kv.Value, iconType, nameType));
                     added++;
-                    if (sample.Count < 10) sample.Add(MeritTitleService.DescribeVeteran(kv.Value));
+                    if (sample.Count < 10) sample.Add(MeritCombatRoleService.DescribeVeteran(kv.Value));
                 }
 
                 if (!_loggedFirstBuild && added > 0)
                 {
                     _loggedFirstBuild = true;
-                    MeritDebug.Log("头衔", string.Format(
-                        "[头衔] 已给 {0} 人挂上头顶标记（绿点 {1}／金点 {2}；按住 Alt 可见；两种点各有 MCM 开关）：{3}{4}",
+                    MeritDebug.Log("职位", string.Format(
+                        "[职位] 已给 {0} 人挂上头顶标记（绿点 {1}／金点 {2}；按住 Alt 可见；两种点各有 MCM 开关）：{3}{4}",
                         added, greenDots, goldDots, string.Join("、", sample.ToArray()), sample.Count < added ? "…" : ""));
                 }
             }
@@ -159,7 +159,7 @@ namespace MeritMod.Core
         private static bool IsSystemEnabled()
         {
             MeritMod.MeritModSettings cfg = MeritMod.MeritModSettings.Instance;
-            return cfg == null || cfg.MeritTitleSystemEnabled;
+            return cfg == null || cfg.MeritCombatRoleSystemEnabled;
         }
 
         /// <summary>
