@@ -60,6 +60,15 @@ namespace MeritMod.Core
         /// <summary>收尾重试的截止时刻（⚠️ **真实时间**）。每次 `CloseMapOverlays()` 重新计时。</summary>
         private static DateTime _retryDeadlineUtc = DateTime.MinValue;
 
+        /// <summary>
+        /// [2026-10-05 维护者报 面板开了就关 第二次定案] **收尾重试的中止标志**。
+        ///   实测 rgl_log_11100（10:58:23.465~23.629）：Run() 第 1 步那句 ForceClosePartyPresentation
+        ///   是 每次重试都调 的，而 Run() 在 场景还忙(MissionState) 时会排下一帧重试 ——
+        ///   结果我们刚把**建队界面**打开(23.268)，重试又跑了一次，把新界面当成旧界面关掉(23.542 PopScreen)。
+        ///   => 凡是 接下来要主动开界面 的路径，除了撤销待拦标记，**还必须中止这条重试链**。
+        /// </summary>
+        private static bool _retryAborted;
+
         /// <summary>「等场景退干净」的等待上限（帧）。600 帧 ≈ 10 秒；到点**照常执行**，绝不丢弃。</summary>
         /// ⚠️ 2026-10-04 深夜从 300 提到 600：`forCutscene` 现在要等**两段**
         ///   （① 判据变干净 ② 再等 `CutsceneSettleFrames` 帧稳定期）⇒ 原来那 300 帧会不够用。
@@ -79,6 +88,7 @@ namespace MeritMod.Core
 
         public static void CloseMapOverlays()
         {
+            _retryAborted = false;   // 新的一轮收尾 => 复位中止标志
             _retryDeadlineUtc = DateTime.UtcNow.AddSeconds(RetryDeadlineSeconds);
             Run(firstAttempt: true, attempt: 0);
         }
@@ -255,6 +265,11 @@ namespace MeritMod.Core
         /// </summary>
         private static void Run(bool firstAttempt, int attempt)
         {
+            // ⭐⭐ 2026-10-05：**我们要主动开界面时，这里必须立刻停手** ——
+            //   否则下面第 ① 步的 ForceClosePartyPresentation 会把刚打开的新界面当成旧界面关掉
+            //   （实测：建队界面打开 361ms 后被关；详见 _retryAborted 的说明）。
+            if (_retryAborted) return;
+
             // ── ① 部队界面（每次尝试都调，幂等；只有首次打日志）──
             try
             {
@@ -413,10 +428,11 @@ namespace MeritMod.Core
         {
             try
             {
+                _retryAborted = true;   // ⭐ 不只撤标记：收尾重试链也必须停（否则下一帧会把刚开的界面关掉）
                 if (!_suppressNextOverlay) return;   // 幂等：本来就没标记 ⇒ 静默（不刷屏）
                 _suppressNextOverlay = false;
                 MeritModSubModule.LogInfo(
-                    "[界面] 已撤销「拦界面恢复」标记（本流程接下来要主动打开界面，不能把它弹掉）");
+                    "[界面] 已撤销「拦界面恢复」标记 + 中止界面收尾重试（本流程接下来要主动打开界面）");
             }
             catch (Exception ex)
             {
