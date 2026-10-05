@@ -425,6 +425,7 @@
     <Compile Include="..\Source\MeritTavernIncomeService.cs" />
     <Compile Include="..\Source\MeritHallVillageOutputCopy.cs" />
     <Compile Include="..\Source\MeritHallStationService.cs" />
+    <Compile Include="..\Source\HallStationExternalRecallPatch.cs" />
     <Compile Include="..\Source\MeritHallIssueBlocker.cs" />
     <Compile Include="..\Source\MeritHallTavernService.cs" />
     <Compile Include="..\Source\MeritHallMaidService.cs" />

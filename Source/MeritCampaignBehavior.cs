@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -542,6 +542,8 @@ namespace MeritMod.Core
             {
                 // 兜底：驻留头人的支持者必须是玩家家族（原生每日 tick 会因关系/误点解除而清空）
                 MeritHallStationService.EnsureStationedSupporters();
+                // 兜底（2026-10-05）：档案说「还在村里」、人却已被外部路径带回队伍的 ⇒ 就地补做召回收尾
+                MeritHallStationService.SweepExternalRecalled();
                 // 模块B：荣军院田地的每日产出（进 Settlement.Stash，即荣军院自己的库房）
                 MeritHallManager.ProduceDaily();
                 // 模块H：荣军院驻军的每日口粮（从同一个贮藏处扣；不够只告警，不减员）

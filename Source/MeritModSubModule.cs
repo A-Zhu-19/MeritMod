@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Linq;
 using System.Reflection;
 using Bannerlord.UIExtenderEx;
@@ -144,6 +144,10 @@ namespace MeritMod
                 // 手动注册海战DLC主线换兵冻结补丁（反射弱引用，未装NavalDLC时内部安全跳过）
                 try { NavalStorylineFreezePatch.Apply(HarmonyInstance); }
                 catch (Exception ex) { LogError("海战冻结补丁注册失败", ex); }
+                // 【驻留英雄被外部路径带回队伍】的看守（2026-10-05 维护者报的 bug）：挂在唯一官方出口
+                // AddHeroToPartyAction.Apply 上（全游戏 11 处调用点全覆盖）⇒ 补做召回收尾，与「对话召回」口径一致
+                try { HallStationExternalRecallPatch.Apply(HarmonyInstance); }
+                catch (Exception ex) { LogError("驻留外部入队看守注册失败", ex); }
                 // 方案A：主数据已写入游戏存档本身（随存档槽天然隔离），不再需要槽名捕获补丁
                 // try { SaveSlotPatch.Apply(HarmonyInstance); }
                 // catch (Exception ex) { LogError("存档槽补丁注册失败", ex); }

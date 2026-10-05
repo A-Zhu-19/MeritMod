@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.Party;
@@ -289,8 +289,7 @@ namespace MeritMod.Core
                         hero, MobileParty.MainParty, false);
                 }
 
-                info.StationedHallId = null;
-                info.PartyModeRaw = (int)SquirePartyMode.Follow;
+                ClearStationFlags(info);
 
                 MeritDebug.Log("荣军院", string.Format("{0} 已从荣军院召回", hero.StringId));
                 InformationManager.DisplayMessage(new InformationMessage(string.Format(
@@ -303,6 +302,98 @@ namespace MeritMod.Core
                 MeritModSubModule.LogError("MeritHallStationService.Recall异常", ex);
                 return false;
             }
+        }
+        /// <summary>召回收尾（**内部共用**）：清掉"驻留"标记并落库 Follow。
+        /// ⚠️ `Recall`（正门）与 `FinishExternalRecall`（外部路径补做）共用这一处 ⇒ 口径唯一。</summary>
+        private static void ClearStationFlags(SquireInfo info)
+        {
+            if (info == null) return;
+            info.StationedHallId = null;
+            info.PartyModeRaw = (int)SquirePartyMode.Follow;
+        }
+
+        /// <summary>
+        /// 【外部路径召回】的收尾（2026-10-05 维护者报的 bug）：
+        /// 英雄被**我们之外的入口**带回队伍时（原生 `AddHeroToPartyAction.Apply` —— 例如大地图上下文菜单
+        /// 的「接受英雄入队」），原生**不会**碰我们的 `SquireInfo` ⇒ 档案里 `StationedHallId` 还挂着、
+        /// `PartyModeRaw` 还是 `Stationed`，系统一直以为他还在村里当值（维护者原话："英雄状态没有刷新"）。
+        /// 这里补做"人已经进队之后"该做的那几件：恢复职业 → 解支持者 → 清驻留标记 / 落库 Follow。
+        /// ⚠️ 不重复做"加进队伍"（调用方保证人已经在队伍里了）。
+        /// </summary>
+        /// <param name="source">触发方说明（写进日志，便于分辨是哪条路径送进来的）</param>
+        /// <returns>真的补做了收尾 ⇒ true（调用方据此打日志）</returns>
+        public static bool FinishExternalRecall(Hero hero, SquireInfo info, string source)
+        {
+            if (hero == null || info == null) return false;
+            if (!IsStationed(info)) return false;
+
+            try
+            {
+                // ① 他可能还挂着 Headman 职业：原生那条路只在"他还在名流里"时才 LeaveSettlement，职业从没复位
+                bool wasHeadman = hero.IsHeadman;
+                if (wasHeadman) hero.SetNewOccupation(Occupation.Lord);
+
+                // ② 不再是权贵 ⇒ 不该留在玩家家族的支持者缓存里（否则残留幽灵条目）
+                try { if (hero.SupporterOf != null) hero.SupporterOf = null; } catch { }
+
+                // ③ 清驻留标记 + 落库 Follow（与正门 Recall 共用同一处写入）
+                ClearStationFlags(info);
+
+                MeritDebug.Log("荣军院", string.Format(
+                    "{0} 经外部路径（{1}）回到队伍 ⇒ 已补做召回收尾（清驻留标记、落库 Follow；职业{2}）",
+                    hero.StringId, source ?? "未知", wasHeadman ? "已由头人复位为领主" : "本来就是对的"));
+                return true;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHallStationService.FinishExternalRecall异常", ex);
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 【每日兜底对账】（2026-10-05 维护者要求）：遍历所有侍从档案，凡是"**档案说驻留、人却已经不在
+        /// 定居点、而且已经在某支部队里**"的 ⇒ 判定为被外部路径带走了，就地补一次召回收尾。
+        /// 为什么要有它：补丁只覆盖走 `AddHeroToPartyAction` 的路径；万一还有别的写法（兵役结算 / 囚禁
+        /// 释放之类），这道扫描能兜住，而且**命中必留正面日志**（铁律：长期结论要落进代码并留下痕迹）。
+        /// </summary>
+        /// <returns>本次补做收尾的人数</returns>
+        public static int SweepExternalRecalled()
+        {
+            int fixedCount = 0;
+            try
+            {
+                var all = SquireManager.Squires;
+                if (all == null) return 0;
+
+                for (int i = 0; i < all.Count; i++)
+                {
+                    SquireInfo info = all[i];
+                    if (info == null || !IsStationed(info)) continue;
+                    if (string.IsNullOrEmpty(info.HeroStringId)) continue;
+
+                    Hero hero = null;
+                    try { hero = Hero.Find(info.HeroStringId); } catch { }
+                    if (hero == null) continue;
+
+                    // 判据（保守）：不在任何定居点驻留 + 已经在某支部队里 ⇒ 明确是"被带走了"
+                    if (hero.StayingInSettlement != null) continue;
+                    if (hero.PartyBelongedTo == null) continue;
+
+                    if (FinishExternalRecall(hero, info, "每日兜底对账"))
+                    {
+                        fixedCount++;
+                        MeritModSubModule.LogInfo(string.Format(
+                            "[驻留] 每日兜底：{0} 的档案挂着驻留、人已在部队（{1}）⇒ 已补做召回收尾",
+                            hero.StringId, hero.PartyBelongedTo.StringId));
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHallStationService.SweepExternalRecalled异常", ex);
+            }
+            return fixedCount;
         }
     }
 }
