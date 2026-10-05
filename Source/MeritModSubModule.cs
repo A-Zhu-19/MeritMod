@@ -210,6 +210,11 @@ namespace MeritMod
         {
             base.OnGameStart(game, gameStarterObject);
 
+            // 【只读探针】地图通知的执行链（2026-10-05 维护者报的「投票报错」）：
+            // 打开王国界面时 KingdomVoteNotificationItemVM.ExecuteAction 抛空引用；这里只打印状态、不改行为
+            try { VoteNotificationProbe.TryApplyLazily(HarmonyInstance); }
+            catch (Exception ex) { LogError("通知探针注册失败", ex); }
+
             if (!IsLoaded)
                 return;
 
