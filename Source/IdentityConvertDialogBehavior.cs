@@ -79,14 +79,21 @@ namespace MeritMod.Core
                     "{=!}做我的同伴，跟着我走。", MakeSwapCondition(SquireManager.PromoteIdentity.Companion),
                     MakeSwapConsequence(SquireManager.PromoteIdentity.Companion));
 
-                // ⭐⭐ 2026-10-04 深夜（维护者报「改变身份对话的退出也是直接退出、而不是回上一级」）：
-                //   原来这条的目标是 `close_window` ⇒ 选它会**直接退出对话**。
-                //   ⇒ 改成**按来源退回上一级**（两条行、条件互斥 —— 一条对话行只能有一个目标节点）：
-                //      · 从**原生树**进来的 ⇒ 回 `hero_main_options`；
-                //      · 从**侍从树**进来的 ⇒ 回 `squire_root`。
+                // ⭐⭐ 2026-10-05 维护者实测（"玩家配偶有改变身份对话、点了卡住不动"）：
+                //   「回上一级」这条**从原生树进来时不能再指向 `hero_main_options`** ——
+                //   引擎进入任何节点时会**直接执行第一条匹配的行**（`ConversationManager.cs:265`，
+                //   `onlyPlayer:false` ⇒ **不区分 AI 行/玩家行**；顺序按 `Priority` 降序、同优先级按注册顺序），
+                //   而 `hero_main_options` 上第一条命中的正是**我方入口** `merit_identity_swap_entry_native`
+                //   ⇒ 点「算了」又被自动送进改身份节点 ⇒ **来回循环、表现为"卡在对话里"**。
+                //   （实测日志：`cancel_native` 与 `entry_native` 同一毫秒连续两行。）
+                //   ⚠️ 治理方式与 `squire_root` 那次同源：**原生根节点的"上一级"就是退出对话**，
+                //      而 `hero_main_options` 是原生节点、我们**不能**给它加高优先级 AI 行（会污染所有英雄对话）
+                //      ⇒ 从原生树进来的这条，目标直接改成 `close_window`。
+                //      · 从**原生树**进来 ⇒ `close_window`（退出对话）；
+                //      · 从**侍从树**进来 ⇒ `squire_root`（回我们自己的菜单，那才是真正的"上一级"）。
                 //   ⚠️ 条件只做一个 bool 比较（对话条件会被每帧求值，必须便宜）。
                 starter.AddPlayerLine(
-                    "merit_identity_swap_cancel_native", "merit_identity_swap_root", "hero_main_options",
+                    "merit_identity_swap_cancel_native", "merit_identity_swap_root", "close_window",
                     "{=!}算了，当我没说。", () => !_enteredFromSquireTree, null);
 
                 starter.AddPlayerLine(
@@ -104,14 +111,40 @@ namespace MeritMod.Core
 
         // ══════════════════════ 条件 ══════════════════════
 
-        /// <summary>当前对话对象能不能转换（判据全在服务里，这里只转调）</summary>
+        /// <summary>
+        /// 当前对话对象能不能转换 —— **对话入口的范围判据（比 `CanSwap` 更严）**。
+        ///
+        /// ⚠️⚠️ 2026-10-05 维护者实测（"玩家配偶为什么有改变身份对话"）：
+        ///   `CanSwap` 末尾有一条 `if (h.Clan == Clan.PlayerClan) return true;` —— 对**对话入口**而言太宽：
+        ///   婚后加入玩家家族的**配偶 / 原生家人**全都命中 ⇒ 入口对他们可见（他们不在我们的编制里，
+        ///   转身份毫无意义，还可能把原生英雄的 StringId 改掉）。
+        ///   ⚠️ **但不能直接删 `CanSwap` 里那条**：`CanSwap` 还有第二个消费者 ——
+        ///     婚配的"配偶身份跟随"（`SquireMarriageService.ApplyIdentityToSpouse` → `TrySwap` → `CanSwap`），
+        ///     婚配对象**本来就是外族/原生英雄**，删了会让婚配收编整条回退。
+        ///   ⇒ 正解：**底层判据不动**，只在"对话入口"这一层加严 —— 只对我们自己的三种身份
+        ///     （`squire_` / `knight_` / `companion_`）与**已在你家族里的原生同伴**开放。
+        /// </summary>
         private static bool CanOfferSwap()
         {
             try
             {
                 Hero hero = Hero.OneToOneConversationHero;
                 string reason;
-                return HeroIdentitySwapService.CanSwap(hero, out reason);
+                if (!HeroIdentitySwapService.CanSwap(hero, out reason)) return false;
+
+                // ⭐ 对话入口的范围（本入口**只对"我们的人"开放**）
+                bool ours = HeroIdentitySwapService.IsOurs(hero)
+                            || (hero != null && hero.CompanionOf == Clan.PlayerClan);
+                if (!ours)
+                {
+                    // ⚠️ 失败路径绝不静默：说清"为什么这个人没有入口"（否则与"判据写错"在日志里同形）
+                    MeritModSubModule.LogInfo(string.Format(
+                        "[身份转换] 入口不显示：{0} 不属于我们的编制（{1}）—— 原生家族成员/配偶不提供转换入口",
+                        hero != null && hero.Name != null ? hero.Name.ToString() : "（无名）",
+                        HeroIdentitySwapService.DescribeIdentity(hero)));
+                    return false;
+                }
+                return true;
             }
             catch (Exception ex)
             {
