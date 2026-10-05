@@ -87,7 +87,7 @@ namespace MeritMod.Core
 
                 _target = target;
                 _attached = true;
-                MeritModSubModule.LogInfo("[职位] 固定减伤补丁已挂载：AgentApplyDamageModel.CalculateDamage（护佑者头衔用）");
+                MeritModSubModule.LogInfo("[职位] 固定减伤补丁已挂载：AgentApplyDamageModel.CalculateDamage（护佑者战斗职位用）");
             }
             catch (Exception ex)
             {

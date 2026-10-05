@@ -6,7 +6,7 @@ using TaleWorlds.CampaignSystem.ViewModelCollection.Party;
 namespace MeritMod
 {
     /// <summary>
-    /// 部队界面VM扩展：添加打开士兵功勋 / 英雄功勋 / 侍从档案 / 头衔总览 四个面板的命令
+    /// 部队界面VM扩展：添加打开士兵功勋 / 英雄功勋 / 侍从档案 / 战斗职位 四个面板的命令
     /// </summary>
     [ViewModelMixin]
     public class PartyScreenVMMixin : BaseViewModelMixin<PartyVM>
@@ -41,7 +41,7 @@ namespace MeritMod
         }
 
         /// <summary>
-        /// 打开头衔总览面板（当前总头衔增益 + 每位持衔者的头衔与战绩，2026-09-27 新增）
+        /// 打开战斗职位面板（当前总战斗职位增益 + 每位持有职位者的战斗职位与战绩，2026-09-27 新增）
         /// </summary>
         [DataSourceMethod]
         public void ExecuteOpenTitleOverview()

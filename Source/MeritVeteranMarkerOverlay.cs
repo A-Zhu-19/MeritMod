@@ -40,7 +40,7 @@ namespace MeritMod.Core
         /// <summary>标识开关指纹：bit0 = 显示老兵标识（绿点）</summary>
         private const int DotMaskVeteran = 1;
 
-        /// <summary>标识开关指纹：bit1 = 显示头衔标识（金点）</summary>
+        /// <summary>标识开关指纹：bit1 = 显示职位标识（金点）</summary>
         private const int DotMaskTitled = 2;
 
         private static GauntletLayer _layer;
@@ -69,7 +69,7 @@ namespace MeritMod.Core
                 if (!IsMarkerVisible())
                 {
                     // ⚠️ 两个开关用不同的收起原因，日志里才分得清是关的哪一个
-                    Destroy(IsSystemEnabled() ? "局内标识开关关闭" : "头衔系统开关关闭");
+                    Destroy(IsSystemEnabled() ? "局内标识开关关闭" : "战斗职位系统开关关闭");
                     return;
                 }
 
@@ -117,7 +117,7 @@ namespace MeritMod.Core
                     {
                         MeritDebug.Log("职位", "[职位] 标识开关已变化（老兵绿点="
                             + (((dotMask & DotMaskVeteran) != 0) ? "开" : "关")
-                            + "、头衔金点=" + (((dotMask & DotMaskTitled) != 0) ? "开" : "关")
+                            + "、职位金点=" + (((dotMask & DotMaskTitled) != 0) ? "开" : "关")
                             + "）⇒ 已重建头顶标记（按住 Alt 可见的那批点已按新开关重算）");
                     }
                 }
@@ -244,7 +244,7 @@ namespace MeritMod.Core
             catch { }
         }
 
-        /// <summary>头衔系统总开关（读不到设置时按"开"）</summary>
+        /// <summary>战斗职位系统总开关（读不到设置时按"开"）</summary>
         private static bool IsSystemEnabled()
         {
             MeritMod.MeritModSettings cfg = MeritMod.MeritModSettings.Instance;
@@ -253,7 +253,7 @@ namespace MeritMod.Core
 
         /// <summary>
         /// 【标识开关指纹】—— ⭐ **唯一出口**（本层可见性 / 重建探测 / provider 逐条判定都读它，别再各写一份）：
-        ///   bit0 = 显示老兵标识（绿点）、bit1 = 显示头衔标识（金点）；头衔系统总开关关着 ⇒ 0。
+        ///   bit0 = 显示老兵标识（绿点）、bit1 = 显示职位标识（金点）；战斗职位系统总开关关着 ⇒ 0。
         /// </summary>
         internal static int ComputeDotMask()
         {
@@ -268,8 +268,8 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// 【是否还要这一层】= 指纹非 0（头衔系统总开关开 且 **两个标识开关至少开一个**）
-        /// （2026-09-27 维护者：拆成「显示老兵标识」/「显示头衔标识」两个；两个都关才收层，单关一种时层要留着）。
+        /// 【是否还要这一层】= 指纹非 0（战斗职位系统总开关开 且 **两个标识开关至少开一个**）
+        /// （2026-09-27 维护者：拆成「显示老兵标识」/「显示职位标识」两个；两个都关才收层，单关一种时层要留着）。
         /// ⚠️ 正因如此，**单关一种不会收层** ⇒ 那批点必须靠 ② 里的"重建 + 差集"摘掉（2026-09-30 修）。
         /// </summary>
         private static bool IsMarkerVisible()

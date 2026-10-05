@@ -290,7 +290,7 @@ namespace MeritMod
 
                 // 注册荣誉系统MissionBehavior（运行时事件自行判断战斗场景，初始化不再硬挡战斗类型）
                 mission.AddMissionBehavior(new MeritMissionBehavior());
-                // 头衔光环：老兵按头衔给半径内友军加成（属性写入走 Postfix Agent.UpdateAgentStats，
+                // 战斗职位光环：老兵按战斗职位给半径内友军加成（属性写入走 Postfix Agent.UpdateAgentStats，
                 // 由本行为在 OnBehaviorInitialize 挂、战后精确卸 —— 绝不在模块加载期挂引擎热方法）
                 mission.AddMissionBehavior(new MeritCombatRoleAuraBehavior());
             }
@@ -321,7 +321,7 @@ namespace MeritMod
             HeroMeritPanelManager.Tick(dt);
             // 侍从档案面板ESC关闭
             SquireArchivePanelManager.Tick(dt);
-            // 头衔总览面板ESC关闭（2026-09-27 新增）
+            // 战斗职位面板ESC关闭（2026-09-27 新增）
             MeritCombatRolePanelManager.Tick(dt);
         }
 

@@ -5,14 +5,14 @@ using TaleWorlds.Library;
 namespace MeritMod.Core
 {
     /// <summary>
-    /// 头衔**种类**定义。
+    /// 战斗职位**种类**定义。
     ///
     /// ⚠️ **具体数值仍在调**（维护者 2026-09-25 定"5 个种类和功能是占位符"，2026-09-26 已扩到 8 个并在改数值）；
-    ///    **只有 `Id` 是契约**（存档里存的就是它），改显示名不影响老档，改 Id 会让老档的头衔失效。
+    ///    **只有 `Id` 是契约**（存档里存的就是它），改显示名不影响老档，改 Id 会让老档的战斗职位失效。
     ///
     /// 【语义分工（勿混）】
     /// · **种类**（本文件）：决定**效果**（光环 buff 打哪几个属性），9 选 1；
-    /// · **名字**：玩家自己命名，存在 `VeteranRecord.CustomName`（现有「授予头衔」流程）⇒ 与种类互不影响，
+    /// · **名字**：玩家自己命名，存在 `VeteranRecord.CustomName`（现有「任命职位」流程）⇒ 与种类互不影响，
     ///   界面显示形如「武器工匠 · 血蹄」。
     /// </summary>
     public sealed class MeritCombatRoleKind
@@ -27,7 +27,7 @@ namespace MeritMod.Core
         public readonly string Description;
 
         /// <summary>
-        /// 【只加本人】= 不发给编队，五条效果全给持衔者自己 + 上三路熟练度等效（战狂 / 冠军 / 神选）。
+        /// 【只加本人】= 不发给编队，五条效果全给持有职位者自己 + 上三路熟练度等效（战狂 / 冠军 / 神选）。
         /// ⚠️ 效果判定一律读本字段，**不要**再写 `kind == MeritCombatRoleData.Berserk` ——
         ///    那种写法在新增"同效果的不同称号"时会漏（2026-09-26 加冠军 / 神选时就正踩在这上面）。
         /// </summary>
@@ -45,10 +45,10 @@ namespace MeritMod.Core
     public static class MeritCombatRoleData
     {
         // ── 老兵头顶标记要用的图标 / 文字样式名（运行时注入原生 brush，见 MeritSpriteLoader）──
-        /// <summary>【老兵·无头衔】绿色点点样式名（注入 `NameMarker.VisualBrush`）</summary>
+        /// <summary>【老兵·无职位】绿色点点样式名（注入 `NameMarker.VisualBrush`）</summary>
         public const string IconTypeVeteran = "merit_veteran";
 
-        /// <summary>【老兵·带头衔】金色点点样式名（注入 `NameMarker.VisualBrush`）</summary>
+        /// <summary>【老兵·带战斗职位】金色点点样式名（注入 `NameMarker.VisualBrush`）</summary>
         public const string IconTypeVeteranTitled = "merit_veteran_titled";
 
         /// <summary>名字文字样式名（注入 `NameMarker.TextBrush`，金色）</summary>
@@ -65,7 +65,7 @@ namespace MeritMod.Core
         /// <summary>
         /// 掠袭者（2026-09-27 维护者加）：**给同一编队的骑乘单位加速** —— 马速与起步加速。
         /// ⚠️ 骑兵速度主要由**马**决定（`MountSpeed` 是独立字段），不是步兵用的 `MaxSpeedMultiplier`；
-        ///   所以本头衔专门写 `MountSpeed` / `MountDashAccelerationMultiplier`（步战单位写入无效果、无害）。
+        ///   所以本战斗职位专门写 `MountSpeed` / `MountDashAccelerationMultiplier`（步战单位写入无效果、无害）。
         /// </summary>
         public static readonly MeritCombatRoleKind Raider = new MeritCombatRoleKind("raider", "掠袭者", "同一编队的骑乘单位马匹更快（马速与起步）");
 
@@ -96,7 +96,7 @@ namespace MeritMod.Core
             return null;
         }
 
-        /// <summary>id → 显示名；未授勋 / 未知 id 返回空串（界面据此决定不显示头衔前缀）</summary>
+        /// <summary>id → 显示名；未授勋 / 未知 id 返回空串（界面据此决定不显示职位前缀）</summary>
         public static string GetName(string id)
         {
             MeritCombatRoleKind k = Find(id);

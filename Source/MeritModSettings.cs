@@ -77,7 +77,7 @@ namespace MeritMod
                 }
             };
 
-            // 头衔机制（P2）测试按钮：给主队在役老兵随机授衔 / 清空，用于验收头顶标记与光环
+            // 战斗职位（P2）测试按钮：给主队在役老兵随机任命 / 清空，用于验收头顶标记与加成
             GrantCombatRolesToAllVeterans = () =>
             {
                 try
@@ -100,12 +100,12 @@ namespace MeritMod
                 {
                     int changed = MeritCombatRoleService.ClearAll();
                     InformationManager.DisplayMessage(new InformationMessage(changed > 0
-                        ? string.Format("已清除 {0} 条头衔", changed)
-                        : "当前没有任何头衔需要清除"));
+                        ? string.Format("已清除 {0} 条战斗职位", changed)
+                        : "当前没有任何战斗职位需要清除"));
                 }
                 catch (Exception ex)
                 {
-                    InformationManager.DisplayMessage(new InformationMessage("清除头衔失败：" + ex.Message));
+                    InformationManager.DisplayMessage(new InformationMessage("清除战斗职位失败：" + ex.Message));
                 }
             };
         }

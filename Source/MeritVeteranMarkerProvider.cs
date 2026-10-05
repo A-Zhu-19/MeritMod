@@ -77,7 +77,7 @@ namespace MeritMod.Core
 
                 _lastVersion = version;
                 _lastCount = count;
-                SetMarkersDirty();   // 绑定表变了（有人阵亡/授衔/开关变化）⇒ 让原生重建标记列表
+                SetMarkersDirty();   // 绑定表变了（有人阵亡/任命/开关变化）⇒ 让原生重建标记列表
             }
             catch (Exception ex)
             {
@@ -102,9 +102,9 @@ namespace MeritMod.Core
                 // 身份层可能还没建（provider 的 CreateMarkers 常常是本场最早的一次调用）
                 if (!MeritVeteranBinder.EnsureBuilt()) return;
 
-                // ⭐⭐ 2026-09-27 维护者：标识拆成两个开关 —— **逐条**按"这条档案有没有头衔"决定要不要产出：
-                //    · 无头衔的老兵 ⇒ 吃「显示老兵标识」（绿点）
-                //    · 有头衔的（老兵或侍从）⇒ 吃「显示头衔标识」（金点）
+                // ⭐⭐ 2026-09-27 维护者：标识拆成两个开关 —— **逐条**按"这条档案有没有战斗职位"决定要不要产出：
+                //    · 无职位的老兵 ⇒ 吃「显示老兵标识」（绿点）
+                //    · 有战斗职位的（老兵或侍从）⇒ 吃「显示职位标识」（金点）
                 //    ⚠️ 必须在**这里**逐条判，不能像以前那样在入口一刀切 —— 否则单关一种会把另一种也关掉。
                 MeritMod.MeritModSettings markerCfg = MeritMod.MeritModSettings.Instance;
                 bool showVeteranDots = markerCfg == null || markerCfg.MeritVeteranMarkerEnabled;
@@ -127,10 +127,10 @@ namespace MeritMod.Core
                     Agent agent = kv.Key;
                     if (agent == null || !agent.IsActive()) continue;
 
-                    // ⭐ 点点颜色：**有头衔＝金点**、**无头衔＝绿点**（维护者 2026-09-26 拍板）
+                    // ⭐ 点点颜色：**有战斗职位＝金点**、**无职位＝绿点**（维护者 2026-09-26 拍板）
                     bool titled = !string.IsNullOrEmpty(kv.Value.TitleKindId);
-                    if (titled && !showTitledDots) continue;      // 关掉「显示头衔标识」⇒ 有头衔的一个都不画
-                    if (!titled && !showVeteranDots) continue;    // 关掉「显示老兵标识」⇒ 没头衔的一个都不画
+                    if (titled && !showTitledDots) continue;      // 关掉「显示职位标识」⇒ 有战斗职位的一个都不画
+                    if (!titled && !showVeteranDots) continue;    // 关掉「显示老兵标识」⇒ 没战斗职位的一个都不画
                     string iconType = stylesReady
                         ? (titled ? MeritCombatRoleData.IconTypeVeteranTitled : MeritCombatRoleData.IconTypeVeteran)
                         : "character";   // 样式没注入成功 ⇒ 退回原生图标（绝不传不存在的样式名）
@@ -163,8 +163,8 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// 【要不要产出标记】= 头衔系统总开关 且 **两个标识开关至少开一个**。
-        /// ⚠️ 具体某一条要不要画，由 `CreateMarkers` 里**逐条**判（老兵标识 / 头衔标识）。
+        /// 【要不要产出标记】= 战斗职位系统总开关 且 **两个标识开关至少开一个**。
+        /// ⚠️ 具体某一条要不要画，由 `CreateMarkers` 里**逐条**判（老兵标识 / 职位标识）。
         /// ⚠️ 指纹判据的**唯一出口**在 `MeritVeteranMarkerOverlay.ComputeDotMask()`（这里转调它，别再各写一份）。
         /// ⚠️ 开关被改动时的**重建**由 `MeritVeteranMarkerOverlay.Tick` 负责（它的变化探测里带了开关指纹）；
         ///    本类的 `OnTick` 只探 `Version`/`Count`，**不负责**开关变化（2026-09-30 修）。

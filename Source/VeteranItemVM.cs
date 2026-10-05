@@ -118,16 +118,16 @@ namespace MeritMod.UI
         /// <summary>
         /// 拼列表里显示的名字。**两条刷新路径（构造 + `RefreshFromRecord`）共用这一处**，
         /// 免得"授勋后列表不更新 / 两处格式不一致"。
-        /// 规则（2026-09-27 维护者定）：**持衔且存活** ⇒ 名字前加【头衔】前缀（撤销头衔或本人阵亡后就不带）；
+        /// 规则（2026-09-27 维护者定）：**持有职位且存活** ⇒ 名字前加【职位】前缀（撤销职位或本人阵亡后就不带）；
         ///   前缀后面接：侍从 ⇒ 英雄名（晋升时定下的「前缀 + 角色名」）；
-        ///   其余 ⇒ 「称号 角色名（兵种）」（无头衔时与原样完全一致）。
+        ///   其余 ⇒ 「称号 角色名（兵种）」（无职位时与原样完全一致）。
         /// </summary>
         private string BuildTroopName()
         {
             string baseName = Character != null ? (Character.Name?.ToString() ?? Record.TroopId) : Record.TroopId;
 
-            // 战功头衔前缀：只有**本人还活着**才带 —— 撤销头衔（`TitleKindId` 变 null）或本人阵亡后都不再显示。
-            // ⚠️ 已晋升的侍从**同样要带**：旧实现里"已晋升"分支直接 return 英雄名 ⇒ 晋升后【头衔】凭空消失
+            // 战功职位前缀：只有**本人还活着**才带 —— 撤销职位（`TitleKindId` 变 null）或本人阵亡后都不再显示。
+            // ⚠️ 已晋升的侍从**同样要带**：旧实现里"已晋升"分支直接 return 英雄名 ⇒ 晋升后【职位】凭空消失
             //    （维护者 2026-09-27 报的那个冲突）。
             string title = MeritCombatRoleData.GetName(Record.TitleKindId);
             string titlePrefix = (!string.IsNullOrEmpty(title) && Record.IsAlive)
@@ -139,7 +139,7 @@ namespace MeritMod.UI
             string squireName = (Record.IsPromoted && !string.IsNullOrEmpty(Record.BoundHeroStringId))
                 ? GetSquireName(Record.BoundHeroStringId)
                 : null;
-            // ⚠️ 只加【头衔】前缀、绝不加（兵种）：侍从的 `Character.Name` 就是英雄名，套（兵种）会自我重复。
+            // ⚠️ 只加【职位】前缀、绝不加（兵种）：侍从的 `Character.Name` 就是英雄名，套（兵种）会自我重复。
             if (!string.IsNullOrEmpty(squireName))
                 return titlePrefix == null ? squireName : titlePrefix + squireName;
 

@@ -109,7 +109,7 @@ namespace MeritMod.Core
         /// <summary>队长带队次数：在玩家主力中担任阵型队长参战的累计场数</summary>
         public int CaptainBattleCount { get; set; }
 
-        /// <summary>已达成侍从等阶(0未授衔/1见习/2熟练/3骑士)，用于检测跨阶并写等阶晋升履历；旧档读档时静默初始化为当前阶</summary>
+        /// <summary>已达成侍从等阶(0未任命/1见习/2熟练/3骑士)，用于检测跨阶并写等阶晋升履历；旧档读档时静默初始化为当前阶</summary>
         public int AchievedRank { get; set; }
 
         /// <summary>战斗履历列表</summary>
@@ -136,9 +136,9 @@ namespace MeritMod.Core
         public bool IsHeroMeritArchive { get; set; }
 
         /// <summary>
-        /// 【头衔种类 id】（2026-09-25 新增，头衔机制 P2 数据层）。
+        /// 【职位种类 id】（2026-09-25 新增，战斗职位机制 P2 数据层）。
         /// 取值 = `MeritCombatRoleData.All` 里的 `Id`（`command` / `vanguard` / `bulwark` / `marksman` / `inspire`），
-        /// **null / 空 = 未授衔**（老档读出来就是 null，行为与以前完全一致）。
+        /// **null / 空 = 未任命**（老档读出来就是 null，行为与以前完全一致）。
         ///
         /// ⚠️ 与 `CustomName` 的分工：**种类决定效果**（光环 buff 打哪几个属性），**名字由玩家命名**（`CustomName`），
         ///   两者互不影响 ⇒ 界面显示形如「武器工匠 · 血蹄」。

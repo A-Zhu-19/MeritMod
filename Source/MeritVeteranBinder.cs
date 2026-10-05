@@ -18,7 +18,7 @@ namespace MeritMod.Core
     ///   `agent.Character.StringId` 当 troopId 存计数），结算侧才在池子里**随机撒**战果
     ///   （`MeritDataManager.ProcessKillsRealistic`：`Veterans.Where(IsAlive && !IsPromoted && TroopId==x && LocationId==y)`
     ///   然后 `_rng.Next(pool.Count)`）。⇒ "战场上第 3 个巴旦木精锐弓手是谁"在系统里没有答案。
-    ///   头衔的**头顶标记**与**光环 buff** 都要先认出"这个兵是老兵"，因此本类是第一块地基。
+    ///   战斗职位的**头顶标记**与**光环 buff** 都要先认出"这个兵是老兵"，因此本类是第一块地基。
     ///
     /// 【口径（与结算池完全一致，勿另立标准）】池子判据照抄 `MeritDataManager.ProcessKillsRealistic`：
     ///   `IsAlive && !IsPromoted && TroopId == troopId && LocationId == MeritDataManager.PlayerPartyLocation`，
@@ -197,14 +197,14 @@ namespace MeritMod.Core
                 // ① 收集场上**玩家主队**、且**还没绑过**的普通兵 Agent，按兵种分组
                 //    ⚠️ Origin 有两种实现（单一部队 / 战斗编队），判据照抄 MeritMissionBehavior.GetTrackedPartyKey
                 Dictionary<string, List<Agent>> byTroop = new Dictionary<string, List<Agent>>();
-                // ⭐ 英雄 Agent（= 我们自己的侍从/英雄）：单独收一份，供下面"继承头衔的侍从"分支认人（2026-09-26 维护者拍板）
+                // ⭐ 英雄 Agent（= 我们自己的侍从/英雄）：单独收一份，供下面"继承战斗职位的侍从"分支认人（2026-09-26 维护者拍板）
                 Dictionary<string, Agent> heroAgents = new Dictionary<string, Agent>();
                 var agents = mission.Agents;
                 for (int i = 0; i < agents.Count; i++)
                 {
                     Agent a = agents[i];
                     if (a == null || !a.IsActive() || !a.IsHuman) continue;
-                    // 英雄不进普通兵那条路（他没有"兵种池"），但**要收进 heroAgents**：侍从继承的头衔靠他落地
+                    // 英雄不进普通兵那条路（他没有"兵种池"），但**要收进 heroAgents**：侍从继承的战斗职位靠他落地
                     if (a.Character != null && a.Character.IsHero)
                     {
                         if (!_bound.ContainsKey(a))
@@ -263,8 +263,8 @@ namespace MeritMod.Core
                     //    本层的判据是**照抄结算池**（`IsAlive && !IsPromoted && TroopId == x && LocationId == player_party`）的，
                     //    但结算池的口径是「**全士兵建档**」（每个兵都有档案、战后按兵种随机撒战果）⇒ 直接拿来当"谁是老兵"用，
                     //    结果就是**主队里每个兵都被认成老兵**、人人头上一个绿点。
-                    //    ⇒ 标记/光环要的是「**老兵**（`IsVeteran` = 战功 ≥ 1000）**或持衔者**」：
-                    //      · 老兵 ⇒ 绿点；· 持衔 ⇒ 金点（有衔的老兵/侍从就算战功不到 1000 也必须绑，否则授衔对他就静默失效）。
+                    //    ⇒ 标记/光环要的是「**老兵**（`IsVeteran` = 战功 ≥ 1000）**或持有职位者**」：
+                    //      · 老兵 ⇒ 绿点；· 持有职位 ⇒ 金点（有衔的老兵/侍从就算战功不到 1000 也必须绑，否则任命对他就静默失效）。
                     List<VeteranRecord> pool = all
                         .Where(v => v != null && v.IsAlive && !v.IsPromoted
                                     && (v.IsVeteran || !string.IsNullOrEmpty(v.TitleKindId))
@@ -297,14 +297,14 @@ namespace MeritMod.Core
                         _used.Add(pool[i]);
                         newly++;
 
-                        // 日志给人的看：头衔 + 称号/角色名 + 中文兵种名（而不是内部 id）
+                        // 日志给人的看：战斗职位 + 称号/角色名 + 中文兵种名（而不是内部 id）
                         if (picked.Count < 12) picked.Add(MeritCombatRoleService.DescribeVeteran(pool[i]));
                     }
                 }
 
-                // ③ ⭐ 侍从（已晋升的持衔者）：维护者 2026-09-26 拍板「晋升继承头衔 + 照常生效 + 照旧占名额」。
+                // ③ ⭐ 侍从（已晋升的持有职位者）：维护者 2026-09-26 拍板「晋升继承战斗职位 + 照常生效 + 照旧占名额」。
                 //    侍从在场上就是**英雄 Agent**，按 `BoundHeroStringId`（= 英雄自己的 StringId）认人。
-                //    ⚠️ 只绑"**带头衔**"的侍从：没头衔的侍从不挂标记、也不给光环（与在役老兵同一口径）。
+                //    ⚠️ 只绑"**带战斗职位**"的侍从：没战斗职位的侍从不挂标记、也不给光环（与在役老兵同一口径）。
                 int newlySquires = 0;
                 List<string> squirePicked = new List<string>();
                 for (int i = 0; i < all.Count; i++)
@@ -312,7 +312,7 @@ namespace MeritMod.Core
                     if (before + newly + newlySquires >= SanityMaxBound) break;   // 保险丝
                     VeteranRecord rec = all[i];
                     if (rec == null || !rec.IsPromoted || !rec.IsAlive) continue;
-                    if (string.IsNullOrEmpty(rec.TitleKindId)) continue;          // 没头衔 ⇒ 不绑
+                    if (string.IsNullOrEmpty(rec.TitleKindId)) continue;          // 没战斗职位 ⇒ 不绑
                     if (string.IsNullOrEmpty(rec.BoundHeroStringId)) continue;
                     if (_used.Contains(rec)) continue;                            // 同一条档案只绑一个人
 
@@ -346,14 +346,14 @@ namespace MeritMod.Core
                 if (newly > 0)
                 {
                     MeritDebug.Log("职位", string.Format(
-                        "[职位] 认出 {0} 位老兵（本场累计 {1}；场上我方普通兵 {2} 位，其余还没到老兵门槛/没头衔）：{3}{4}",
+                        "[职位] 认出 {0} 位老兵（本场累计 {1}；场上我方普通兵 {2} 位，其余还没到老兵门槛/没战斗职位）：{3}{4}",
                         newly, _bound.Count, fieldSoldiers, string.Join("、", picked.ToArray()),
                         picked.Count < newly ? "…" : ""));
                 }
                 if (newlySquires > 0)
                 {
                     MeritDebug.Log("职位", string.Format(
-                        "[职位] 另有 {0} 位侍从**继承**了头衔并照常生效（本场累计绑定 {1} 人）：{2}",
+                        "[职位] 另有 {0} 位侍从**继承**了战斗职位并照常生效（本场累计绑定 {1} 人）：{2}",
                         newlySquires, _bound.Count, string.Join("、", squirePicked.ToArray())));
                 }
                 return true;

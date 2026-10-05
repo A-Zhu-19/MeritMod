@@ -20,7 +20,7 @@ namespace MeritMod.Core
     /// </summary>
     public static class MeritCombatRoleOverviewService
     {
-        /// <summary>全部持衔档案（存活 + 阵亡都给，调用方自己筛）</summary>
+        /// <summary>全部持有职位档案（存活 + 阵亡都给，调用方自己筛）</summary>
         public static List<VeteranRecord> BuildRoster()
         {
             var list = new List<VeteranRecord>();

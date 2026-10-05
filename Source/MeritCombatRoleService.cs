@@ -5,26 +5,26 @@ using TaleWorlds.Library;
 namespace MeritMod.Core
 {
     /// <summary>
-    /// 头衔的**唯一写入口**（授勋 / 撤销 / 批量测试都从这里走）。
+    /// 战斗职位的**唯一写入口**（授勋 / 撤销 / 批量测试都从这里走）。
     ///
-    /// 【为什么单独一个服务】头衔种类要写进 `VeteranRecord.TitleKindId`，涉及"校验 id 合法性 / 只对可授勋的档案动手 /
+    /// 【为什么单独一个服务】职位种类要写进 `VeteranRecord.TitleKindId`，涉及"校验 id 合法性 / 只对可授勋的档案动手 /
     ///   统一打日志"三件事；散在 MCM 按钮、面板 VM、对话里各写一份必然走样。
     ///   P2 只用到批量测试入口（让光环能验收）；P3 的「授勋流程」会复用 `Grant`。
     ///
     /// 【可授勋的对象】= `IsAlive && !IsPromoted`（晋升成侍从/英雄的档案不再带队上阵，见 `IsPromoted` 的全项目语义）
-    ///   且 `LocationId == MeritDataManager.PlayerPartyLocation`（只给**在玩家主队里**的老兵授衔，
+    ///   且 `LocationId == MeritDataManager.PlayerPartyLocation`（只给**在玩家主队里**的老兵任命，
     ///   驻留在荣军院/城镇的不会被算进来）。
     /// </summary>
     public static class MeritCombatRoleService
     {
-        // ── ⭐ 头衔名额（维护者 2026-09-26 拍板）：**上限 = 2 × 家族等级**（等级 0~6 ⇒ 0~12 个）──
-        //    · 名额数「**还活着的持衔者**」（`CountTitledActive`）：**在役老兵 + 已晋升的侍从**都算
-        //      （2026-09-26 维护者第二批拍板：侍从**继承**晋升前的头衔、**照常生效**、**照旧吃这个名额**）；
+        // ── ⭐ 职位名额（维护者 2026-09-26 拍板）：**上限 = 2 × 家族等级**（等级 0~6 ⇒ 0~12 个）──
+        //    · 名额数「**还活着的持有职位者**」（`CountTitledActive`）：**在役老兵 + 已晋升的侍从**都算
+        //      （2026-09-26 维护者第二批拍板：侍从**继承**晋升前的战斗职位、**照常生效**、**照旧吃这个名额**）；
         //      阵亡/失能的**不占名额**（`SyncPromotedSquires` 会跟着绑定英雄把档案标死）。
         //    · **只挡新增，已授的一个都不撤**（与荣军院护民队"超编不裁现役"同一个口径）。
         public const int TitleCapPerClanTier = 2;
 
-        /// <summary>上一次授衔被拒的原因（给 UI 一句话说清；没被拒就是 null）</summary>
+        /// <summary>上一次任命被拒的原因（给 UI 一句话说清；没被拒就是 null）</summary>
         public static string LastGrantReject { get; private set; }
 
         /// <summary>家族等级（取不到按 0）</summary>
@@ -41,13 +41,13 @@ namespace MeritMod.Core
             return 0;
         }
 
-        /// <summary>当前头衔名额上限（家族等级 × 2）</summary>
+        /// <summary>当前职位名额上限（家族等级 × 2）</summary>
         public static int GetTitleCap()
         {
             return GetClanTier() * TitleCapPerClanTier;
         }
 
-        /// <summary>给一名老兵授衔（`kind` 为 null ⇒ 拒绝并返回 false，**绝不写一个未知 id**）</summary>
+        /// <summary>给一名老兵任命（`kind` 为 null ⇒ 拒绝并返回 false，**绝不写一个未知 id**）</summary>
         public static bool Grant(VeteranRecord record, MeritCombatRoleKind kind)
         {
             try
@@ -55,7 +55,7 @@ namespace MeritMod.Core
                 if (record == null || kind == null) return false;
                 if (!MeritCombatRoleData.IsValidId(kind.Id)) return false;
 
-                // ⭐ 名额判定：只对"**还没头衔**"的档案卡（换头衔 / 重新授不额外占名额）
+                // ⭐ 名额判定：只对"**还没战斗职位**"的档案卡（换战斗职位 / 重新授不额外占名额）
                 if (string.IsNullOrEmpty(record.TitleKindId))
                 {
                     int cap = GetTitleCap();
@@ -63,9 +63,9 @@ namespace MeritMod.Core
                     if (used >= cap)
                     {
                         LastGrantReject = string.Format(
-                            "头衔名额已满：家族等级 {0} ⇒ 上限 {1} 个，现在已有 {2} 个（含继承头衔的侍从；阵亡的不占名额）",
+                            "职位名额已满：家族等级 {0} ⇒ 上限 {1} 个，现在已有 {2} 个（含继承战斗职位的侍从；阵亡的不占名额）",
                             GetClanTier(), cap, used);
-                        MeritModSubModule.LogInfo("[职位] 授衔被拒（名额已满）：" + LastGrantReject);
+                        MeritModSubModule.LogInfo("[职位] 任命被拒（名额已满）：" + LastGrantReject);
                         return false;
                     }
                 }
@@ -76,12 +76,12 @@ namespace MeritMod.Core
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("头衔：授衔异常", ex);
+                MeritModSubModule.LogError("战斗职位：任命异常", ex);
                 return false;
             }
         }
 
-        /// <summary>撤销一名老兵的头衔（置空 ⇒ 标记回到"只显示名字"，光环不再生效）</summary>
+        /// <summary>撤销一名老兵的战斗职位（置空 ⇒ 标记回到"只显示名字"，光环不再生效）</summary>
         public static bool Revoke(VeteranRecord record)
         {
             try
@@ -92,14 +92,14 @@ namespace MeritMod.Core
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("头衔：撤销异常", ex);
+                MeritModSubModule.LogError("战斗职位：撤销异常", ex);
                 return false;
             }
         }
 
 
         /// <summary>
-        /// 面板按钮的**共用前置判据**（战斗职位 / 头衔 两条线都用，口径唯一出口）。
+        /// 面板按钮的**共用前置判据**（战斗职位 / 战斗职位 两条线都用，口径唯一出口）。
         /// 返回 false 时 `reason` 已填好，调用方原样写日志 + 给玩家一句提示。
         /// </summary>
         /// <param name="allowPromoted">士兵面板传 false（已晋升为侍从的归「侍从档案」面板）；侍从面板传 true</param>
@@ -123,7 +123,7 @@ namespace MeritMod.Core
 
             if (!record.IsAlive)
             {
-                reason = "已阵亡的档案不再占名额，战斗职位与头衔都不能再改了";
+                reason = "已阵亡的档案不再占名额，战斗职位与战斗职位都不能再改了";
                 return false;
             }
 
@@ -135,7 +135,7 @@ namespace MeritMod.Core
 
             return true;
         }
-        /// <summary>取该档案当前头衔种类（未授衔返回 null）</summary>
+        /// <summary>取该档案当前职位种类（未任命返回 null）</summary>
         public static MeritCombatRoleKind GetKind(VeteranRecord record)
         {
             if (record == null) return null;
@@ -143,7 +143,7 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// 【测试入口·MCM 按钮】给玩家主队里**全部**在役老兵随机授衔（用于验收头顶标记与光环）。
+        /// 【测试入口·MCM 按钮】给玩家主队里**全部**在役老兵随机任命（用于验收头顶标记与光环）。
         /// 返回"实际改动了几条"。
         /// </summary>
         public static int GrantRandomToAll()
@@ -156,7 +156,7 @@ namespace MeritMod.Core
                 List<VeteranRecord> all = MeritDataManager.Veterans;
                 if (all == null)
                 {
-                    MeritDebug.Log("职位", "[职位] 测试授衔：档案列表为空，没东西可授");
+                    MeritDebug.Log("职位", "[职位] 测试任命：档案列表为空，没东西可授");
                     return 0;
                 }
 
@@ -180,13 +180,13 @@ namespace MeritMod.Core
                 }
 
                 MeritDebug.Log("职位", string.Format(
-                    "[职位] 测试授衔完成：主队在役老兵 {0} 位 ⇒ 授衔 {1} 位（{2}）；名额上限 {3}（家族等级 {4} × 2）{5}",
+                    "[职位] 测试任命完成：主队在役老兵 {0} 位 ⇒ 任命 {1} 位（{2}）；名额上限 {3}（家族等级 {4} × 2）{5}",
                     scanned, changed, DescribeKindCounts(byKind), GetTitleCap(), GetClanTier(),
                     string.IsNullOrEmpty(LastGrantReject) ? "" : "；已停手：" + LastGrantReject));
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("头衔：批量授衔异常", ex);
+                MeritModSubModule.LogError("战斗职位：批量任命异常", ex);
             }
             return changed;
         }
@@ -206,7 +206,7 @@ namespace MeritMod.Core
             return parts.Count > 0 ? string.Join("、", parts.ToArray()) : "无";
         }
 
-        /// <summary>【测试入口·MCM 按钮】清掉全部头衔（含驻留部队的档案）</summary>
+        /// <summary>【测试入口·MCM 按钮】清掉全部战斗职位（含驻留部队的档案）</summary>
         public static int ClearAll()
         {
             int changed = 0;
@@ -223,18 +223,18 @@ namespace MeritMod.Core
                     changed++;
                 }
 
-                MeritDebug.Log("职位", string.Format("[职位] 已清除 {0} 位老兵的头衔（光环随之失效）", changed));
+                MeritDebug.Log("职位", string.Format("[职位] 已清除 {0} 位老兵的战斗职位（光环随之失效）", changed));
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("头衔：清除异常", ex);
+                MeritModSubModule.LogError("战斗职位：清除异常", ex);
             }
             return changed;
         }
 
         /// <summary>
-        /// **占头衔名额的人数** = 已授衔且**还活着**的档案：**在役老兵 + 已晋升的侍从**（MCM 提示 / 授勋判定 / 日志用）。
-        /// ⚠️ 2026-09-26 维护者拍板：侍从继承晋升前的头衔、照常生效 ⇒ **也照旧吃这个名额**；
+        /// **占职位名额的人数** = 已任命且**还活着**的档案：**在役老兵 + 已晋升的侍从**（MCM 提示 / 授勋判定 / 日志用）。
+        /// ⚠️ 2026-09-26 维护者拍板：侍从继承晋升前的战斗职位、照常生效 ⇒ **也照旧吃这个名额**；
         ///    阵亡/失能（`IsAlive == false`）的**不占**（腾出名额）。
         /// </summary>
         public static int CountTitledActive()
@@ -257,7 +257,7 @@ namespace MeritMod.Core
         }
 
         // ───────────────────────── 日志用的「人话」描述（2026-09-25：维护者要求日志可读） ─────────────────────────
-        // ⚠️ 规矩：日志一律给**人能直接读懂的东西**（中文兵种名 / 头衔 / 称号 / 角色名），
+        // ⚠️ 规矩：日志一律给**人能直接读懂的东西**（中文兵种名 / 战斗职位 / 称号 / 角色名），
         //    不要把 `imp_heavy_infantry` 这种内部 id 直接甩出来 —— 出问题时维护者一眼看不出是谁。
 
         /// <summary>兵种 id → 中文兵种名（取不到就退回 id，并保持可检索）</summary>
@@ -281,7 +281,7 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// 档案 → 日志用的"人话"：`统帅「血蹄」（巴旦尼亚精锐弓手）` / 未授衔时 `「血蹄」（…）` / 连名字都没有时只留兵种。
+        /// 档案 → 日志用的"人话"：`统帅「血蹄」（巴旦尼亚精锐弓手）` / 未任命时 `「血蹄」（…）` / 连名字都没有时只留兵种。
         /// </summary>
         public static string DescribeVeteran(VeteranRecord record)
         {
@@ -301,7 +301,7 @@ namespace MeritMod.Core
             return head + "（" + troop + "）";
         }
 
-        /// <summary>把一次授衔写成一句给玩家看的话（屏幕提示与日志共用同一句，避免两处口径不一）</summary>
+        /// <summary>把一次任命写成一句给玩家看的话（屏幕提示与日志共用同一句，避免两处口径不一）</summary>
         public static string DescribeGrant(VeteranRecord record, MeritCombatRoleKind kind, string customName)
         {
             string troop = record != null ? DescribeTroop(record.TroopId) : "未知兵种";

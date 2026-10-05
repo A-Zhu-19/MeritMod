@@ -346,7 +346,7 @@ namespace MeritMod
                     //    整张染金后就是一个**实心金圆**（维护者原话："为什么现在变成头顶一个常显示的金色圆？"）；
                     //    ⚠️ 也**绝不使用"手动加载"的结果**（`GUI\Sprites` 里的 PNG 引擎没有自动登记，
                     //    `OpenGLTexture.FromFile` 手动加载出来会渲染成**黑块**，见日志"可能渲染为黑色"）。
-                    // ⭐ 2026-09-26 维护者拍板：标记改成**点点**（老兵＝绿点、带头衔＝金点），不再折腾"金边/圆圈"那套。
+                    // ⭐ 2026-09-26 维护者拍板：标记改成**点点**（老兵＝绿点、带战斗职位＝金点），不再折腾"金边/圆圈"那套。
                     //    ⇒ 要的就是**实心白圆**（染什么色就是什么点）：`BlankWhiteCircle`（50×50）。
                     Sprite iconSprite = GetSpriteByName(context, "BlankWhiteCircle");
                     string spriteSource = iconSprite != null ? "原生白色实心圆 BlankWhiteCircle（染色＝点点）" : null;
@@ -380,8 +380,8 @@ namespace MeritMod
                         return;
                     }
 
-                    // ② 两个点点样式（各一层）：**无头衔＝绿点**、**带头衔＝金点**
-                    //    ⚠️ 样式名各自独立 ⇒ provider 按"这个兵有没有头衔"挑一个传进 `IconType`
+                    // ② 两个点点样式（各一层）：**无职位＝绿点**、**带战斗职位＝金点**
+                    //    ⚠️ 样式名各自独立 ⇒ provider 按"这个兵有没有战斗职位"挑一个传进 `IconType`
                     bool plainOk = EnsureIconStyle(visual, Core.MeritCombatRoleData.IconTypeVeteran, iconSprite, MarkerGreen);
                     bool titledOk = EnsureIconStyle(visual, Core.MeritCombatRoleData.IconTypeVeteranTitled, iconSprite, MarkerGold);
                     bool iconOk = plainOk && titledOk;
@@ -396,7 +396,7 @@ namespace MeritMod
 
                     if (iconOk)
                     {
-                        MeritModSubModule.LogInfo("[职位] 老兵点点样式已就绪：无头衔＝绿点、带头衔＝金点（" + spriteSource
+                        MeritModSubModule.LogInfo("[职位] 老兵点点样式已就绪：无职位＝绿点、带战斗职位＝金点（" + spriteSource
                                                 + "，" + DotSize + "px）；名字＝原生颜色；按住 Alt 显示（同原生）");
                     }
                 }
@@ -576,10 +576,10 @@ namespace MeritMod
             return null;
         }
 
-        /// <summary>【老兵·无头衔】绿色点点（取原生友军绿 `#4EE04C` 的观感）</summary>
+        /// <summary>【老兵·无职位】绿色点点（取原生友军绿 `#4EE04C` 的观感）</summary>
         private static readonly TaleWorlds.Library.Color MarkerGreen = new TaleWorlds.Library.Color(0.31f, 0.88f, 0.30f, 1f);
 
-        /// <summary>【老兵·带头衔】金色点点</summary>
+        /// <summary>【老兵·带战斗职位】金色点点</summary>
         private static readonly TaleWorlds.Library.Color MarkerGold = new TaleWorlds.Library.Color(1f, 0.82f, 0.25f, 1f);
 
         /// <summary>点点直径（像素）</summary>

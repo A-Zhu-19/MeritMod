@@ -7,7 +7,7 @@ namespace MeritMod
     /// <summary>
     /// 在部队界面右面板的升级按钮所在水平容器最前面，一次并排插入四个按钮：
     /// ① 英雄功勋（ExecuteOpenHeroMerit，玩家/家族/同伴）、② 侍从档案（ExecuteOpenSquireArchive）、
-    /// ③ 士兵功勋（ExecuteOpenMeritPanel）、④ 战斗职位（ExecuteOpenTitleOverview，2026-09-27 维护者要求「加一个战斗职位总览界面」（当时叫头衔管理））。
+    /// ③ 士兵功勋（ExecuteOpenMeritPanel）、④ 战斗职位（ExecuteOpenTitleOverview，2026-09-27 维护者要求「加一个战斗职位总览界面」（当时叫战斗职位管理））。
     /// 用同一个Extension输出一个水平ListPanel，保证四按钮相对顺序100%确定
     /// （避免多个Extension都用Index=0时插入顺序不稳定）。
     /// </summary>

@@ -10,11 +10,11 @@ namespace MeritMod.Core
     /// 一名友军身上**最终生效**的光环加成（由 `MeritCombatRoleAuraBehavior` 每秒重算，由 `MeritAgentStatPatches` 读取后叠加）。
     ///
     /// ⭐ 【叠加规则（2026-09-26 维护者拍板定稿）】**同一属性只取最强的那一条，不叠加**：
-    ///   编队里 1 个还是 12 个同类头衔，效果**完全一样**（`Accumulate` 里逐属性取最优，乘算项取更优的一侧）。
+    ///   编队里 1 个还是 12 个同类战斗职位，效果**完全一样**（`Accumulate` 里逐属性取最优，乘算项取更优的一侧）。
     ///   ⚠️ 为什么必须这样：旧实现是"同类相加 / 相乘"，模拟过 12 个同类同队的极端情形 ——
     ///     速度能到 ×192、固定减伤 −132（对普通部队**完全免疫**）、散布 ×1e-12 ⇒ 直接无敌。（减伤后来已改成"加血量"，见下）
     ///   不同属性之间**照旧各自生效**（移速 / 近战伤害 / 护甲 / 散布装填 / 血量上限互不干扰）。
-    ///   数值本身在 `MergeKind` 里，全部乘 MCM 的「头衔强度倍率」。
+    ///   数值本身在 `MergeKind` 里，全部乘 MCM 的「战斗职位强度倍率」。
     /// </summary>
     public sealed class MeritCombatRoleBuff
     {
@@ -29,7 +29,7 @@ namespace MeritMod.Core
         /// <summary>装填速度乘算</summary>
         public float ReloadMult = 1f;
         /// <summary>
-        /// 【血量上限加成】该单位血量上限 +N（护佑者头衔；维护者 2026-09-26 定：**基础 5 点 × 战功档**）。
+        /// 【血量上限加成】该单位血量上限 +N（护佑者战斗职位；维护者 2026-09-26 定：**基础 5 点 × 战功档**）。
         /// ⚠️ 血量**不在** `AgentDrivenProperties` 里（那 98 个字段没有 MaxHealth）⇒ 由 `MeritAgentStatPatches`
         ///   直接写 `Agent.BaseHealthLimit` / `HealthLimit`（**只补增量**，详见那里的 `ApplyHealthBonus`）。
         /// ⚠️ 为什么把"固定减伤"换成"加血"：减伤是**把伤害抹成 0**，战功一高就"打不死"（模拟过：3 万战功 ⇒ 减伤 31
@@ -37,7 +37,7 @@ namespace MeritMod.Core
         /// </summary>
         public float HealthAdd;
         /// <summary>
-        /// 【骑乘速度乘算】掠袭者头衔（维护者 2026-09-27 加）：**马速与起步加速** 各乘一次（1 = 无加成）。
+        /// 【骑乘速度乘算】掠袭者战斗职位（维护者 2026-09-27 加）：**马速与起步加速** 各乘一次（1 = 无加成）。
         /// ⚠️ 马速在 `AgentDrivenProperties` 里是**独立字段** `MountSpeed`（`DrivenProperty.MountSpeed = 93`）
         ///   与 `MountDashAccelerationMultiplier` —— 和步兵用的 `MaxSpeedMultiplier` **不是一回事**
         ///   （骑乘时移动主要由马决定，`MaxSpeedMultiplier` 能不能传导到马速属 native 行为、无法从反编译证明）。
@@ -143,7 +143,7 @@ namespace MeritMod.Core
     }
 
     /// <summary>
-    /// 【头衔光环】老兵按头衔给**半径内的友军**加成。
+    /// 【职位加成】老兵按战斗职位给**半径内的友军**加成。
     ///
     /// ⚠️⚠️ **两条硬约束（都是反编译实证，违反就会"buff 时有时无"或卡帧）**：
     /// 1. **绝不能每帧硬写属性**：`AgentDrivenProperties` 会在出生/上马/换装/换武器/队长变更等时机被
@@ -151,7 +151,7 @@ namespace MeritMod.Core
     ///    全树**没有**周期性全量重算 ⇒ 每帧硬写的值迟早被打回。**正解**：本类只维护"谁吃到什么加成"，
     ///    真正的属性写入放在 `MeritAgentStatPatches`（Postfix `Agent.UpdateAgentStats`），每次重算后**重新叠加**。
     /// 2. **范围检索不能每帧跑**：`Mission.GetNearbyAllyAgents` 内部走 native 且**持全局锁**
-    ///    （`Mission.cs:912/2332`、一次 40 个 id 循环）⇒ 这里按 **1 秒**节流，且只对"有头衔的老兵"（有上限）发起。
+    ///    （`Mission.cs:912/2332`、一次 40 个 id 循环）⇒ 这里按 **1 秒**节流，且只对"有战斗职位的老兵"（有上限）发起。
     ///    返回的 `MBList` 是**复用容器**（原生会 `Clear()` 它）⇒ 只在本方法内用，绝不存引用。
     ///
     /// 【成员变化要立刻生效】进入/离开光环、或加成数值变了 ⇒ 对该 Agent 调一次 `UpdateAgentStats()`
@@ -185,7 +185,7 @@ namespace MeritMod.Core
             {
                 // ⚠️ 属性补丁的挂载点：**绝不在模块加载期挂引擎热方法**（本项目踩过崩溃）
                 // ⚠️ 光环开关关闭时就**完全不挂**这个补丁 —— 既是省开销，也是给维护者一个"分诊开关"：
-                //    万一怀疑属性叠加那条路有问题，把 MCM 的「头衔光环加成」关掉再进一场战斗即可隔离
+                //    万一怀疑属性叠加那条路有问题，把 MCM 的「职位加成加成」关掉再进一场战斗即可隔离
                 //    （标记功能不受影响）。
                 MeritMod.MeritModSettings cfg = MeritMod.MeritModSettings.Instance;
                 if (cfg == null || cfg.MeritCombatRoleAuraEnabled)
@@ -201,7 +201,7 @@ namespace MeritMod.Core
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("头衔光环：补丁挂载异常", ex);
+                MeritModSubModule.LogError("职位加成：补丁挂载异常", ex);
             }
         }
 
@@ -222,7 +222,7 @@ namespace MeritMod.Core
                 }
                 catch (Exception ex)
                 {
-                    MeritModSubModule.LogError("头衔标记层：驱动异常", ex);
+                    MeritModSubModule.LogError("职位标记层：驱动异常", ex);
                 }
 
                 // ② ⛔ **已停用（维护者 2026-09-26 拍板）**：不再去改原生那块"友军旗帜牌"的边框贴图
@@ -238,7 +238,7 @@ namespace MeritMod.Core
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("头衔光环：tick 异常", ex);
+                MeritModSubModule.LogError("职位加成：tick 异常", ex);
             }
         }
 
@@ -269,7 +269,7 @@ namespace MeritMod.Core
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("头衔光环：摘除阵亡单位异常", ex);
+                MeritModSubModule.LogError("职位加成：摘除阵亡单位异常", ex);
             }
         }
 
@@ -300,7 +300,7 @@ namespace MeritMod.Core
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("头衔光环：清理异常", ex);
+                MeritModSubModule.LogError("职位加成：清理异常", ex);
             }
         }
 
@@ -339,7 +339,7 @@ namespace MeritMod.Core
                         if (veteran == null || !veteran.IsActive() || rec == null) continue;
 
                         MeritCombatRoleKind kind = MeritCombatRoleData.Find(rec.TitleKindId);
-                        if (kind == null) continue;      // 未授衔的老兵只挂标记、不给光环
+                        if (kind == null) continue;      // 未任命的老兵只挂标记、不给光环
                         titled++;
 
                         int factor = TierFactor(rec);    // ⭐ 随战功分档：每 1000 战功，效果再 +100%
@@ -409,7 +409,7 @@ namespace MeritMod.Core
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("头衔光环：重算异常", ex);
+                MeritModSubModule.LogError("职位加成：重算异常", ex);
             }
 
             // ① 先换表（补丁读的就是它），② 再挑出"进入 / 离开 / 数值变了"的单位强制刷新属性
@@ -433,7 +433,7 @@ namespace MeritMod.Core
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("头衔光环：刷新属性异常", ex);
+                MeritModSubModule.LogError("职位加成：刷新属性异常", ex);
             }
 
             _previous.Clear();
@@ -467,7 +467,7 @@ namespace MeritMod.Core
             }
         }
 
-        /// <summary>把该头衔的效果拼成人话（与 `MergeKind` 的数值一一对应，改数值记得一起改）</summary>
+        /// <summary>把该战斗职位的效果拼成人话（与 `MergeKind` 的数值一一对应，改数值记得一起改）</summary>
         private static string DescribeEffect(MeritCombatRoleKind kind, int factor, float scale)
         {
             float f = factor * scale;
@@ -497,7 +497,7 @@ namespace MeritMod.Core
         /// 把一条加成**并进**目标 —— ⭐ **同一属性取最强，不叠加**（维护者 2026-09-26 拍板）。
         ///   · 乘算项：取"对单位更有利"的一侧（移速/装填取更大，散布取更小）；
         ///   · 加算项：取更大的一方。
-        ///   ⇒ 编队里 N 个同类头衔 = **只按最强的那一个算**；不同属性互不干扰，照旧各自生效。
+        ///   ⇒ 编队里 N 个同类战斗职位 = **只按最强的那一个算**；不同属性互不干扰，照旧各自生效。
         ///   ⚠️ 编队内老兵之间、以及"只加本人"种类（战狂/冠军/神选）与编队加成之间，都走这里 ——
         ///     所以那三位**照旧吃得到**编队里更强的那些加成（谁的某项更强就用谁的）。
         ///   `Source`（谁给的加成）跟着"更强的那一条"走，日志才说得清是谁在起作用。
@@ -518,7 +518,7 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// 【面板用】**单人单头衔**的加成（与战斗中完全同一算法 —— 面板显示 == 实战生效，别再另写一套）。
+        /// 【面板用】**单人单战斗职位**的加成（与战斗中完全同一算法 —— 面板显示 == 实战生效，别再另写一套）。
         /// </summary>
         public static MeritCombatRoleBuff BuildSingleBuff(MeritCombatRoleKind kind, int factor, float scale, VeteranRecord source)
         {
@@ -529,26 +529,26 @@ namespace MeritMod.Core
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("头衔总览：单人加成计算异常", ex);
+                MeritModSubModule.LogError("战斗职位：单人加成计算异常", ex);
             }
             return b;
         }
 
-        /// <summary>【面板用】某个持衔者自己的效果文案（与战斗日志同一套描述）</summary>
+        /// <summary>【面板用】某个持有职位者自己的效果文案（与战斗日志同一套描述）</summary>
         public static string DescribeHolderEffect(VeteranRecord rec)
         {
             try
             {
                 if (rec == null) return "—";
                 MeritCombatRoleKind kind = MeritCombatRoleData.Find(rec.TitleKindId);
-                if (kind == null) return "未授衔";
+                if (kind == null) return "未任命";
                 MeritMod.MeritModSettings cfg = MeritMod.MeritModSettings.Instance;
                 float scale = cfg != null ? cfg.MeritCombatRolePowerScale / 100f : 1f;
                 return DescribeEffect(kind, TierFactor(rec), scale);
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("头衔总览：效果描述异常", ex);
+                MeritModSubModule.LogError("战斗职位：效果描述异常", ex);
                 return "—";
             }
         }
@@ -581,12 +581,12 @@ namespace MeritMod.Core
 
         /// <summary>
         /// 【数值】把某个种类的加成并进目标单位的 buff（**同一属性取最强、不叠加**，见 `Accumulate`）。
-        /// 改数值只需要改这里；`scale` = MCM「头衔强度倍率」。
+        /// 改数值只需要改这里；`scale` = MCM「战斗职位强度倍率」。
         /// </summary>
         private static void MergeKind(MeritCombatRoleBuff buff, MeritCombatRoleKind kind, int factor, float scale, VeteranRecord source)
         {
             string who = source != null ? (!string.IsNullOrEmpty(source.DisplayName) ? source.DisplayName : source.TroopId) : "?";
-            float f = factor * scale;      // 战功档 × MCM「头衔强度倍率」
+            float f = factor * scale;      // 战功档 × MCM「战斗职位强度倍率」
 
             if (kind == MeritCombatRoleData.Command)              // 冲锋者（id 仍是 command）：移速 +5% × 战功档（同类叠加）
             {
@@ -632,7 +632,7 @@ namespace MeritMod.Core
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("头衔光环：单兵属性刷新异常", ex);
+                MeritModSubModule.LogError("职位加成：单兵属性刷新异常", ex);
             }
         }
     }

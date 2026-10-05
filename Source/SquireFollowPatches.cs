@@ -507,7 +507,7 @@ namespace MeritMod.Core
         }
     }
 
-    /// <summary>家族界面部队列表：侍从部队行在"当前/上限"后追加等级头衔与战功升级进度</summary>
+    /// <summary>家族界面部队列表：侍从部队行在"当前/上限"后追加等级战斗职位与战功升级进度</summary>
     [HarmonyPatch(typeof(ClanPartyItemVM), "UpdateProperties")]
     public static class SquireClanPartyRankTextPatch
     {
@@ -552,8 +552,8 @@ namespace MeritMod.Core
                 int cap = SquireRank.GetLeaderCap(hero);
                 int cnt = leftMemberRoster.TotalManCount;
 
-                // ⭐ 2026-10-05 维护者要求：**侍从独立带队 ⇒ 自动撤衔、释放头衔名额**
-                //   （头衔名额 = 家族等级 × 2，而"已晋升的侍从"也算持衔者 —— 他带兵出门就不该再占主队的坑）
+                // ⭐ 2026-10-05 维护者要求：**侍从独立带队 ⇒ 自动撤衔、释放职位名额**
+                //   （职位名额 = 家族等级 × 2，而"已晋升的侍从"也算持有职位者 —— 他带兵出门就不该再占主队的坑）
                 //   ⚠️ 只在"真的建了队"时做：`fromCancel` 已在上面早退，这里的新队领袖就是他本人。
                 try
                 {
@@ -562,7 +562,7 @@ namespace MeritMod.Core
                     if (had != null && MeritCombatRoleService.Revoke(trec))
                     {
                         MeritModSubModule.LogInfo(string.Format(
-                            "[职位] 侍从 {0} 独立带队 ⇒ 已撤销头衔「{1}」并释放名额（当前 {2}/{3}）",
+                            "[职位] 侍从 {0} 独立带队 ⇒ 已撤销职位「{1}」并释放名额（当前 {2}/{3}）",
                             hero.Name, had.Name, MeritCombatRoleService.CountTitledActive(), MeritCombatRoleService.GetTitleCap()));
                     }
                 }
@@ -579,7 +579,7 @@ namespace MeritMod.Core
     }
 
     /// <summary>
-    /// 【带队成功 ⇒ 自动撤衔、释放头衔名额】（2026-10-05 维护者要求）
+    /// 【带队成功 ⇒ 自动撤衔、释放职位名额】（2026-10-05 维护者要求）
     ///
     /// ⚠️ 为什么挂这里、而不是 `OpenScreenAsCreateClanPartyForHeroPartyScreenClosed`：
     ///   维护者实测那次（`rgl_log_11456` 11:27）—— 建队界面**确实关闭了**
@@ -591,8 +591,8 @@ namespace MeritMod.Core
     ///
     /// ⚠️ 判据：这次关闭必须是**建队流程**（`PartyScreenSession.PendingCreatePartyLeaderId` 非空，由
     ///   `DoCreateOwnParty` 在开界面前写入）且**不是取消**。
-    ///   目的：头衔名额 = 家族等级 × 2，而"已晋升的侍从"也算持衔者 ⇒ 他带兵出门就不该再占主队的坑。
-    /// ⚠️ 幂等：`Revoke` 对"本来就没头衔"返回 false ⇒ 与上面那处双保险同时触发也不会重复打日志。
+    ///   目的：职位名额 = 家族等级 × 2，而"已晋升的侍从"也算持有职位者 ⇒ 他带兵出门就不该再占主队的坑。
+    /// ⚠️ 幂等：`Revoke` 对"本来就没战斗职位"返回 false ⇒ 与上面那处双保险同时触发也不会重复打日志。
     /// </summary>
     [HarmonyPatch(typeof(PartyScreenLogic), "OnPartyScreenClosed")]
     public static class SquireLeadPartyRevokeTitlePatch
@@ -618,12 +618,12 @@ namespace MeritMod.Core
 
                 VeteranRecord rec = HeroMeritArchiveService.FindRecord(hero);
                 MeritCombatRoleKind had = rec != null ? MeritCombatRoleService.GetKind(rec) : null;
-                MeritModSubModule.LogInfo(string.Format("[职位] 建队收尾判据：有档案={0}｜当前头衔={1}",
+                MeritModSubModule.LogInfo(string.Format("[职位] 建队收尾判据：有档案={0}｜当前战斗职位={1}",
                     rec != null, had != null ? had.Name : "无"));
                 if (had != null && MeritCombatRoleService.Revoke(rec))
                 {
                     MeritModSubModule.LogInfo(string.Format(
-                        "[职位] 侍从 {0} 独立带队 ⇒ 已撤销头衔「{1}」并释放名额（当前 {2}/{3}）",
+                        "[职位] 侍从 {0} 独立带队 ⇒ 已撤销职位「{1}」并释放名额（当前 {2}/{3}）",
                         hero.Name, had.Name, MeritCombatRoleService.CountTitledActive(), MeritCombatRoleService.GetTitleCap()));
                 }
             }

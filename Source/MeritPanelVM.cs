@@ -381,11 +381,11 @@ namespace MeritMod.UI
         }
 
         /// <summary>
-        /// 「老兵」栏判据（2026-09-27 维护者要求）：**战功 ≥ 1000（`IsVeteran`）或 持有头衔**。
+        /// 「老兵」栏判据（2026-09-27 维护者要求）：**战功 ≥ 1000（`IsVeteran`）或 持有战斗职位**。
         ///
-        /// ⚠️ 为什么头衔要算进来：授衔入口（`ExecuteRename`）只拦「已晋升 / 阵亡」，**没有老兵门槛**
-        ///    ⇒ 战功不够的普通兵也能被授衔；按旧判据（只看 `IsVeteran`）他的档案会一直留在「在役士兵」栏，
-        ///    表现就是「授了头衔却没进老兵」。现在左栏 = 战功 < 1000 **且没有头衔**。
+        /// ⚠️ 为什么战斗职位要算进来：任命入口（`ExecuteChangeCombatRole`）只拦「已晋升 / 阵亡」，**没有老兵门槛**
+        ///    ⇒ 战功不够的普通兵也能被任命；按旧判据（只看 `IsVeteran`）他的档案会一直留在「在役士兵」栏，
+        ///    表现就是「任命了职位却没进老兵」。现在左栏 = 战功 < 1000 **且没有战斗职位**。
         /// ⚠️ 口径与 `MeritVeteranBinder`（战场标记 / 光环层）保持一字不差：「老兵 或 持衔者」。
         /// </summary>
         private static bool IsVeteranColumn(VeteranRecord v)
@@ -415,7 +415,7 @@ namespace MeritMod.UI
                     .ToList();
 
                 // 右边：老兵 —— 判据 = 战功 ≥ 1000（`IsVeteran`）**或 持衔者**（2026-09-27 维护者要求：
-                //   「授予头衔后档案要放进老兵里，普通头衔也得放入」）⇒ 与标记层/光环层口径统一，
+                //   「任命战斗职位后档案要放进老兵里，称谓也得放入」）⇒ 与标记层/光环层口径统一，
                 //   具体见下面的 `IsVeteranColumn`。
                 foreach (var vet in allRecords.Where(v => IsVeteranColumn(v)))
                 {
@@ -423,7 +423,7 @@ namespace MeritMod.UI
                     if (character != null)
                         Veterans.Add(new VeteranItemVM(vet, character));
                 }
-                // 左边：炮灰（战功 < 1000 且没有头衔）
+                // 左边：炮灰（战功 < 1000 且没有战斗职位）
                 foreach (var vet in allRecords.Where(v => !IsVeteranColumn(v)))
                 {
                     var character = GetCharacterObject(vet.TroopId);
@@ -455,7 +455,7 @@ namespace MeritMod.UI
         }
 
         /// <summary>
-        /// 重刷两栏，并把选中项**保持在同一条档案上**（授勋 / 撤销头衔后调用）。
+        /// 重刷两栏，并把选中项**保持在同一条档案上**（任命 / 撤销职位后调用）。
         ///
         /// ⚠️ 不能直接调 `RefreshLists`：它会清空选中并默认选中第一个老兵 ⇒ 玩家授完衔就"跳"到别人身上。
         /// ⚠️ 找不到就直接放开选中（可能是"位置 / 生死"筛选把他挡在外面了），并留一行可检索日志 ——
@@ -476,13 +476,13 @@ namespace MeritMod.UI
                 if (again != null)
                 {
                     SelectVeteran(again);
-                    MeritDebug.Log("头衔", string.Format("[头衔] 授勋后已重刷分栏：{0}｜现在位于「{1}」栏",
+                    MeritDebug.Log("职位", string.Format("[职位] 任命后已重刷分栏：{0}｜现在位于「{1}」栏",
                         MeritCombatRoleService.DescribeVeteran(record),
                         inVeteranColumn ? "百战精锐" : "在役士兵"));
                 }
                 else
                 {
-                    MeritDebug.Log("头衔", string.Format("[头衔] 授勋后重刷分栏：{0}｜不在当前筛选内（位置或生死筛选把他挡在外面）",
+                    MeritDebug.Log("职位", string.Format("[职位] 任命后重刷分栏：{0}｜不在当前筛选内（位置或生死筛选把他挡在外面）",
                         MeritCombatRoleService.DescribeVeteran(record)));
                 }
             }

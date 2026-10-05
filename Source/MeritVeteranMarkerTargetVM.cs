@@ -17,7 +17,7 @@ namespace MeritMod.Core
     ///
     /// 【显示内容】**金色圆环（外框）**（`MeritCombatRoleData.IconTypeVeteran`，样式由 `MeritSpriteLoader.EnsureMarkerStyles` 注入：
     ///   原生白色圆环精灵 `BlankWhiteCircleOutlined` 染金，圈里**不放图标**）
-    ///   + 一行**原生颜色**的名字：「头衔 · 角色名」，未授衔时只显示角色名。
+    ///   + 一行**原生颜色**的名字：「职位 · 角色名」，未任命时只显示角色名。
     ///   ⚠️ 显示时机由 `MeritVeteranMarkerOverlay` 控制 = **按住 Alt**（同原生），不是常显。
     ///
     /// ⚠️ 基类 `MissionNameMarkerTargetVM&lt;Agent&gt;` 已经把母本要绑的属性全提供了
@@ -59,7 +59,7 @@ namespace MeritMod.Core
             UpdatePositionWith(missionCamera, Target.GetEyeGlobalPosition() + MissionNameMarkerHelper.AgentHeightOffset);
         }
 
-        /// <summary>「头衔 · 角色名」；未授衔 ⇒ 只显示角色名；名字也取不到 ⇒ 「老兵」（不给空串，免得标记只剩图标）</summary>
+        /// <summary>「职位 · 角色名」；未任命 ⇒ 只显示角色名；名字也取不到 ⇒ 「老兵」（不给空串，免得标记只剩图标）</summary>
         protected override TextObject GetName()
         {
             string who = null;

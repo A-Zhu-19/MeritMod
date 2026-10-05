@@ -284,14 +284,14 @@ namespace MeritMod.Core
 
         /// <summary>
         /// 从批次中扣除士兵（死亡/升级/丢弃时调用）
-        /// <summary>未赐名炮灰的阵亡/遣散"纪念名单"最大保留条数（按战功取前N，其余销毁）；老兵 / 赐名炮灰 / **持衔者** 不受限</summary>
+        /// <summary>未赐名炮灰的阵亡/遣散"纪念名单"最大保留条数（按战功取前N，其余销毁）；老兵 / 赐名炮灰 / **持有职位者** 不受限</summary>
         public const int CannonFodderMemorialMax = 100;
 
         /// <summary>
-        /// 炮灰纪念裁剪：非老兵、未赐名、非晋升、**无头衔**、已非存活(阵亡或遣散)的档案，按战功降序只留前 CannonFodderMemorialMax 条，其余销毁。
+        /// 炮灰纪念裁剪：非老兵、未赐名、非晋升、**无职位**、已非存活(阵亡或遣散)的档案，按战功降序只留前 CannonFodderMemorialMax 条，其余销毁。
         /// 在每次产生阵亡/遣散后及读档时调用。
-        /// ⚠️ 2026-09-27：**持衔者（`TitleKindId` 非空）不参与裁剪** —— 头衔是玩家的授勋记录，
-        ///    战功不够的持衔者按面板口径已经算「老兵」（见 `MeritPanelVM.IsVeteranColumn`），
+        /// ⚠️ 2026-09-27：**持有职位者（`TitleKindId` 非空）不参与裁剪** —— 战斗职位是玩家的授勋记录，
+        ///    战功不够的持有职位者按面板口径已经算「老兵」（见 `MeritPanelVM.IsVeteranColumn`），
         ///    若还进这份炮灰名单，他阵亡后档案可能被销毁（"授过衔的人凭空消失"）。
         /// </summary>
         private static void TrimCannonFodderMemorial()
