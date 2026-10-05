@@ -578,6 +578,49 @@ namespace MeritMod.Core
         }
     }
 
+    /// <summary>
+    /// 【带队成功 ⇒ 自动撤衔、释放头衔名额】（2026-10-05 维护者要求）
+    ///
+    /// ⚠️ 为什么挂这里、而不是 `OpenScreenAsCreateClanPartyForHeroPartyScreenClosed`：
+    ///   维护者实测那次（`rgl_log_11456` 11:27）—— 建队界面**确实关闭了**
+    ///   （`11:27:54.945 OnPartyScreenClosed: fromCancel=False` → `11:27:55.031 完成关闭`），
+    ///   而那个 `...PartyScreenClosed` 回调**一行痕迹都没有** ⇒ **它在这条流程里根本没被调用**
+    ///   （它本来是给"超编提醒"用的，历史上也从没见它触发过 —— 我上次是照名字挑的，选错了）。
+    ///   ⇒ 改挂**每次关界面都会走**的 `PartyScreenLogic.OnPartyScreenClosed`
+    ///     （`GarrisonAndRescuePatches.cs:185` 的 `PartyScreenSnapshotPatch` 就挂在它上面，日志里每次关界面都有）。
+    ///
+    /// ⚠️ 判据：这次关闭必须是**建队流程**（`PartyScreenSession.PendingCreatePartyLeaderId` 非空，由
+    ///   `DoCreateOwnParty` 在开界面前写入）且**不是取消**。
+    ///   目的：头衔名额 = 家族等级 × 2，而"已晋升的侍从"也算持衔者 ⇒ 他带兵出门就不该再占主队的坑。
+    /// ⚠️ 幂等：`Revoke` 对"本来就没头衔"返回 false ⇒ 与上面那处双保险同时触发也不会重复打日志。
+    /// </summary>
+    [HarmonyPatch(typeof(PartyScreenLogic), "OnPartyScreenClosed")]
+    public static class SquireLeadPartyRevokeTitlePatch
+    {
+        static void Postfix(bool fromCancel)
+        {
+            try
+            {
+                if (fromCancel) return;                                  // 取消 ⇒ 没真的建队
+                string lid = PartyScreenSession.PendingCreatePartyLeaderId;
+                if (string.IsNullOrEmpty(lid)) return;                   // 不是建队流程 ⇒ 放行
+                Hero hero = (Game.Current != null && Game.Current.ObjectManager != null)
+                    ? Game.Current.ObjectManager.GetObject<Hero>(lid) : null;
+                if (hero == null || !SquireManager.IsSquire(hero)) return;
+
+                VeteranRecord rec = HeroMeritArchiveService.FindRecord(hero);
+                MeritTitleKind had = rec != null ? MeritTitleService.GetKind(rec) : null;
+                if (had != null && MeritTitleService.Revoke(rec))
+                {
+                    MeritModSubModule.LogInfo(string.Format(
+                        "[头衔] 侍从 {0} 独立带队 ⇒ 已撤销头衔「{1}」并释放名额（当前 {2}/{3}）",
+                        hero.Name, had.Name, MeritTitleService.CountTitledActive(), MeritTitleService.GetTitleCap()));
+                }
+            }
+            catch (System.Exception ex) { MeritModSubModule.LogError("带队撤衔异常（不影响带队）", ex); }
+        }
+    }
+
     [HarmonyPatch(typeof(EncounterManager), "HandleEncounterForMobileParty")]
     public static class SquireAutoEncounterBlockPatch
     {
