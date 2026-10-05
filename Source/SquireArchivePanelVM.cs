@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using MeritMod.Core;
@@ -30,6 +30,9 @@ namespace MeritMod.UI
         private string _lifeText;
         private int _filter; // 0=存活, 1=阵亡
         private int _sortMode; // 0战功 1击杀 2重大战功 3服役
+        // ⭐ 2026-10-05 维护者要求：**在侍从档案面板里直接授衔 / 撤衔**（头衔 = `MeritTitleKind`，受 2×家族等级 名额限制）
+        private CampaignOptionSelectorVM _titleSelector;
+        private bool _syncingTitleSelector;   // 同步下拉选中态时抑制回调（防"同步 ⇒ 触发授予"的重入）
 
         [DataSourceProperty]
         public CampaignOptionSelectorVM FilterSelector
@@ -43,6 +46,14 @@ namespace MeritMod.UI
         {
             get => _sortSelector;
             set { _sortSelector = value; OnPropertyChanged(); }
+        }
+
+        /// <summary>头衔下拉（母本绑 `{TitleSelector}`）：第 0 档 =「（不授予头衔）」（= 撤衔），其后是 `MeritTitleData.All` 的 9 种</summary>
+        [DataSourceProperty]
+        public CampaignOptionSelectorVM TitleSelector
+        {
+            get => _titleSelector;
+            set { _titleSelector = value; OnPropertyChanged(); }
         }
 
         [DataSourceProperty]
@@ -121,6 +132,11 @@ namespace MeritMod.UI
             SortSelector = new CampaignOptionSelectorVM(
                 new List<string> { "按战功", "按击杀", "按重大战功", "按服役" }, 0, OnSortSelected);
 
+            // ⭐ 头衔下拉（2026-10-05 维护者要求）：第 0 档 =「（不授予头衔）」= 撤衔；其后 = `MeritTitleData.All` 的 9 种
+            var titleOptions = new List<string> { "（不授予头衔）" };
+            for (int i = 0; i < MeritTitleData.All.Count; i++) titleOptions.Add(MeritTitleData.All[i].Name);
+            TitleSelector = new CampaignOptionSelectorVM(titleOptions, 0, OnTitleSelected);
+
             Refresh();
         }
 
@@ -134,6 +150,51 @@ namespace MeritMod.UI
         {
             _sortMode = selector.SelectedIndex;
             Refresh();
+        }
+
+        /// <summary>
+        /// 选头衔 ⇒ 立刻授衔 / 撤衔（2026-10-05 维护者要求：侍从档案面板里直接给头衔）。
+        /// ⚠️ 判据与执行**全在 `MeritTitleService`**（唯一出口）：本方法只负责"转调 + 报结果"。
+        /// ⚠️ `_syncingTitleSelector`：`BuildDetail` 会把下拉同步成"当前头衔"，那次同步**不能**当成玩家操作。
+        /// ⚠️ 失败绝不静默：`Grant` 的驳回原因走 `MeritTitleService.LastGrantReject`，原样打出来。
+        /// </summary>
+        private void OnTitleSelected(SelectorVM<SelectorItemVM> selector)
+        {
+            if (_syncingTitleSelector) return;
+            try
+            {
+                VeteranRecord r = _selectedSquire?.Record;
+                if (r == null)
+                {
+                    MeritModSubModule.LogInfo("[头衔] 未选中档案 ⇒ 下拉操作被忽略");
+                    return;
+                }
+                string who = MeritTitleService.DescribeVeteran(r);
+                int idx = selector.SelectedIndex;
+                if (idx <= 0)
+                {
+                    bool ok = MeritTitleService.Revoke(r);
+                    MeritModSubModule.LogInfo(string.Format("[头衔] {0}：撤销头衔{1}｜当前名额 {2}/{3}",
+                        who, ok ? "成功" : "无需撤销（本来就没有）",
+                        MeritTitleService.CountTitledActive(), MeritTitleService.GetTitleCap()));
+                    InformationManager.DisplayMessage(new InformationMessage(
+                        ok ? string.Format("{0}：头衔已撤销", who) : string.Format("{0}：本来就没有头衔", who)));
+                }
+                else
+                {
+                    MeritTitleKind kind = MeritTitleData.All[idx - 1];
+                    bool ok = MeritTitleService.Grant(r, kind);
+                    string why = ok ? "" : ("｜原因：" + (MeritTitleService.LastGrantReject ?? "未知"));
+                    MeritModSubModule.LogInfo(string.Format("[头衔] {0}：授予「{1}」{2}｜名额 {3}/{4}{5}",
+                        who, kind.Name, ok ? "成功" : "失败",
+                        MeritTitleService.CountTitledActive(), MeritTitleService.GetTitleCap(), why));
+                    InformationManager.DisplayMessage(new InformationMessage(
+                        ok ? string.Format("{0}：已授予头衔「{1}」", who, kind.Name)
+                           : string.Format("{0}：授衔失败（{1}）", who, MeritTitleService.LastGrantReject ?? "名额可能已满")));
+                }
+                Refresh();
+            }
+            catch (System.Exception ex) { MeritModSubModule.LogError("侍从档案：授衔/撤衔异常", ex); }
         }
 
         private System.Func<VeteranRecord, int> SortKey()
@@ -255,6 +316,27 @@ namespace MeritMod.UI
                 return;
             }
             var r = _selectedSquire.Record;
+
+            // ⭐ 2026-10-05：把"头衔"下拉同步成**当前实际头衔**（⚠️ 用标志位抑制回调，避免同步被当成玩家操作 ⇒ 误授衔）
+            try
+            {
+                int cur = 0;
+                MeritTitleKind k = MeritTitleService.GetKind(r);
+                if (k != null)
+                {
+                    for (int i = 0; i < MeritTitleData.All.Count; i++)
+                    {
+                        if (MeritTitleData.All[i].Id == k.Id) { cur = i + 1; break; }
+                    }
+                }
+                if (_titleSelector != null && _titleSelector.SelectedIndex != cur)
+                {
+                    _syncingTitleSelector = true;
+                    _titleSelector.SelectedIndex = cur;
+                    _syncingTitleSelector = false;
+                }
+            }
+            catch { _syncingTitleSelector = false; }
             var hero = MeritDataManager.FindBoundHero(r.BoundHeroStringId);
 
             string beforeTroop = GetTroopName(r.TroopId);

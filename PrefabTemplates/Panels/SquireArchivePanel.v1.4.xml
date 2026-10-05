@@ -1,4 +1,4 @@
-<Prefab>
+﻿<Prefab>
   <Constants>
     <Constant Name="Panel.Width" Value="1100" />
     <Constant Name="Panel.Height" Value="720" />
@@ -211,6 +211,64 @@
                             <ImageWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Sprite="scrollable_field_9" />
                             <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="30" MarginLeft="16" MarginTop="10" Brush.FontSize="18" Brush.TextHorizontalAlignment="Left" Brush.TextVerticalAlignment="Center" Text="身份信息" Brush.FontColor="#FFDAA520" />
                             <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" MarginLeft="16" MarginRight="16" MarginTop="42" MarginBottom="12" Brush.FontSize="16" Brush.TextHorizontalAlignment="Left" Brush.TextVerticalAlignment="Top" Brush.WordWrap="true" Text="@IdentityText" />
+                          </Children>
+                        </Widget>
+
+                        <!-- 头衔（⭐ 2026-10-05 维护者要求：面板里直接授衔 / 撤衔）
+                             ⚠️ 宽度固定像素，绝不用 !同名.Width 自引用（项目记过：首帧时序竞争会 0xC0000005） -->
+                        <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="112" MarginBottom="10">
+                          <Children>
+                            <ImageWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Sprite="scrollable_field_9" />
+                            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="30" MarginLeft="16" MarginTop="10" Brush.FontSize="18" Brush.TextHorizontalAlignment="Left" Brush.TextVerticalAlignment="Center" Text="头衔" Brush.FontColor="#FFE0B060" />
+                            <Widget WidthSizePolicy="Fixed" HeightSizePolicy="CoverChildren" SuggestedWidth="300" MarginLeft="16" MarginTop="44" HorizontalAlignment="Left">
+                              <Children>
+                                <AnimatedDropdownWidget DataSource="{TitleSelector}" Id="SqTitleDropdownParent" WidthSizePolicy="Fixed" HeightSizePolicy="CoverChildren" SuggestedWidth="300" DropdownContainerWidget="SqTitleClipWidget\SqTitleContainerWidget" ListPanel="SqTitleClipWidget\SqTitleContainerWidget\SqTitleScroll\SqTitleClipRect\SqTitleList" Button="SqTitleBtnContainer\SqTitleButton" CurrentSelectedIndex="@SelectedIndex" TextWidget="SqTitleBtnContainer\SqTitleButton\SqTitleSelectedText" DropdownClipWidget="SqTitleClipWidget" ScrollbarWidget="SqTitleClipWidget\SqTitleContainerWidget\SqTitleScrollbar">
+                                  <Children>
+                                    <Widget Id="SqTitleBtnContainer" WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="30" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                      <Children>
+                                        <ButtonWidget Id="SqTitleButton" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" DoNotPassEventsToChildren="true" Brush="Quest.Sorting.Dropdown.Center.Small">
+                                          <Children>
+                                            <ScrollingRichTextWidget Id="SqTitleSelectedText" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" HorizontalAlignment="Center" VerticalAlignment="Center" MarginLeft="7" MarginRight="7" PositionYOffset="1" Brush="SPOptions.Dropdown.Center.Text" IsAutoScrolling="false" ScrollOnHoverWidget="..\..\SqTitleButton" />
+                                          </Children>
+                                        </ButtonWidget>
+                                      </Children>
+                                    </Widget>
+                                    <Widget Id="SqTitleClipWidget" WidthSizePolicy="CoverChildren" HeightSizePolicy="Fixed" ClipContents="true" WidgetToCopyHeightFrom="SqTitleContainerWidget\SqTitleScroll">
+                                      <Children>
+                                        <BrushWidget Id="SqTitleContainerWidget" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" VerticalAlignment="Bottom" SuggestedWidth="300" SuggestedHeight="300" HorizontalAlignment="Center" Brush="SPOptions.Dropdown.Extension">
+                                          <Children>
+                                            <ScrollablePanel Id="SqTitleScroll" WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" AutoHideScrollBars="true" ClipRect="SqTitleClipRect" MarginBottom="10" VerticalAlignment="Bottom" InnerPanel="SqTitleClipRect\SqTitleList" MaxHeight="300" VerticalScrollbar="..\SqTitleScrollbar">
+                                              <Children>
+                                                <Widget Id="SqTitleClipRect" WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" ClipContents="true" MaxHeight="300">
+                                                  <Children>
+                                                    <ListPanel Id="SqTitleList" DataSource="{ItemList}" WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" HorizontalAlignment="Center" StackLayout.LayoutMethod="VerticalTopToBottom">
+                                                      <ItemTemplate>
+                                                        <ButtonWidget Id="SqTitleItemButton" DoNotUseCustomScale="true" DoNotPassEventsToChildren="true" WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="29" MarginLeft="10" MarginRight="10" HorizontalAlignment="Center" VerticalAlignment="Bottom" ButtonType="Radio" UpdateChildrenStates="true" IsEnabled="@CanBeSelected" Brush="Standard.DropdownItem.SoundBrush">
+                                                          <Children>
+                                                            <ImageWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" MarginLeft="5" MarginRight="5" Brush="Standard.DropdownItem" />
+                                                            <ScrollingRichTextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" HorizontalAlignment="Center" MarginLeft="7" MarginRight="7" VerticalAlignment="Center" Brush="SPOptions.Dropdown.Item.Text" Text="@StringItem" IsAutoScrolling="false" ScrollOnHoverWidget="..\..\SqTitleItemButton" />
+                                                          </Children>
+                                                        </ButtonWidget>
+                                                      </ItemTemplate>
+                                                    </ListPanel>
+                                                  </Children>
+                                                </Widget>
+                                              </Children>
+                                            </ScrollablePanel>
+                                            <ScrollbarWidget Id="SqTitleScrollbar" WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="8" HorizontalAlignment="Right" VerticalAlignment="Center" MarginTop="10" MarginBottom="10" AlignmentAxis="Vertical" Handle="SqTitleScrollHandle" IsVisible="false" MaxValue="100" MinValue="0">
+                                              <Children>
+                                                <Widget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="4" HorizontalAlignment="Center" Sprite="BlankWhiteSquare_9" AlphaFactor="0.2" Color="#5A4033FF" />
+                                                <ImageWidget Id="SqTitleScrollHandle" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="8" SuggestedHeight="10" HorizontalAlignment="Center" Brush="FaceGen.Scrollbar.Handle" />
+                                              </Children>
+                                            </ScrollbarWidget>
+                                          </Children>
+                                        </BrushWidget>
+                                      </Children>
+                                    </Widget>
+                                  </Children>
+                                </AnimatedDropdownWidget>
+                              </Children>
+                            </Widget>
                           </Children>
                         </Widget>
 

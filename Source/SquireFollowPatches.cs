@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Reflection;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem;
@@ -551,6 +551,22 @@ namespace MeritMod.Core
                 if (hero == null || !SquireManager.IsSquire(hero)) return;
                 int cap = SquireRank.GetLeaderCap(hero);
                 int cnt = leftMemberRoster.TotalManCount;
+
+                // ⭐ 2026-10-05 维护者要求：**侍从独立带队 ⇒ 自动撤衔、释放头衔名额**
+                //   （头衔名额 = 家族等级 × 2，而"已晋升的侍从"也算持衔者 —— 他带兵出门就不该再占主队的坑）
+                //   ⚠️ 只在"真的建了队"时做：`fromCancel` 已在上面早退，这里的新队领袖就是他本人。
+                try
+                {
+                    VeteranRecord trec = HeroMeritArchiveService.FindRecord(hero);
+                    MeritTitleKind had = trec != null ? MeritTitleService.GetKind(trec) : null;
+                    if (had != null && MeritTitleService.Revoke(trec))
+                    {
+                        MeritModSubModule.LogInfo(string.Format(
+                            "[头衔] 侍从 {0} 独立带队 ⇒ 已撤销头衔「{1}」并释放名额（当前 {2}/{3}）",
+                            hero.Name, had.Name, MeritTitleService.CountTitledActive(), MeritTitleService.GetTitleCap()));
+                    }
+                }
+                catch (System.Exception tex) { MeritModSubModule.LogError("带队撤衔异常（不影响带队）", tex); }
                 if (cap > 0 && cnt > cap)
                 {
                     InformationManager.DisplayMessage(new InformationMessage(
