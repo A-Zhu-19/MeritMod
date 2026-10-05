@@ -345,6 +345,7 @@
     <Compile Include="..\Source\MeritTitleService.cs" />
     <Compile Include="..\Source\MeritTitleAuraBehavior.cs" />
     <Compile Include="..\Source\MeritTitleOverviewService.cs" />
+    <Compile Include="..\Source\MeritTitlePickerUI.cs" />
     <Compile Include="..\Source\MeritTitlePanelVM.cs" />
     <Compile Include="..\Source\MeritTitleItemVM.cs" />
     <Compile Include="..\Source\MeritTitlePanelManager.cs" />

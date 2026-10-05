@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using MeritMod;
@@ -834,6 +834,40 @@ namespace MeritMod.UI
         }
 
         /// <summary>
+        /// 【修改头衔】按钮（2026-10-05 维护者要求：要一个和「查看履历」一样的按钮，用来改士兵的头衔）。
+        /// ⚠️ 与下面的「授予头衔」**分工不同**：那个是"授勋 + 命名"一条龙的旧流程（本轮**一字未动**）；
+        ///    这个只管**改头衔** —— 9 种任选 / 撤销 / 顺带改「普通头衔」的名字，选中即生效、**不强制命名**。
+        /// ⚠️ 判据与写入全在 `MeritTitlePickerUI`（两个面板共用）→ `MeritTitleService`（唯一写入口）。
+        /// ⚠️ 已晋升为侍从的档案归「侍从档案」面板管 ⇒ 这里传 `allowPromoted: false` 挡住。
+        /// </summary>
+        public void ExecuteChangeTitle()
+        {
+            try
+            {
+                if (_selectedVeteran == null)
+                {
+                    InformationManager.DisplayMessage(new InformationMessage("先选一位老兵"));
+                    return;
+                }
+                var record = _selectedVeteran.Record;
+                if (record == null)
+                {
+                    MeritModSubModule.LogInfo("[头衔] 修改头衔：选中项没有档案 ⇒ 忽略");
+                    return;
+                }
+                MeritTitlePickerUI.Show(record, false, () =>
+                {
+                    _selectedVeteran.RefreshFromRecord();
+                    RefreshListsKeepingSelection(record);
+                });
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("士兵功勋：修改头衔入口异常", ex);
+            }
+        }
+
+        /// <summary>
         /// 授勋（底部「授予头衔」按钮）—— **2026-09-27 维护者改成"两条路"**：
         /// ⓪ 先问给哪一类：**战功头衔**（= 9 个有战场效果的种类，占「2 × 家族等级」名额，名字前常显【头衔】直到撤销/阵亡）
         ///    还是 **普通头衔**（= 玩家自己起的名字，没有战场效果、**不占名额**）；
@@ -1136,7 +1170,7 @@ namespace MeritMod.UI
         /// 把称号同步进侍从记录（`SquireInfo.CustomPrefix` 是称号的**唯一权威源**，
         /// 英灵快照、侍从面板都从它取）。未晋升的士兵没有侍从记录，直接跳过。
         /// </summary>
-        private static void SyncSquirePrefix(VeteranRecord record, string newPrefix)
+        internal static void SyncSquirePrefix(VeteranRecord record, string newPrefix)
         {
             try
             {
