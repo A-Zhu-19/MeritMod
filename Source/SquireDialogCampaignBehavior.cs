@@ -781,15 +781,33 @@ namespace MeritMod.Core
         {
             Hero h = Hero.OneToOneConversationHero;
             if (h == null) return;
-            if (SquireRank.GetRank(h) < 1)
+
+            // ⭐ 2026-10-04（维护者报「战功够了也不能带队，点了直接关闭对话回大地图，没触发劝阻对话」）：
+            //   本条选项的目标节点是 `close_window` ⇒ **对话先被关掉**，之后本方法若在任何一步 return，
+            //   玩家看到的就只有"对话没了"，失败反馈仅是屏幕角落一条 `DisplayMessage` ⇒ 表现成"点了没反应"。
+            //   ⇒ 按日志纪律：把**全部判据的原始值打在同一行**（只记原始量、不写场景推断），一次即可定位。
+            //   ⚠️ 相邻的劝阻分支（`ConditionRankTooLow = GetRank < 1`）会被
+            //      `SquireRank.GetRank` 里的 MCM「解除战功限制」抬到 1 ⇒ 那个开关开着时**劝阻永远不会出现**，
+            //      所以这里必须把该开关的实际取值一起打出来，否则日志会骗人。
+            int merit = SquireRank.GetSquireMerit(h);
+            int rank = SquireRank.GetRank(h);
+            int cap = SquireRank.GetSquirePartyCapacity();
+            int cur = SquireRank.GetCurrentSquirePartyCount();
+            MeritModSubModule.LogInfo(string.Format(
+                "[带队] 判据｜{0}｜战功={1} 等级={2} 免战功开关={3} 支数={4}/{5} 在主力中={6} 定居点内={7}",
+                (h.Name != null ? h.Name.ToString() : h.StringId), merit, rank,
+                MeritModSettings.VassalIgnoreMeritLimitsOn, cur, cap,
+                IsInMainParty(), MainInSettlement()));
+
+            if (rank < 1)
             {
+                MeritModSubModule.LogInfo("[带队] 放弃：等级不足（战功未到 1000 且免战功开关未开）");
                 InformationManager.DisplayMessage(new InformationMessage("战功不足1000，尚未成为见习侍从，暂不能带队"));
                 return;
             }
-            int cap = SquireRank.GetSquirePartyCapacity();
-            int cur = SquireRank.GetCurrentSquirePartyCount();
             if (cur >= cap)
             {
+                MeritModSubModule.LogInfo(string.Format("[带队] 放弃：侍从部队已达上限 {0}/{1}", cur, cap));
                 InformationManager.DisplayMessage(new InformationMessage(
                     string.Format("侍从部队已达上限（{0}/{1}），提升家族等级后可派出更多", cur, cap)));
                 return;
@@ -798,6 +816,9 @@ namespace MeritMod.Core
             // 标记建队分兵：精确转移时把玩家拨给新队的兵定向到该侍从的clanparty位置
             PartyScreenSession.SetPendingCreateParty(h.StringId);
             PartyScreenHelper.OpenScreenAsCreateClanPartyForHero(h);
+            MeritModSubModule.LogInfo(string.Format(
+                "[带队] 已请求打开原生建队界面（{0}）—— 若界面没出现，问题在原生侧条件（本行是唯一判据）",
+                (h.Name != null ? h.Name.ToString() : h.StringId)));
         }
 
         private void OpenManageTroops()

@@ -88,7 +88,7 @@
                  ⚠️ 同水平行**第三个**下拉 ⇒ `SuggestedWidth` 一律用固定像素，绝不写 `!同名.Width` 自引用：
                     项目记过这条 —— 首帧时序竞争会 `0xC0000005` 崩溃。
                  ⚠️ v1.3 母本的约定是 `VerticalBottomToTop`（与 v1.4 的 `VerticalTopToBottom` 是两版唯一差异）。 -->
-            <ListPanel WidthSizePolicy="CoverChildren" HeightSizePolicy="CoverChildren" HorizontalAlignment="Left" VerticalAlignment="Top" MarginTop="116" MarginLeft="390" StackLayout.LayoutMethod="VerticalBottomToTop">
+            <ListPanel WidthSizePolicy="CoverChildren" HeightSizePolicy="CoverChildren" HorizontalAlignment="Left" VerticalAlignment="Top" MarginTop="116" MarginLeft="460" StackLayout.LayoutMethod="VerticalBottomToTop">
               <Children>
                 <TextWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="60" SuggestedHeight="20" Brush.FontSize="14" Brush.TextVerticalAlignment="Center" Text="家族" Brush.FontColor="#FFAAAAAA" />
                 <Widget WidthSizePolicy="Fixed" HeightSizePolicy="CoverChildren" SuggestedWidth="180" MarginTop="2">
@@ -144,7 +144,7 @@
             </ListPanel>
 
             <!-- 排序下拉 -->
-            <ListPanel WidthSizePolicy="CoverChildren" HeightSizePolicy="CoverChildren" HorizontalAlignment="Left" VerticalAlignment="Top" MarginTop="116" MarginLeft="200" StackLayout.LayoutMethod="VerticalBottomToTop">
+            <ListPanel WidthSizePolicy="CoverChildren" HeightSizePolicy="CoverChildren" HorizontalAlignment="Left" VerticalAlignment="Top" MarginTop="116" MarginLeft="250" StackLayout.LayoutMethod="VerticalBottomToTop">
               <Children>
                 <TextWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="60" SuggestedHeight="20" Brush.FontSize="14" Brush.TextVerticalAlignment="Center" Text="排序" Brush.FontColor="#FFAAAAAA" />
                 <Widget WidthSizePolicy="Fixed" HeightSizePolicy="CoverChildren" SuggestedWidth="180" MarginTop="2">
