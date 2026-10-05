@@ -148,6 +148,9 @@ namespace MeritMod
                 // AddHeroToPartyAction.Apply 上（全游戏 11 处调用点全覆盖）⇒ 补做召回收尾，与「对话召回」口径一致
                 try { HallStationExternalRecallPatch.Apply(HarmonyInstance); }
                 catch (Exception ex) { LogError("驻留外部入队看守注册失败", ex); }
+                // 【附庸约束·候选池】附庸家族不参与领地选举占位（2026-10-05 补齐：旧方案只在最后一刻改派，候选名单上照样占位）
+                try { VassalCandidateExcludePatch.Apply(HarmonyInstance); }
+                catch (Exception ex) { LogError("附庸候选池剔除注册失败", ex); }
                 // 方案A：主数据已写入游戏存档本身（随存档槽天然隔离），不再需要槽名捕获补丁
                 // try { SaveSlotPatch.Apply(HarmonyInstance); }
                 // catch (Exception ex) { LogError("存档槽补丁注册失败", ex); }
