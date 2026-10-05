@@ -390,6 +390,40 @@ namespace MeritMod.Core
             catch (Exception ex) { MeritModSubModule.LogError("界面：标记待拦异常", ex); }
         }
 
+        /// <summary>
+        /// ⭐ 2026-10-05（维护者实测「战功够了也不能带队，点了直接关闭对话回大地图」）：
+        ///   **在"接下来要主动打开界面"的路径上，必须把待拦标记撤掉。**
+        ///
+        /// 根因（原生日志三行铁证，实测 `rgl_log_23876`）：
+        /// ```
+        /// 10:41:12.966 [界面] 已标记：我方对话结束 ⇒ 下一次「家族/部队界面」被激活时当场拦掉
+        /// 10:41:12.970 [调试][部队界面] 打开: 模式=Normal, 左=null(0种), 右=轩的部队(14种)   ← 建队界面开出来了
+        /// 10:41:13.065 [界面] ⭐ 拦下界面恢复：PartyState 在我方对话结束后被激活 ⇒ 当场关闭     ← 95ms 后被我们弹掉
+        /// ```
+        ///   即：**界面确实打开了，是被我们自己的标记当场弹掉的**。
+        ///   ⚠️ 因为"侍从对话里开界面"的几条路径（带队 / 管理部队 / 解散 / 换装备）都先调
+        ///      `OnSquireConversationLeave()`（它内部会 `MarkOurConversationEnded()` 打标记），
+        ///      而那个标记的本意是拦"**原生自动恢复出来**的界面"（婚配那种收尾回大地图的场景）
+        ///      ⇒ **误伤了"本来就要主动开界面"的场景**。
+        ///
+        /// ⚠️ 纪律（本项目新坑）：**"要开界面"与"要拦界面"是互斥的两种意图** ——
+        ///   凡是主动开界面的路径，都要在 `OpenScreenAs*` / `Begin()` **之前**显式撤掉标记。
+        /// </summary>
+        public static void CancelSuppressNextOverlay()
+        {
+            try
+            {
+                if (!_suppressNextOverlay) return;   // 幂等：本来就没标记 ⇒ 静默（不刷屏）
+                _suppressNextOverlay = false;
+                MeritModSubModule.LogInfo(
+                    "[界面] 已撤销「拦界面恢复」标记（本流程接下来要主动打开界面，不能把它弹掉）");
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("界面：撤销待拦标记异常", ex);
+            }
+        }
+
         /// <summary>待拦标志是否有效（⚠️ 热路径第一道判据：先看 bool，再看一次时间比较）</summary>
         private static bool IsSuppressArmed()
         {

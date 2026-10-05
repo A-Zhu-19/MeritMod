@@ -814,6 +814,7 @@ namespace MeritMod.Core
             }
             OnSquireConversationLeave();
             // 标记建队分兵：精确转移时把玩家拨给新队的兵定向到该侍从的clanparty位置
+            MeritScreenHelper.CancelSuppressNextOverlay();   // 要主动开界面 ⇒ 先撤掉「拦界面恢复」标记
             PartyScreenSession.SetPendingCreateParty(h.StringId);
             PartyScreenHelper.OpenScreenAsCreateClanPartyForHero(h);
             MeritModSubModule.LogInfo(string.Format(
@@ -825,6 +826,7 @@ namespace MeritMod.Core
         {
             MobileParty mp = GetConversationParty();
             OnSquireConversationLeave();
+            MeritScreenHelper.CancelSuppressNextOverlay();   // 要主动开界面 ⇒ 先撤掉「拦界面恢复」标记
             if (mp != null) PartyScreenHelper.OpenScreenAsManageTroops(mp);
         }
 
@@ -846,6 +848,7 @@ namespace MeritMod.Core
             }
 
             OnSquireConversationLeave();
+            MeritScreenHelper.CancelSuppressNextOverlay();   // 要主动开界面 ⇒ 先撤掉「拦界面恢复」标记
             if (!SquirePartyDisbandService.Begin(h, mp))
             {
                 InformationManager.DisplayMessage(new InformationMessage("没能打开部队界面，解散未执行。"));
@@ -911,7 +914,8 @@ namespace MeritMod.Core
             OnSquireConversationLeave();
             // 左=侍从角色装备，右=玩家背包：rightParty传玩家主力，leftParty传侍从部队，character为侍从本人
             if (mp != null && h != null && h.CharacterObject != null && PartyBase.MainParty != null)
-                InventoryScreenHelper.OpenScreenAsInventoryOf(PartyBase.MainParty, mp.Party, h.CharacterObject);
+                MeritScreenHelper.CancelSuppressNextOverlay();   // 要主动开界面 ⇒ 先撤掉「拦界面恢复」标记
+            InventoryScreenHelper.OpenScreenAsInventoryOf(PartyBase.MainParty, mp.Party, h.CharacterObject);
         }
 
         private void DoToggleFollow()
@@ -985,6 +989,7 @@ namespace MeritMod.Core
         {
             Hero h = Hero.OneToOneConversationHero;
             OnSquireConversationLeave();
+            MeritScreenHelper.CancelSuppressNextOverlay();   // 要主动开界面 ⇒ 先撤掉「拦界面恢复」标记
             if (h != null) SquireRecruitPrefPanelManager.OpenByHero(h);
         }
 
