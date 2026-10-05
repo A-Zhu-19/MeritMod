@@ -208,7 +208,7 @@ namespace MeritMod
             "分封调试：忽略条件（调试用）",
             RequireRestart = false,
             HintText = "开启后：骑士领分封不检查战功/关系/金币（⚠️ 领地归属照旧要求：只能选你自己家族的城镇/城堡下属的村庄；且该村不能已有骑士领、也不能是荣军院），用于快速验收。默认关闭，正式游玩请勿开启")]
-        [SettingPropertyGroup("基础功能/晋升设置/附庸家族")]
+        [SettingPropertyGroup("基础功能/开发者选项/测试")]
         public bool VassalEnfeoffDebug { get; set; } = false;
 
         // ⭐ 2026-10-03 新增：附庸家族 —— 骑士领 1 级实质与收入（MVP 第二步）
@@ -223,7 +223,7 @@ namespace MeritMod
             "测试：杀死当前国王（触发选王）",
             RequireRestart = false,
             HintText = "把玩家所在王国的国王直接处死（走原生 ApplyByOldAge），用于验收「附庸家族不占选王候选」。结果同时打在屏幕与运行日志上；你自己是国王时不会执行")]
-        [SettingPropertyGroup("基础功能/晋升设置/附庸家族")]
+        [SettingPropertyGroup("基础功能/开发者选项/测试")]
         public Action KillCurrentKingForTest { get; set; }
 
         [SettingPropertyFloatingInteger(
@@ -523,7 +523,7 @@ namespace MeritMod
             "重新导出原生名字库",
             RequireRestart = false,
             HintText = "导出各文化原生名字并合并到custom.txt，玩家自填名字保留")]
-        [SettingPropertyGroup("基础功能/名字库")]
+        [SettingPropertyGroup("基础功能/开发者选项/测试")]
         public Action ExportNameLibrary { get; set; }
 
         // ── 英灵殿（阶段 1 自检）──
@@ -532,21 +532,21 @@ namespace MeritMod
             "英灵殿自检（快照往返）",
             RequireRestart = false,
             HintText = "取一名已晋升侍从做快照捕获+JSON往返+逐字段比对，结果打在运行日志与屏幕消息上；不改动任何英雄，可反复点")]
-        [SettingPropertyGroup("基础功能/英灵殿")]
+        [SettingPropertyGroup("基础功能/开发者选项/测试")]
         public Action RunValhallaSelfTest { get; set; }
 
         [SettingPropertyButton(
             "从当前存档恢复英灵名录",
             RequireRestart = false,
             HintText = "英灵名录是跨存档共用的全局档案（Configs\\MeritMod\\valhalla\\英灵名录.json）；万一该文件被误删或损坏，点这里用当前存档里的内嵌备份把名录补回来")]
-        [SettingPropertyGroup("基础功能/英灵殿")]
+        [SettingPropertyGroup("基础功能/开发者选项/测试")]
         public Action RestoreValhallaFromSave { get; set; }
 
         [SettingPropertyButton(
             "英灵快照体检（字段覆盖审计）",
             RequireRestart = false,
             HintText = "检查英雄快照覆盖了哪些存档字段、还漏了哪些；结果同时显示在屏幕与运行日志中。游戏版本升级后点一下即可发现新字段的缺口")]
-        [SettingPropertyGroup("基础功能/英灵殿")]
+        [SettingPropertyGroup("基础功能/开发者选项/测试")]
         public Action RunValhallaCoverageAudit { get; set; }
 
         // ── 荣军院产出交给村民售卖 ──
@@ -587,7 +587,7 @@ namespace MeritMod
             "清理残留的荣军院名字（自愈）",
             RequireRestart = false,
             HintText = "只清理「有自己的名字、但查不到荣军院记录」的自家村庄：这类村通常是记录损坏/丢了之后留下的残留，靠菜单进不去、没有别的界面路径能救。只动村庄、只动自己家族的，其余一律不动；结果打在运行日志与屏幕消息上")]
-        [SettingPropertyGroup("荣军院功能")]
+        [SettingPropertyGroup("基础功能/开发者选项/测试")]
         public Action PurgeOrphanHallNames { get; set; }
 
         // ===== 开发者选项 =====
@@ -647,21 +647,21 @@ namespace MeritMod
             "测试：给全体老兵随机分配战斗职位",
             RequireRestart = false,
             HintText = "把玩家主队里所有在役老兵随机分配一个战斗职位（仅用于验收头顶标记与加成）。结果同时打在屏幕与运行日志上")]
-        [SettingPropertyGroup("战斗职位功能")]
+        [SettingPropertyGroup("基础功能/开发者选项/测试")]
         public Action GrantCombatRolesToAllVeterans { get; set; }
 
         [SettingPropertyButton(
             "测试：清除所有战斗职位",
             RequireRestart = false,
             HintText = "清空全部档案的战斗职位（含驻留在荣军院/城镇的老兵）。用于把验收环境恢复干净")]
-        [SettingPropertyGroup("战斗职位功能")]
+        [SettingPropertyGroup("基础功能/开发者选项/测试")]
         public Action ClearAllCombatRoles { get; set; }
 
         [SettingPropertyBool(
             "调试日志总开关",
             RequireRestart = false,
             HintText = "开启后才会输出各功能模块的详细调试日志（TaleWorlds Debug.Print 运行日志）；关闭时只保留错误日志与生命周期摘要。默认关闭")]
-        [SettingPropertyGroup("基础功能/开发者选项")]
+        [SettingPropertyGroup("基础功能/开发者选项/测试")]
         public bool DebugLogMaster
         {
             get => _debugLogMaster;

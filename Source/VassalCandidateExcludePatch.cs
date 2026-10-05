@@ -35,6 +35,11 @@ namespace MeritMod.Core
     /// </summary>
     public static class VassalCandidateExcludePatch
     {
+        /// <summary>已报过"首次评估"的决议（每种一次，避免刷屏）</summary>
+        private static readonly List<string> _firstReported = new List<string>();
+        /// <summary>上一次命中结果的签名（同一结果连续出现只打一次 —— 原生一次决议评估会反复调用本方法）</summary>
+        private static readonly Dictionary<string, string> _lastSignature = new Dictionary<string, string>();
+
         public static void Apply(Harmony harmony)
         {
             Hook(harmony, typeof(SettlementClaimantDecision), "领地归属", "PostfixSettlement");
@@ -98,7 +103,16 @@ namespace MeritMod.Core
                     kept.Add(outcome);
                 }
 
-                if (removed == 0) return all;   // 没命中 ⇒ 原样放行（零开销、零日志）
+                // ⭐ 首次进入该决议 ⇒ 留一行"我跑到了"的证据（否则"没执行"与"执行了但没命中"在日志里同形）
+                if (!_firstReported.Contains(what))
+                {
+                    _firstReported.Add(what);
+                    MeritModSubModule.LogInfo(string.Format(
+                        "[附庸约束] {0}：候选池剔除已生效（本场第一次评估该决议；候选 {1} 位里有附庸 {2} 位）",
+                        what, all.Count, removed));
+                }
+
+                if (removed == 0) return all;   // 没命中 ⇒ 原样放行（不刷屏）
 
                 // ⚠️ 兜底：全被剔掉就恢复原列表（否则这场决议没有候选）
                 if (kept.Count == 0)
@@ -107,6 +121,12 @@ namespace MeritMod.Core
                         "[附庸约束] ⚠️ {0} 的候选 {1} 位全是附庸家族 ⇒ **改回原列表**（避免决议没有候选）", what, all.Count));
                     return all;
                 }
+
+                // ⭐ 同结果只打一次：原生一次决议评估会反复调用本方法（实测 1 秒内 13 次）
+                string sig = string.Format("{0}->{1}", all.Count, kept.Count);
+                string lastSig;
+                if (_lastSignature.TryGetValue(what, out lastSig) && lastSig == sig) return kept;
+                _lastSignature[what] = sig;
 
                 MeritModSubModule.LogInfo(string.Format(
                     "[附庸约束] ⭐ {0}：候选池已剔除 {1} 位附庸家族（不参与选举占位；他的投票权照旧）｜候选 {2} ⇒ {3}",
