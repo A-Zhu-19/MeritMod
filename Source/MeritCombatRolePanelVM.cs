@@ -273,6 +273,42 @@ namespace MeritMod.UI
             if (_selected != null) History?.Show(_selected);
         }
 
+        /// <summary>
+        /// 【战斗职位】按钮（2026-10-05 维护者要求：这个面板里也要能**管理**，不能只"查看履历"）。
+        /// ⚠️ 判据与写入全在 `MeritCombatRolePickerUI` → `MeritCombatRoleService`（唯一写入口）。
+        /// ⚠️ 两个面板的入口同款；本面板同时列**在役老兵**与**已晋升的侍从** ⇒ 传 `allowPromoted: true`。
+        /// </summary>
+        public void ExecuteChangeCombatRole()
+        {
+            try
+            {
+                VeteranRecord r = _selected != null ? _selected.Record : null;
+                if (r == null)
+                {
+                    InformationManager.DisplayMessage(new InformationMessage("先选一位持有职位者"));
+                    return;
+                }
+                MeritCombatRolePickerUI.Show(r, true, Refresh);
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("战斗职位面板：职位入口异常", ex); }
+        }
+
+        /// <summary>【头衔】按钮（= 称呼）—— 只改称谓：无战场效果、不占名额。</summary>
+        public void ExecuteChangeTitle()
+        {
+            try
+            {
+                VeteranRecord r = _selected != null ? _selected.Record : null;
+                if (r == null)
+                {
+                    InformationManager.DisplayMessage(new InformationMessage("先选一位持有职位者"));
+                    return;
+                }
+                MeritTitleNameUI.Show(r, true, Refresh);
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("战斗职位面板：头衔入口异常", ex); }
+        }
+
         public void ExecuteClose()
         {
             MeritCombatRolePanelManager.Close();
