@@ -85,7 +85,7 @@
             </ListPanel>
 
             <!-- 排序下拉 -->
-            <ListPanel WidthSizePolicy="CoverChildren" HeightSizePolicy="CoverChildren" HorizontalAlignment="Left" VerticalAlignment="Top" MarginTop="116" MarginLeft="200" StackLayout.LayoutMethod="VerticalTopToBottom">
+            <ListPanel WidthSizePolicy="CoverChildren" HeightSizePolicy="CoverChildren" HorizontalAlignment="Left" VerticalAlignment="Top" MarginTop="116" MarginLeft="250" StackLayout.LayoutMethod="VerticalTopToBottom">
               <Children>
                 <TextWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="60" SuggestedHeight="20" Brush.FontSize="14" Brush.TextVerticalAlignment="Center" Text="排序" Brush.FontColor="#FFAAAAAA" />
                 <Widget WidthSizePolicy="Fixed" HeightSizePolicy="CoverChildren" SuggestedWidth="180" MarginTop="2">
