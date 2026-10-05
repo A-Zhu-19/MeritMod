@@ -77,6 +77,45 @@ namespace MeritMod
                 }
             };
 
+            // 测试按钮（2026-10-05 维护者要求）：处死当前国王 ⇒ 原生**自己会发起选王**
+            //   实证：`KillCharacterAction.cs:82` —— victim.Clan.Kingdom.AddDecision(new KingSelectionKingdomDecision(...))
+            //   用法：验收「附庸家族不参与选王候选」时，点一下就能稳定触发一次选王。
+            KillCurrentKingForTest = () =>
+            {
+                try
+                {
+                    var kingdom = TaleWorlds.CampaignSystem.Clan.PlayerClan != null
+                        ? TaleWorlds.CampaignSystem.Clan.PlayerClan.Kingdom : null;
+                    if (kingdom == null)
+                    {
+                        InformationManager.DisplayMessage(new InformationMessage("你不在任何王国里 ⇒ 没有国王可杀"));
+                        return;
+                    }
+                    TaleWorlds.CampaignSystem.Hero king = kingdom.Leader;
+                    if (king == null)
+                    {
+                        InformationManager.DisplayMessage(new InformationMessage("这个王国现在没有国王（可能正在选王）"));
+                        return;
+                    }
+                    if (king == TaleWorlds.CampaignSystem.Hero.MainHero)
+                    {
+                        InformationManager.DisplayMessage(new InformationMessage("你自己就是这个王国的国王 ⇒ 本按钮不杀玩家自己"));
+                        return;
+                    }
+
+                    string kingName = king.Name != null ? king.Name.ToString() : king.StringId;
+                    string kingdomName = kingdom.Name != null ? kingdom.Name.ToString() : kingdom.StringId;
+                    MeritMod.MeritModSubModule.LogInfo(string.Format(
+                        "[测试] 处死国王：{0}（王国 {1}）⇒ 原生应自动发起选王（看候选里有没有附庸家族）", kingName, kingdomName));
+                    TaleWorlds.CampaignSystem.Actions.KillCharacterAction.ApplyByOldAge(king, true);
+                    InformationManager.DisplayMessage(new InformationMessage(string.Format(
+                        "已处死国王 {0}（{1}）⇒ 稍等片刻会弹出选王通知，看候选里有没有你的附庸家族", kingName, kingdomName)));
+                }
+                catch (Exception ex)
+                {
+                    MeritMod.MeritModSubModule.LogError("测试：处死国王异常", ex);
+                }
+            };
             // 战斗职位（P2）测试按钮：给主队在役老兵随机任命 / 清空，用于验收头顶标记与加成
             GrantCombatRolesToAllVeterans = () =>
             {
@@ -179,6 +218,13 @@ namespace MeritMod
             HintText = "关闭后骑士领不再每日结算收入（酒馆与村庄税收分成都不入账），已有的家族与骑士领记录照旧保留。默认开启")]
         [SettingPropertyGroup("基础功能/晋升设置/附庸家族")]
         public bool VassalSystemEnabled { get; set; } = true;
+
+        [SettingPropertyButton(
+            "测试：杀死当前国王（触发选王）",
+            RequireRestart = false,
+            HintText = "把玩家所在王国的国王直接处死（走原生 ApplyByOldAge），用于验收「附庸家族不占选王候选」。结果同时打在屏幕与运行日志上；你自己是国王时不会执行")]
+        [SettingPropertyGroup("基础功能/晋升设置/附庸家族")]
+        public Action KillCurrentKingForTest { get; set; }
 
         [SettingPropertyFloatingInteger(
             "骑士领酒馆收入系数", 0f, 2f, "0.00",
