@@ -55,15 +55,33 @@ namespace MeritMod.Core
                 {
                     heroKills = meritObserver.GetSessionHeroKills();
                     meritObserver.ClearSession();
-                    _meritObservers.Remove(__instance);
+                    // ⚠️ 这里**不** Remove —— 留到下面"条件还原"时还要拿它做比较，最后统一清（2026-10-09）
                 }
 
                 // 恢复当前实例的原observer
                 if (_originalObservers.TryGetValue(__instance, out IBattleObserver original))
                 {
-                    __instance.BattleObserver = original;
+                    // ⭐⭐ 2026-10-09 改为**条件还原**（跨 mod 共用挂点 ⇒ 工作区规范 §二 末条）：
+                    //   只在"现在挂着的还是我那个装饰器"时才还原。
+                    //   ⚠️ ProwessMod 在**同一个方法**上挂了同款补丁（同样是"保存 → 替换 → 还原"），
+                    //   两边都无条件还原时，**先跑的那个会把后跑的那个的装饰器一起抹掉** ⇒ `BattleObserver` 残留
+                    //   ⇒ 下一次坐镇会在"已被包过一层"的 observer 上再包一层（**嵌套累积 / 状态泄漏**），
+                    //   而两边的击杀都照常结算 ⇒ 功能看着正常、只有状态在悄悄坏。
+                    //   ⚠️ 本修法**不依赖执行顺序**（也就不用赌 Harmony 同优先级下 Postfix 的先后）。
+                    MeritBattleObserver mine;
+                    if (_meritObservers.TryGetValue(__instance, out mine)
+                        && ReferenceEquals(__instance.BattleObserver, mine))
+                    {
+                        __instance.BattleObserver = original;
+                        MeritDebug.Log("坐镇模拟", "BattleObserver 已还原（条件还原命中：当前挂着的就是我那个）");
+                    }
+                    else
+                    {
+                        MeritDebug.Log("坐镇模拟", "BattleObserver 暂不还原（当前挂着的不是我那个 ⇒ 让位给别人，不覆盖）");
+                    }
                     _originalObservers.Remove(__instance);
                 }
+                _meritObservers.Remove(__instance);   // 兜底清理（无论有没有还原）
 
                 // 坐镇战斗完整结算：遍历所有非玩家MapEvent，找到包含家族部队的战斗并结算
                 SettleSettlementClanPartyBattles();

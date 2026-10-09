@@ -237,6 +237,15 @@ namespace MeritMod.Core
                 // （⚠️ 千万别用 ExitToLast 去"离开村庄"——那是另一码事，见 LeaveSettlementLikeNative）
                 starter.AddGameMenuOption(TavernMenuId, "merit_hall_tavern_back", "返回村庄",
                     args => true, args => { GameMenu.SwitchToMenu(MenuId); });
+
+                // ⭐ 【注册清单自证】2026-10-09 补：村庄菜单是"点开才看得见"的 ⇒ **新加的项在日志里原本零证据**，
+                //   于是"没注册上"与"注册了但该条 condition 没通过"在日志里**同形**（改成「头人管理 / 分封给骑士」
+                //   那一轮就因此查不出到底挂上没）。这里把**本次实际注册了哪些项**一次列清 —— 验收先看这一行。
+                //   ⚠️ "已注册" ≠ "会显示"：每项还要各自过 condition（如「改造为荣军院」只在非荣军院村显示）。
+                MeritDebug.Log("荣军院", "[菜单注册] village 菜单项已注册：改造为荣军院 / 【分封给骑士】(2026-10-09 新增) / "
+                    + "打开荣军院贮藏处 / 查看村庄物资 / 管理荣军院驻军 / 管理荣军院护民队 / 扩建荣军院 / "
+                    + "【头人管理】(2026-10-09 由「调整头人身份」改版) / 荣军院调整 / 迁入荣军院 / 走进英灵殿 / 荣军院酒馆"
+                    + "｜子菜单：英灵殿 / 荣军院酒馆 / 荣军院调整");
             }
             catch (Exception ex)
             {
