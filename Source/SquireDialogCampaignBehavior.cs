@@ -664,11 +664,9 @@ namespace MeritMod.Core
             try
             {
                 Settlement s = Settlement.CurrentSettlement;
-                MeritHallRecord rec = MeritHallManager.FindHall(s);
-                if (rec == null) return false;
-                int slots = MeritHallManager.GetNobleSlots(rec.Level);
-                if (slots <= 0) return false;
-                return MeritHallManager.CountNobleHeadmen(s) < slots;
+                // ⭐ 2026-10-09 收口：判据改调**唯一出口**（原先这里自己算栏位，与村庄菜单那份重复）
+                string reason;
+                return MeritHallStationService.CanBeNobleHeadman(s, out reason);
             }
             catch { return false; }
         }
@@ -685,27 +683,18 @@ namespace MeritMod.Core
             {
                 Hero hero = Hero.OneToOneConversationHero;
                 string reason;
+                // ⭐ 2026-10-09 收口：改用**带身份**的重载 —— 「驻留 + 设身份」一次事务。
+                //   ✅ 本方法因此**不再自己写 `info.IsNobleHeadman`**：那一步的栏位校验 / 日志 / 屏幕提示
+                //   全在 `MeritHallStationService.SetHeadmanIdentity` 里，与村庄菜单、头人管理面板**同源**。
+                //   ⚠️ 旧写法在这里直接赋值且**无任何校验**（贵族栏位满了也照写）⇒ 已删除。
                 if (!MeritHallStationService.Station(
-                        hero, Settlement.CurrentSettlement, out reason))
+                        hero, Settlement.CurrentSettlement, _pendingNobleStation, out reason))
                 {
                     if (!string.IsNullOrEmpty(reason))
                         InformationManager.DisplayMessage(new InformationMessage(reason));
                     _pendingNobleStation = false;
                     return;
                 }
-
-                // 落定「头人身份」——身份随驻留生效，不绑在侍从的晋升上
-                try
-                {
-                    SquireInfo info = SquireManager.GetSquireByHero(hero);
-                    if (info != null)
-                    {
-                        info.IsNobleHeadman = _pendingNobleStation;
-                        MeritDebug.Log("荣军院", string.Format("{0} 驻留身份 = {1}",
-                            hero.StringId, _pendingNobleStation ? "贵族" : "平民"));
-                    }
-                }
-                catch { }
                 _pendingNobleStation = false;
             }
             catch (Exception ex)

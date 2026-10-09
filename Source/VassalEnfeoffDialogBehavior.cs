@@ -111,6 +111,98 @@ namespace MeritMod.Core
         ///   ⭐ `Regrant` 就是维护者「收回封地只是调动 ⇒ 必须能再派回去」的落点（调用方 `VassalLordDialogBehavior`）。
         /// ⚠️ 判定与执行**全在 `VassalClanService`**（唯一出口）；本文件只负责"问"和"显示"。
         /// </summary>
+        /// <summary>
+        /// 【村庄菜单入口 · 2026-10-09 新增】**在指定村庄里**挑一位受封对象。
+        /// 与对话入口（`ShowVillagePickerFor`）**方向相反、但共用同一份实现**：
+        ///   这里村庄已经定了（玩家站在那座村里点了「分封给骑士」）⇒ 只需选人；
+        ///   选完之后照样走同一个 `ConfirmAndExecute`（二次确认 → `VassalClanService.TryEnfeoff`）。
+        ///
+        /// ⚠️ 人侧的候选判据**一律转调** `VassalClanService.CanEnfeoff`（唯一出口：战功 / 关系 / 金币 /
+        ///   家族上限 / 是否已受封 全在里面）—— **不在这里重写任何一条**。
+        /// ⚠️ 村子侧的可行性（是不是村庄 / 已有骑士领 / 已是荣军院 / 在不在玩家领地）由**菜单项 condition**
+        ///   先判过（同样转调 `CanEnfeoffVillage`），所以本方法不再重复判 —— 两处判据同源，不会分叉。
+        /// </summary>
+        public static void ShowSquirePickerFor(Settlement village)
+        {
+            try
+            {
+                if (village == null) return;
+
+                var elements = new List<InquiryElement>();
+                int blocked = 0;
+                string firstReason = null;
+
+                foreach (SquireInfo info in SquireManager.Squires)
+                {
+                    if (info == null) continue;
+                    Hero hero = MeritDataManager.FindBoundHero(info.HeroStringId);
+                    if (hero == null || !hero.IsAlive) continue;
+
+                    string reason;
+                    if (!VassalClanService.CanEnfeoff(hero, out reason))
+                    {
+                        // 只统计"本来就在候选池里"的人（是侍从、且没被俘），避免把无关英雄算成噪声
+                        if (SquireManager.IsSquire(hero) && !hero.IsPrisoner)
+                        {
+                            blocked++;
+                            if (firstReason == null) firstReason = reason;
+                        }
+                        continue;
+                    }
+
+                    string name = hero.Name != null ? hero.Name.ToString() : hero.StringId;
+                    elements.Add(new InquiryElement(hero.StringId, name, null));
+                }
+
+                if (elements.Count == 0)
+                {
+                    string msg = blocked > 0
+                        ? string.Format("现在没有符合分封条件的侍从（{0} 人未通过：{1}）", blocked, firstReason)
+                        : "现在没有符合分封条件的侍从（需要见习骑士以上、与你关系足够、且金币够付仪式与建设费）。";
+                    InformationManager.DisplayMessage(new InformationMessage(msg));
+                    MeritDebug.Log(VassalClanService.LogTag, "[附庸] 分封选人：无候选｜" + msg);
+                    return;
+                }
+
+                string villageName = village.Name != null ? village.Name.ToString() : village.StringId;
+
+                var data = new MultiSelectionInquiryData(
+                    titleText: "择一位分封为骑士",
+                    descriptionText: string.Format(
+                        "把「{0}」作为他的骑士领（村庄归属不变）。仪式与建设共需 {1} 金币，选完还要再确认一次。"
+                        + (blocked > 0 ? string.Format("\n（另有 {0} 人未通过：{1}）", blocked, firstReason) : ""),
+                        villageName, VassalClanService.TotalCost),
+                    inquiryElements: elements,
+                    isExitShown: true,
+                    minSelectableOptionCount: 1,
+                    maxSelectableOptionCount: 1,
+                    affirmativeText: "封他",
+                    negativeText: "取消",
+                    affirmativeAction: new Action<List<InquiryElement>>(chosen =>
+                    {
+                        try
+                        {
+                            if (chosen == null || chosen.Count == 0) return;
+                            string heroId = chosen[0].Identifier as string;
+                            Hero squire = MeritDataManager.FindBoundHero(heroId);
+                            if (squire == null) return;
+                            // ⭐ 复用对话入口那份二次确认与执行 —— 一份实现、两个入口
+                            ConfirmAndExecute(squire, village.StringId, EnfeoffMode.Initial);
+                        }
+                        catch (Exception ex) { MeritModSubModule.LogError("附庸：村庄菜单选人后处理异常", ex); }
+                    }),
+                    negativeAction: null,
+                    soundEventPath: "",
+                    isSeachAvailable: false);
+
+                MBInformationManager.ShowMultiSelectionInquiry(data, false);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("附庸：ShowSquirePickerFor异常", ex);
+            }
+        }
+
         public static void ShowVillagePickerFor(Hero target, EnfeoffMode mode)
         {
             try
@@ -202,7 +294,8 @@ namespace MeritMod.Core
         /// 二次确认（写明村庄与费用）⇒ 通过则执行。
         /// ⚠️ `mode` 分流的是**执行入口**（受封 / 重新安排 / 搬迁），提示文案随之换（但费用口径同一个 `TotalCost`）。
         /// </summary>
-        private static void ConfirmAndExecute(Hero squire, string villageId, EnfeoffMode mode)
+        /// <summary>（`public`：村庄菜单入口 `ShowSquirePickerFor` 与对话入口**共用这一份实现**）</summary>
+        public static void ConfirmAndExecute(Hero squire, string villageId, EnfeoffMode mode)
         {
             try
             {

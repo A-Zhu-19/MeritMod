@@ -234,6 +234,99 @@ namespace MeritMod.Core
             }
         }
 
+        // ───────────────────── 头人身份（**唯一出口** · 2026-10-09 收口）─────────────────────
+
+        /// <summary>
+        /// 本院现在还能不能再封一位**贵族**头人（= 三级院 + 贵族栏位未满）。
+        /// ⚠️ **唯一出口** —— 侍从对话的选项条件、村庄菜单、头人管理面板**一律调它**，禁止各写一份。
+        /// </summary>
+        public static bool CanBeNobleHeadman(Settlement hall, out string reason)
+        {
+            reason = null;
+            if (hall == null || !MeritHallManager.IsMeritHall(hall)) { reason = "这里不是荣军院"; return false; }
+            MeritHallRecord rec = MeritHallManager.FindHall(hall);
+            if (rec == null) { reason = "找不到这座荣军院的记录"; return false; }
+            int slots = MeritHallManager.GetNobleSlots(rec.Level);
+            if (slots <= 0) { reason = "贵族栏位要三级荣军院才有，先扩建吧"; return false; }
+            int nobles = MeritHallManager.CountNobleHeadmen(hall);
+            if (nobles >= slots) { reason = string.Format("贵族栏位已满（{0}/{1}）", nobles, slots); return false; }
+            return true;
+        }
+
+        /// <summary>
+        /// 切换某位驻留头人的身份（平民 ⇄ 贵族）—— **身份的唯一出口**（2026-10-09 收口）。
+        ///
+        /// 【为什么要收口】改之前"设/换身份"写在**两处**：驻留那一刻在侍从对话行为里直接
+        ///   `info.IsNobleHeadman = _pendingNobleStation`（**无任何校验**），切换那一刻在村庄菜单的私有方法里
+        ///   （自带贵族栏位校验）⇒ 同一件事两套口径；而且新增入口只要"忘了设"，新头人就会**静默按平民**
+        ///   （不报错、不提示 —— 典型的"接口不一导致状态不一致"）。现在一律走这里：
+        ///   **栏位校验 / 日志 / 屏幕提示全在本方法内**。
+        /// </summary>
+        /// <param name="hall">他驻留的那座荣军院（**由调用方传入**：村庄菜单与对话都知道当前村，
+        /// 免得再写一处"按 id 反查院"的旁路）</param>
+        public static bool SetHeadmanIdentity(Hero hero, Settlement hall, bool asNoble, out string reason)
+        {
+            reason = null;
+            if (hero == null) { reason = "无效的侍从"; return false; }
+            if (!IsStationed(hero)) { reason = "该侍从并未驻留荣军院（头人身份只在当值这一刻才有意义）"; return false; }
+            if (hall == null || !MeritHallManager.IsMeritHall(hall)) { reason = "这里不是荣军院"; return false; }
+
+            SquireInfo info = SquireManager.GetSquireByHero(hero);
+            if (info == null) { reason = "找不到该侍从的档案"; return false; }
+
+            // ⚠️ **当值中**的侍女是「职位」不是头人（她本来就不该出现在头人列表里；这里是防回归的兜底）
+            if (MeritHallMaidService.IsActiveMaid(info))
+            {
+                reason = "她是本院的侍女（职位），不属于头人身份，不能切换。";
+                return false;
+            }
+
+            // 已经是目标身份 ⇒ 幂等成功（不重复写、不重复刷屏）
+            if (info.IsNobleHeadman == asNoble) return true;
+
+            if (asNoble && !CanBeNobleHeadman(hall, out reason)) return false;
+
+            try
+            {
+                info.IsNobleHeadman = asNoble;
+                MeritDebug.Log("荣军院", string.Format("头人身份：{0} → {1}（{2}）",
+                    hero.StringId, asNoble ? "贵族" : "平民", hall.StringId));
+                InformationManager.DisplayMessage(new InformationMessage(asNoble
+                    ? "这位头人现在是贵族身份了" : "这位头人改回平民身份了"));
+                return true;
+            }
+            catch (Exception ex)
+            {
+                reason = "切换头人身份时发生异常（详见运行日志）";
+                MeritModSubModule.LogError("MeritHallStationService.SetHeadmanIdentity异常", ex);
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 驻留（**带身份**版本）—— 2026-10-09 起**所有入口都用它**。
+        /// ⚠️ 与三参版 `Station` 的唯一区别：把「驻留 + 设身份」做成**一次事务**，
+        ///   且**贵族栏位不可行时直接拒绝、不驻留**（避免产生"人进来了、身份却没落上"的中间态）。
+        /// </summary>
+        public static bool Station(Hero hero, Settlement hall, bool asNoble, out string reason)
+        {
+            // ① 先判身份可行性 —— 在动任何状态之前
+            if (asNoble && !CanBeNobleHeadman(hall, out reason)) return false;
+
+            // ② 驻留（走既有三参版，步骤顺序一行不改）
+            if (!Station(hero, hall, out reason)) return false;
+
+            // ③ 设身份（此时已确认可行；失败只可能是异常 ⇒ 如实回报，但**不回退驻留** —— 人已经进村了）
+            string idReason;
+            if (!SetHeadmanIdentity(hero, hall, asNoble, out idReason))
+            {
+                reason = idReason;
+                MeritDebug.Log("荣军院", string.Format(
+                    "⚠️ {0} 已驻留，但身份设置未成功：{1}", hero.StringId, idReason));
+            }
+            return true;
+        }
+
         /// <summary>召回：把驻留的侍从恢复成普通侍从（回到玩家队伍）。
         /// 反向执行：清头人身份 → 离开定居点 → 加回玩家队伍 → 落库 Follow。
         /// ⚠️ 侍女也**允许被召回**（维护者 2026-09-27：「玩家也可以把她带在身边，带走的话就取消一切限制，

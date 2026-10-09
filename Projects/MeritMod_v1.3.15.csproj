@@ -412,6 +412,7 @@
     <Compile Include="..\Source\MeritHallGarrisonService.cs" />
     <Compile Include="..\Source\MeritGarrisonPatch.cs" />
     <Compile Include="..\Source\MeritHallMenuBehavior.cs" />
+    <Compile Include="..\Source\MeritHallHeadmanManageUI.cs" />
     <Compile Include="..\Source\MeritHallEscortService.cs" />
     <Compile Include="..\Source\MeritHallEscortDispatchBehavior.cs" />
     <Compile Include="..\Source\MeritHideoutManager.cs" />

@@ -86,16 +86,33 @@ namespace MeritMod.Core
         {
             try
             {
-                // ⭐【荣军院功能总开关】关闭时一个入口都不注册（村庄菜单保持原生：含英灵殿/酒馆入口）
-                if (!MeritModSettings.HallSystemOn)
-                {
-                    MeritDebug.Log("荣军院", "[荣军院] 功能总开关已关闭，未注册任何荣军院菜单入口");
-                    return;
-                }
+                // ⭐【荣军院功能总开关】关闭时荣军院相关入口一个都不注册
+                // （⚠️ 「分封给骑士」**不受它管辖** —— 那属于附庸家族系统、显示条件是"非荣军院"）
+                bool hallSystemOn = MeritModSettings.HallSystemOn;
 
                 // ① 改造为荣军院（只在「还不是荣军院」时出现）
-                starter.AddGameMenuOption(MenuId, "merit_hall_convert", "改造为荣军院",
-                    MeritHallConvertCondition, MeritHallConvertConsequence);
+                if (hallSystemOn)
+                {
+                    starter.AddGameMenuOption(MenuId, "merit_hall_convert", "改造为荣军院",
+                        MeritHallConvertCondition, MeritHallConvertConsequence);
+                }
+
+                // ①-2 分封给骑士（2026-10-09 新增）：**维护者要求放在「改造为荣军院」正下方**。
+                //   ⚠️ 菜单项顺序 = **注册顺序**（`AddGameMenuOption` 是往同一个 `GameMenu` 列表追加）
+                //      ⇒ 必须在这里注册、且紧跟 convert。**不能挪去 `VassalVillageMenuBehavior`** ——
+                //      那个 behavior 注册得更早（`MeritModSubModule` 里 238 行 vs 这里 241 行），
+                //      挪过去它会排到村庄菜单最上面，就**不在**「改造为荣军院」下方了。
+                //   ⚠️ 也**不受荣军院总开关管辖**：附庸系统有自己的 `MeritModSettings.VassalSystemOn`，
+                //      两者独立 ⇒ 荣军院开关关掉时这一项仍要照常出现。
+                starter.AddGameMenuOption(MenuId, "merit_village_enfeoff", "分封给骑士",
+                    MeritVillageEnfeoffCondition, MeritVillageEnfeoffConsequence);
+
+                if (!hallSystemOn)
+                {
+                    MeritDebug.Log("荣军院", "[荣军院] 功能总开关已关闭，未注册荣军院菜单入口"
+                        + "（「分封给骑士」不受它管辖，照常注册）");
+                    return;
+                }
 
                 // ② 打开荣军院贮藏处（只在「是荣军院」时出现）
                 //    数据源 = **Settlement.Stash** —— 荣军院**自己的**库房。
@@ -135,9 +152,11 @@ namespace MeritMod.Core
                 starter.AddGameMenuOption(MenuId, "merit_hall_upgrade", "扩建荣军院",
                     MeritHallUpgradeCondition, MeritHallUpgradeConsequence);
 
-                // ③-2 调整头人身份（模块 C）：把驻留头人在「平民 / 贵族」之间切换。
-                //     平民 → 每人 +10% 生产；贵族 → 军事增益（三级才有贵族栏位）。
-                starter.AddGameMenuOption(MenuId, "merit_hall_headman", "调整头人身份",
+                // ③-2 头人管理（模块 C · 2026-10-09 由「调整头人身份」改版）
+                //     一个入口做完三件事：选派侍从进驻 / 切换头人身份（平民 ⇄ 贵族）/ 离开荣军院（召回）。
+                //     ⚠️ 改版前「进驻 + 离开」只能挨个跟侍从对话（维护者原话：「依靠对话太繁琐了」）；
+                //        侍从对话那条老路**保留**，两条路共用同一组唯一出口 ⇒ 不会状态分叉。
+                starter.AddGameMenuOption(MenuId, "merit_hall_headman", "头人管理",
                     MeritHallHeadmanCondition, MeritHallHeadmanConsequence);
 
                 // ④ 荣军院调整（**子菜单**）：改名 / 撤销 / 搬迁 —— 2026-09-16 维护者要求归拢成一项，
@@ -438,14 +457,70 @@ namespace MeritMod.Core
         }
 
         /// <summary>执行改造：先弹窗让玩家自由命名，确认后再改造</summary>
-        /// <summary>条件：是荣军院且有驻留头人 → 显示「调整头人身份」</summary>
-        private bool MeritHallHeadmanCondition(MenuCallbackArgs args)
+        // ══════════════════════ 分封给骑士（村庄菜单 · 2026-10-09 新增）══════════════════════
+
+        /// <summary>
+        /// 条件：当前村庄可以用来**分封给见习骑士** ⇒ 显示「分封给骑士」。
+        /// ⚠️ 判据**一律转调** `VassalClanService.CanEnfeoffVillage`（唯一出口：它已覆盖
+        ///   "是村庄 / 已有骑士领 / **已是荣军院** / 不在你的领地内"四条）—— 本处**不重写任何一条**，
+        ///   否则同一个"可封性"就有了两处口径（本项目最容易踩的那类坑）。
+        /// ⚠️ 本方法**不打日志**：condition 在每次打开村庄菜单时都会求值一次，写了会刷屏；
+        ///   真正的"玩家点了"证据留在下面的 consequence 里。
+        /// </summary>
+        private bool MeritVillageEnfeoffCondition(MenuCallbackArgs args)
+        {
+            try
+            {
+                if (!MeritModSettings.VassalSystemOn) return false;      // 附庸系统自己的总开关
+                Settlement s = Settlement.CurrentSettlement;
+                if (s == null || !s.IsVillage) return false;
+
+                string reason;
+                if (!VassalClanService.CanEnfeoffVillage(s, out reason)) return false;
+
+                args.optionLeaveType = GameMenuOption.LeaveType.Manage;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritVillageEnfeoffCondition异常", ex);
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 分封给骑士：**村庄已经定了**（= 当前村）⇒ 只需选人。
+        /// ⚠️ 与对话入口（先选人、再选村）方向相反，但**共用同一份实现**：
+        ///   `VassalEnfeoffDialogBehavior.ShowSquirePickerFor` 内部照样走同一个二次确认与
+        ///   `VassalClanService.TryEnfeoff`（唯一出口）⇒ 两条入口不会出现两套口径。
+        /// </summary>
+        private void MeritVillageEnfeoffConsequence(MenuCallbackArgs args)
         {
             try
             {
                 Settlement s = Settlement.CurrentSettlement;
-                if (!IsCurrentHall(s)) return false;
-                return MeritHallManager.GetStationedHeadmen(s).Count > 0;
+                if (s == null) return;
+
+                MeritDebug.Log(VassalClanService.LogTag, string.Format(
+                    "[附庸] 村庄菜单「分封给骑士」：村={0}", s.StringId));
+
+                VassalEnfeoffDialogBehavior.ShowSquirePickerFor(s);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritVillageEnfeoffConsequence异常", ex);
+            }
+        }
+
+        /// <summary>条件：是荣军院 → 显示「头人管理」。
+        /// ⚠️ 2026-10-09 **放宽**：原来还要求"已经有一位驻留头人"，而新面板要能**把第一个人招进来**
+        ///   ⇒ 空院也必须能进（否则"第一次派驻"只能绕侍从对话，那正是维护者要消掉的繁琐）。
+        /// </summary>
+        private bool MeritHallHeadmanCondition(MenuCallbackArgs args)
+        {
+            try
+            {
+                return IsCurrentHall(Settlement.CurrentSettlement);
             }
             catch (Exception ex)
             {
@@ -455,8 +530,13 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// 调整头人身份：列出该荣军院的驻留头人 → 选一位 → 在「平民 / 贵族」间切换。
-        /// 平民每人 +10% 生产；贵族每人 +10% 招募增益（三级才有贵族栏位，超额会被拒）。
+        /// 头人管理（2026-10-09 改版）：点开进**多层弹窗**，一个入口做完三件事 ——
+        ///   ① 选派侍从进入荣军院　② 切换头人身份　③ 离开荣军院（召回）。
+        /// 【为什么改】维护者原话「依靠对话太繁琐了」：改之前"进驻 / 离开"要挨个跟侍从对话、
+        ///   只有"换身份"在菜单里 ⇒ 三件事散在两个入口，还得先找到人。
+        /// ⚠️ 全部实现在独立文件 `MeritHallHeadmanManageUI`；**本方法只负责转调** ——
+        ///   真正的状态写入仍全部走 `MeritHallStationService` 的三个唯一出口
+        ///   （`Station` / `Recall` / `SetHeadmanIdentity`），与侍从对话那条老路同源。
         /// </summary>
         private void MeritHallHeadmanConsequence(MenuCallbackArgs args)
         {
@@ -464,54 +544,7 @@ namespace MeritMod.Core
             {
                 Settlement s = Settlement.CurrentSettlement;
                 if (!IsCurrentHall(s)) return;
-
-                MeritHallRecord rec = MeritHallManager.FindHall(s);
-                if (rec == null) return;
-
-                List<SquireInfo> headmen = MeritHallManager.GetStationedHeadmen(s);
-                if (headmen.Count == 0)
-                {
-                    InformationManager.DisplayMessage(new InformationMessage("这里还没有驻留的头人"));
-                    return;
-                }
-
-                int nobleSlots = MeritHallManager.GetNobleSlots(rec.Level);
-                int nobles = MeritHallManager.CountNobleHeadmen(s);
-                // 平民栏位：头人总栏位（= 该等级的侍从栏位 5/10/15）里，除贵族栏位之外的部分。
-                // 例：1级 4+1=5、2级 8+2=10、3级 12+3=15 ⇒ 三档都与侍从栏位总数自洽。
-                int commoners = MeritHallManager.CountCommonerHeadmen(s);
-                int commonerSlots = MeritHallManager.GetSquireSlots(rec.Level) - nobleSlots;
-                if (commonerSlots < 0) commonerSlots = 0;
-                var elements = new List<InquiryElement>();
-                foreach (SquireInfo info in headmen)
-                {
-                    Hero h = MeritDataManager.FindBoundHero(info.HeroStringId);
-                    string name = h != null && h.Name != null ? h.Name.ToString() : info.HeroStringId;
-                    elements.Add(new InquiryElement(info.HeroStringId,
-                        string.Format("{0}（当前：{1}）", name, info.IsNobleHeadman ? "贵族" : "平民"),
-                        null));
-                }
-
-                var data = new MultiSelectionInquiryData(
-                    titleText: "调整头人身份",
-                    descriptionText: string.Format(
-                        "选择一位头人切换身份。\n平民栏位 {0}/{1}，贵族栏位 {2}/{3}。\n平民：每人 +10% 生产；贵族：军事增益。",
-                        commoners, commonerSlots, nobles, nobleSlots),
-                    inquiryElements: elements,
-                    isExitShown: true,
-                    minSelectableOptionCount: 1,
-                    maxSelectableOptionCount: 1,
-                    affirmativeText: "切换",
-                    negativeText: "取消",
-                    affirmativeAction: new Action<List<InquiryElement>>(chosen =>
-                    {
-                        if (chosen == null || chosen.Count == 0) return;
-                        if (chosen[0].Identifier is string heroId) ToggleHeadmanIdentity(s, heroId);
-                    }),
-                    negativeAction: null,
-                    soundEventPath: "",
-                    isSeachAvailable: false);
-                MBInformationManager.ShowMultiSelectionInquiry(data, false);
+                MeritHallHeadmanManageUI.Open(s);
             }
             catch (Exception ex)
             {
@@ -519,59 +552,12 @@ namespace MeritMod.Core
             }
         }
 
-        /// <summary>就地切换某位头人的身份（平民 ⇄ 贵族），并做贵族栏位校验</summary>
-        private void ToggleHeadmanIdentity(Settlement s, string heroStringId)
-        {
-            try
-            {
-                SquireInfo info = SquireManager.Squires.Find(x => x != null && x.HeroStringId == heroStringId);
-                if (info == null) return;
-
-                // ⚠️ **当值中**的侍女是「职位」不是头人（她本来就不该出现在上面的头人列表里；这里是防回归的兜底）
-                if (MeritHallMaidService.IsActiveMaid(info))
-                {
-                    InformationManager.DisplayMessage(new InformationMessage(
-                        "她是本院的侍女（职位），不属于头人身份，不能切换。"));
-                    return;
-                }
-
-                MeritHallRecord rec = MeritHallManager.FindHall(s);
-                if (rec == null) return;
-
-                if (!info.IsNobleHeadman)
-                {
-                    // 平民 → 贵族：检查贵族栏位
-                    int nobleSlots = MeritHallManager.GetNobleSlots(rec.Level);
-                    int nobles = MeritHallManager.CountNobleHeadmen(s);
-                    if (nobleSlots <= 0)
-                    {
-                        InformationManager.DisplayMessage(new InformationMessage(
-                            "贵族栏位要三级荣军院才有，先扩建吧"));
-                        return;
-                    }
-                    if (nobles >= nobleSlots)
-                    {
-                        InformationManager.DisplayMessage(new InformationMessage(string.Format(
-                            "贵族栏位已满（{0}/{1}）", nobles, nobleSlots)));
-                        return;
-                    }
-                    info.IsNobleHeadman = true;
-                    InformationManager.DisplayMessage(new InformationMessage("这位头人现在是贵族身份了"));
-                }
-                else
-                {
-                    info.IsNobleHeadman = false;
-                    InformationManager.DisplayMessage(new InformationMessage("这位头人改回平民身份了"));
-                }
-
-                MeritDebug.Log("荣军院", string.Format("头人身份切换：{0} → {1}（{2}）",
-                    heroStringId, info.IsNobleHeadman ? "贵族" : "平民", s.StringId));
-            }
-            catch (Exception ex)
-            {
-                MeritModSubModule.LogError("ToggleHeadmanIdentity异常", ex);
-            }
-        }
+        // 【2026-10-09 搬迁】原私有方法 `ToggleHeadmanIdentity` 已**删除** ——
+        //   它的贵族栏位校验 / 赋值 / 日志 / 屏幕提示**全部搬进唯一出口**
+        //   `MeritHallStationService.SetHeadmanIdentity(hero, hall, asNoble, out reason)`。
+        //   ⚠️ **别再在菜单或别处重写一份** —— 那正是本次要治的病：
+        //   改之前"设身份"散在侍从对话（无校验）与本文件（有校验）两处，再加一个入口就会变三份，
+        //   任何一处漏掉都会让新头人**静默按平民**（不报错、不提示）。
 
         /// <summary>条件：是荣军院且未满级 → 显示「扩建荣军院」。
         /// 按项目风格：缺钱/天数未到时**不隐藏**，只在悬停提示里说明差多少。</summary>
