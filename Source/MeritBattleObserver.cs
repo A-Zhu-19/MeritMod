@@ -24,6 +24,16 @@ namespace MeritMod.Core
         }
 
         /// <summary>
+        /// 被包装的那个 observer（= 真正的原值）。
+        /// ⭐ 2026-10-09「幂等复用」用：复用已有装饰器时，还原目标必须是 `Inner`（原值），
+        /// 而不是装饰器自己 —— 否则"还原"等于什么都没做。
+        /// </summary>
+        public IBattleObserver Inner
+        {
+            get { return _inner; }
+        }
+
+        /// <summary>
         /// 部队数量变化回调，killCount为本次增量击杀数
         /// </summary>
         public void TroopNumberChanged(BattleSideEnum side, IBattleCombatant battleCombatant,

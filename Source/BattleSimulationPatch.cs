@@ -27,8 +27,28 @@ namespace MeritMod.Core
         {
             try
             {
+                // ⭐⭐ 2026-10-09 幂等（方案 A）：当前挂着的**已经是自己**时直接复用，不再新包一层。
+                //   为什么必须幂等：`BattleSimulation.Tick` 的 `SimulationState.Skip` 分支是
+                //     `while (!ShouldFinishSimulation()) SimulateBattle();`
+                //   ⇒ **同一实例、同一帧内连调多次**；而 Postfix 在我们"让位给别人"时是不还原的
+                //   （别人最后才收尾）⇒ 我们上一轮的装饰器会残留在 `BattleObserver` 上，
+                //   不做幂等就会 M₃(M₂(M₁(O))) 逐轮嵌套：每层都多跑一次 `Hero.FindFirst` 全表搜索、
+                //   各自重复记账（实测：一次跳过式坐镇 3 轮 ⇒ 3 层）。
+                //   修完：嵌套最多 1 层（残留那层随 `BattleSimulation` 实例一起被丢弃）。
+                IBattleObserver current = __instance.BattleObserver;
+                MeritBattleObserver existing = current as MeritBattleObserver;
+                if (existing != null)
+                {
+                    // 复用：还原目标取"被包的那个"（真正的原 observer），
+                    // 这样"由我收尾"时能一路还原干净，而不是还原成我自己。
+                    _originalObservers[__instance] = existing.Inner;
+                    _meritObservers[__instance] = existing;
+                    MeritDebug.Log("坐镇模拟", "BattleSimulation.Prefix: 复用已有 MeritBattleObserver（幂等命中，未重复包装）");
+                    return;
+                }
+
                 // 保存当前实例的原observer
-                IBattleObserver original = __instance.BattleObserver;
+                IBattleObserver original = current;
                 _originalObservers[__instance] = original;
 
                 // 创建装饰器包装原observer，注入到当前实例
@@ -36,7 +56,7 @@ namespace MeritMod.Core
                 _meritObservers[__instance] = meritObserver;
                 __instance.BattleObserver = meritObserver;
 
-                MeritDebug.Log("坐镇模拟", "BattleSimulation.Prefix: 已注入MeritBattleObserver");
+                MeritDebug.Log("坐镇模拟", "BattleSimulation.Prefix: 已注入MeritBattleObserver（新包装）");
             }
             catch (System.Exception ex)
             {
