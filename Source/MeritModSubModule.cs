@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Linq;
 using System.Reflection;
 using Bannerlord.UIExtenderEx;
@@ -86,6 +86,9 @@ namespace MeritMod
 
             Instance = this;
             IsLoaded = false;
+
+            // 【日志出口】本次运行清空重建（幂等；必须在任何一行日志之前）
+            MeritModLogFile.Init();
 
             // ⚠️ 幂等守卫：必须在最前面，任何一次性操作都不许跑到它前面
             if (_oneTimeInitDone)
@@ -397,7 +400,26 @@ namespace MeritMod
         /// </summary>
         public static void LogInfo(string message)
         {
-            Debug.Print($"[{ModName} v{ModVersion}] {message}", 0, Debug.DebugColor.Green);
+            MeritModLogFile.WriteInfo($"[{ModName} v{ModVersion}] {message}");
+        }
+
+        /// <summary>
+        /// 调试档（受 MCM「基础功能/开发者选项 → 调试日志总开关」控制）：**只进本 mod 的日志文件**，
+        /// **不进游戏运行日志**。`MeritDebug.Log` / `DumpState` 的调试输出都走这里
+        /// ⇒ rgl_log 不再被调试日志刷屏（2026-10-11 维护者定案）。
+        /// </summary>
+        public static void LogTrace(string message)
+        {
+            MeritModLogFile.WriteTrace($"[{ModName} v{ModVersion}] {message}");
+        }
+
+        /// <summary>
+        /// 警告级：**永远输出**（本文件 + 游戏运行日志）。
+        /// 用于降级 / 让位 / 被拦 / 失败路径等"值得注意但不致命"的情况。
+        /// </summary>
+        public static void LogWarn(string message)
+        {
+            MeritModLogFile.WriteWarn($"[{ModName} v{ModVersion}] {message}");
         }
 
         /// <summary>
@@ -405,13 +427,13 @@ namespace MeritMod
         /// </summary>
         public static void LogError(string message, Exception ex)
         {
-            Debug.Print($"[{ModName} v{ModVersion}] [错误] {message}: {ex.Message}", 0, Debug.DebugColor.Red);
-            Debug.Print($"异常堆栈: {ex.StackTrace}", 0, Debug.DebugColor.Red);
+            MeritModLogFile.WriteError($"[{ModName} v{ModVersion}] [错误] {message}: {ex.Message}");
+            MeritModLogFile.WriteError($"异常堆栈: {ex.StackTrace}");
 
             if (ex.InnerException != null)
             {
-                Debug.Print($"内部异常: {ex.InnerException.Message}", 0, Debug.DebugColor.Red);
-                Debug.Print($"内部异常堆栈: {ex.InnerException.StackTrace}", 0, Debug.DebugColor.Red);
+                MeritModLogFile.WriteError($"内部异常: {ex.InnerException.Message}");
+                MeritModLogFile.WriteError($"内部异常堆栈: {ex.InnerException.StackTrace}");
             }
         }
         #endregion

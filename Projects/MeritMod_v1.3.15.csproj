@@ -457,6 +457,7 @@
     <Compile Include="..\Source\MeritTroopTreeService.cs" />
     <Compile Include="..\Source\PartyScreenVMMixin.cs" />
     <Compile Include="..\Source\PartyScreenMeritButtonExtension.cs" />
+    <Compile Include="..\Source\MeritModLogFile.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="..\Source\app.config" />

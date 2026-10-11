@@ -67,7 +67,7 @@ namespace MeritMod.Core
         public static void Log(string message)
         {
             if (!MasterEnabled) return;
-            MeritModSubModule.LogInfo("[调试] " + message);
+            MeritModSubModule.LogTrace("[调试] " + message);
         }
 
         /// <summary>
@@ -76,7 +76,7 @@ namespace MeritMod.Core
         public static void Log(string tag, string message)
         {
             if (!MasterEnabled) return;
-            MeritModSubModule.LogInfo("[调试][" + tag + "] " + message);
+            MeritModSubModule.LogTrace("[调试][" + tag + "] " + message);
         }
 
         /// <summary>
@@ -88,8 +88,8 @@ namespace MeritMod.Core
             {
                 try
                 {
-                    MeritModSubModule.LogInfo("[调试][快照] " + context);
-                    MeritModSubModule.LogInfo("  批次: " + MeritDataManager.Batches.Count +
+                    MeritModSubModule.LogTrace("[调试][快照] " + context);
+                    MeritModSubModule.LogTrace("  批次: " + MeritDataManager.Batches.Count +
                         "  老兵: " + MeritDataManager.Veterans.Count +
                         "(存活" + MeritDataManager.Veterans.Count(v => v.IsAlive) + ")" +
                         "  上次结算: " + MeritDataManager.LastSettlementDay +
@@ -101,7 +101,7 @@ namespace MeritMod.Core
                         .Select(g => new { Loc = g.Key, Troops = g.Sum(b => b.Count), BatchCount = g.Count() });
                     foreach (var loc in byLoc)
                     {
-                        MeritModSubModule.LogInfo("    [" + loc.Loc + "] " + loc.BatchCount + "批次, " + loc.Troops + "人");
+                        MeritModSubModule.LogTrace("    [" + loc.Loc + "] " + loc.BatchCount + "批次, " + loc.Troops + "人");
                     }
                 }
                 catch (Exception ex)
