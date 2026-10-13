@@ -35,7 +35,7 @@ namespace MeritMod
         /// <summary>
         /// 模组版本号，用于日志追踪与问题排查
         /// </summary>
-        public const string ModVersion = "0.5.1";
+        public const string ModVersion = "0.5.2";
 
         /// <summary>
         /// Harmony 全局实例，供所有补丁类统一使用
@@ -97,6 +97,15 @@ namespace MeritMod
                 return;
             }
             _oneTimeInitDone = true;
+
+            // CrashDiag 2026-10-13: install global managed-exception hook + ownership verdict.
+            //   Position matters: AFTER the idempotent guard (no double install), and as EARLY as possible.
+            //   Only captures MANAGED (C#) exceptions; native (C++) crashes have no managed stack (dump only).
+            //   Pass null -> auto-resolves to <this dll>/../../logs/ (= Modules\<Mod>\logs\).
+            MeritModCrashDiag.Install(null);
+
+            // ⭐ 2026-10-13 新增：崩溃诊断（全局托管异常钩子 + 归属判定）
+
 
             LogInfo("===== 模组开始加载 =====");
 

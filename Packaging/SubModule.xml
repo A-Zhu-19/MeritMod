@@ -1,7 +1,7 @@
 ﻿<Module>
 	<Name value="MeritMod"/>
 	<Id value="MeritMod"/>
-	<Version value="v0.5.1"/>
+	<Version value="0.5.2"/>
 	<SingleplayerModule value="true"/>
 	<MultiplayerModule value="false"/>
 	<DependedModules>
