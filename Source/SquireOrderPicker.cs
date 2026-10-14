@@ -28,7 +28,7 @@ namespace MeritMod.Core
                 list, id =>
                 {
                     Settlement s = Find(id);
-                    if (s != null) SquirePartyBrain.OrderRaid(squire, s);
+                    if (s != null && Validate(squire, SquireCommandService.Raid)) SquirePartyBrain.OrderRaid(squire, s);
                 });
         }
 
@@ -45,7 +45,7 @@ namespace MeritMod.Core
                 list, id =>
                 {
                     Settlement s = Find(id);
-                    if (s != null) SquirePartyBrain.OrderHarass(squire, s);
+                    if (s != null && Validate(squire, SquireCommandService.Harass)) SquirePartyBrain.OrderHarass(squire, s);
                 });
         }
 
@@ -62,7 +62,7 @@ namespace MeritMod.Core
                 list, id =>
                 {
                     Settlement s = Find(id);
-                    if (s != null) SquirePartyBrain.OrderPatrol(squire, s);
+                    if (s != null && Validate(squire, SquireCommandService.Patrol)) SquirePartyBrain.OrderPatrol(squire, s);
                 });
         }
 
@@ -79,7 +79,7 @@ namespace MeritMod.Core
                 list, id =>
                 {
                     Settlement s = Find(id);
-                    if (s != null) SquirePartyBrain.OrderGarrison(squire, s);
+                    if (s != null && Validate(squire, SquireCommandService.Garrison)) SquirePartyBrain.OrderGarrison(squire, s);
                 });
         }
 
@@ -96,7 +96,7 @@ namespace MeritMod.Core
                 list, id =>
                 {
                     Hero t = FindLord(id);
-                    if (t != null) SquirePartyBrain.OrderAssassinate(squire, t);
+                    if (t != null && Validate(squire, SquireCommandService.Assassinate)) SquirePartyBrain.OrderAssassinate(squire, t);
                 });
         }
 
@@ -185,6 +185,19 @@ namespace MeritMod.Core
                 soundEventPath: "",
                 isSeachAvailable: true);                           // 定居点多，开搜索
             MBInformationManager.ShowMultiSelectionInquiry(data, false);
+        }
+
+        private static bool Validate(Hero hero, string action)
+        {
+            string reason = SquireCommandService.GetBlockedReason(hero, action);
+            if (string.IsNullOrEmpty(reason))
+            {
+                MeritModSubModule.LogInfo("[侍从指令] 目标已确认：" + action + "｜" + hero.StringId);
+                return true;
+            }
+            InformationManager.DisplayMessage(new InformationMessage(reason));
+            MeritModSubModule.LogInfo("[侍从指令] 目标确认后未执行：" + action + "｜" + reason);
+            return false;
         }
 
         private static Settlement Find(string id)

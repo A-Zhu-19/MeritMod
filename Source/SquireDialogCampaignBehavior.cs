@@ -3,6 +3,7 @@ using Helpers;
 using MeritMod.UI;
 using System;
 using System.Linq;
+using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.Settlements;
@@ -24,6 +25,7 @@ namespace MeritMod.Core
         public override void RegisterEvents()
         {
             CampaignEvents.OnSessionLaunchedEvent.AddNonSerializedListener(this, OnSessionLaunched);
+            CampaignEvents.ConversationEnded.AddNonSerializedListener(this, OnConversationEnded);
         }
 
         public override void SyncData(IDataStore dataStore) { }
@@ -102,6 +104,8 @@ namespace MeritMod.Core
             Traverse.Create(squireRootLine).Property("Priority").SetValue(200);
             MeritModSubModule.LogInfo(
                 "[侍从] 对话根节点 squire_root 的 AI 行 Priority=200（默认 100）：防「返回上一级」被自动带进分封入口");
+
+
                 // ⭐ 2026-10-03：给侍从安排亲事（分封前也有；与附庸对话共用同一份实现）
                 // ⚠️ 第 5 个参数 = **成婚前的遭遇收尾**：侍从侧**没有**订阅 `CampaignEvents.ConversationEnded`，
                 //    收尾只挂在每条 `close_window` 选项的 consequence 上 ⇒ 面板成婚时必须自己补这一步，
@@ -794,29 +798,32 @@ namespace MeritMod.Core
                 InformationManager.DisplayMessage(new InformationMessage("战功不足1000，尚未成为见习侍从，暂不能带队"));
                 return;
             }
-            if (cur >= cap)
+
+            // ⭐ 2026-10-14：位阶 / 支数上限 / 城内限制**全部改读共享守卫**（`SquireCommandService.GetBlockedReason`）——
+            //   上面那两行本地判据保留为"先出声的具体文案"（与共享守卫同阈值、同口径），
+            //   真正的拦截以共享出口为准 ⇒ 面板与对话**不可能分叉**。走 `OpenNative` 打开原生建队界面。
+            string blocked = SquireCommandService.GetBlockedReason(h, SquireCommandService.Create);
+            if (!string.IsNullOrEmpty(blocked))
             {
-                MeritModSubModule.LogInfo(string.Format("[带队] 放弃：侍从部队已达上限 {0}/{1}", cur, cap));
-                InformationManager.DisplayMessage(new InformationMessage(
-                    string.Format("侍从部队已达上限（{0}/{1}），提升家族等级后可派出更多", cur, cap)));
+                MeritModSubModule.LogInfo("[带队] 放弃（共享守卫）：" + blocked);
+                InformationManager.DisplayMessage(new InformationMessage(blocked));
                 return;
             }
             OnSquireConversationLeave();
-            // 标记建队分兵：精确转移时把玩家拨给新队的兵定向到该侍从的clanparty位置
-            MeritScreenHelper.CancelSuppressNextOverlay();   // 要主动开界面 ⇒ 先撤掉「拦界面恢复」标记
-            PartyScreenSession.SetPendingCreateParty(h.StringId);
-            PartyScreenHelper.OpenScreenAsCreateClanPartyForHero(h);
-            MeritModSubModule.LogInfo(string.Format(
-                "[带队] 已请求打开原生建队界面（{0}）—— 若界面没出现，问题在原生侧条件（本行是唯一判据）",
-                (h.Name != null ? h.Name.ToString() : h.StringId)));
+            if (!SquireCommandService.OpenNative(h, SquireCommandService.Create))
+            {
+                MeritModSubModule.LogInfo(string.Format(
+                    "[带队] 共享出口拒绝了建队（{0}）—— 见上一行守卫/异常日志",
+                    h.Name != null ? h.Name.ToString() : h.StringId));
+            }
         }
 
         private void OpenManageTroops()
         {
-            MobileParty mp = GetConversationParty();
+            Hero h = Hero.OneToOneConversationHero;
             OnSquireConversationLeave();
-            MeritScreenHelper.CancelSuppressNextOverlay();   // 要主动开界面 ⇒ 先撤掉「拦界面恢复」标记
-            if (mp != null) PartyScreenHelper.OpenScreenAsManageTroops(mp);
+            // ⭐ 2026-10-14：转调共享出口（内部 `CancelSuppressNextOverlay` + 原生 `OpenScreenAsManageTroops`）
+            if (h != null) SquireCommandService.OpenNative(h, SquireCommandService.Troops);
         }
 
         /// <summary>
@@ -837,8 +844,9 @@ namespace MeritMod.Core
             }
 
             OnSquireConversationLeave();
-            MeritScreenHelper.CancelSuppressNextOverlay();   // 要主动开界面 ⇒ 先撤掉「拦界面恢复」标记
-            if (!SquirePartyDisbandService.Begin(h, mp))
+            // ⭐ 2026-10-14：转调共享出口（含"是否已有待收尾解散流程"的单例守卫）——
+            //   对话自己的二次确认节点 `squire_disband_confirm` **保持不动**（那是对话专属的话术）。
+            if (!SquireCommandService.OpenNative(h, SquireCommandService.Disband))
             {
                 InformationManager.DisplayMessage(new InformationMessage("没能打开部队界面，解散未执行。"));
             }
@@ -899,37 +907,44 @@ namespace MeritMod.Core
         private void OpenManageEquipment()
         {
             Hero h = Hero.OneToOneConversationHero;
-            MobileParty mp = GetConversationParty();
             OnSquireConversationLeave();
             // 左=侍从角色装备，右=玩家背包：rightParty传玩家主力，leftParty传侍从部队，character为侍从本人
-            if (mp != null && h != null && h.CharacterObject != null && PartyBase.MainParty != null)
-                MeritScreenHelper.CancelSuppressNextOverlay();   // 要主动开界面 ⇒ 先撤掉「拦界面恢复」标记
-            InventoryScreenHelper.OpenScreenAsInventoryOf(PartyBase.MainParty, mp.Party, h.CharacterObject);
+            // ⭐ 2026-10-14：转调共享出口（含城内限制与"有没有独立部队"的共享守卫）
+            if (h != null) SquireCommandService.OpenNative(h, SquireCommandService.Equipment);
         }
 
         private void DoToggleFollow()
         {
             Hero h = Hero.OneToOneConversationHero;
-            if (h != null)
+            if (h == null) return;
+            // 面板 Follow 明确设置跟随；对话保留跟随/自由行动切换，使用共享守卫与模式出口。
+            bool wasFollowing = SquireFollowBehavior.IsFollowing(h);
+            string blocked = SquireCommandService.GetBlockedReason(h, SquireCommandService.Follow);
+            if (!string.IsNullOrEmpty(blocked))
             {
-                bool following = SquireFollowBehavior.ToggleFollow(h);
-                // 2026-09-16：切换过去全程无日志无反馈，"没触发/被撤销/看不出来"分不清，这里给一行明确反馈
-                InformationManager.DisplayMessage(new InformationMessage(following
-                    ? string.Format("{0} 已率部跟上您的队伍。", h.Name)
-                    : string.Format("{0} 已改为自由行动，将前往附近城镇周边待命。", h.Name)));
-                GameTexts.SetVariable("PLAYER_TITLE", GetSquireTitle(h));
+                InformationManager.DisplayMessage(new InformationMessage(blocked));
+                return;
             }
+            bool following;
+            if (wasFollowing) { SquirePartyBrain.SetMode(h, SquirePartyMode.Idle); following = true; }
+            else following = SquireCommandService.Execute(h, SquireCommandService.Follow);
+            bool nowFollowing = SquireFollowBehavior.IsFollowing(h);
+            InformationManager.DisplayMessage(new InformationMessage(nowFollowing
+                ? string.Format("{0} 已率部跟上您的队伍。", h.Name)
+                : string.Format("{0} 已改为自由行动，将前往附近城镇周边待命。", h.Name)));
+            GameTexts.SetVariable("PLAYER_TITLE", GetSquireTitle(h));
+            // 记录一行：既证明"走了共享出口"，也把切换结果留在日志里（失败路径绝不静默）
+            MeritDebug.Log("侍从AI", string.Format("对话切换跟随：{0}｜共享出口返回={1}｜当前是否跟随={2}",
+                h.Name != null ? h.Name.ToString() : h.StringId, following, nowFollowing));
         }
 
         private void DoToggleAutoRecruit()
         {
             Hero h = Hero.OneToOneConversationHero;
-            SquireInfo info = GetConversationInfo();
-            if (info != null)
-            {
-                info.AutoRecruit = !info.AutoRecruit;
-                GameTexts.SetVariable("PLAYER_TITLE", GetSquireTitle(h));
-            }
+            if (h == null) return;
+            // ⭐ 2026-10-14：切换逻辑原样搬进 `SquireCommandService.AutoRecruit`（那里同时处理
+            //   `PLAYER_TITLE` 变量），本方法只转调 —— **不再持有第二份实现**。
+            SquireCommandService.Execute(h, SquireCommandService.AutoRecruit);
         }
 
         /// <summary>烧村：关闭对话后在大地图弹敌方城镇/城堡选择列表</summary>
@@ -979,7 +994,8 @@ namespace MeritMod.Core
             Hero h = Hero.OneToOneConversationHero;
             OnSquireConversationLeave();
             MeritScreenHelper.CancelSuppressNextOverlay();   // 要主动开界面 ⇒ 先撤掉「拦界面恢复」标记
-            if (h != null) SquireRecruitPrefPanelManager.OpenByHero(h);
+            // ⭐ 2026-10-14：转调共享出口（含"该侍从是否可下指令"的统一守卫），**不再持有第二份判据**
+            if (h != null) SquireCommandService.Execute(h, SquireCommandService.RecruitPrefs);
         }
 
         /// <summary>专属募兵队：关闭对话后弹【原生】兵种多选弹窗 → 填数量 → 建无队长募兵队。
@@ -989,7 +1005,9 @@ namespace MeritMod.Core
         {
             Hero h = Hero.OneToOneConversationHero;
             OnSquireConversationLeave();
-            if (h != null) SquireRecruitPartyService.OpenTroopPicker(h);
+            // ⭐ 2026-10-14：转调共享出口（内部 = `SquireRecruitPartyService.OpenTroopPicker`，
+            //   自带"已有募兵任务就提示并退出"的守卫）
+            if (h != null) SquireCommandService.Execute(h, SquireCommandService.Recruit);
         }
 
         /// <summary>打开「募兵指令」子菜单：只打一行日志，便于分辨「没触发」与「没生效」</summary>
@@ -1013,6 +1031,25 @@ namespace MeritMod.Core
                 }
                 GameTexts.SetVariable("PLAYER_TITLE", text);
             }, null);
+        }
+
+        private void OnConversationEnded(IEnumerable<CharacterObject> characters)
+        {
+            try
+            {
+                Hero h = characters?.Select(c => c?.HeroObject).FirstOrDefault(x => x != null && SquireManager.IsSquire(x));
+                if (h == null) return;
+                MobileParty main = MobileParty.MainParty;
+                if (main != null && main.CurrentSettlement == null && PlayerEncounter.Current != null && PlayerEncounter.Battle == null)
+                {
+                    SquireReportOpener.ConsumeSelfOpenedEncounter();
+                    PlayerEncounter.Finish();
+                }
+                if (main?.TargetParty?.LeaderHero == h) main.SetMoveModeHold();
+                // 事件仅补遭遇与追击锁，不能再关刚由选项打开的建队/装备界面。
+                MeritModSubModule.LogInfo("[对话退出] 侍从对话已结束：遭遇与追击锁收尾已执行");
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("侍从对话结束收尾异常", ex); }
         }
 
         private void OnSquireConversationLeave()

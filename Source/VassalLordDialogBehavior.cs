@@ -68,7 +68,7 @@ namespace MeritMod.Core
 
                 // ── 根节点提示（附庸口吻；称呼一律用原生的 `{PLAYER_TITLE}`，不自造「宗主」之类）──
                 starter.AddDialogLine("merit_vassal_prompt", "merit_vassal_root", "merit_vassal_root",
-                    "{=!}{PLAYER_TITLE}，请讲，我听着。", null, null);
+                    "{=!}{PLAYER_TITLE}，请讲，我听着。", null, null, 200);
 
                 starter.AddPlayerLine("merit_vassal_tribute", "merit_vassal_root", "merit_vassal_tribute_node",
                     "{=!}纳贡的事，我想调整一下。", IsVassalLeader, null);

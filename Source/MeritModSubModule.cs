@@ -339,14 +339,33 @@ namespace MeritMod
         {
             base.OnApplicationTick(dt);
 
-            // 士兵功勋面板ESC关闭
-            MeritPanelManager.Tick(dt);
-            // 英雄功勋面板ESC关闭
-            HeroMeritPanelManager.Tick(dt);
-            // 侍从档案面板ESC关闭
-            SquireArchivePanelManager.Tick(dt);
-            // 战斗职位面板ESC关闭（2026-09-27 新增）
-            MeritCombatRolePanelManager.Tick(dt);
+            bool childWasOpen = MeritHubPanelManager.HasOpenChild();
+            bool inquiry = TaleWorlds.Library.InformationManager.IsAnyInquiryActive();
+            bool pref = SquireRecruitPrefPanelManager.IsOpen;
+            bool command = SquireCommandPanelManager.IsOpen;
+            SquireCommandPanelManager.TickOverlay(inquiry || pref);
+            if (!inquiry)
+            {
+                if (pref)
+                {
+                    if (TaleWorlds.InputSystem.Input.IsKeyPressed(TaleWorlds.InputSystem.InputKey.Escape))
+                    {
+                        SquireRecruitPrefPanelManager.Close();
+                        SquireCommandPanelManager.RefreshView();
+                        SquireCommandPanelManager.RestoreFocus();
+                    }
+                }
+                else if (command)
+                {
+                    if (TaleWorlds.InputSystem.Input.IsKeyPressed(TaleWorlds.InputSystem.InputKey.Escape))
+                        SquireCommandPanelManager.Close();
+                }
+                else if (MeritCombatRolePanelManager.IsOpen) MeritCombatRolePanelManager.Tick(dt);
+                else if (SquireArchivePanelManager.IsOpen) SquireArchivePanelManager.Tick(dt);
+                else if (HeroMeritPanelManager.IsOpen) HeroMeritPanelManager.Tick(dt);
+                else if (MeritPanelManager.IsOpen) MeritPanelManager.Tick(dt);
+            }
+            MeritHubPanelManager.Tick(dt, childWasOpen, !inquiry && !childWasOpen);
         }
 
         /// <summary>

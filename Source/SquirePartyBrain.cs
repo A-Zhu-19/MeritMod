@@ -3640,6 +3640,35 @@ namespace MeritMod.Core
         }
         #endregion
 
+        /// <summary>调度台只读快照：只读运行时缓存与敌军原始量，不执行避敌/选锚点决策。</summary>
+        public static string GetCommandSnapshot(MobileParty party)
+        {
+            if (party == null || !party.IsActive) return "当前没有独立部队";
+            try
+            {
+                SquireInfo info = GetInfo(party);
+                if (info == null) return "侍从档案不可用";
+                bool raid = _raidFleeing.TryGetValue(party, out bool rf) && rf;
+                bool avoid = _avoiding.TryGetValue(party, out bool af) && af;
+                bool recruit = _recruitFleeing.TryGetValue(party, out bool cf) && cf;
+                bool returning = _returnFlee.ContainsKey(party);
+                string state = info.Retreating ? "战损撤退" : info.SellingPrisoners ? "运送俘虏" :
+                    raid ? "劫掠避敌" : avoid ? "巡逻/袭扰避敌" : recruit ? "募兵避敌" :
+                    returning ? "返航避敌" : "未记录避敌状态";
+                float radius = Campaign.Current.Models.EncounterModel.GetEncounterJoiningRadius * ThreatRadiusMul;
+                CountHostileInRadius(party, radius, out int strongest, out int total, out int count);
+                string position = party.CurrentSettlement != null ? party.CurrentSettlement.Name.ToString() : "野外";
+                string target = info.TargetSettlement != null ? info.TargetSettlement.Name.ToString() : "无定居点目标";
+                return string.Format("位置：{0}；目标：{1}\n运行状态：{2}\n附近敌军：{3} 队，健康兵力合计 {4}，最强单队 {5}\n扫描半径：{6:F1} 地图单位（敌情快照）",
+                    position, target, state, count, total, strongest, radius);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("侍从调度快照读取失败", ex);
+                return "态势读取失败，请查看运行日志";
+            }
+        }
+
         #region 家族界面位置文本
         public static string GetLocationText(MobileParty party)
         {
