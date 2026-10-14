@@ -4,6 +4,8 @@ using MeritMod.Core;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Library;
+using TaleWorlds.Core;
+using TaleWorlds.Core.ViewModelCollection.ImageIdentifiers;
 
 namespace MeritMod.UI
 {
@@ -19,6 +21,30 @@ namespace MeritMod.UI
         [DataSourceProperty] public string CountText { get => _countText; set { _countText = value; OnPropertyChanged(); } }
         [DataSourceProperty] public string DetailText { get => _detailText; set { _detailText = value; OnPropertyChanged(); } }
         [DataSourceProperty] public string FeedbackText { get => _feedbackText; set { _feedbackText = value; OnPropertyChanged(); } }
+        private string _menu = "Main";
+        [DataSourceProperty] public bool IsMainMenu => _menu == "Main";
+        [DataSourceProperty] public bool IsOrdersMenu => _menu == "Orders";
+        [DataSourceProperty] public bool IsAttackMenu => _menu == "Attack";
+        [DataSourceProperty] public bool IsDefenseMenu => _menu == "Defense";
+        [DataSourceProperty] public bool IsRecruitMenu => _menu == "Recruit";
+        [DataSourceProperty] public bool IsSubMenu => !IsMainMenu;
+        [DataSourceProperty] public string MenuTitle => IsMainMenu ? "侍从管理" : IsOrdersMenu ? "行动指令" : IsAttackMenu ? "进攻指令" : IsDefenseMenu ? "防守指令" : "募兵指令";
+        private void SetMenu(string menu)
+        {
+            _menu = menu;
+            foreach (string property in new[] { nameof(IsMainMenu), nameof(IsOrdersMenu), nameof(IsAttackMenu), nameof(IsDefenseMenu), nameof(IsRecruitMenu), nameof(IsSubMenu), nameof(MenuTitle) }) OnPropertyChanged(property);
+        }
+        public void ExecuteOrders() { SetMenu("Orders"); }
+        public void ExecuteAttackMenu() { SetMenu("Attack"); }
+        public void ExecuteDefenseMenu() { SetMenu("Defense"); }
+        public void ExecuteRecruitMenu() { SetMenu("Recruit"); }
+        public bool GoBack()
+        {
+            if (IsMainMenu) return false;
+            SetMenu(IsOrdersMenu ? "Main" : "Orders");
+            return true;
+        }
+        public void ExecuteBack() { GoBack(); }
         public SquireCommandPanelVM() { Refresh(); }
         public Hero SelectedHero => string.IsNullOrEmpty(_selectedId) ? null : SquireManager.GetSquireByStringId(_selectedId)?.GetHero();
         public void Refresh()
@@ -96,6 +122,7 @@ namespace MeritMod.UI
         private bool _selected;
         public string HeroId { get; }
         private string _text;
+        [DataSourceProperty] public CharacterImageIdentifierVM Portrait { get; private set; }
         [DataSourceProperty] public string Text { get => _text; set { _text = value; OnPropertyChanged(); } }
         [DataSourceProperty] public bool IsSelected { get => _selected; set { _selected = value; OnPropertyChanged(); } }
         public SquireCommandItemVM(SquireInfo info, Action<string> select)
@@ -103,6 +130,7 @@ namespace MeritMod.UI
             HeroId = info.HeroStringId;
             _select = select;
             Hero h = info.GetHero();
+            Portrait = new CharacterImageIdentifierVM(CharacterCode.CreateFrom(h.CharacterObject));
             MobileParty p = SquireFollowBehavior.GetIndependentParty(info);
             Text = string.Format("{0} · {1}\n{2}{3}", h?.Name, SquireRank.GetRankName(h),
                 h != null && h.IsPrisoner ? "被俘" : info.PendingRebuild ? "待重建" : p == null ? "未带队" : SquirePartyBrain.GetStateShortText(info),

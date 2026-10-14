@@ -358,7 +358,7 @@ namespace MeritMod
                 else if (command)
                 {
                     if (TaleWorlds.InputSystem.Input.IsKeyPressed(TaleWorlds.InputSystem.InputKey.Escape))
-                        SquireCommandPanelManager.Close();
+                        SquireCommandPanelManager.HandleEscape();
                 }
                 else if (MeritCombatRolePanelManager.IsOpen) MeritCombatRolePanelManager.Tick(dt);
                 else if (SquireArchivePanelManager.IsOpen) SquireArchivePanelManager.Tick(dt);

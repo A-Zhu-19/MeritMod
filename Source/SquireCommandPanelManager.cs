@@ -160,6 +160,12 @@ namespace MeritMod.UI
             catch (Exception ex) { MeritModSubModule.LogError("侍从调度原生管理跳转失败", ex); }
         }
 
+        public static void HandleEscape()
+        {
+            if (_vm?.GoBack() == true) return;
+            Close();
+        }
+
         public static void RestoreFocus()
         {
             if (_layer != null) ScreenManager.TrySetFocus(_layer);
