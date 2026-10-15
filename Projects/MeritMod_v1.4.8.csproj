@@ -289,6 +289,9 @@
     <Compile Include="..\Source\MeritModSubModule.cs" />
     <Compile Include="..\Source\MeritNavigationElement.cs" />
     <Compile Include="..\Source\MapNavigationButtonPatch.cs" />
+    <Compile Include="..\Source\SettlementPatrolRangeMapView.cs" />
+    <Compile Include="..\Source\MeritMapKingdomLabelVM.cs" />
+    <Compile Include="..\Source\MeritMapKingdomLabelMapView.cs" />
     <Compile Include="..\Source\MarriageOfferPatch.cs" />
     <Compile Include="..\Source\MarriageCandidateItemVM.cs" />
     <Compile Include="..\Source\MarriageCandidatePanelVM.cs" />
