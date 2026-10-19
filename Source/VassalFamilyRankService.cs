@@ -6,48 +6,93 @@ using TaleWorlds.Library;
 namespace MeritMod.Core
 {
     /// <summary>
-    /// 【附庸家族 · 战功与等级】—— 家族战功汇总 + 等级 1~5 判定 + 升级公告（2026-10-03，闭环第二轮）。
+    /// 【附庸家族 · 等级 1~3】—— 家族等级**跟随始祖军衔派生** + 升级公告。
+    /// （2026-10-03 立；⭐ **2026-10-18 T2 换血**，依据 `内部资料` §2.3）
     ///
-    /// 【口径（依据 `内部资料` §4）】
-    ///   · **家族战功** = 家族所有成员的**个人战功之和**（遍历 `Clan.Heroes` 逐个取档）；
-    ///   · **只增不减**：成员阵亡 / 被俘 / 离开都不会扣已积累的战功（我们取"历史最大值"，不因成员消失而回落）；
-    ///   · **等级阈值**：1 村贵族家 0 ／ 2 骑士家 20,000 ／ 3 男爵家 50,000 ／ 4 伯爵家 120,000 ／ 5 公爵家 300,000；
-    ///   · 达到阈值**自动升级**并写公告行；**等级不下降**。
+    /// 【⭐ 现行口径】
+    ///   · **家族等级 = 始祖军衔 − 2**（范围 **1~3**）：始祖见习骑士(3) ⇒ 1 级「**村贵族**」、
+    ///     熟练骑士(4) ⇒ 2 级「**男爵**」、传奇骑士(5) ⇒ 3 级「**子爵**」（顶点）；
+    ///   · ⚠️ **不再按"成员个人战功之和"判定等级**（维护者 2026-10-18：「家族等级就是你说的跟随」）：
+    ///     等阶阈值本身已是 MCM 滑块（侍从 1~5 级），家族这边**再设一套门槛只会两处打架** ⇒ 全部删掉；
+    ///   · `FamilyMerit`（= 成员个人战功之和）**仍然每日重算、只增不减**，但**只用于面板展示与纳贡显示**，
+    ///     **不再驱动等级**；
+    ///   · **只增不减**：`FamilyRank = max(旧值, 派生值)`。始祖阵亡后他的**档案与战功仍在**
+    ///     （`MeritScore` 从 `VeteranRecord` 实时算）⇒ 派生值不会回落，天然解决继承问题（无需另记"现任领袖"）；
+    ///   · 原生 `Clan.Tier` 同步时**硬钳 ≤ 3**（`SyncNativeTier`）。
     ///
     /// 【战功从哪里取】`: HeroMeritArchiveService.FindRecord(hero).MeritScore` 是 `[JsonIgnore]` **实时计算**属性
-    ///   ⇒ 我们不需要维护任何"战功累加器"，取一次就是最新值（与全项目战功口径一致）。
-    ///   没有档案的成员 ⇒ 退回侍从口径 `SquireRank.GetSquireMerit(hero)`（始祖受封时正是见习骑士）。
+    ///   ⇒ 不需要维护任何"战功累加器"；没有档案的成员退回侍从口径 `SquireRank.GetSquireMerit(hero)`。
     ///
-    /// ⚠️ **原生 `Clan.Tier` 的处理**：策划的 1~5 级是**我们自己的概念**（名字 / 阈值都不同），
-    ///   但"家族规模 / 私兵部队上限"这些原生行为由 `Clan.Tier` 管 ⇒ 升级时**顺手同步反射写一次 `Clan._tier`**
-    ///   （`Tier` 是 private set，骨架里已用同款写法），并把"写前 → 写后"打进日志。
-    ///   ⚠️ **原生可能在别处自己重算 tier** ⇒ 若验收时发现 tier 被覆盖回去，说明要改成每日重写（日志里能直接看到）。
+    /// ⚠️ **旧五档已退役**（村贵族家 / 骑士家 / 男爵家 / 伯爵家 / 公爵家，阈值 0 / 2万 / 5万 / 12万 / 30万）：
+    ///   旧档里 `FamilyRank` 为 4/5 的会被 `EnsureDefaults()` 钳到 3；4 个家族战功 MCM 滑块已删除。
     /// </summary>
     internal static class VassalFamilyRankService
     {
         /// <summary>日志标签（搜 `[家族等级]`）</summary>
         public const string LogTag = "家族等级";
 
-        /// <summary>等级阈值（下标 = 等级 - 1；策划 §4.2）</summary>
-        public static readonly int[] RankThresholds = { 0, 20000, 50000, 120000, 300000 };
+        /// <summary>等级名（下标 = 等级 - 1）—— ⭐ 2026-10-18 维护者定案三档</summary>
+        public static readonly string[] RankNames = { "村贵族", "男爵", "子爵" };
 
-        /// <summary>等级名（下标 = 等级 - 1）</summary>
-        public static readonly string[] RankNames = { "村贵族家", "骑士家", "男爵家", "伯爵家", "公爵家" };
-
-        /// <summary>最高等级</summary>
-        public const int MaxRank = 5;
+        /// <summary>最高等级（顶点，**硬封 3**）</summary>
+        public const int MaxRank = 3;
 
         // ══════════════════════ 规则（纯函数） ══════════════════════
 
-        /// <summary>战功 → 等级（1~5）</summary>
-        public static int GetRankForMerit(int merit)
+        /// <summary>侍从军衔（1~5）→ 家族等级（1~3）：`军衔 − 2`，钳到 1~3</summary>
+        public static int RankOfSquireRank(int squireRank)
         {
-            int rank = 1;
-            for (int i = 0; i < RankThresholds.Length; i++)
+            int r = squireRank - 2;
+            if (r < 1) return 1;
+            if (r > MaxRank) return MaxRank;
+            return r;
+        }
+
+        /// <summary>
+        /// 该附庸家族应有的等级（= 始祖军衔 − 2）。
+        /// ⚠️ 始祖找不到（Hero 丢失）⇒ 退**现任领袖**；两者都没有 ⇒ 1 级（保守，不报错）。
+        /// </summary>
+        public static int GetRankForVassal(VassalClanRecord rec)
+        {
+            if (rec == null) return 1;
+            int squireRank = 0;
+            try
             {
-                if (merit >= RankThresholds[i]) rank = i + 1;
+                Hero founder = ResolveFounder(rec);
+                if (founder != null) squireRank = SquireRank.GetRank(founder);
             }
-            return rank;
+            catch { }
+            if (squireRank <= 0)
+            {
+                try
+                {
+                    Clan clan = VassalClanManager.ResolveClan(rec.ClanId);
+                    Hero leader = clan != null ? clan.Leader : null;
+                    if (leader != null) squireRank = SquireRank.GetRank(leader);
+                }
+                catch { }
+            }
+            if (squireRank <= 0) return 1;
+            return RankOfSquireRank(squireRank);
+        }
+
+        /// <summary>取始祖英雄（`FounderHeroId` → 活着的或已阵亡的都算，⚠️ 阵亡者的档案仍算数）</summary>
+        private static Hero ResolveFounder(VassalClanRecord rec)
+        {
+            if (rec == null || string.IsNullOrEmpty(rec.FounderHeroId)) return null;
+            try
+            {
+                foreach (Hero h in Hero.AllAliveHeroes)
+                    if (h != null && h.StringId == rec.FounderHeroId) return h;
+            }
+            catch { }
+            try
+            {
+                foreach (Hero h in Hero.DeadOrDisabledHeroes)
+                    if (h != null && h.StringId == rec.FounderHeroId) return h;
+            }
+            catch { }
+            return null;
         }
 
         /// <summary>等级名（越界一律当作 1 级）</summary>
@@ -57,12 +102,12 @@ namespace MeritMod.Core
             return RankNames[rank - 1];
         }
 
-        /// <summary>下一级所需战功（已满级返回 0）</summary>
-        public static int GetNextThreshold(int rank)
+        /// <summary>下一级的等级名（**已满级返回 null**）—— 面板文案用，不是数字门槛</summary>
+        public static string GetNextRankName(int rank)
         {
             if (rank < 1) rank = 1;
-            if (rank >= MaxRank) return 0;
-            return RankThresholds[rank];   // rank=1 ⇒ 下标 1 = 2 级阈值
+            if (rank >= MaxRank) return null;
+            return RankNames[rank];
         }
 
         /// <summary>单个英雄的个人战功（档案口径优先，无档案退回侍从口径）</summary>
@@ -144,7 +189,7 @@ namespace MeritMod.Core
         {
             try
             {
-                List<VassalClanRecord> list = VassalClanManager.Vassals;
+                List<VassalClanRecord> list = VassalClanManager.PlayerVassals;   // ⚠️ 2026-10-18 T6：只同步玩家自己的附庸
                 if (list == null || list.Count == 0) return;
 
                 foreach (VassalClanRecord rec in new List<VassalClanRecord>(list))
@@ -155,34 +200,36 @@ namespace MeritMod.Core
                     Clan clan = VassalClanManager.ResolveClan(rec.ClanId);
                     if (clan == null) continue;   // 家族没了 ⇒ 交给读档体检去作废
 
+                    // ⚠️ 战功只用于**展示**（面板/纳贡），**不再驱动等级**（2026-10-18 T2）
                     int computed = ComputeFamilyMerit(rec);
-                    bool meritChanged = computed > rec.FamilyMerit;
-                    if (meritChanged) rec.FamilyMerit = computed;   // ⭐ 只增不减
+                    if (computed > rec.FamilyMerit) rec.FamilyMerit = computed;   // ⭐ 只增不减
 
-                    int newRank = GetRankForMerit(rec.FamilyMerit);
+                    // ⭐ 等级 = 始祖军衔 − 2（只增不减：取旧值与派生值的较大者）
+                    int derived = GetRankForVassal(rec);
+                    int newRank = derived > rec.FamilyRank ? derived : rec.FamilyRank;
                     if (newRank > rec.FamilyRank)
                     {
                         int oldRank = rec.FamilyRank;
                         rec.FamilyRank = newRank;
                         MeritDebug.Log(LogTag, string.Format(
-                            "[家族等级] {0} 晋级：{1} ⇒ {2}（战功 {3}，第 {4} 天）",
-                            DisplayName(rec), GetRankName(oldRank), GetRankName(newRank), rec.FamilyMerit,
-                            (int)CampaignTime.Now.ToDays));
+                            "[家族等级] {0} 晋级：{1} ⇒ {2}（始祖军衔 {3}，第 {4} 天）",
+                            DisplayName(rec), GetRankName(oldRank), GetRankName(newRank),
+                            SquireRank.GetRankName(derived + 2), (int)CampaignTime.Now.ToDays));
                         try
                         {
                             InformationManager.DisplayMessage(new InformationMessage(string.Format(
-                                "{0} 已晋为「{1}」（家族战功 {2}）", DisplayName(rec), GetRankName(newRank), rec.FamilyMerit)));
+                                "{0} 已晋为「{1}」（始祖已升到「{2}」）",
+                                DisplayName(rec), GetRankName(newRank), SquireRank.GetRankName(derived + 2))));
                         }
                         catch { }
                         SyncNativeTier(clan, newRank);
                     }
-                    else if (meritChanged)
+                    else
                     {
-                        int next = GetNextThreshold(rec.FamilyRank);
                         MeritDebug.Log(LogTag, string.Format(
-                            "[家族等级] {0}：战功 {1}（{2}{3}）",
-                            DisplayName(rec), rec.FamilyMerit, GetRankName(rec.FamilyRank),
-                            next > 0 ? string.Format("，距下一级还差 {0}", Math.Max(0, next - rec.FamilyMerit)) : "，已满级"));
+                            "[家族等级] {0}：{1}（始祖军衔 {2}；家族战功 {3}，仅展示）",
+                            DisplayName(rec), GetRankName(rec.FamilyRank),
+                            SquireRank.GetRankName(derived + 2), rec.FamilyMerit));
                     }
                 }
             }
@@ -211,10 +258,14 @@ namespace MeritMod.Core
                 catch { }
 
                 int want = Math.Max(min, Math.Min(max, min + rank - 1));
+                // ⭐ 2026-10-18 T2：**原生 Tier 硬封 3**（维护者定：家族最高 = 3 档 ⇒ 原生也只到 Tier 3）
+                if (want > MaxRank) want = MaxRank;
                 var field = typeof(Clan).GetField("_tier",
                     System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
                 if (field != null)
                 {
+                    // ⭐ 原生埋点：`Clan._tier` 是反射硬写，且 TitularGovernor / FiefAdministration 也在写它
+                    MeritModNativeCrashGuard.MarkNativeStep("VassalFamilyRankService 写 Clan._tier");
                     field.SetValue(clan, want);
                     MeritDebug.Log(LogTag, string.Format(
                         "[家族等级] {0}：原生 tier {1} → {2}（对应「{3}」；⚠️ 若日后日志显示被打回，说明原生会自己重算）",

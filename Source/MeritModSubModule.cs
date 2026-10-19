@@ -6,6 +6,7 @@ using HarmonyLib;
 using MeritMod.Core;
 using MeritMod.UI;
 using SandBox.ViewModelCollection.Missions.NameMarker;
+using SandBox.View.Map;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.ComponentInterfaces;
 using TaleWorlds.Core;
@@ -35,7 +36,7 @@ namespace MeritMod
         /// <summary>
         /// 模组版本号，用于日志追踪与问题排查
         /// </summary>
-        public const string ModVersion = "0.5.2";
+        public const string ModVersion = "0.5.5";
 
         /// <summary>
         /// Harmony 全局实例，供所有补丁类统一使用
@@ -104,6 +105,13 @@ namespace MeritMod
             //   Pass null -> auto-resolves to <this dll>/../../logs/ (= Modules\<Mod>\logs\).
             MeritModCrashDiag.Install(null);
 
+            // ⭐ 2026-10-19 新增：**原生崩溃取证**（顶层异常过滤器 + 小 dump）。
+            //   ⚠️ 只装一次、并且**转发**给引擎原来的 filter（CrashDumper 照常工作，不独占）。
+            //   ⚠️ 之所以需要它：`AppDomain.UnhandledException` 收不到原生崩溃，而游戏自己的 dump 是 691MB 上传包、玩家拿不到。
+            //   ⚠️ 2026-10-19 全工作区铺开批：类名/文件名统一为 `MeritModNativeCrashGuard`（原 `MeritModNativeCrashGuard` 已删除，避免两套实现分叉）。
+            try { MeritModNativeCrashGuard.Install(null); }
+            catch (Exception exGuard) { LogError("MeritModNativeCrashGuard.Install 失败（仅少一层取证）", exGuard); }
+
             // ⭐ 2026-10-13 新增：崩溃诊断（全局托管异常钩子 + 归属判定）
 
 
@@ -118,6 +126,11 @@ namespace MeritMod
             {
                 HarmonyInstance = new Harmony(ModUniqueId);
                 HarmonyInstance.PatchAll(Assembly.GetExecutingAssembly());
+
+                // 2026-10-19: UI getter guard. Native Common.InvokeWithLog LOGS a throwing binding getter and then RETHROWS,
+                // which takes down the whole Gauntlet screen. Guard only MeritMod.* view models; native VMs untouched.
+                try { MeritViewModelGuard.Install(HarmonyInstance); }
+                catch (Exception exVmGuard) { LogError("MeritViewModelGuard.Install failed (UI getters unguarded)", exVmGuard); }
                 // 调试：列出所有被补丁的方法，确认速度补丁是否挂载
                 try
                 {
@@ -338,6 +351,8 @@ namespace MeritMod
         protected override void OnApplicationTick(float dt)
         {
             base.OnApplicationTick(dt);
+            TryAttachSettlementPatrolRangeView();
+            TryAttachKingdomLabelView();
 
             bool childWasOpen = MeritHubPanelManager.HasOpenChild();
             bool inquiry = TaleWorlds.Library.InformationManager.IsAnyInquiryActive();
@@ -363,9 +378,50 @@ namespace MeritMod
                 else if (MeritCombatRolePanelManager.IsOpen) MeritCombatRolePanelManager.Tick(dt);
                 else if (SquireArchivePanelManager.IsOpen) SquireArchivePanelManager.Tick(dt);
                 else if (HeroMeritPanelManager.IsOpen) HeroMeritPanelManager.Tick(dt);
+                else if (TerritoryPanelManager.IsOpen) TerritoryPanelManager.Tick(dt, !inquiry);
                 else if (MeritPanelManager.IsOpen) MeritPanelManager.Tick(dt);
             }
             MeritHubPanelManager.Tick(dt, childWasOpen, !inquiry && !childWasOpen);
+
+            // 【押送车队】状态机（2026-10-15 新增）：每帧调用、内部节流 1 秒。
+            // 负责「去程跟人 / 抵达交付 / 返航并队拆队」三件事；读档后靠它把 AI 指令补回去（自愈）。
+            MeritMod.Core.MeritConvoyService.Tick(dt);
+
+            // 【送兵队】状态机（2026-10-15 新增）：每帧调用、内部节流 1 秒。
+            // 负责「等玩家装兵 / 放行出发 / 到村并入目标部队并解散」；不依赖原生界面关闭回调。
+            MeritMod.Core.MeritTroopDeliveryService.Tick(dt);
+        }
+
+        private static void TryAttachKingdomLabelView()
+        {
+            try
+            {
+                MapScreen screen = MapScreen.Instance;
+                if (screen == null || screen.GetMapView<MeritMapKingdomLabelMapView>() != null)
+                    return;
+                screen.AddMapView<MeritMapKingdomLabelMapView>();
+                LogInfo("[地图范围] 已挂载王国名称标签视图");
+            }
+            catch (Exception ex)
+            {
+                LogError("[地图范围] 挂载王国名称标签失败", ex);
+            }
+        }
+
+        private static void TryAttachSettlementPatrolRangeView()
+        {
+            try
+            {
+                MapScreen screen = MapScreen.Instance;
+                if (screen == null || screen.GetMapView<SettlementPatrolRangeMapView>() != null)
+                    return;
+                screen.AddMapView<SettlementPatrolRangeMapView>();
+                LogInfo("[地图范围] 已挂载定居点名义巡逻范围视图");
+            }
+            catch (Exception ex)
+            {
+                LogError("[地图范围] 挂载视图失败", ex);
+            }
         }
 
         /// <summary>

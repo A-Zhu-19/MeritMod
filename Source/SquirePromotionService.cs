@@ -581,6 +581,8 @@ namespace MeritMod.Core
                     MeritDebug.Log("晋升", "强制性别：找不到 <IsFemale>k__BackingField（跳过，性别保持模板值）");
                     return;
                 }
+                // ⭐ 原生埋点：写 `BasicCharacterObject.IsFemale` 的后备字段（性别一动，原生会重算脸/体型）
+                MeritModNativeCrashGuard.MarkNativeStep("SquirePromotionService 写 BasicCharacterObject.<IsFemale>k__BackingField");
                 f.SetValue(c, isFemale);
                 MeritDebug.Log("晋升", string.Format(
                     "强制性别：{0}（写后备字段后**回读** IsFemale={1}，副本={2}）",
@@ -655,6 +657,8 @@ namespace MeritMod.Core
                     BindingFlags.NonPublic | BindingFlags.Instance);
                 if (field != null)
                 {
+                    // ⭐ 原生埋点：`Hero._birthDay` 反射硬写（改年龄会牵动原生年龄缓存）
+                    MeritModNativeCrashGuard.MarkNativeStep("SquirePromotionService 写 Hero._birthDay");
                     field.SetValue(hero, birthDay);
                     MeritDebug.Log("晋升", string.Format(
                         "设置年龄: {0}岁+{1}天 (DaysInYear={2}, 出生日={3})",
@@ -715,11 +719,33 @@ namespace MeritMod.Core
         {
             var result = new Dictionary<string, int>();
             if (troopChar == null || veteran == null) return result;
+            int tier = GetTroopTier(troopChar);
+            int pool = (int)(veteran.MeritScore * tier * 0.1 + 0.5);
+            if (pool <= 0) return result;
+            // ⭐ 分配算法唯一出口（2026-10-18 抽出）：侍从 cap 恒 300、跳过兵种模板已有值的技能
+            return DistributeRandomBase(pool, troopChar, 300, true, "晋升");
+        }
+
+        /// <summary>
+        /// ⭐⭐ **九项熟练度分配的唯一算法**（2026-10-18 抽出，供侍从与 AI 附属家族共用）。
+        ///
+        /// 口径（沿用原 `BuildRandomBaseProficiency` 的算法，一字未改）：
+        ///   · 目标 9 项 = `RandomBaseSkillIds`（社交3 + 狡诈3 + 管理3，**原版人物界面最下面三行**）；
+        ///   · 随机打乱 → 每 3 项一档 → 三档按 **50% / 30% / 20%** 分池 → 档内随机；
+        ///   · 单点上限 `cap`；本档技能全部到顶时，**溢出投给任意未满技能**（保证总量不丢）。
+        /// </summary>
+        /// <param name="pool">总池（侍从 = 战功×层级×0.1；AI 附属家族始祖 = 固定 2000）</param>
+        /// <param name="cap">单点上限（侍从 300；AI 附属家族同样 300）</param>
+        /// <param name="skipExisting">兵种模板本身已有值的技能是否跳过（侍从 true；AI 始祖 false = 要给足）</param>
+        /// <param name="logTag">日志前缀（如 "晋升" / "AI附属"）</param>
+        public static Dictionary<string, int> DistributeRandomBase(int pool, CharacterObject troopChar,
+            int cap, bool skipExisting, string logTag)
+        {
+            var result = new Dictionary<string, int>();
+            if (troopChar == null || pool <= 0) return result;
+            if (cap <= 0) cap = 300;
             try
             {
-                int tier = GetTroopTier(troopChar);
-                int pool = (int)(veteran.MeritScore * tier * 0.1 + 0.5);
-                if (pool <= 0) return result;
 
                 var available = new List<string>();
                 var cur = new Dictionary<string, int>();
@@ -729,7 +755,7 @@ namespace MeritMod.Core
                     if (sk == null) continue;
                     int bv = 0;
                     try { bv = troopChar.GetSkillValue(sk); } catch { bv = 0; }
-                    if (bv > 0) continue; // 兵种模板已有值则保留、不随机覆盖
+                    if (skipExisting && bv > 0) continue; // 兵种模板已有值则保留（skipExisting=true 时；AI 始祖传 false 要给足）
                     available.Add(id);
                     cur[id] = 0;
                 }
@@ -761,7 +787,7 @@ namespace MeritMod.Core
                     else groupPoints[g] = Math.Max(0, pool - used); // 最后一档兜底余数，保证总和精确=pool
                 }
 
-                const int cap = 300;
+                // cap 由参数传入（侍从 300 / AI 始祖 300），不再写死
                 for (int g = 0; g < groups.Count; g++)
                 {
                     var cand = new List<string>(groups[g]);
@@ -792,14 +818,14 @@ namespace MeritMod.Core
                     if (kv.Value > 0) result[kv.Key] = kv.Value;
 
                 int total = 0; foreach (var kv in result) total += kv.Value;
-                MeritDebug.Log("晋升", string.Format(
-                    "随机底子: 战功{0}*层级Tier{1}*0.1=池{2}, 档位点数[{3}], 实分{4}, 分配到{5}个技能",
-                    veteran.MeritScore, tier, pool,
+                MeritDebug.Log(logTag, string.Format(
+                    "九项分配: 池{0}(cap {1}, 跳过模板值={2}) → 档位点数[{3}], 实分{4}, 分配到{5}个技能",
+                    pool, cap, skipExisting,
                     string.Join("/", groupPoints), total, result.Count));
             }
             catch (Exception ex)
             {
-                MeritDebug.Log("晋升", "BuildRandomBaseProficiency异常: " + ex.Message);
+                MeritDebug.Log(logTag, "DistributeRandomBase异常: " + ex.Message);
             }
             return result;
         }

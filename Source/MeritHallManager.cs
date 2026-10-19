@@ -56,6 +56,40 @@ namespace MeritMod.Core
         /// ⚠️ 同上：JSON 自动序列化（`SaveToStrings`），加字段**不需要改任何存档代码**，旧档读出为 null。
         /// </summary>
         public string MaidHeroStringId { get; set; }
+
+        // ── 2026-10-15 新增：驻军 / 押运队的自动招募开关与兵源（维护者要求"分开调控"）──
+        // ⚠️ 新增字段 ⇒ 旧档 JSON 里没有这些键 ⇒ 反序列化取默认值，**天然兼容、不需要迁移代码**。
+
+        /// <summary>
+        /// 驻军自动招募开关（默认 **true** = 保持改造前的既有行为）。
+        /// 关掉后 `GarrisonLocalRecruitService.RecruitDailyForHalls` 对这座院不再补员。
+        /// </summary>
+        public bool GarrisonAutoRecruit { get; set; } = true;
+
+        /// <summary>
+        /// 押运队自动招募开关（默认 **false** = 保持既有行为：押运队只能手动拨兵）。
+        /// 开启后 `EscortLocalRecruitService` 每天给押运队补员到编制上限。
+        /// </summary>
+        public bool EscortAutoRecruit { get; set; } = false;
+
+        /// <summary>
+        /// 驻军兵源：空/null = **本地自然增长**（该村文化基础兵，= 原有口径）；
+        /// 否则 = 某位**驻留头人**的 `Hero.StringId` ⇒ 用他兵种树的一级兵。
+        /// ⚠️ 走头人兵源**不消耗**他的 `VolunteerTypes` 权贵池 ⇒ 不抢玩家自己招兵的兵源。
+        /// </summary>
+        public string GarrisonSourceHeadmanId { get; set; }
+
+        /// <summary>押运队兵源（含义同 <see cref="GarrisonSourceHeadmanId"/>，与驻军**各自独立**）</summary>
+        public string EscortSourceHeadmanId { get; set; }
+
+        /// <summary>
+        /// 【驻军兵员头人（多选）】2026-10-15 维护者定案：驻军**不再本地自然增长**，
+        /// 改为**只在被选中的驻留头人处招募**（用他们各自兵种树的一级兵）。
+        /// 空列表 = 一个都没选 ⇒ **驻军不补员**（这是刻意行为，不是漏补）。
+        /// ⚠️ 与旧的单值字段 <see cref="GarrisonSourceHeadmanId"/> 并存：本字段是新的多选真源，
+        ///   旧字段只为兼容历史 JSON 保留、不再参与判定（旧档读出来是 null / 空串，不影响）。
+        /// </summary>
+        public List<string> GarrisonHeadmanIds { get; set; } = new List<string>();
     }
 
     /// <summary>
@@ -177,7 +211,16 @@ namespace MeritMod.Core
             return level;   // 1级1个 / 2级2个 / 3级3个
         }
 
-        /// <summary>该荣军院的驻留头人（走 SquireManager，不依赖 SquireIds 是否被维护）</summary>
+        /// <summary>
+        /// 该荣军院的**驻留头人**（走 SquireManager，不依赖 SquireIds 是否被维护）。
+        ///
+        /// <para>⚠️ 2026-10-15 维护者定案**彻底解耦**：本方法现在只返回**占头人栏位**的驻留者
+        /// （判据 = `MeritHallStationService.HasHeadmanSlot`）。只当酒馆岗位的人（侍女等）
+        /// **不占头人栏位**，因此不在这份列表里 —— 解耦前这里靠 `IsActiveMaid` 特判侍女，
+        /// 现在换成通用的身份判据，不再认人。</para>
+        ///
+        /// <para>要"院里住了几个人"请用 <see cref="GetStationedStaff"/>（全部驻留者）。</para>
+        /// </summary>
         public static List<SquireInfo> GetStationedHeadmen(Settlement s)
         {
             var list = new List<SquireInfo>();
@@ -189,11 +232,35 @@ namespace MeritMod.Core
                     if (info == null) continue;
                     if (!MeritHallStationService.IsStationed(info)) continue;
                     if (info.StationedHallId != s.StringId) continue;
-                    // ⚠️ 2026-09-27：**正在当值的侍女不是头人**（她不设 Occupation.Headman、不占头人栏位、
-                    //    也不吃平民头人 +10% 产业）⇒ 在所有"头人"口径里统一排除她。
+                    // ⚠️ 只当岗位的人（侍女等）不占头人栏位 ⇒ 不进"头人"口径。
                     //    她的 +10% 是另一条线：酒馆日收入（`MeritTavernIncomeService` 显式 +1）。
-                    //    ⚠️ 被玩家**带走**（召回）后她就不算职位了 ⇒ 那时她再驻留就是正常头人，不再跳过。
-                    if (MeritHallMaidService.IsActiveMaid(info)) continue;
+                    //    ⚠️ 被玩家**带走**（召回）后她就不算驻留了 ⇒ 那时也不是头人（`IsStationed` 已挡住）。
+                    if (!MeritHallStationService.HasHeadmanSlot(info)) continue;
+                    list.Add(info);
+                }
+            }
+            catch { }
+            return list;
+        }
+
+        /// <summary>
+        /// 该荣军院的**全部驻留者**（头人 + 只当岗位的人）—— 酒馆/人手口径用这一份。
+        ///
+        /// <para>解耦后"谁在院里"与"谁占头人栏位"是两回事，所以分成两个方法；
+        /// 混用会重现"侍女到底算不算"的老问题。技术细节见
+        /// `MeritHallStationService` 的「驻留身份」注释块。</para>
+        /// </summary>
+        public static List<SquireInfo> GetStationedStaff(Settlement s)
+        {
+            var list = new List<SquireInfo>();
+            if (s == null) return list;
+            try
+            {
+                foreach (SquireInfo info in SquireManager.Squires)
+                {
+                    if (info == null) continue;
+                    if (!MeritHallStationService.IsStationed(info)) continue;
+                    if (info.StationedHallId != s.StringId) continue;
                     list.Add(info);
                 }
             }
@@ -202,7 +269,8 @@ namespace MeritMod.Core
         }
 
         /// <summary>平民头人数（= 该荣军院的生产增益来源，每人 +10%）
-        /// ⚠️ 2026-09-27：侍女是**职位**不是头人 ⇒ 由 `GetStationedHeadmen` 统一排除，这里不用再判。</summary>
+        /// ⚠️ 2026-10-15 解耦后：**只当岗位**的驻留者不是头人 ⇒ 由 `GetStationedHeadmen`
+        /// 按 `HasHeadmanSlot` 统一排除，这里不用再判（也不再认侍女这个身份）。</summary>
         public static int CountCommonerHeadmen(Settlement s)
         {
             int n = 0;
@@ -562,7 +630,7 @@ namespace MeritMod.Core
                         }
                         catch { }
                         try { if (s.Stash != null) stashItems = s.Stash.Count; } catch { }
-                        try { stationed = MeritHallStationService.CountStationed(s); } catch { }
+                        try { stationed = MeritHallStationService.CountStationedHeadmen(s); } catch { }
                         try { garrison = MeritHallGarrisonService.CountGarrison(s); } catch { }
                     }
 
@@ -1236,12 +1304,12 @@ namespace MeritMod.Core
                 from.StringId, to.StringId, name, level, restationed, squires.Count,
                 industries.Count, movedItems, gMoved, eMoved, escortLeft));
             string moveMsg = string.Format(
-                "荣军院已迁至此处：{0}（产业 {1} 个、贮藏处物资 {2} 件、驻军 {3} 人、护民队 {4} 人已随迁）",
+                "荣军院已迁至此处：{0}（产业 {1} 个、贮藏处物资 {2} 件、驻军 {3} 人、押运队 {4} 人已随迁）",
                 name, industries.Count, movedItems, gMoved, eMoved);
             if (escortLeft > 0)
             {
                 // 如实告知：原村还有外派的兵没收回来（村已撤、巡逻队已拆 ⇒ 只能等他们回村后由巡检处理）
-                moveMsg += string.Format("。注意：原村仍有 {0} 名护民队士兵在外派中，未随迁。", escortLeft);
+                moveMsg += string.Format("。注意：原村仍有 {0} 名押运队士兵在外派中，未随迁。", escortLeft);
             }
             InformationManager.DisplayMessage(new InformationMessage(moveMsg));
             MeritHallLoyaltyService.Invalidate();   // 换村了 ⇒ 新旧两座大型定居点的忠诚度修正都要重算
@@ -1565,6 +1633,8 @@ namespace MeritMod.Core
                     BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
                 if (p != null && p.CanWrite)
                 {
+                    // ⭐ 原生埋点：反射走 `PartyBase.CustomName` 的 private setter（兜底路径）
+                    MeritModNativeCrashGuard.MarkNativeStep("MeritHallManager 反射写 PartyBase.CustomName");
                     p.SetValue(party, name);
                     NotifyMapRefresh(s);
                     return true;

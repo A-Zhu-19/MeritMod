@@ -370,7 +370,7 @@ namespace MeritMod.Core
                 if (n == 0)
                 {
                     InformationManager.DisplayMessage(new InformationMessage(
-                        "当前世界没有任何可招募的兵员来源，募兵队派不出去。"));
+                        "当前世界没有任何可招募的兵员来源，这次募兵派不出去。"));
                     MeritDebug.Log("募兵", "[募兵] 无法派专属募兵队：候选池为空");
                     return;
                 }
@@ -388,7 +388,7 @@ namespace MeritMod.Core
                 var data = new MultiSelectionInquiryData(
                     titleText: "要我替您招募哪种兵？",
                     descriptionText: string.Format(
-                        "选定一个兵种，我会带一支募兵队出去，只招这棵树上的兵，招满就回来交给您。\n按档位从高到低排列，共 {0} 种可选。", elements.Count),
+                        "选定一个兵种，我这就带弟兄们去招这棵树上的兵，招满就回来交给您。\n按档位从高到低排列，共 {0} 种可选。", elements.Count),
                     inquiryElements: elements,
                     isExitShown: true,
                     minSelectableOptionCount: 1,
@@ -480,7 +480,7 @@ namespace MeritMod.Core
                 int need;
                 if (!int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out need))
                 {
-                    InformationManager.DisplayMessage(new InformationMessage("数量只能填数字，募兵队没有派出去。"));
+                    InformationManager.DisplayMessage(new InformationMessage("数量只能填数字，这次募兵没有派出去。"));
                     ClearPick();
                     return;
                 }
@@ -491,7 +491,7 @@ namespace MeritMod.Core
                 Hero squire = FindHero(squireId);
                 if (squire == null || !squire.IsAlive)
                 {
-                    InformationManager.DisplayMessage(new InformationMessage("那位侍从已经不在了，募兵队没有派出去。"));
+                    InformationManager.DisplayMessage(new InformationMessage("那位侍从已经不在了，这次募兵没有派出去。"));
                     ClearPick();
                     return;
                 }
@@ -715,7 +715,7 @@ namespace MeritMod.Core
 
                 if (party == null)
                 {
-                    InformationManager.DisplayMessage(new InformationMessage("建立募兵队失败，详见运行日志。"));
+                    InformationManager.DisplayMessage(new InformationMessage("派出募兵任务失败，详见运行日志。"));
                     MeritModSubModule.LogError("SquireRecruitPartyService.CreateRecruitParty：CreateCustomParty 返回 null",
                         new InvalidOperationException("CustomPartyComponent.CreateCustomPartyWithTroopRoster returned null"));
                     return null;
@@ -756,13 +756,13 @@ namespace MeritMod.Core
                         : "?"));
 
                 InformationManager.DisplayMessage(new InformationMessage(string.Format(
-                    "{0} 已带募兵队出发，替您招募 {1}，共 {2} 人。", squireName, troopName, need)));
+                    "{0} 已出发，替您招募 {1}，共 {2} 人。", squireName, troopName, need)));
                 return party;
             }
             catch (Exception ex)
             {
                 MeritModSubModule.LogError("SquireRecruitPartyService.CreateRecruitParty异常", ex);
-                InformationManager.DisplayMessage(new InformationMessage("建立募兵队失败，详见运行日志。"));
+                InformationManager.DisplayMessage(new InformationMessage("派出募兵任务失败，详见运行日志。"));
                 return null;
             }
         }
@@ -1367,6 +1367,16 @@ namespace MeritMod.Core
                     j.IsLegacy
                         ? "销毁募兵队，未接走的兵记遣散"
                         : "不做任何销毁（兵留在侍从队里），临时上限立刻取消"));
+
+                // ⚠️⚠️ 2026-10-19 修「士兵面板弹出后被直接关闭」（维护者实测，日志铁证）：
+                //   对话里点「接收部队」⇒ 对话结束会 `MarkOurConversationEnded()` 打上"拦界面"标记；
+                //   而我们**在同一次对话流程里主动打开**部队界面 ⇒ 界面一激活就被那条"拦界面恢复"
+                //   逻辑当成"引擎恢复的界面"当场关掉（日志：`已排入「拦界面恢复」：PartyState` →
+                //   `拦下界面恢复 … ⇒ 已关闭`）。
+                //   ⚠️ 纪律：**"要开界面"与"要拦界面"互斥** —— 主动开界面前必须显式撤销标记
+                //      （与 2026-10-05「带队开分兵界面」同一个坑，那次只修了带队那条路，这里漏了）。
+                MeritScreenHelper.CancelSuppressNextOverlay();
+
                 PartyScreenHelper.OpenScreenAsManageTroops(p);
                 return true;
             }
@@ -1592,8 +1602,12 @@ namespace MeritMod.Core
 
                 int want = (int)Campaign.Current.Models.PartySizeLimitModel
                     .GetPartyMemberSizeLimit(party).ResultNumber;
+                // ⭐ 原生埋点：崩溃时这份标记会写进 logs\native_crash.log（见 MeritModNativeCrashGuard）
+                MeritModNativeCrashGuard.MarkNativeStep("ForceSizeLimitCacheNative 写 _cachedPartyMemberSizeLimit");
                 _fPartySizeCap.SetValue(party, want);
+                MeritModNativeCrashGuard.MarkNativeStep("ForceSizeLimitCacheNative 写 _partyMemberSizeLastCheckVersion");
                 _fPartySizeVer.SetValue(party, party.MemberRoster.VersionNo);
+                MeritModNativeCrashGuard.MarkNativeStep("ForceSizeLimitCacheNative 已完成");
 
                 int now = (int)_fPartySizeCap.GetValue(party);
                 if (now != want)
@@ -1623,7 +1637,10 @@ namespace MeritMod.Core
                             new MissingMethodException("PartyBase.InitCache"));
                     }
                 }
+                // ⭐ 原生埋点：`InitCache` 是 internal 反射调用，崩了就靠这一行定位
+                MeritModNativeCrashGuard.MarkNativeStep("InvalidateSizeLimitCacheNative 调 PartyBase.InitCache");
                 _partyInitCacheMethod?.Invoke(party, null);
+                MeritModNativeCrashGuard.MarkNativeStep("InvalidateSizeLimitCacheNative 已完成");
             }
             catch (Exception ex)
             {

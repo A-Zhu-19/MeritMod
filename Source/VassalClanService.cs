@@ -107,9 +107,13 @@ namespace MeritMod.Core
                 Hero player = Hero.MainHero;
                 if (player == null) { reason = "找不到玩家"; return false; }
 
-                if (squire.GetRelation(player) < MinRelation)
+                // ⭐ 2026-10-18（计划书 T5 绝对忠诚）：**侍从血统的关系恒满 100** ⇒ 本判据对侍从**短路**。
+                //    保留判据本身，是为了将来若出现"非侍从血统的受封对象"时仍按 50 卡住。
+                if (!SquireManager.IsSquire(squire)
+                    && SquireLoyaltyService.GetRelation(squire, player) < MinRelation)
                 {
-                    reason = string.Format("他对你的关系只有 {0}（需要 {1} 以上）", squire.GetRelation(player), MinRelation);
+                    reason = string.Format("他对你的关系只有 {0}（需要 {1} 以上）",
+                        SquireLoyaltyService.GetRelation(squire, player), MinRelation);
                     return false;
                 }
 
@@ -562,6 +566,8 @@ namespace MeritMod.Core
                         System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
                     if (field != null)
                     {
+                        // ⭐ 原生埋点：`Clan._tier` 反射硬写（与 TitularGovernor / FiefAdministration 共用同一字段）
+                        MeritModNativeCrashGuard.MarkNativeStep("VassalClanService 写 Clan._tier");
                         field.SetValue(clan, tier);
                         MeritDebug.Log(LogTag, "[附庸] 家族等级设为 " + tier + "（反射写 _tier）");
                     }

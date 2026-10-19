@@ -286,6 +286,7 @@
     <Compile Include="..\Source\MeritPaths.cs" />
 
     <Compile Include="..\Source\MeritModCrashDiag.cs" />
+    <Compile Include="..\Source\MeritModNativeCrashGuard.cs" />
     <Compile Include="..\Source\MeritModSubModule.cs" />
     <Compile Include="..\Source\MeritNavigationElement.cs" />
     <Compile Include="..\Source\MapNavigationButtonPatch.cs" />
@@ -312,6 +313,7 @@
     <Compile Include="..\Source\MeritSaveCodec.cs" />
     <Compile Include="..\Source\MeritScoreRules.cs" />
     <Compile Include="..\Source\HeroMeritArchiveService.cs" />
+    <Compile Include="..\Source\MeritNobleRankService.cs" />
     <Compile Include="..\Source\HeroIdentitySwapService.cs" />
     <Compile Include="..\Source\VassalClanManager.cs" />
     <Compile Include="..\Source\VassalClanService.cs" />
@@ -377,6 +379,15 @@
     <Compile Include="..\Source\SoldierChangeTracker.cs" />
     <Compile Include="..\Source\MeritDebug.cs" />
     <Compile Include="..\Source\SquireManager.cs" />
+    <Compile Include="..\Source\SquireLoyaltyService.cs" />
+    <Compile Include="..\Source\SquireDomainGrantService.cs" />
+    <Compile Include="..\Source\SquireDomainPickerUI.cs" />
+    <Compile Include="..\Source\MeritAiVassalService.cs" />
+    <Compile Include="..\Source\ClanRecordsPrefabExtensions.cs" />
+    <Compile Include="..\Source\MeritViewModelGuard.cs" />
+    <Compile Include="..\Source\ClanServiceRecordsVM.cs" />
+    <Compile Include="..\Source\ServiceRecordItemVM.cs" />
+    <Compile Include="..\Source\MeritFactionService.cs" />
     <Compile Include="..\Source\ValhallaHero.cs" />
     <Compile Include="..\Source\ValhallaSnapshotService.cs" />
     <Compile Include="..\Source\HeroSkillMirror.cs" />
@@ -468,6 +479,11 @@
     <Compile Include="..\Source\PartyScreenVMMixin.cs" />
     <Compile Include="..\Source\PartyScreenMeritButtonExtension.cs" />
     <Compile Include="..\Source\MeritModLogFile.cs" />
+    <Compile Include="..\Source\MeritConvoyService.cs" />
+    <Compile Include="..\Source\MeritTroopDeliveryService.cs" />
+    <Compile Include="..\Source\MeritPartySelfProtection.cs" />
+    <Compile Include="..\Source\TerritoryPanelManager.cs" />
+    <Compile Include="..\Source\TerritoryPanelVM.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="..\Source\app.config" />
