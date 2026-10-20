@@ -67,7 +67,7 @@ namespace MeritMod
         /// </summary>
         private const string OwnModuleId = "MeritMod";
         /// <summary>本 mod 的全部命名空间前缀 —— 判定"是不是我们的锅"的唯一依据。</summary>
-        private static readonly string[] ModNamespacePrefix = new[] { "MeritMod" };
+        private static readonly string[] ModNamespacePrefix = new[] {"MeritMod"};
         /// <summary>崩溃日志文件名（落在该 mod 的日志目录里）。</summary>
         private const string CrashLogName = "MeritMod_crash.log";
 
@@ -138,12 +138,146 @@ namespace MeritMod
 
                 CollectInstalledMods();
                 WriteHeader();
+
+                // ⭐ 2026-10-20：ButterLib 的异常报告器会把「真正那个异常」吞掉 —— 抢在它前面抄下来
+                InstallButterLibGuard();
             }
             catch
             {
                 // 诊断自身失败绝不外抛（连日志都不强求）
             }
         }
+
+        // ═══════════════════════════════════════════════════════════════════════
+        //  ButterLib 异常报告器保护（2026-10-20 新增）
+        // ═══════════════════════════════════════════════════════════════════════
+        //
+        // 【为什么需要】ButterLib 2.11.x 的
+        //   `Bannerlord.ButterLib.ExceptionHandler.ExceptionReporter.Show(Exception)`
+        //   在开头**无条件**去查父进程：
+        //       Process.GetCurrentProcess() → ProcessExtensions.ParentProcess(…) → Process.GetProcessById(父 pid)
+        //   父进程一退（Steam / 启动器关掉了）就抛 ArgumentException ⇒ 整个 Show 崩掉
+        //   ⇒ **真正那个原始异常被一起带走**，玩家手里只剩一句
+        //   「Process with an Id of … is not running」，排查彻底瞎掉。
+        //   （2026-10-20 玩家实测：`<Mod>_crash.log` 里只剩这条二次异常，原始异常一条都没有。）
+        //
+        // 【怎么做】给 `Show` 挂 Prefix + Finalizer：
+        //   · Prefix    ：`Show` 的**入参 exception 就是原始异常**（由 ButterLib 的 BEWPatch.Finalizer 传进来）
+        //                 ⇒ 原样抄进本 mod 的崩溃日志，复用 Dump()
+        //                 ⇒ 类型 / 消息 / 抛出处 / **责任方** / 完整栈 与其它条目**同一个格式**。
+        //   · Finalizer ：`Show` 自己再炸时兜住，也记一笔，然后 `return null` **吞掉**
+        //                 —— 反正它本来就要崩，吞掉至少能保证「原始异常已经写进日志」这件事不被毁。
+        //
+        // 【幂等】11 个 mod 都装也不会重复记：在 `exception.Data` 上打一个本工作区的私有键
+        //   （ButterLib 自己就是用 exception.Data 去重的，同一个套路）——
+        //   第一个 Prefix 打完标记，后面的看到标记直接放行。
+        //
+        // 【安全】ButterLib 没装 / 换版本把类型或方法改没了 ⇒ **静默跳过**；
+        //   任何失败只吞掉，**绝不抛、绝不阻止加载**（崩溃诊断不能反过来搞崩启动）。
+        //   正常路径行为**一个字都不变**：Prefix 只读只记，Finalizer 只在其本来就要崩时生效。
+        //
+        // ⚠️ 判据：`logs\<Mod>_crash.log` 里出现条目
+        //   「ButterLib 捕获到的原始异常（被它的崩溃报告器接住）」⇒ 保护生效了。
+
+        /// <summary>`exception.Data` 上的幂等标记键（本工作区私有，避免与 ButterLib / 其它 mod 撞名）</summary>
+        private const string ButterLibGuardKey = "__bannerlord_workspace_crashdiag_butterlib_seen";
+
+        /// <summary>是否已经成功挂过（静态守卫：单进程内本程序集只挂一次）</summary>
+        private static bool _butterLibGuardInstalled;
+
+        /// <summary>
+        /// 给 ButterLib 的 <c>ExceptionReporter.Show(Exception)</c> 挂 Prefix + Finalizer。
+        /// 本方法**永远不抛**；找不到目标就静默返回（等于"没装这层保护"，其余功能完全不受影响）。
+        /// </summary>
+        private static void InstallButterLibGuard()
+        {
+            try
+            {
+                if (_butterLibGuardInstalled) return;
+
+                // ① 找 ButterLib 程序集与 ExceptionReporter 类型（没装 / 改名 ⇒ 直接放弃）
+                Type reporter = null;
+                foreach (System.Reflection.Assembly asm in AppDomain.CurrentDomain.GetAssemblies())
+                {
+                    try
+                    {
+                        if (asm.GetName().Name != "Bannerlord.ButterLib") continue;
+                        reporter = asm.GetType("Bannerlord.ButterLib.ExceptionHandler.ExceptionReporter", false);
+                        if (reporter != null) break;
+                    }
+                    catch { }
+                }
+                if (reporter == null) return;
+
+                // ② 找 static void Show(Exception)
+                System.Reflection.MethodInfo show = reporter.GetMethod(
+                    "Show",
+                    System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic,
+                    null,
+                    new[] { typeof(Exception) },
+                    null);
+                if (show == null) return;
+
+                System.Reflection.BindingFlags np = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
+                System.Reflection.MethodInfo pre = typeof(MeritModCrashDiag).GetMethod("ButterLibShowPrefix", np);
+                System.Reflection.MethodInfo fin = typeof(MeritModCrashDiag).GetMethod("ButterLibShowFinalizer", np);
+                if (pre == null || fin == null) return;
+
+                // ③ 自己的 Harmony 实例（patch id 带模块 id，卸载与排查时一眼看得出是谁挂的）
+                HarmonyLib.Harmony h = new HarmonyLib.Harmony("bannerlord." + OwnModuleId + ".crashdiag.butterlib");
+                h.Patch(show,
+                    prefix: new HarmonyLib.HarmonyMethod(pre),
+                    finalizer: new HarmonyLib.HarmonyMethod(fin));
+
+                _butterLibGuardInstalled = true;
+                Debug.Print("[CrashDiag] ButterLib 异常报告器保护已挂载: " + reporter.FullName + ".Show");
+            }
+            catch
+            {
+                // 静默：ButterLib 不兼容 / 版本改名 ⇒ 只是少一层保护，不影响本 mod 的任何功能
+            }
+        }
+
+        /// <summary>
+        /// <c>ExceptionReporter.Show</c> 的 Prefix：把**原始异常**抄进本 mod 的崩溃日志。
+        /// ⚠️ 只读、只记，**不阻止**原方法（正常路径行为一个字不变）。
+        /// </summary>
+        private static void ButterLibShowPrefix(Exception exception)
+        {
+            try
+            {
+                if (exception == null) return;
+
+                // 幂等：别的 mod（或本程序集的上一次调用）已经记过 ⇒ 放行，避免 11 份重复
+                try
+                {
+                    if (exception.Data == null || exception.Data.Contains(ButterLibGuardKey)) return;
+                    exception.Data[ButterLibGuardKey] = true;
+                }
+                catch { return; }   // 连 Data 都不让改 ⇒ 记不成，直接放行（绝不制造二次异常）
+
+                Dump("ButterLib 捕获到的原始异常（被它的崩溃报告器接住）", exception, null);
+            }
+            catch { }
+        }
+
+        /// <summary>
+        /// <c>ExceptionReporter.Show</c> 的 Finalizer：它自己再炸（父进程没了之类）时兜住并记一笔，
+        /// 然后**一律返回 null 吞掉** —— 原本它就要崩，吞掉至少能保证「原始异常已经写进日志」。
+        /// </summary>
+        private static Exception ButterLibShowFinalizer(Exception __exception)
+        {
+            try
+            {
+                if (__exception != null)
+                {
+                    Dump("ButterLib 崩溃报告器自身出错（已拦下，原始异常见上一条）", __exception, null);
+                }
+            }
+            catch { }
+            return null;
+        }
+
 
         /// <summary>
         /// 自动定位日志目录：取本程序集所在路径 → 找 <c>\Modules\</c> → 取模块目录名 →
