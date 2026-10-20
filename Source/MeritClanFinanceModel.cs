@@ -126,7 +126,7 @@ namespace MeritMod.Core
                     {
                         // ⭐ 侍女职位也算 1 名工作人员（+10%）⇒ 日志里点名，方便一眼核对
                         string maidNote = "";
-                        try { if (MeritHallMaidService.IsPostActive(s)) maidNote = "（含侍女 1 位）"; } catch { }
+                        try { if (MeritHallMaidService.IsMaidPostActive(s)) maidNote = "（含侍女 1 位）"; } catch { }
                         MeritDebug.Log("酒馆", string.Format(
                             "[酒馆] {0} 日收入 {1}（户数 {2} × 1 + 工作人员 {3} 人 ×10%{4}）| 计入后本家族收支合计={5}",
                             s.StringId, income, hearths, workers, maidNote, result.ResultNumber));
@@ -166,7 +166,7 @@ namespace MeritMod.Core
             {
                 if (clan == null || clan != Clan.PlayerClan) return;
 
-                var vassals = VassalClanManager.Vassals;
+                var vassals = VassalClanManager.PlayerVassals;   // ⚠️ 2026-10-18 T6：家族财务只算玩家自己的附庸
                 if (vassals == null || vassals.Count == 0) return;
 
                 for (int i = 0; i < vassals.Count; i++)

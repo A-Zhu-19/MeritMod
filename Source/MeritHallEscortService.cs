@@ -39,16 +39,31 @@ namespace MeritMod.Core
     /// </summary>
     internal static class MeritHallEscortService
     {
-        /// <summary>玩家可见名字（同时是判定标记①）</summary>
-        public const string EscortDisplayName = "荣军院护民队";
+        /// <summary>
+        /// 玩家可见名字（同时是判定标记①）。
+        /// ⚠️ 2026-10-15 由「荣军院护民队」改为「荣军院押运队」（维护者定案：只改玩家可见名）。
+        /// </summary>
+        public const string EscortDisplayName = "荣军院押运队";
 
         /// <summary>
-        /// 改名前的老显示名（2026-09-16 维护者要求把「巡逻队」改名为「护民队」）。
-        /// ⚠️ **老存档里已经建成的部队，`CustomPartyComponent._name` 存的是旧名** ⇒
-        ///   标记①必须新旧两个名字都认，否则改名当天老档里的护民队会"查无此队"。
-        ///   （标记② baseSpeed 也能兜住，但双保险更稳。）
+        /// **历史显示名（全部都要认）** —— 老存档里已经建成的部队，`CustomPartyComponent._name`
+        /// 存的是**当时**那个名字，所以每改一次名就要往这里补一条：
+        ///   · 2026-09-16 之前：`荣军院巡逻队`
+        ///   · 2026-09-16 ～ 2026-10-15：`荣军院护民队`
+        /// ⚠️ 漏认任何一个，改名当天老档里那支队伍就会「查无此队」
+        ///   （标记② baseSpeed 也能兜住，但双保险更稳）。
         /// </summary>
-        private const string EscortLegacyNameMarker = "荣军院巡逻队";
+        private static readonly string[] EscortLegacyNameMarkers =
+            new[] { "荣军院护民队", "荣军院巡逻队" };
+
+        /// <summary>是不是历史名（用于迁移判定）</summary>
+        private static bool IsLegacyEscortName(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return false;
+            for (int i = 0; i < EscortLegacyNameMarkers.Length; i++)
+                if (name == EscortLegacyNameMarkers[i]) return true;
+            return false;
+        }
 
         /// <summary>标记②：护民队的 baseSpeed。驻军用原生默认 0，两者不会撞</summary>
         private const float EscortBaseSpeedTag = 0.0001f;
@@ -61,14 +76,14 @@ namespace MeritMod.Core
         {
             if (mp == null) return false;
 
-            // ① 名称标记（**新旧名都认**：老档里已建成的部队名字还是旧名「荣军院巡逻队」）
+            // ① 名称标记（**现名与全部历史名都认**：老档里已建成的部队名字还是当时那个名）
             try
             {
                 TextObject n = mp.Name;
                 if (n != null)
                 {
                     string nm = n.ToString();
-                    if (nm == EscortDisplayName || nm == EscortLegacyNameMarker) return true;
+                    if (nm == EscortDisplayName || IsLegacyEscortName(nm)) return true;
                 }
             }
             catch { }
@@ -138,7 +153,10 @@ namespace MeritMod.Core
             try
             {
                 TextObject n = mp.Name;
-                if (n == null || n.ToString() != EscortLegacyNameMarker) return;   // 已是新名则不做
+                string cur = n == null ? null : n.ToString();
+                // ⚠️ 2026-10-15：历史名有两个（巡逻队 / 护民队）⇒ 只要"当前名不是现名、且是某个历史名"就迁。
+                if (string.IsNullOrEmpty(cur) || cur == EscortDisplayName) return;   // 已是现名则不做
+                if (!IsLegacyEscortName(cur)) return;
 
                 CustomPartyComponent cc = mp.PartyComponent as CustomPartyComponent;
                 if (cc == null) return;
@@ -153,7 +171,7 @@ namespace MeritMod.Core
 
                 f.SetValue(cc, new TextObject(EscortDisplayName));
                 MeritDebug.Log("荣军院", string.Format("[护民队] {0} 旧名「{1}」已迁移为「{2}」",
-                    mp.StringId, EscortLegacyNameMarker, EscortDisplayName));
+                    mp.StringId, cur, EscortDisplayName));
             }
             catch (Exception ex)
             {

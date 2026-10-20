@@ -58,6 +58,7 @@ namespace MeritMod.UI
                     || SquireArchivePanelManager.IsOpen
                     || MeritCombatRolePanelManager.IsOpen
                     || SquireCommandPanelManager.IsOpen
+                    || TerritoryPanelManager.IsOpen
                     || SquireRecruitPrefPanelManager.IsOpen;
             }
             catch (Exception ex)
@@ -251,6 +252,12 @@ namespace MeritMod.UI
                 if (SquireCommandPanelManager.IsOpen) { SquireCommandPanelManager.Close(); closed += "调度台 "; }
             }
             catch (Exception ex) { MeritModSubModule.LogError("[军务台] 关闭调度台异常", ex); }
+
+            try
+            {
+                if (TerritoryPanelManager.IsOpen) { TerritoryPanelManager.Close(); closed += "领地管理 "; }
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("[军务台] 关闭领地管理面板异常", ex); }
 
             try
             {

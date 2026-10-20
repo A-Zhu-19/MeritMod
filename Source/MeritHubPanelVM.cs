@@ -75,7 +75,7 @@ namespace MeritMod.UI
                 }
 
                 HeaderText = total > 0
-                    ? string.Format("部队界面功能总入口　·　带队侍从 {0}/{1}", independent, total)
+                    ? string.Format("部队界面功能总入口 · 带队侍从 {0}/{1}", independent, total)
                     : "部队界面功能总入口";
 
                 if (string.IsNullOrEmpty(LastActionText))
@@ -124,6 +124,13 @@ namespace MeritMod.UI
         public void ExecuteOpenCombatRole()
         {
             OpenChild("战斗职位", () => MeritCombatRolePanelManager.Open());
+        }
+
+        /// <summary>领地管理（荣军院 + 骑士领）—— 2026-10-15 新增的第六张卡</summary>
+        [DataSourceMethod]
+        public void ExecuteOpenTerritory()
+        {
+            OpenChild("领地管理", () => TerritoryPanelManager.Open());
         }
 
         /// <summary>关闭军务台（连同还开着的子面板）</summary>

@@ -81,9 +81,53 @@ namespace MeritMod
 
         protected override void CreateLayout() { }
 
+        /// <summary>本帧是否允许显示区域划分（维护者 2026-10-15：MCM 那一项改成**整个视图的总开关**）</summary>
+        private static bool MasterSwitchOn
+        {
+            get
+            {
+                try
+                {
+                    MeritModSettings ms = MeritModSettings.Instance;
+                    return ms == null || ms.MapKingdomLabelsEnabled;
+                }
+                catch { return true; }   // 读不到配置时不静默关掉玩家功能
+            }
+        }
+
+        /// <summary>总开关被关掉时的一次性收尾：实体留着只压成全透明 —— 重新打开时不用重建网格。</summary>
+        private void HideAllForMasterSwitchOff()
+        {
+            if (!_built) return;
+            foreach (BoundarySegment segment in _boundarySegments)
+            {
+                foreach (GameEntity entity in segment.Entities)
+                {
+                    if (entity != null) entity.SetAlpha(0f);
+                }
+            }
+            foreach (GameEntity entity in _fillEntities)
+            {
+                if (entity != null) entity.SetAlpha(0f);
+            }
+            ClearHighlight();
+            _lastMapAlpha = 0f;
+            _lastFillAlpha = 0f;
+        }
+
         protected override void OnMapScreenUpdate(float dt)
         {
             if (Campaign.Current == null) return;
+
+            // ⭐ 总开关（MCM「大地图显示区域划分」）在这里一次拦死：关闭时**不建网格、不刷显示**，
+            //   连归属快照轮询都跳过。维护者在原版地图上要的是"完全无痕"，不是"画了再藏"。
+            //   ⚠️ 放在本方法最前面：打开游戏时若配置就是关的，连 Voronoi 都不算（省一次建图开销）。
+            if (!MasterSwitchOn)
+            {
+                HideAllForMasterSwitchOff();
+                return;
+            }
+
             _ownershipCheckElapsed += dt;
             if (_ownershipSnapshot == null || _ownershipCheckElapsed >= 1f)
             {

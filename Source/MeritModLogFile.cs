@@ -119,6 +119,19 @@ namespace MeritMod.Core
             Emit(line, true, Debug.DebugColor.Red);
         }
 
+        /// <summary>
+        /// 行首时间戳（**只加进本文件**，`Debug.Print` 那条 rgl 路径不加 —— 引擎自己已经加了 `[HH:mm:ss.fff]`）。
+        ///
+        /// ⚠️ 2026-10-19 为什么补：玩家发来的 `MeritMod.log` **一行时间都没有** ⇒ 崩溃后只能说
+        ///   "日志停在哪一行"，**说不出"崩在最后一条日志之后多久"**，也没法跟 `rgl_log_*.txt` 对齐。
+        ///   代价 ≈ 每次写日志多一次 `DateTime.Now.ToString` —— 调试级已经是"开开关才写"，
+        ///   永久级本来就要写盘，这点开销可忽略。
+        /// </summary>
+        private static string Stamp()
+        {
+            try { return "[" + DateTime.Now.ToString("HH:mm:ss.fff") + "] "; } catch { return ""; }
+        }
+
         private static void Emit(string line, bool mirrorToGameLog, Debug.DebugColor color)
         {
             if (line == null) line = string.Empty;
@@ -130,11 +143,11 @@ namespace MeritMod.Core
                     _lines++;
                     if (_lines < MaxLines)
                     {
-                        _writer.WriteLine(line);
+                        _writer.WriteLine(Stamp() + line);
                     }
                     else if (_lines == MaxLines)
                     {
-                        _writer.WriteLine("=== 已达单次运行上限 " + MaxLines
+                        _writer.WriteLine(Stamp() + "=== 已达单次运行上限 " + MaxLines
                             + " 行，本文件不再写入（错误/警告仍继续进游戏运行日志） ===");
                         _writer.Flush();
                     }

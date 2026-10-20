@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
@@ -57,6 +58,11 @@ namespace MeritMod.Core
                     {
                         MeritHallRecord rec = halls[i];
                         if (rec == null || string.IsNullOrEmpty(rec.SettlementId)) continue;
+
+                        // ⚠️ 2026-10-15 新增：**每座院各自一个开关**（维护者要求"驻军与押运队招募分开调控"）。
+                        //   面板「领地管理 → 荣军院 → 招募设置」里可单独关掉这一座院的驻军自动招募。
+                        //   默认 true ⇒ 老档行为不变。
+                        if (!rec.GarrisonAutoRecruit) continue;
                         Settlement village = Settlement.Find(rec.SettlementId);
                         if (village == null || village.Village == null) continue;
 
@@ -64,7 +70,7 @@ namespace MeritMod.Core
                         if (garrison == null) continue;
 
                         int limit = MeritHallGarrisonService.GetGarrisonPartySizeLimit(garrison);
-                        RecruitIntoGarrison(village, garrison, limit, "荣军院");
+                        RecruitIntoGarrison(village, garrison, limit, "荣军院", rec);
                     }
                     catch (Exception ex) { MeritDebug.Log(LogTag, "荣军院补员单院异常: " + ex.Message); }
                 }
@@ -93,7 +99,7 @@ namespace MeritMod.Core
                         if (garrison == null) continue;
 
                         int limit = VassalEstateGarrisonService.GetGarrisonPartySizeLimit(garrison);
-                        RecruitIntoGarrison(village, garrison, limit, "骑士领");
+                        RecruitIntoGarrison(village, garrison, limit, "骑士领", null);
 
                         // ⭐ 练兵：始祖（附庸领主）给自己的驻军带经验 ⇒ 补进来的 1 级兵会自己练上去
                         //   ⚠️ 复用荣军院那套的唯一出口（加经验 + 按 UpgradeTargets 升级 + 档案跟着走）
@@ -118,7 +124,7 @@ namespace MeritMod.Core
         /// ⚠️ **绝不碰头人志愿兵池**（兵源是本地自然增长）⇒ 玩家自己招兵完全不受影响。
         /// ⚠️ 只在**未满**时补；兵种取该村文化的基础兵，取不到就按兜底链降级。
         /// </summary>
-        private static void RecruitIntoGarrison(Settlement village, MobileParty garrison, int limit, string who)
+        private static void RecruitIntoGarrison(Settlement village, MobileParty garrison, int limit, string who, MeritHallRecord rec)
         {
             try
             {
@@ -140,7 +146,9 @@ namespace MeritMod.Core
                 if (n <= 0) return;
                 if (n > room) n = room;                      // 不超上限
 
-                CharacterObject troop = PickLocalBasicTroop(village);
+                // ⚠️ 2026-10-15 维护者改口径：驻军**不再本地自然增长** ⇒ 兵种只从**被选中的驻留头人**处取。
+                //   一个头人都没选 ⇒ 本方法直接返回（驻军不补员，这是刻意行为，不是漏补）。
+                CharacterObject troop = PickTroopBySource(rec, village, false);
                 if (troop == null) return;
 
                 garrison.MemberRoster.AddToCounts(troop, n);
@@ -152,6 +160,192 @@ namespace MeritMod.Core
             {
                 MeritDebug.Log(LogTag, "补员异常: " + ex.Message);
             }
+        }
+
+        // ══════════════════ 2026-10-15 新增：押运队自动招募（与驻军**分开调控**）══════════════════
+
+        /// <summary>
+        /// 押运队自动招募（由 `MeritCampaignBehavior` 的荣军院日流程调用）。
+        ///
+        /// ⚠️ 口径（维护者 2026-10-15 定）：**与驻军分开调控** —— 每座院自己一个开关
+        ///   （`MeritHallRecord.EscortAutoRecruit`，默认 **false** = 保持改造前的行为：押运队只能手动拨兵）。
+        /// 速度与驻军同口径（每 <see cref="HearthPerRecruit"/> 户每天 1 人），只在**未满编制**时补，
+        /// 上限 = `MeritHallEscortService.GetEscortTroopCap(level)`（一级 25 / 二级 50 / 三级 100）。
+        /// </summary>
+        public static void RecruitDailyForEscorts()
+        {
+            try
+            {
+                var halls = MeritHallManager.Halls;
+                if (halls == null || halls.Count == 0) return;
+
+                for (int i = 0; i < halls.Count; i++)
+                {
+                    try
+                    {
+                        MeritHallRecord rec = halls[i];
+                        if (rec == null || string.IsNullOrEmpty(rec.SettlementId)) continue;
+                        if (!rec.EscortAutoRecruit) continue;      // 开关关着 ⇒ 完全不碰
+
+                        Settlement village = Settlement.Find(rec.SettlementId);
+                        if (village == null || village.Village == null) continue;
+
+                        MobileParty escort = MeritHallEscortService.GetEscort(village);
+                        if (escort == null) continue;
+
+                        int limit = MeritHallEscortService.GetEscortTroopCap(rec.Level);
+                        RecruitIntoEscort(village, escort, limit, rec);
+                    }
+                    catch (Exception ex) { MeritDebug.Log(LogTag, "押运队补员单院异常: " + ex.Message); }
+                }
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("GarrisonLocalRecruitService.RecruitDailyForEscorts异常", ex); }
+        }
+
+        private static void RecruitIntoEscort(Settlement village, MobileParty escort, int limit, MeritHallRecord rec)
+        {
+            try
+            {
+                if (village == null || escort == null || limit <= 0) return;
+
+                int hearths = 0;
+                try { hearths = (int)village.Village.Hearth; } catch { }
+                if (hearths <= 0) return;
+
+                int current = 0;
+                try { current = escort.MemberRoster != null ? escort.MemberRoster.TotalManCount : 0; } catch { }
+                int room = limit - current;
+                if (room <= 0) return;
+
+                int n = hearths / HearthPerRecruit;
+                int rest = hearths % HearthPerRecruit;
+                if (rest > 0 && MBRandom.RandomFloat < (rest / (float)HearthPerRecruit)) n++;
+                if (n <= 0) return;
+                if (n > room) n = room;
+
+                CharacterObject troop = PickTroopBySource(rec, village, true);
+                if (troop == null) return;
+
+                escort.MemberRoster.AddToCounts(troop, n);
+                MeritDebug.Log(LogTag, string.Format(
+                    "[押运队补员] {0}：户数 {1} ⇒ 补 {2} 人（{3}）｜押运队 {4}/{5}",
+                    village.Name, hearths, n, troop.Name, current + n, limit));
+            }
+            catch (Exception ex)
+            {
+                MeritDebug.Log(LogTag, "押运队补员异常: " + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// 按本院记录里的**兵源设置**取兵种。
+        ///   · 没设头人（空）⇒ **本地自然增长**：该村文化基础兵（= 原有口径，`PickLocalBasicTroop`）；
+        ///   · 设了头人 ⇒ 那位**驻留头人兵种树的一级兵**（`MeritTroopTreeService.ResolveHeadmanEntryTroop`）。
+        /// ⚠️ 走头人兵源**不消耗**他的 `VolunteerTypes` 权贵池 ⇒ **不抢玩家自己招兵的兵源**
+        ///   （这是本服务从 2026-10-03 起就守着的纪律，见类注释）。
+        /// ⚠️ 头人取不到（已离开/已阵亡）⇒ **退回本地自然增长**并留一行日志，绝不静默补错兵。
+        /// </summary>
+        public static CharacterObject PickTroopBySource(MeritHallRecord rec, Settlement village, bool escort)
+        {
+            try
+            {
+                // ⚠️ 驻军与押运队**两套口径**（2026-10-15 维护者定案）：
+                //   · 驻军：只认**多选列表** `GarrisonHeadmanIds`；列表为空 ⇒ 返回 null（**不补员**，不退回本地）。
+                //   · 押运队：仍旧单值 `EscortSourceHeadmanId`，没设就退回本地自然增长（保持原行为）。
+                if (!escort)
+                {
+                    List<string> picked = rec == null ? null : rec.GarrisonHeadmanIds;
+                    if (picked == null || picked.Count == 0)
+                    {
+                        // 刻意不补：维护者要的是"直接在头人处招募"，没选头人就不该有人进驻军。
+                        return null;
+                    }
+
+                    var heads = GetStationedHeadmenSafe(village);
+                    // 在**被选中且仍在驻留**的头人里轮流取一个（避免每天都只补同一条兵种线）
+                    for (int k = 0; k < heads.Count; k++)
+                    {
+                        int idx = (_garrisonRotate + k) % heads.Count;
+                        Hero h = heads[idx];
+                        if (h == null) continue;
+                        if (!picked.Contains(h.StringId)) continue;
+
+                        CharacterObject t = MeritTroopTreeService.ResolveHeadmanEntryTroop(h);
+                        if (t != null && !t.IsHero)
+                        {
+                            _garrisonRotate = (idx + 1) % heads.Count;
+                            return t;
+                        }
+                    }
+
+                    MeritDebug.Log(LogTag, string.Format(
+                        "[兵源] {0} 选中的头人都已不在本院驻留（或取不到兵种树一级兵）⇒ 本次不补员",
+                        village != null ? village.StringId : "?"));
+                    return null;
+                }
+
+                string headmanId = (rec == null) ? null : rec.EscortSourceHeadmanId;
+                if (!string.IsNullOrEmpty(headmanId))
+                {
+                    Hero headman = null;
+                    try
+                    {
+                        var heads = MeritHallManager.GetStationedHeadmen(village);
+                        if (heads != null)
+                            for (int i = 0; i < heads.Count; i++)
+                            {
+                                if (heads[i] == null || heads[i].HeroStringId != headmanId) continue;
+                                headman = heads[i].GetHero();
+                                break;
+                            }
+                    }
+                    catch (Exception ex) { MeritDebug.Log(LogTag, "读驻留头人异常: " + ex.Message); }
+
+                    if (headman != null)
+                    {
+                        CharacterObject t = MeritTroopTreeService.ResolveHeadmanEntryTroop(headman);
+                        if (t != null && !t.IsHero) return t;
+                        MeritDebug.Log(LogTag, string.Format(
+                            "[兵源] {0} 指定的头人 {1} 取不到兵种树一级兵（该线可能没有 is_basic_troop）⇒ 退回本地自然增长",
+                            village != null ? village.StringId : "?", headmanId));
+                    }
+                    else
+                    {
+                        MeritDebug.Log(LogTag, string.Format(
+                            "[兵源] {0} 指定的头人 {1} 已不在本院驻留 ⇒ 退回本地自然增长",
+                            village != null ? village.StringId : "?", headmanId));
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritDebug.Log(LogTag, "兵源解析异常: " + ex.Message);
+            }
+
+            return PickLocalBasicTroop(village);
+        }
+
+        /// <summary>驻军的头人轮取游标（静态、仅本次会话；进程重启后从 0 开始，不影响正确性）</summary>
+        private static int _garrisonRotate;
+
+        /// <summary>取驻留头人的**实际 Hero 列表**（跳过解析不出的），供"多选兵源"使用</summary>
+        public static List<Hero> GetStationedHeadmenSafe(Settlement village)
+        {
+            var list = new List<Hero>();
+            try
+            {
+                var heads = MeritHallManager.GetStationedHeadmen(village);
+                if (heads == null) return list;
+                for (int i = 0; i < heads.Count; i++)
+                {
+                    if (heads[i] == null || string.IsNullOrEmpty(heads[i].HeroStringId)) continue;
+                    Hero h = null;
+                    try { h = heads[i].GetHero(); } catch { }
+                    if (h != null) list.Add(h);
+                }
+            }
+            catch (Exception ex) { MeritDebug.Log(LogTag, "读驻留头人列表异常: " + ex.Message); }
+            return list;
         }
 
         /// <summary>

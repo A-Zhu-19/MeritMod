@@ -151,6 +151,25 @@ namespace MeritMod.Core
         /// 玩家手动指派的只有 老板/侍女/乐师/佣兵 四个；赌客与顾客由系统从驻留者里随机选。</summary>
         public int TavernRoleRaw { get; set; }
 
+        /// <summary>
+        /// 【驻留身份轴 · 岗位与头人的解耦位】驻留者**是不是"只当岗位"的人**（维护者 2026-10-15 定案）。
+        ///
+        /// <para>**为什么需要它**：驻留（在院里）与占不占**头人栏位**本来是两回事，旧代码把两者绑死
+        /// ——凡驻留者都算头人，侍女只能靠在 `MeritHallMaidService.IsActiveMaid` 里**逐个特判排除**。
+        /// 现在改成显式的数据位，判据一处收口（`MeritHallStationService.HasHeadmanSlot`）：</para>
+        /// · `false`（**默认**，新档 + 旧档全部）＝ 驻留且**占头人栏位** ⇒ 计入平民/贵族头人数、吃产业/军事增益；
+        /// · `true` ＝ 驻留但**不占头人栏位** ⇒ 只当酒馆岗位（站酒馆、出收入），不进 `Settlement.Notables`、不占栏位。
+        ///
+        /// <para>⚠️ **取值与旧档的兼容**：旧档（0.5.4 及以前）没有这个字段 ⇒ JSON / 内嵌存档读出来是
+        /// `false` ＝ 照旧当"占栏位的头人"，与旧版行为逐字一致，**不迁移、不掉数据**。
+        /// 旧档里唯一的"只当岗位"的人是侍女，她已经由
+        /// `MeritHallMaidService.HasTavernPost`（依赖 `TavernRoleRaw = Wench`）在运行时兜住。</para>
+        ///
+        /// <para>⚠️ 两个轴**互相独立**：本字段管"占不占栏位"，`TavernRoleRaw` 管"有没有酒馆岗位"。
+        /// 因此"只当头人 / 只当岗位 / 两者兼"三种状态都能表达，谁都不必去改另一个轴。</para>
+        /// </summary>
+        public bool IsStaffOnly { get; set; }
+
         /// <summary>Raid 待劫掠村庄 Settlement StringId 队列（按序执行，烧完一个出队一个）</summary>
         public List<string> RaidQueueIds { get; set; } = new List<string>();
 
@@ -835,18 +854,43 @@ namespace MeritMod.Core
     }
 
     /// <summary>
-    /// 侍从等级（按绑定老兵档案的累计战功MeritScore，实时计算、只增不减）：
-    /// 一级≥1000战功=带队上限25；二级≥3000=50；三级≥10000=100。
-    /// 老兵晋升门槛为1000，正常晋升的侍从出生即一级；旧档战功不足者为0级、不覆盖原生带兵上限。
+    /// 侍从等级（按绑定老兵档案的累计战功 MeritScore，实时计算、只增不减）。
+    ///
+    /// ⭐ 2026-10-18（计划书 T1 · 维护者定案）：**3 档 → 5 档**，曲线 **1000 / 3000 / 10000 / 20000 / 30000**
+    ///   （见习侍从 / 熟练侍从 / 见习骑士 / 熟练骑士 / 传奇骑士）。前 3 档刻意不动 ⇒
+    ///   分封门槛（`VassalClanService.RequiredMerit` = `Rank3Merit` = 10000）**零改动**、旧档**零迁移**。
+    ///   ⚠️ 等级只决定「威名爵位的前三档 + 分封门槛」（T3 换血后改为军衔序列），**不决定带兵人数**。
+    ///
+    /// ⚠️⚠️ 2026-10-17 维护者改口径（需求 2 + 需求 3），两件事一起变了：
+    ///   ① **带兵上限不再由等阶决定**（维护者原话：「直接取消，由 perk 和管理等等来控制」）：
+    ///      `GetLeaderCap` 从此**统一返回 -1 = 不覆盖原生上限** ⇒ 侍从独立队走原生
+    ///      `PartySizeLimitModel`（20 + 0.25×管理技能 + perk + 家族/政策加成，见反编译
+    ///      `DefaultPartySizeLimitModel.cs:126-137` 与 `DefaultSkillEffects.StewardPartySizeBonus`）。
+    ///      旧的 25/50/100 三档（`Rank1Cap` 等）**已退役但常量保留**，只为对得上历史文档与旧日志。
+    ///   ② **等阶阈值改读 MCM 滑块**（现为 5 个，默认 1000 / 3000 / 10000 / 20000 / 30000）：
+    ///      唯一读取口 = `MeritModSettings.SquireRank1~5MeritOn`（那不是恒等拷贝：
+    ///      **单调钳制**也在那里做，1级 &lt; 2级 &lt; … &lt; 5级）。
+    /// 老兵晋升门槛为 1000，正常晋升的侍从出生即一级；旧档战功不足者为 0 级。
     /// </summary>
     public static class SquireRank
     {
-        public const int Rank1Merit = 1000;
-        public const int Rank2Merit = 3000;
-        public const int Rank3Merit = 10000;
+        // ⚠️ 2026-10-17：下面三个阈值**不再直接使用常量**，走 MCM 读取口（带单调钳制）。
+        //    保留 public 属性名是为了让 `VassalClanService.RequiredMerit` 等老调用点零改动。
+        public static int Rank1Merit => MeritModSettings.SquireRank1MeritOn;
+        public static int Rank2Merit => MeritModSettings.SquireRank2MeritOn;
+        public static int Rank3Merit => MeritModSettings.SquireRank3MeritOn;
+        // ⭐ 2026-10-18（计划书 T1 · 维护者定案）：3 档 → **5 档**，曲线 1000 / 3000 / 10000 / 20000 / 30000。
+        //    前 3 档刻意不动 ⇒ 分封门槛（`VassalClanService.RequiredMerit` = Rank3Merit = 10000）零改动、旧档零迁移。
+        public static int Rank4Merit => MeritModSettings.SquireRank4MeritOn;
+        public static int Rank5Merit => MeritModSettings.SquireRank5MeritOn;
+
+        // ⚠️ **已退役（2026-10-17 需求 2）**：带兵上限改由原生 Model 计算，不再由等阶覆盖。
+        //    常量留着只为对得上历史文档/旧日志（`SquirePartyBrain` 的排查行还会打 `位阶=`）。
         public const int Rank1Cap = 25;
         public const int Rank2Cap = 50;
         public const int Rank3Cap = 100;
+        /// <summary>已退役标记：true = 等阶不再决定带兵上限（日志/文档判据用）</summary>
+        public const bool LeaderCapRetired = true;
 
         /// <summary>取侍从绑定老兵档案的当前累计战功</summary>
         public static int GetSquireMerit(Hero squire)
@@ -857,9 +901,11 @@ namespace MeritMod.Core
             return vet?.MeritScore ?? 0;
         }
 
-        /// <summary>按战功值定等级1/2/3；不足1000返回0</summary>
+        /// <summary>按战功值定等级 1~5；不足1级门槛返回0（阈值 = MCM 滑块，单调钳制在读取口）</summary>
         public static int GetRankByMerit(int merit)
         {
+            if (merit >= Rank5Merit) return 5;
+            if (merit >= Rank4Merit) return 4;
             if (merit >= Rank3Merit) return 3;
             if (merit >= Rank2Merit) return 2;
             if (merit >= Rank1Merit) return 1;
@@ -871,28 +917,29 @@ namespace MeritMod.Core
         {
             int rank = GetRankByMerit(GetSquireMerit(squire));
             // ⭐ 2026-10-03 维护者要求：MCM「解除战功限制」开启时，战功不足 1000 也按**一级**算 ⇒ 可以带队
-            //    （rank 0 = 不覆盖原生带兵上限 = 带不了队）。⚠️ 这里是**唯一出口**，全项目等阶判据都走它。
+            //    ⚠️ 这里是**唯一出口**，全项目等阶判据都走它。
             if (rank < 1 && MeritModSettings.VassalIgnoreMeritLimitsOn) rank = 1;
             return rank;
         }
 
-        /// <summary>该等级独立部队单支部队带兵上限；0级返回-1表示不覆盖原生上限</summary>
+        /// <summary>
+        /// 该等级独立部队单支部队带兵上限。
+        /// ⚠️ 2026-10-17 维护者要求「直接取消」⇒ **一律返回 -1（不覆盖原生上限）**，
+        ///    实际人数由原生 `PartySizeLimitModel` 按 perk / 管理技能 / 家族等级算。
+        ///    `SquireRankLeaderCapRetired == true` 就是这条改动的判据。
+        /// </summary>
         public static int GetLeaderCap(Hero squire)
         {
-            switch (GetRank(squire))
-            {
-                case 3: return Rank3Cap;
-                case 2: return Rank2Cap;
-                case 1: return Rank1Cap;
-                default: return -1;
-            }
+            return -1;
         }
 
-        /// <summary>等级头衔名：1见习侍从 / 2熟练侍从 / 3见习骑士</summary>
+        /// <summary>等级头衔名：1见习侍从 / 2熟练侍从 / 3见习骑士 / 4熟练骑士 / 5传奇骑士</summary>
         public static string GetRankName(int rank)
         {
             switch (rank)
             {
+                case 5: return "传奇骑士";
+                case 4: return "熟练骑士";
                 case 3: return "见习骑士";
                 case 2: return "熟练侍从";
                 case 1: return "见习侍从";
@@ -902,12 +949,14 @@ namespace MeritMod.Core
 
         public static string GetRankName(Hero squire) => GetRankName(GetRank(squire));
 
-        /// <summary>升到下一级所需战功门槛；已是3级返回-1(满级)</summary>
+        /// <summary>升到下一级所需战功门槛；已是5级返回-1(满级)</summary>
         public static int GetNextRankMerit(int rank)
         {
             if (rank <= 0) return Rank1Merit;
             if (rank == 1) return Rank2Merit;
             if (rank == 2) return Rank3Merit;
+            if (rank == 3) return Rank4Merit;
+            if (rank == 4) return Rank5Merit;
             return -1;
         }
 

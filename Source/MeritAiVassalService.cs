@@ -94,18 +94,24 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// 「下三路」= **原版人物界面最下面三行**的 9 项熟练度
-        /// （社交：魅力/领导力/交易｜狡诈：侦察/战术/流氓｜管理：管理/医术/工程）。
-        /// ⚠️ 与侍从晋升的"随机士兵底子"**同一套技能清单与分配算法**
-        /// （唯一出口 = `SquirePromotionService.DistributeRandomBase`）。
+        /// ⭐⭐ **2026-10-19 维护者改口径**：AI 附属家族的**夫妻两人**都要铺熟练度，
+        /// 各 **3000 点**，覆盖**全部 21 项**（18 项原生 + 战帆 3 项 `Mariner`/`Boatswain`/`Shipmaster`）。
+        /// 期望效果（维护者原话）：「**有三个 250 左右的熟练度，其他纯随机**」。
+        ///
+        /// ⚠️ 算法**不在本文件重写** —— 唯一出口仍是 `SquirePromotionService.DistributeRandomBase`
+        ///   （同一套"洗牌 → 每 3 项一档 → 按比例分池 → 档内逐点随机 → 单点上限"），
+        ///   只是把「技能清单」和「档位比例」当参数传进去，**侍从晋升的老口径（9 项 / 50-30-20）一字不变**。
+        /// ⚠️ 没装战帆时战帆 3 项查不到 ⇒ 自动退化成 18 项 6 档（按 `ratioSum` 归一，第一档约 275/项，同一量级）。
+        /// ⚠️ 孩子**不铺**（沿用 `HeroCreator.CreateChild` 的原生初始值）。
         /// </summary>
-        public const string NineSkillSource = "SquirePromotionService.DistributeRandomBase（9 项 / 三档 50-30-20 / 档内随机）";
+        public const string FamilySkillSource =
+            "SquirePromotionService.DistributeRandomBase（21 项 / 七档 25-17-15-13-11-10-9 / 档内随机）";
 
-        /// <summary>AI 附属家族始祖的九项总池（⭐ 维护者 2026-10-18 定：**2000**）</summary>
-        public const int NineSkillPool = 2000;
+        /// <summary>AI 附属家族**每个大人**的熟练度总池（⭐ 维护者 2026-10-19 定：**3000 / 人**）</summary>
+        public const int FamilySkillPool = 3000;
 
-        /// <summary>AI 附属家族始祖的单点上限（⭐ 维护者 2026-10-18 定：**300**，与侍从同）</summary>
-        public const int NineSkillCap = 300;
+        /// <summary>单点上限（⭐ 维护者 2026-10-19 定：保持 **300**；每人 3000 时第一档只有 250，上限平时不生效）</summary>
+        public const int FamilySkillCap = 300;
 
         /// <summary>始祖年龄（固定 28，避免 CreateSpecialHero 的 age=-1 走到随机出生日期）</summary>
         public const int FounderAge = 28;
@@ -116,6 +122,8 @@ namespace MeritMod.Core
         /// 每日巡检：在**名额**内给一个 AI 领主家族生成一家侍从附属家族。
         /// 由 `MeritCampaignBehavior.OnDailyTick()` 调（**一天一次**，紧跟附庸日结算之后）。
         /// ⚠️ 受 **MCM「附庸家族功能总开关」** 门控（关掉就整块不跑）。
+        /// ⚠️ 另受 **MCM「AI 领主生成附属家族」**（`MeritModSettings.AiVassalSpawnOn`，2026-10-20 新增）
+        ///    单独门控 ⇒ 总开关开着、本开关关掉时不生成新家族（骑士领日结算照跑）。见 `GateSpawnSwitch`。
         /// ⭐ 2026-10-19：全世界软上限已取消 ⇒ 改判「**全世界还有没有空名额**」+「**这个宗主还有没有名额**」两层。
         /// </summary>
         public static void DailyTick()
@@ -123,6 +131,12 @@ namespace MeritMod.Core
             try
             {
                 if (Clan.PlayerClan == null) return;
+
+                // ⭐ 2026-10-20：**【AI 领主生成附属家族】独立开关**（MCM「基础功能/晋升设置/附庸家族」）。
+                //    ⚠️ 闸门放在**服务内部**、不放调用点 —— 本方法就是唯一生成入口，
+                //      将来别处再调也一并挡得住（别在 CampaignBehavior 里再写一份判断）。
+                //    ⚠️ 关闭只停「新建」：已生成的家族 / 成员 / 名额盘点全部保留（不删、不改名、不接管）。
+                if (!GateSpawnSwitch()) return;
 
                 // ① 全世界层面：还有没有空名额（= Σ 各家名额 − 现有总数）
                 //    ⚠️ 状态变化时才打日志（原来这里是"到顶静默返回"，导致日志查不出为什么不生成）
@@ -157,6 +171,43 @@ namespace MeritMod.Core
             {
                 MeritModSubModule.LogError("MeritAiVassalService.DailyTick异常", ex);
             }
+        }
+
+        // ══════════════════════ 开关闸门（⭐ 2026-10-20 独立 MCM 开关）══════════════════════
+
+        /// <summary>上次报过的开关状态（-1 = 还没报过）—— 用来做「只在状态变化时打一行」</summary>
+        private static int _lastSpawnSwitchState = -1;
+
+        /// <summary>
+        /// 【AI 领主生成附属家族】闸门：返回 **true = 允许继续生成**。
+        ///
+        /// ⭐ 为什么要它：在此之前 AI 生成只跟着「附庸家族功能总开关」跑 ⇒
+        ///   想「骑士领照常结算收入、但世界里不再长新家族」根本做不到（维护者 2026-10-20 提出）。
+        ///
+        /// ⚠️ 关闭**只停「新建」**：已有的 AI 家族 / 成员 / 名额记录与盘点全部原样保留
+        ///   （`CountAiVassalFamilies` / `TotalAllowance` 照常算，所以重新打开后不会"补生"一大堆）。
+        /// ⚠️ 日志**只在开关状态变化时**打（本方法是每日 tick，天天刷屏没有意义）——
+        ///   走 `LogPermanent` 进 rgl，玩家关掉后能在运行日志里看到它确实生效了。
+        /// </summary>
+        private static bool GateSpawnSwitch()
+        {
+            bool on = MeritModSettings.AiVassalSpawnOn;
+            int state = on ? 1 : 0;
+            if (state != _lastSpawnSwitchState)
+            {
+                _lastSpawnSwitchState = state;
+                if (on)
+                {
+                    MeritDebug.LogPermanent(LogTag,
+                        "[AI附属] 生成开关已开启 ⇒ 恢复「随天数渐现」生成附属家族（每天最多 1 家）");
+                }
+                else
+                {
+                    MeritDebug.LogPermanent(LogTag,
+                        "[AI附属] 生成开关已关闭 ⇒ 不再生成新的附属家族（已生成的家族与成员保留，名额盘点照旧）");
+                }
+            }
+            return on;
         }
 
         // ══════════════════════ 名额盘点（唯一出口） ══════════════════════
@@ -352,6 +403,23 @@ namespace MeritMod.Core
             int owned = CountAiVassalsOf(suzerain);
             if (owned >= quota) return false;                       // 名额已满（旧档已有的计入）
 
+            // 🔴🔴 2026-10-19 真机事故（CrashDoctor 拦下 2 次，玩家 `DESKTOP-1F9P120`）：
+            //   原生 `CharacterRelationCampaignBehavior.OnClanChangedKingdom` 里是
+            //     `foreach (Clan clan2 in oldKingdom.Clans)` —— **oldKingdom 没有判空**；
+            //   一旦有「离开王国」的动作（原生 AI 的 leave-kingdom barter）落到一个**没有王国的家族**上，
+            //   就是 **NullReferenceException**（玩家那台没有 CrashDoctor 的话**直接崩游戏**）。
+            //   CrashDoctor 原文点名：`clan=戴·科尔坦的侍从家, oldKingdom=NULL` / `芬·登吉尔的侍从家` —— 正是我们的命名。
+            //   ⇒ ① **建族前**就必须确认宗主「现在」有王国（候选池那道 `c.Kingdom == null` 是选人时看的，可能已过期）。
+            Kingdom joiner = null;
+            try { joiner = suzerain.Kingdom; } catch { }
+            if (joiner == null)
+            {
+                MeritModSubModule.LogInfo(string.Format(
+                    "[AI附属] 跳过建族：宗主 {0} 当前没有王国 ⇒ 建出来的侍从家会是无王国孤儿（原生 OnClanChangedKingdom 会撞空王国 NRE）",
+                    SafeName(suzerain)));
+                return false;
+            }
+
             CharacterObject template = GetNobleTroopTemplate(suzerain.Leader);
             if (template == null) return false;
 
@@ -391,7 +459,9 @@ namespace MeritMod.Core
                 }
 
                 // ③ 「下三路」九项熟练度：**总池 2000、单点上限 300、随机分配**（维护者 2026-10-18 定）
-                ApplyNineSkills(founder, template);
+                // ⭐ 2026-10-19 维护者改口径：**夫妻两人都铺**（各 3000、全部 21 项，期望"三个 250 左右、其他随机"）
+                ApplyFamilySkills(founder, template);
+                if (wife != null) ApplyFamilySkills(wife, template);
 
                 // ④ 建家族并把始祖转进去
                 string clanId = suzerain.StringId + "_aivassal_" + Guid.NewGuid().ToString("N").Substring(0, 8);
@@ -401,7 +471,12 @@ namespace MeritMod.Core
                     MeritDebug.Log(LogTag, "[AI附属] CreateClan 返回 null");
                     return false;
                 }
-                string clanName = SafeName(suzerain) + "的侍从家";
+                // ⭐ 2026-10-19 维护者实测 + 日志铁证：**同一宗主名下的多家必然撞名**
+                //   （玩家日志：`已为 瓦罗斯 生成侍从家族「瓦罗斯的侍从家」… 宗主名额 1/2`，一天后又 `2/2` 同一个名字）
+                //   ⇒ 名字从「X的侍从家」改成**带序数**：第 1 家 = `X的侍从家`，第 2 家 = `X的第二侍从家`，
+                //     第 3 家 = `X的第三侍从家`（名额上限 3）。⚠️ 再叠一层「世界范围内查重」，兜住旧档遗留的同名。
+                int startOrdinal = CountAiVassalsOf(suzerain) + 1;
+                string clanName = BuildUniqueClanName(suzerain, startOrdinal);
                 try
                 {
                     var name = new TaleWorlds.Localization.TextObject(clanName);
@@ -440,9 +515,21 @@ namespace MeritMod.Core
                 // ⑤ 阵营跟随宗主（⚠️ 必须走原生动作，别直接赋 clan.Kingdom）
                 try
                 {
-                    ChangeKingdomAction.ApplyByJoinToKingdom(clan, suzerain.Kingdom, default(CampaignTime), false);
+                    ChangeKingdomAction.ApplyByJoinToKingdom(clan, joiner, default(CampaignTime), false);
                 }
                 catch (Exception ex) { MeritDebug.Log(LogTag, "[AI附属] 并入宗主王国失败: " + ex.Message); }
+
+                // ② ⭐ 并入后**回查**：仍然没有王国 ⇒ 这就是上面那个 NRE 的窗口。
+                //    ⇒ 显式失败 + **不登记记录**（不留半成品家族），避免它在世界地图上变成"无王国孤儿"。
+                if (clan.Kingdom == null)
+                {
+                    string line = null;
+                    try { line = joiner.Name != null ? joiner.Name.ToString() : joiner.StringId; } catch { }
+                    MeritModSubModule.LogInfo(string.Format(
+                        "[AI附属] ★失败★ {0} 建族后仍没有王国（宗主 {1}，目标王国={2}）⇒ 本批**不登记**该家族（避免原生 OnClanChangedKingdom 撞空王国 NRE）",
+                        clanName, SafeName(suzerain), line ?? "?"));
+                    return false;
+                }
 
                 // ⑥ 原生 Tier 硬钳（与玩家侧同口径：≤ 3）
                 try
@@ -491,6 +578,21 @@ namespace MeritMod.Core
         /// <summary>
         /// 按性别重新取名（⚠️ `CreateSpecialHero` 内部是**先生名、后改性别**，不重取就会出现"男名女身"）。
         /// 走项目统一入口 `NameLibrary.GetRandomName(cultureId, isFemale)`；取不到就保留原名（绝不抛）。
+        ///
+        /// 🔴🔴 2026-10-19 修（维护者在**百科页 + 人物页**实测到"名字好像被命名了两次：我们的名字 + 另一个名字"）：
+        /// <code>
+        /// 旧代码：
+        ///   string given   = NameLibrary.GetRandomName(cid, h.IsFemale);   // ← 这里返回的**已经是「名·姓」**
+        ///   string surname = NameLibrary.GetRandomName(cid, h.IsFemale);   // ← 又一个「名·姓」
+        ///   fullName = given + " " + surname;                             // ⇒ 「名·姓 名·姓」= 两次命名
+        /// </code>
+        /// **为什么 `GetRandomName` 已经是全名**：`NameLibrary.cs:923` 走 `CombineName(pool名字, PickSurname(...))`，
+        /// `CombineName` 内部拼 `名 + "·" + 姓`（且名字里已含 `·` 就不再拼）⇒ **返回的是完整姓名**。
+        /// ⇒ 正确做法是**只取一次**：全名 = 库返回的完整名；`firstName`（对话/`{FIRSTNAME}` 用）= 「·」前那一段。
+        ///
+        /// ⚠️ 这就是"侍从名字正常、侍从家族成员名字双份"的差别来源：侍从走 `SquirePromotionService.SetHeroName`
+        ///   （**玩家填的名 + 姓**），不会被同一次调用取两个完整名。
+        /// ⚠️ **家族名（`X 的侍从家`）不动** —— 维护者 2026-10-19 明确"别动，按现在就好"。
         /// </summary>
         private static void RenameByGender(Hero h, CultureObject culture)
         {
@@ -498,32 +600,44 @@ namespace MeritMod.Core
             try
             {
                 string cid = culture != null ? culture.StringId : null;
-                string given = NameLibrary.GetRandomName(cid, h.IsFemale);
-                string surname = NameLibrary.GetRandomName(cid, h.IsFemale);
-                if (string.IsNullOrEmpty(given)) return;
-                var fullNameObj = new TaleWorlds.Localization.TextObject(
-                    string.IsNullOrEmpty(surname) ? given : given + " " + surname, null);
-                var firstNameObj = new TaleWorlds.Localization.TextObject(given, null);
-                h.SetName(fullNameObj, firstNameObj);
+
+                // ⭐ 只取一次（返回的已是「名·姓」完整姓名）
+                string full = NameLibrary.GetRandomName(cid, h.IsFemale);
+                if (string.IsNullOrEmpty(full)) return;      // 取不到 ⇒ 保留原生名（绝不抛）
+
+                // 名 = 「·」之前那一段（给对话模板 `{FIRSTNAME}` 用）；没有分隔符就用完整名
+                int sep = full.IndexOf('\u00B7');            // U+00B7 间隔号，与 `CombineName` 同一个字符
+                string first = (sep > 0) ? full.Substring(0, sep).Trim() : full;
+                if (string.IsNullOrEmpty(first)) first = full;
+
+                h.SetName(new TaleWorlds.Localization.TextObject(full, null),
+                          new TaleWorlds.Localization.TextObject(first, null));
+                MeritDebug.Log(LogTag, string.Format(
+                    "[AI附属] 取名：{0}（全名「{1}」/ 名「{2}」，只取一次库名，不再拼两遍）",
+                    SafeName(h), full, first));
             }
             catch (Exception ex) { MeritDebug.Log(LogTag, "按性别取名失败（保留原名）: " + ex.Message); }
         }
         /// <summary>
-        /// 给始祖铺「下三路」9 项熟练度：**总池 2000 / 单点上限 300 / 随机分配**（维护者 2026-10-18 定）。
+        /// 给**夫妻两人**各铺一次全技能熟练度：**每人 3000 / 21 项 / 七档 25-17-15-13-11-10-9 / 单点上限 300**。
         /// ⚠️ 算法**不在这里重写** —— 一律走 `SquirePromotionService.DistributeRandomBase`（唯一出口），
-        ///   与侍从晋升的"随机士兵底子"同一套（9 项、三档 50-30-20、档内随机、上限溢出兜底）。
-        /// ⚠️ `skipExisting = false`：即使贵族兵种模板在这 9 项上有零星初值，也要**给足 2000**。
+        ///   同一套"洗牌 → 每 3 项一档 → 按比例分池 → 档内逐点随机 → 单点上限"，
+        ///   只是把 **技能清单（21 项）** 与 **档位比例（七档）** 当参数传进去。
+        /// ⚠️ `skipExisting = false`：即使贵族兵种模板在这几项上有零星初值，也要**给足 3000**。
+        /// ⭐ 2026-10-19 维护者改口径：**夫妻两人都要铺**（调用点各调一次），每人 3000、覆盖全部 21 项。
         /// </summary>
-        private static void ApplyNineSkills(Hero hero, CharacterObject template)
+        private static void ApplyFamilySkills(Hero hero, CharacterObject template)
         {
             if (hero == null || template == null) return;
             try
             {
                 Dictionary<string, int> dist = SquirePromotionService.DistributeRandomBase(
-                    NineSkillPool, template, NineSkillCap, false, LogTag);
+                    FamilySkillPool, template, FamilySkillCap, false, LogTag,
+                    SquirePromotionService.AllSkillIdsWithNaval,
+                    SquirePromotionService.SevenTierRatios);
                 if (dist == null || dist.Count == 0)
                 {
-                    MeritDebug.Log(LogTag, "[AI附属] 九项分配为空（模板或技能表异常）⇒ 跳过");
+                    MeritDebug.Log(LogTag, "[AI附属] 全技能分配为空（模板或技能表异常）⇒ 跳过");
                     return;
                 }
 
@@ -552,13 +666,15 @@ namespace MeritMod.Core
                         MeritDebug.Log(LogTag, "设九项熟练度失败（" + kv.Key + "）: " + ex.Message);
                     }
                 }
+                int total = 0;
+                foreach (var kv in dist) total += kv.Value;
                 MeritDebug.Log(LogTag, string.Format(
-                    "[AI附属] 始祖九项熟练度已设：{0} 项（池 {1}，单点上限 {2}）",
-                    applied, NineSkillPool, NineSkillCap));
+                    "[AI附属] {0} 全技能熟练度已铺：{1} 项 / 实分 {2}（池 {3}，单点上限 {4}，21 项·七档）",
+                    SafeName(hero), applied, total, FamilySkillPool, FamilySkillCap));
             }
             catch (Exception ex)
             {
-                MeritDebug.Log(LogTag, "ApplyNineSkills异常: " + ex.Message);
+                MeritDebug.Log(LogTag, "ApplyFamilySkills异常: " + ex.Message);
             }
         }
 
@@ -572,6 +688,59 @@ namespace MeritMod.Core
         {
             try { if (c != null && c.Name != null) return c.Name.ToString(); } catch { }
             return "（无名家族）";
+        }
+
+        /// <summary>
+        /// 第 N 家的**中文序数前缀**（第 1 家不带序数）。
+        /// 名额上限是 3（`AllowanceTier6`）⇒ 只需 一/二/三，超出走数字兜底（防御性，正常不会到）。
+        /// </summary>
+        private static string OrdinalPrefix(int ordinal)
+        {
+            switch (ordinal)
+            {
+                case 1: return "";          // 第一家：保持老名字「X的侍从家」（旧档玩家看得惯）
+                case 2: return "第二";
+                case 3: return "第三";
+                default: return "第" + ordinal.ToString() + "";
+            }
+        }
+
+        /// <summary>
+        /// 生成**不撞名**的家族名：`X的侍从家` / `X的第二侍从家` / `X的第三侍从家`…
+        ///
+        /// ⚠️ 2026-10-19 维护者实测 + 日志铁证：同一个宗主有 2~3 个名额时，老写法 `宗主名 + 的侍从家`
+        ///   **必然**让同一宗主名下出现两个一模一样的名字（日志里「瓦罗斯的侍从家」1/2 → 2/2 两次同名）。
+        /// ⚠️ 第二层防御：再查一次 `Clan.All` 是否已有同名（旧档遗留、或同一宗主的历史同名家）⇒ 有就继续往后挪。
+        /// </summary>
+        private static string BuildUniqueClanName(Clan suzerain, int startOrdinal)
+        {
+            string suzerainName = SafeName(suzerain);
+            int begin = startOrdinal < 1 ? 1 : startOrdinal;
+            for (int ord = begin; ord <= begin + 8; ord++)
+            {
+                string candidate = suzerainName + "的" + OrdinalPrefix(ord) + "侍从家";
+                if (!ClanNameExists(candidate)) return candidate;
+                MeritModSubModule.LogInfo(string.Format(
+                    "[AI附属] 家族名「{0}」已被占用 ⇒ 顺延到下一档序数", candidate));
+            }
+            // 兜底：实在撞满就用序数跑不掉的写法（保证函数一定返回一个名字）
+            return suzerainName + "的" + begin.ToString() + "号侍从家";
+        }
+
+        /// <summary>世界里是否已有同名家族（按 `Clan.All` 逐条比，纯字符串比较，失败按"不存在"处理）</summary>
+        private static bool ClanNameExists(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return false;
+            try
+            {
+                foreach (Clan c in Clan.All)
+                {
+                    if (c == null || c.Name == null) continue;
+                    if (string.Equals(c.Name.ToString(), name, StringComparison.Ordinal)) return true;
+                }
+            }
+            catch { }
+            return false;
         }
     }
 }

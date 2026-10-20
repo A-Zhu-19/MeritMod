@@ -768,11 +768,18 @@ namespace MeritMod.Core
         /// <summary>升级：扣钱 → 记等待起点 → 等级 +1（栏位随等级提升，见 GetSquireSlots）</summary>
         public static bool Upgrade(Settlement s, out string reason)
         {
-            if (!CanUpgrade(s, out reason)) return false;
+            if (!CanUpgrade(s, out reason))
+            {
+                // ⚠️ 失败不静默：被挡的原因（钱不够 / 等待天数不够 / 已满级）也是排查证据
+                MeritModSubModule.LogInfo(string.Format("[荣军院] 扩建被挡：{0} ⇒ {1}",
+                    s != null ? s.StringId : "?", reason));
+                return false;
+            }
 
             MeritHallRecord rec = FindHall(s);
             if (rec == null) { reason = "找不到荣军院记录"; return false; }
 
+            int oldLevel = rec.Level;
             int target = rec.Level + 1;
             try
             {
@@ -785,8 +792,13 @@ namespace MeritMod.Core
                 rec.Level = target;
                 rec.LastUpgradeDay = MeritDataManager.GetCurrentDay();
 
-                MeritDebug.Log("荣军院", string.Format("{0} 升级到 {1} 级（侍从栏位 {2}）",
-                    s.StringId, rec.Level, GetSquireSlots(rec.Level)));
+                // ⚠️ 2026-10-19：这行原来走 `MeritDebug.Log`（受 MCM「调试日志总开关」门控 ⇒ 真机默认看不到），
+                //    维护者报崩溃时**完全无法判断升级到底成没成功**。⇒ 升级是"玩家可见的状态变化"，
+                //    必须走不受门控的 `LogInfo`，并带上判定用的实际值（钱 / 旧→新等级 / 栏位）。
+                MeritModSubModule.LogInfo(string.Format(
+                    "[荣军院] ★已扩建★ {0}：{1} 级 → {2} 级（侍从栏位 {3}，贵族栏位 {4}，产业槽 {5}）｜扣 {6} 第纳尔｜等待起点=第 {7} 天",
+                    s.StringId, oldLevel, rec.Level, GetSquireSlots(rec.Level), GetNobleSlots(rec.Level),
+                    GetFieldCount(rec.Level), gold, rec.LastUpgradeDay));
 
                 InformationManager.DisplayMessage(new InformationMessage(string.Format(
                     "{0} 已扩建到 {1} 级，可安置 {2} 位侍从。",
@@ -920,7 +932,7 @@ namespace MeritMod.Core
 
             MeritHallLoyaltyService.Invalidate();   // 多了一座荣军院 ⇒ 所属城镇/城堡的忠诚度修正要重算
 
-            MeritDebug.Log("荣军院", string.Format("{0} 已改造为荣军院「{1}」（原名保留，可撤销）",
+            MeritModSubModule.LogInfo(string.Format("[荣军院] ★已改造★ {0} 已改造为荣军院「{1}」（原名保留，可撤销）",
                 s.StringId, name));
             InformationManager.DisplayMessage(new InformationMessage(
                 string.Format("村庄已改造为荣军院：{0}", name)));
@@ -944,7 +956,7 @@ namespace MeritMod.Core
                 {
                     MeritHallRecord rec = FindHall(s);
                     if (rec != null) rec.DisplayName = string.IsNullOrEmpty(newName) ? null : newName;
-                    MeritDebug.Log("荣军院", string.Format("{0} 改名为 {1}", s.StringId,
+                    MeritModSubModule.LogInfo(string.Format("[荣军院] ★已改名★ {0} 改名为 {1}", s.StringId,
                         string.IsNullOrEmpty(newName) ? "(恢复原名)" : newName));
                 }
                 return ok;
@@ -982,7 +994,7 @@ namespace MeritMod.Core
             if (rec != null)
             {
                 Halls.Remove(rec);
-                MeritDebug.Log("荣军院", string.Format("{0} 已摘除荣军院记录（{1}），随后拆除驻军与巡逻队",
+                MeritModSubModule.LogInfo(string.Format("[荣军院] ★已摘除记录★ {0}（{1}），随后拆除驻军与巡逻队",
                     s.StringId, string.IsNullOrEmpty(rec.DisplayName) ? "-" : rec.DisplayName));
             }
 
@@ -1040,7 +1052,7 @@ namespace MeritMod.Core
             }
 
             MeritHallLoyaltyService.Invalidate();   // 驻军/护民队都没了 ⇒ 忠诚度修正要重算
-            MeritDebug.Log("荣军院", string.Format("{0} 已撤销荣军院，恢复原名{1}",
+            MeritModSubModule.LogInfo(string.Format("[荣军院] ★已撤销★ {0} 恢复原名{1}",
                 s.StringId, legacy && rec == null ? "（旧版遗留数据，无记录可删）" : ""));
 
             if (escortLeft > 0)
@@ -1660,8 +1672,70 @@ namespace MeritMod.Core
         /// 切换一次 Settlement.IsVisible（false→true）可促使名牌实体重建；
         /// 再叠加 VisualTrackerManager.SetDirty() 让追踪器版本号变化、请求地图侧重算。
         /// </summary>
+        /// <summary>
+        /// 现在能不能动**游戏菜单**（`MenuContext.Refresh` / `ExitToLast` / `ActivateGameMenu`）。
+        ///
+        /// ⚠️⚠️ 2026-10-19 真机崩溃（pid=26544）的根因就是这里缺了门控：
+        ///   在**部队界面**里开军务台 → 领地面板 → 点「扩建荣军院」，
+        ///   而当时的 `NotifyMapRefresh` **无条件**执行 `ExitToLast() + ActivateGameMenu("village")`
+        ///   ⇒ 真机日志在部队界面开着的时候出现了 `[GAME MENU] village`
+        ///     （该行唯一出处 = 原生 `GameMenu.RunOnInit`，`GameMenu.cs:312`）
+        ///   ⇒ 把**压在 `PartyState` 下面的**村庄菜单上下文整个换掉；
+        ///   ⇒ 10 秒后关部队界面（`GameStateManager.PopState`）时菜单子系统带着这个被换过的上下文重入
+        ///   ⇒ `NullReferenceException` 抛穿 `PartyScreenHelper.ClosePartyPresentation`（所以本轮日志里
+        ///     `ClosePartyPresentation Prefix` 有、`Postfix` 没有）→ 抛穿 `PartyVM.ExecuteDone` 的反射调用
+        ///   ⇒ 游戏直接崩（`crashes\2026-10-19_10.54.40\dump.dmp`，1.03 GB）。
+        ///
+        /// ⭐ 判据（唯一出口，别再在别处写第二份）：**最上层 GameState 必须是地图**，且**当前确实停在某个菜单**。
+        ///   部队界面（`PartyState`）/ 家族界面（`ClanState`）/ 对话与任务场景（`MissionState`）压在上面时
+        ///   一律**不动菜单**。
+        /// ⚠️ 用**类型名**匹配而不是 `is MapState`：NavalDLC 等 DLC/其它 mod 可能有 `NavalMapState` 之类派生
+        ///   （同一手法见 `MeritScreenHelper.IsClanState` 的注释）。
+        /// ⭐ 跳过**不会**留下陈旧文案：关掉上层界面回到地图时，原生会**重跑一次** `village` 菜单 init
+        ///   （同一份真机日志 `18:54:38.544 [GAME MENU] village` 就是它）⇒ 标题/选项按新数据重算。
+        /// </summary>
+        /// <param name="where">出参：最上层界面的类型名 / 说明，仅用于日志</param>
+        private static bool CanTouchGameMenuNow(out string where)
+        {
+            where = "未知";
+            TaleWorlds.Core.Game game = TaleWorlds.Core.Game.Current;
+            if (game == null) { where = "无游戏实例"; return false; }
+            TaleWorlds.Core.GameStateManager gsm = game.GameStateManager;
+            if (gsm == null) { where = "无 GameStateManager"; return false; }
+            TaleWorlds.Core.GameState top = gsm.ActiveState;
+            if (top == null) { where = "没有活动 GameState"; return false; }
+
+            where = top.GetType().Name;
+            if (where.IndexOf("MapState", StringComparison.OrdinalIgnoreCase) < 0) return false;
+
+            if (Campaign.Current == null || Campaign.Current.CurrentMenuContext == null)
+            {
+                where = "地图（不在任何菜单里）";
+                return false;       // 玩家在地图上自由走动，没有菜单可刷
+            }
+
+            // ⭐⭐ 2026-10-19 第二道判据（真机日志挖出来的）：
+            //   我们自己的 `Modules\MeritMod\logs\MeritMod.log`（调试级）里，那两次重进菜单时的菜单体检行是
+            //     `[菜单体检:预初始化·改前] 村庄=(null) isHall=?`
+            //   —— 也就是说**菜单 init 跑起来了，但 `Settlement.CurrentSettlement` 是 null**
+            //   （玩家其实还站在部队界面里，人根本不在村里）⇒ 原生 village 菜单的 init 里对村庄解引用 ⇒
+            //   我们当场 catch 到一次 NRE：`菜单退出重进失败（已忽略…）: Object reference not set…`；
+            //   10 秒后关部队界面时同一段又被原生跑了一次，这一次**没有我们的 catch 接着** ⇒ 崩。
+            //   ⇒ 所以"在地图 + 有菜单"还不够，必须**人确实在某个定居点菜单里**。
+            //   ⚠️ 别改成 `CurrentMenuContext != null` 就完事 —— 那正是这次放过去的东西。
+            Settlement here = Settlement.CurrentSettlement;
+            if (here == null)
+            {
+                where = "地图 + 菜单（但不在任何定居点里）";
+                return false;
+            }
+            where = "地图 + " + (here.IsVillage ? "村庄" : "城镇") + "菜单";
+            return true;
+        }
+
         private static void NotifyMapRefresh(Settlement s)
         {
+            bool reentered = false;
             try
             {
                 // ① 切换可见性，促使名牌实体重建
@@ -1675,6 +1749,18 @@ namespace MeritMod.Core
                 // ② 标记追踪器为脏
                 if (Campaign.Current != null && Campaign.Current.VisualTrackerManager != null)
                     Campaign.Current.VisualTrackerManager.SetDirty();
+
+                // ⭐ 2026-10-19：③④（动菜单）**必须先过门控** —— 有部队界面/我方面板/对话压在上面时
+                //    只做 ①②（显示层刷新），绝不碰菜单。判据与事故经过见 CanTouchGameMenuNow 的注释。
+                string where;
+                if (!CanTouchGameMenuNow(out where))
+                {
+                    MeritModSubModule.LogInfo(string.Format(
+                        "[荣军院] 菜单刷新已跳过（最上层界面={0}，不是「地图+菜单」）：{1} 只做了名牌刷新；" +
+                        "回到地图时原生会重跑 village 菜单 init，标题与选项自然更新",
+                        where, s != null ? s.StringId : "?"));
+                    return;
+                }
 
                 // ③ 刷新当前菜单：玩家正开着村庄菜单时改造/撤销，选项的 condition 不会自动重算
                 //    （GameMenuOption 的条件在菜单打开时求值一次），表现为「改造后选项还亮着、撤销还灰着」。
@@ -1692,14 +1778,20 @@ namespace MeritMod.Core
                 {
                     TaleWorlds.CampaignSystem.GameMenus.GameMenu.ExitToLast();
                     TaleWorlds.CampaignSystem.GameMenus.GameMenu.ActivateGameMenu("village");
+                    reentered = true;
                 }
                 catch (Exception ex2)
                 {
                     // 重进失败不影响数据，只是菜单文案要等玩家自己重进
-                    MeritDebug.Log("荣军院", "菜单退出重进失败（已忽略，退化为仅 Refresh）: " + ex2.Message);
+                    MeritModSubModule.LogInfo("[荣军院] 菜单退出重进失败（已忽略，退化为仅 Refresh）: " + ex2.Message);
                 }
 
-                MeritDebug.Log("荣军院", "已请求地图名牌刷新（切换可见性 + SetDirty + 菜单 Refresh + 退出重进）");
+                // ⚠️ 横幅**不许说假话**（`内部资料` §一 第 10 条）：重进失败时就不能写"已刷新村庄菜单"。
+                MeritModSubModule.LogInfo(reentered
+                    ? string.Format("[荣军院] 已刷新地图名牌 + 村庄菜单（{0}；最上层界面={1}）",
+                        s != null ? s.StringId : "?", where)
+                    : string.Format("[荣军院] ★部分完成★ 名牌已刷新，但村庄菜单**退出重进失败**（{0}；最上层界面={1}）⇒ 标题/选项要等玩家自己重进村庄",
+                        s != null ? s.StringId : "?", where));
             }
             catch (Exception ex)
             {

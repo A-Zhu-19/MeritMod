@@ -34,7 +34,7 @@ namespace MeritMod.Core
         public const int MaxBonus = 6;
 
         /// <summary>明细里显示的名字（纯中文，禁止 Markdown 记号）</summary>
-        public const string BonusDisplayName = "荣军院驻军与护民队";
+        public const string BonusDisplayName = "荣军院驻军与押运队";
 
         // ───────────────────────── 缓存 ─────────────────────────
 

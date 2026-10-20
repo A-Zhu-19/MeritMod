@@ -338,14 +338,16 @@ namespace MeritMod.Core
             DetailWealthText = string.Format("家族金库 {0}｜纳贡 {1}%（累计 {2}）",
                 gold.ToString("N0"), tributePct, _rec.TotalTribute.ToString("N0"));
 
-            // ── 详情 5：家族战功与等级进度（战功**只增不减**，实时汇总） ──
-            int next = VassalFamilyRankService.GetNextThreshold(_rec.FamilyRank);
-            DetailMeritText = next > 0
-                ? string.Format("家族战功 {0}（距 {1} 还差 {2}）",
+            // ── 详情 5：家族等级与家族战功（⭐ 2026-10-18：**等级跟随始祖军衔**，家族战功只作展示） ──
+            string nextRankName = VassalFamilyRankService.GetNextRankName(_rec.FamilyRank);
+            DetailMeritText = nextRankName != null
+                ? string.Format("家族战功 {0}｜等级跟随始祖军衔：始祖升到「{1}」即晋「{2}」",
                     _rec.FamilyMerit.ToString("N0"),
-                    VassalFamilyRankService.GetRankName(_rec.FamilyRank + 1),
-                    Math.Max(0, next - _rec.FamilyMerit).ToString("N0"))
-                : string.Format("家族战功 {0}（已满级）", _rec.FamilyMerit.ToString("N0"));
+                    SquireRank.GetRankName(_rec.FamilyRank + 3),
+                    nextRankName)
+                : string.Format("家族战功 {0}｜等级跟随始祖军衔，当前「{1}」已是顶点",
+                    _rec.FamilyMerit.ToString("N0"),
+                    VassalFamilyRankService.GetRankName(_rec.FamilyRank));
 
             // ── 详情 6：与首领的关系 + 受封时间（⭐ 2026-10-03 维护者要求：**年月日**，用原生格式） ──
             int relation = 0;

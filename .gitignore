@@ -14,3 +14,5 @@ BuildOutput/
 # ---- OS ----
 Thumbs.db
 desktop.ini
+# ---- 图表生成物（archify 产物，可重新生成；单个 html 最大 15MB，整目录 43MB）----
+.archify/

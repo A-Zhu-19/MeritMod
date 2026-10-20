@@ -579,7 +579,23 @@ namespace MeritMod.Core
 
                 if (troopCounts.Count == 0)
                 {
-                    MeritDebug.Log("部队覆灭", string.Format("{0} 无残留档案需封存", loc));
+                    // ⚠️ 2026-10-19：这一支是**空转**（没有任何档案要封存），而敌方队伍互相打生打死时
+                    //   每分钟都会来好几次（玩家真机日志 7 分钟 85 次）⇒ 留在调试级，**不进 rgl**（否则就是刷屏）。
+                    //   但有一类例外必须留痕：**玩家自己家族的队伍**被覆灭是罕见事件，一旦发生就要进 rgl。
+                    bool ours = false;
+                    try
+                    {
+                        Clan mine = (Hero.MainHero != null) ? Hero.MainHero.Clan : null;
+                        ours = (mine != null) && (mp.LeaderHero != null) && (mp.LeaderHero.Clan == mine);
+                    }
+                    catch { }
+
+                    if (ours)
+                        MeritModSubModule.LogInfo(string.Format(
+                            "[部队覆灭] ★自己家族的队被打散★ {0}（队长 {1}；无残留档案需封存）",
+                            loc, mp.LeaderHero != null ? mp.LeaderHero.Name.ToString() : leaderId));
+                    else
+                        MeritDebug.Log("部队覆灭", string.Format("{0} 无残留档案需封存", loc));
                     return;
                 }
 
@@ -1026,12 +1042,12 @@ namespace MeritMod.Core
                 }
                 MeritDebug.Log("参战统计", string.Format("本场{0}名存活老兵参战次数+1", battleCountUpdated));
 
-                // 【英雄功勋】玩家主力里的英雄（玩家/家族/同伴）参战 +1；侍从走原有路径（ProcessHeroKills），不在此处
+                // 【英雄功勋】本场参战 +1：① 玩家主力里的英雄；② **MapEvent 双方每支部队的领队英雄**（2026-10-17 需求 1）
                 try
                 {
-                    int heroAttendance = ProcessHeroBattleAttendance(currentDay);
+                    int heroAttendance = ProcessHeroBattleAttendance(mapEvent, currentDay);
                     if (heroAttendance > 0)
-                        MeritDebug.Log("英雄功勋", string.Format("本场{0}名英雄（玩家/家族/同伴）参战次数+1", heroAttendance));
+                        MeritDebug.Log("英雄功勋", string.Format("本场{0}名英雄参战次数+1（主队英雄 + 双方领队）", heroAttendance));
                 }
                 catch (System.Exception hex)
                 {
@@ -1689,11 +1705,17 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// 【英雄功勋·参战统计】战斗结算时，给玩家主力里的英雄（玩家本人 / 家族 / 同伴）记一次参战。
+        /// 【英雄功勋·参战统计】战斗结算时给"参与本场战斗的英雄"各记一次参战。
         /// ⚠️ 只处理 `IsHeroMeritArchive` 的档案：**侍从的参战次数由 `ProcessHeroKills` / `ProcessLeaderBattleStats` 计**，
         ///   在这里再计一次会双算（侍从档案没有本标记，天然被排除）。
+        ///
+        /// ⭐ 2026-10-17 需求 1 扩展两条来源（`mapEvent` 参数就是为此加的）：
+        ///   ① 玩家主力里的玩家/家族/同伴（旧口径，逐人判断 `PartyBelongedTo == MainParty`）；
+        ///   ② **本场 MapEvent 双方每支部队的领队英雄**（世界领主 / 附庸领主 / 敌国领主 / 我方盟军领主）
+        ///      —— 没有这一条，非主队的领主永远攒不到参战战功，世界战功榜就是空壳。
+        /// ⚠️ 两来源用**同一个 `seen` 集合**去重：同一个英雄本场只 +1。
         /// </summary>
-        private static int ProcessHeroBattleAttendance(int currentDay)
+        private static int ProcessHeroBattleAttendance(MapEvent mapEvent, int currentDay)
         {
             int n = 0;
             try
@@ -1702,27 +1724,56 @@ namespace MeritMod.Core
                 HeroMeritArchiveService.EnsureAll();
 
                 MobileParty main = MobileParty.MainParty;
-                if (main == null) return 0;
-
                 var seen = new HashSet<string>();
-                foreach (Hero h in HeroMeritArchiveService.CollectHeroes())
-                {
-                    if (h == null || string.IsNullOrEmpty(h.StringId)) continue;
-                    // 只算"正在玩家主力的"（含玩家本人；家族成员在外带队的走领兵维度，不算这里）
-                    bool inMain = h == Hero.MainHero;
-                    if (!inMain)
-                    {
-                        MobileParty p = null;
-                        try { p = h.PartyBelongedTo; } catch { }
-                        inMain = p != null && p == main;
-                    }
-                    if (!inMain) continue;
-                    if (!seen.Add(h.StringId)) continue;
 
-                    VeteranRecord rec = HeroMeritArchiveService.FindRecord(h);
-                    if (rec == null || !rec.IsHeroMeritArchive || !rec.IsAlive) continue;
-                    rec.BattleCount++;
-                    n++;
+                // ① 玩家主力里的英雄（含玩家本人）
+                if (main != null)
+                {
+                    foreach (Hero h in HeroMeritArchiveService.CollectHeroes())
+                    {
+                        if (h == null || string.IsNullOrEmpty(h.StringId)) continue;
+                        // 只算"正在玩家主力的"（含玩家本人；家族成员在外带队的走领兵维度，不算这里）
+                        bool inMain = h == Hero.MainHero;
+                        if (!inMain)
+                        {
+                            MobileParty p = null;
+                            try { p = h.PartyBelongedTo; } catch { }
+                            inMain = p != null && p == main;
+                        }
+                        if (!inMain) continue;
+                        if (!seen.Add(h.StringId)) continue;
+
+                        VeteranRecord rec = HeroMeritArchiveService.FindRecord(h);
+                        if (rec == null || !rec.IsHeroMeritArchive || !rec.IsAlive) continue;
+                        rec.BattleCount++;
+                        n++;
+                    }
+                }
+
+                // ② 本场双方部队的领队英雄（世界领主/附庸/盟军）—— 必须有 MapEvent 才拿得到
+                if (mapEvent != null)
+                {
+                    int leaderCount = 0;
+                    var sides = new List<MapEventSide> { mapEvent.AttackerSide, mapEvent.DefenderSide };
+                    foreach (MapEventSide side in sides)
+                    {
+                        if (side?.Parties == null) continue;
+                        foreach (var mep in side.Parties)
+                        {
+                            Hero leader = null;
+                            try { leader = mep?.Party?.MobileParty?.LeaderHero; } catch { }
+                            if (leader == null || string.IsNullOrEmpty(leader.StringId)) continue;
+                            if (!seen.Add(leader.StringId)) continue;   // ① 已记过的跳过（防双算）
+                            VeteranRecord rec = HeroMeritArchiveService.FindRecord(leader);
+                            if (rec == null || !rec.IsHeroMeritArchive || !rec.IsAlive) continue;
+                            rec.BattleCount++;
+                            leaderCount++;
+                            n++;
+                        }
+                    }
+                    // ⭐ 正面到达日志（需求 1 的验收判据）：证明"非主队领队"确实被记了参战
+                    MeritDebug.Log("英雄功勋", string.Format(
+                        "本场 MapEvent 领队参战 +{0}（世界领主/附庸/盟军；已排除主队与无档案者）", leaderCount));
                 }
             }
             catch (System.Exception ex)
@@ -2076,6 +2127,11 @@ namespace MeritMod.Core
             // 【英雄功勋】每天补齐一次档案（新加入家族的成员 / 新招的同伴不会等战斗才建档）
             try { HeroMeritArchiveService.EnsureAll(); }
             catch (System.Exception hex) { MeritModSubModule.LogError("每日补齐英雄功勋档案异常", hex); }
+
+            // 【世界领主】2026-10-17 需求 1：每天给"还没有档案的全世界领主"补档（幂等；新生成/成年的领主也会被补上）。
+            //   ⚠️ 不要挪进战斗路径：全量遍历 `Hero.AllAliveHeroes` 是每日级的活。
+            try { HeroMeritArchiveService.EnsureWorldLords(); }
+            catch (System.Exception wex) { MeritModSubModule.LogError("每日补齐世界领主档案异常", wex); }
 
             // 异常值检测：上次结算天数不可能超过当前天数+365（防旧存档损坏值）
             if (LastSettlementDay > currentDay + 365)
@@ -2618,7 +2674,7 @@ namespace MeritMod.Core
 
                 if (actual == tracked) continue;
 
-                MeritDebug.Log("对账", string.Format("[{0}] {1}: 跟踪{2} vs 实际{3} (差{4})",
+                MeritDebug.LogPermanent("对账", string.Format("[{0}] {1}: 跟踪{2} vs 实际{3} (差{4})",
                     locationId, troopId, tracked, actual, actual - tracked));
 
                 if (actual > tracked)
@@ -2688,7 +2744,7 @@ namespace MeritMod.Core
                     // 冻结窗口（外部剧情/DLC整队临时移走、稍后归还）：玩家部队减员不判阵亡/遣散，保留档案
                     if (TroopFreezeGuard.ShouldSuppressRemoval(locationId))
                     {
-                        MeritDebug.Log("对账", string.Format("[{0}] {1}: 冻结期抑制减员{2}（保留老兵档案）",
+                        MeritDebug.LogPermanent("对账", string.Format("[{0}] {1}: 冻结期抑制减员{2}（保留老兵档案）",
                             locationId, troopId, decrease));
                         continue;
                     }
@@ -2984,7 +3040,7 @@ namespace MeritMod.Core
             try
             {
                 int currentDay = GetCurrentDay();
-                MeritDebug.Log("对账", "面板最终关闭：执行有序全量收敛（家族→驻军→玩家）");
+                MeritDebug.LogPermanent("对账", "面板最终关闭：执行有序全量收敛（家族→驻军→玩家）");
                 ReconcileAllLocationsOrderly(currentDay);
                 ConsolidateBatches();
                 Batches.RemoveAll(b => b.Count <= 0);
@@ -3160,7 +3216,7 @@ namespace MeritMod.Core
                     if (v != null) vname = v.Name?.ToString();
                 }
                 catch { }
-                return string.IsNullOrEmpty(vname) ? "荣军院护民队" : (vname + "（荣军院护民队）");
+                return string.IsNullOrEmpty(vname) ? "荣军院押运队" : (vname + "（荣军院押运队）");
             }
 
             // 【藏兵洞】不分位置，固定显示名

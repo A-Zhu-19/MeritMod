@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem;
@@ -39,6 +40,8 @@ namespace MeritMod.Core
             if (_recursing || __instance == null) return;
             // 【荣军院村民】必须最先判：村民队**无队长**，不在这里接管就会掉到下面的募兵队分支去（判据完全不同）。
             if (PostfixForHallVillager(__instance, ref __result)) return;
+            // 【送兵队】同样**无队长**，也走独立分支（判据 = 队上的送兵哨兵值）。放在 LeaderHero 判空之前。
+            if (PostfixForDeliveryParty(__instance, ref __result)) return;
             Hero leader0 = __instance.LeaderHero;
             // 【专属募兵队】它**无队长**，所以下面那条侍从判据一句话就把它挡回去了；
             // 而它跟随用的 `SetMoveEscortParty` 只是原生护送指令、**本身不带任何速度**
@@ -158,6 +161,57 @@ namespace MeritMod.Core
             {
                 // 失败不静默；但要放行（返回 false ⇒ 原生速度照旧）
                 MeritModSubModule.LogError("SquireFollowSpeedPatch.荣军院村民速度异常", ex);
+                return false;
+            }
+        }
+
+        /// <summary>【送兵队】固定移速 5 的补丁（维护者 2026-10-15 定：**固定 5，不做 MCM 滑块**）。</summary>
+        private static readonly List<string> _deliverySpeedLogged = new List<string>();
+
+        /// <summary>
+        /// 【送兵队】把「荣军院送兵队」的移速固定成 `MeritTroopDeliveryService.DeliveryPartySpeed`（5）。
+        ///
+        /// <para>**为什么**：送兵队是 `CustomPartyComponent` 建的无队长自定义队，它传的
+        /// `customPartyBaseSpeed` 是**识别用的哨兵值**（0.0003f 送驻军 / 0.0004f 送押运队），
+        /// 不是真实速度 ⇒ 原生速度模型按"空队/无队长"算，实测心跳只有 `速度=1.0`，
+        /// 押着 300 人从玩家身边走到荣军院要磨很久。维护者定：**固定 5**。</para>
+        ///
+        /// <para>**判据**：`MeritTroopDeliveryService.HasDeliveryMark(mp)`（`IsCustomParty` + 哨兵值），
+        /// 与识别送兵队用的是**同一处**判据，不另写一份。放在 `LeaderHero` 判空**之前** ——
+        /// 这支队正是无队长的。</para>
+        ///
+        /// <para>**哨兵值不受影响**：`CustomPartyBaseSpeed` 只被我们当标记读，从不写回，
+        /// 所以固定速度不会破坏识别。</para>
+        /// </summary>
+        private static bool PostfixForDeliveryParty(MobileParty mp, ref float __result)
+        {
+            try
+            {
+                // ⭐【荣军院功能总开关】关闭时不再接管（与村民那条同口径）
+                if (!MeritModSettings.HallSystemOn) return false;
+                // 便宜的预筛：送兵队必然是我们自己建的 custom party（避免每帧对全部队伍做组件判空）
+                if (!mp.IsCustomParty) return false;
+                if (!MeritTroopDeliveryService.HasDeliveryMark(mp)) return false;
+
+                float before = __result;
+                __result = MeritTroopDeliveryService.DeliveryPartySpeed;
+
+                // 每支队只留一行正面到达证据（热路径：先查 List 再拼串；送兵队每次都是新队，
+                // 用有界 List 就够了 —— 不做无上限的静态集合）
+                string id = mp.StringId;
+                if (!string.IsNullOrEmpty(id) && !_deliverySpeedLogged.Contains(id))
+                {
+                    if (_deliverySpeedLogged.Count < 64) _deliverySpeedLogged.Add(id);
+                    MeritDebug.Log("送兵", string.Format(
+                        "移速接管：{0} 固定为 {1:0.0}（接管前 {2:0.0}）",
+                        id, MeritTroopDeliveryService.DeliveryPartySpeed, before));
+                }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                // 失败不静默；但要放行（返回 false ⇒ 原生速度照旧）
+                MeritModSubModule.LogError("SquireFollowSpeedPatch.送兵队速度异常", ex);
                 return false;
             }
         }

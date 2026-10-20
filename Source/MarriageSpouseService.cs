@@ -116,7 +116,7 @@ namespace MeritMod.Core
         {
             try
             {
-                List<VassalClanRecord> recs = VassalClanManager.Vassals;
+                List<VassalClanRecord> recs = VassalClanManager.PlayerVassals;   // ⚠️ 2026-10-18 T6：彩礼系数只按玩家自己的附庸
                 if (recs == null || recs.Count == 0) return;
 
                 for (int i = 0; i < recs.Count; i++)

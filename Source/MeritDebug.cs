@@ -80,6 +80,26 @@ namespace MeritMod.Core
         }
 
         /// <summary>
+        /// ⭐ **永久级带标签日志**（`LogInfo` ⇒ 本 mod 文件 + **游戏运行日志 rgl**）。
+        ///
+        /// 【为什么把它放在调试门面里】调用点原来写的是 `MeritDebug.Log("某标签", ...)`，
+        ///   现在只需把方法名换成 `LogPermanent` —— **参数形状完全一致**，改动面最小，
+        ///   也不会出现"改完括号配错"这种事故。
+        ///
+        /// 【什么时候该用它】这条事件是"**排查时要靠它定位**"的事实（状态变化 / 判据结论 /
+        ///   接管与让位 / 目标失效），而不是每帧刷屏的过程量。
+        ///   ⚠️ 判据：**玩家只看 rgl 也能还原发生了什么** —— 做不到就是还留在调试级。
+        ///
+        /// 【2026-10-19 的教训】玩家发来 `logs.7z` 时，最关键的证据（菜单体检里 `村庄=(null)`、
+        ///   升级成功、清剿锁定）**全都在只有调试级才写的 `MeritMod.log` 里**，
+        ///   rgl 里一条都没有 ⇒ 排查者（包括我）白绕了一大圈。
+        /// </summary>
+        public static void LogPermanent(string tag, string message)
+        {
+            MeritModSubModule.LogInfo("[" + tag + "] " + message);
+        }
+
+        /// <summary>
         /// 输出当前数据状态快照（受总开关控制）
         /// </summary>
         public static void DumpState(string context)

@@ -122,8 +122,12 @@ namespace MeritMod.UI
         private bool _selected;
         public string HeroId { get; }
         private string _text;
+        private string _titleText;
+        private string _infoText;
         [DataSourceProperty] public CharacterImageIdentifierVM Portrait { get; private set; }
         [DataSourceProperty] public string Text { get => _text; set { _text = value; OnPropertyChanged(); } }
+        [DataSourceProperty] public string TitleText { get => _titleText; private set { _titleText = value; OnPropertyChanged(); } }
+        [DataSourceProperty] public string InfoText { get => _infoText; private set { _infoText = value; OnPropertyChanged(); } }
         [DataSourceProperty] public bool IsSelected { get => _selected; set { _selected = value; OnPropertyChanged(); } }
         public SquireCommandItemVM(SquireInfo info, Action<string> select)
         {
@@ -132,9 +136,11 @@ namespace MeritMod.UI
             Hero h = info.GetHero();
             Portrait = new CharacterImageIdentifierVM(CharacterCode.CreateFrom(h.CharacterObject));
             MobileParty p = SquireFollowBehavior.GetIndependentParty(info);
-            Text = string.Format("{0} · {1}\n{2}{3}", h?.Name, SquireRank.GetRankName(h),
+            TitleText = string.Format("{0} · {1}", h?.Name, SquireRank.GetRankName(h));
+            InfoText = string.Format("{0}{1}",
                 h != null && h.IsPrisoner ? "被俘" : info.PendingRebuild ? "待重建" : p == null ? "未带队" : SquirePartyBrain.GetStateShortText(info),
                 p == null ? "" : string.Format("  {0}/{1}", p.MemberRoster.TotalManCount, p.Party.PartySizeLimit));
+            Text = TitleText + "\n" + InfoText;
         }
         public void ExecuteSelect() { _select(HeroId); }
     }

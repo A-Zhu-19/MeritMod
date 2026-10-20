@@ -464,6 +464,42 @@ namespace MeritMod.Core
             return null;
         }
 
+        // ══════════ 2026-10-17 需求 1：世界领主"可记账英雄"缓存 ══════════
+
+        /// <summary>
+        /// 本场**有英雄功勋档案**的英雄 id 集合（懒建）。用来回答"这个英雄击杀该不该记战功"。
+        /// ⚠️ 为什么要有缓存：`HeroMeritArchiveService.FindRecord` 是 O(Veterans)，战斗里每次击杀都查一次
+        ///    ⇒ 世界领主档案铺开后（数百条）会成为热路径上的白开销。档案在战中不会变（建档只在开局/读档/每日），
+        ///    所以每场 Mission 建一次集合即可。
+        /// </summary>
+        private HashSet<string> _archevableHeroIds;
+
+        /// <summary>
+        /// 这个英雄的击杀要不要记账：玩家家族/同伴/侍从（`IsHeroMeritTarget`）或**已有英雄档案的世界领主/附庸领主**。
+        /// </summary>
+        private bool IsArchevableHero(Hero h)
+        {
+            if (h == null || string.IsNullOrEmpty(h.StringId)) return false;
+            try
+            {
+                if (HeroMeritArchiveService.IsHeroMeritTarget(h)) return true;
+                if (_archevableHeroIds == null)
+                {
+                    var set = new HashSet<string>();
+                    try
+                    {
+                        foreach (VeteranRecord v in MeritDataManager.Veterans)
+                            if (v != null && v.IsHeroMeritArchive && !string.IsNullOrEmpty(v.BoundHeroStringId))
+                                set.Add(v.BoundHeroStringId);
+                    }
+                    catch { }
+                    _archevableHeroIds = set;
+                }
+                return _archevableHeroIds.Contains(h.StringId);
+            }
+            catch { return false; }
+        }
+
         public override void OnAgentRemoved(Agent affectedAgent, Agent affectorAgent,
             AgentState agentState, KillingBlow blow)
         {
@@ -676,6 +712,48 @@ namespace MeritMod.Core
                             bucket.AddHeroKill(hk.StringId);
                             if (affectedAgent.IsHero && affectedAgent.Character != null)
                                 bucket.AddHeroLordKill(hk.StringId, affectedAgent.Character.Name?.ToString() ?? "未知敌将");
+                        }
+                    }
+                }
+
+                // ⭐⭐ 2026-10-17 需求 1：**全部领主纳入战功机制** —— 双向记录（补第 ③ 类人）
+                //   段 A（玩家主队英雄）与段 B（家族带队侍从）已覆盖两类，这里补：
+                //     · 我方/盟友军中**非玩家主队**的英雄（附庸领主、随军团出战的家族领主）；
+                //     · **敌方英雄**击杀我方/盟友（对方领主的战功同样要涨，世界战功榜才有意义）。
+                //   ⚠️ 判据必须"双方不同方 + 至少一方在玩家方"，否则第三方互殴也会被记。
+                //   ⚠️ 排除段 A/B 已覆盖的人，避免同一笔击杀双算（A 记主队英雄、B 记家族带队侍从的 bucket）。
+                if (affectorAgent != null && affectorAgent.IsHero &&
+                    affectedAgent != null &&
+                    IsAgentOnPlayerSide(affectorAgent) != IsAgentOnPlayerSide(affectedAgent) &&
+                    (IsAgentOnPlayerSide(affectorAgent) || IsAgentOnPlayerSide(affectedAgent)))
+                {
+                    bool coveredByA = killerPartyKey == MeritDataManager.PlayerPartyLocation;
+                    Hero kh = GetHeroFromAgentCached(affectorAgent);
+                    bool coveredByB = kh != null
+                                      && MeritDataManager.IsClanPartyLocation(killerPartyKey)
+                                      && SquireManager.IsSquire(kh);
+
+                    if (!coveredByA && !coveredByB && kh != null && IsArchevableHero(kh) && !string.IsNullOrEmpty(kh.StringId))
+                    {
+                        string kid = kh.StringId;
+                        if (_sessionHeroKills.ContainsKey(kid)) _sessionHeroKills[kid]++;
+                        else _sessionHeroKills[kid] = 1;
+
+                        AddTierKill(_sessionHeroKillsByTier, kid, ResolveVictimTier(affectedAgent));
+
+                        if (IsBannerBearer(affectedAgent))
+                        {
+                            BumpDict(_sessionHeroBannerKills, kid);
+                            MeritDebug.Log("夺旗", string.Format("  {0} 阵斩敌方掌旗官（双向记录）", kh.Name));
+                        }
+
+                        if (affectedAgent.IsHero && affectedAgent.Character != null)
+                        {
+                            string lordName = affectedAgent.Character.Name?.ToString() ?? "未知敌将";
+                            if (!_sessionHeroLordKills.ContainsKey(kid))
+                                _sessionHeroLordKills[kid] = new List<string>();
+                            _sessionHeroLordKills[kid].Add(lordName);
+                            MeritDebug.Log("斩将", string.Format("  {0} 斩杀 {1}（双向记录）", kh.Name, lordName));
                         }
                     }
                 }

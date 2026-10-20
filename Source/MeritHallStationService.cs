@@ -75,10 +75,44 @@ namespace MeritMod.Core
             catch { return false; }
         }
 
-        /// <summary>某荣军院（或全部，hall 传 null）当前驻留的侍从数。
-        /// ⚠️ 2026-09-27：**侍女不算头人** ⇒ 这里跳过她（她的 +10% 由 `MeritTavernIncomeService` 单独加，
-        ///    避免"既算头人又算侍女"重复给加成）。</summary>
-        public static int CountStationed(Settlement hall = null)
+        // ───────────────── 驻留身份：头人栏位 vs 只当岗位（2026-10-15 维护者定案，彻底解耦）─────────────────
+        // 【背景】解耦之前：驻留 = 头人，"侍女"这个职位不是头人 ⇒ 凡"数头人"的地方都要
+        //   调 `MeritHallMaidService.IsActiveMaid` 逐个把她挑出去（`GetStationedHeadmen` /
+        //   `CountStationed` / 头人管理 UI / 酒馆面板各特判一次）。维护者 2026-10-15 选定**彻底解耦**：
+        //     · **头人**   = 驻留 ∧ 占**头人栏位**（进 Notables、吃平民+10% 产业 / 贵族军事增益、进头人管理 UI）；
+        //     · **岗位人员** = 驻留 ∧ 只占**酒馆岗位**（站酒馆、出收入），**不占头人栏位**；
+        //     · 两者**可独立**（只当头人 / 只当岗位 / 两者兼）。
+        // 【收口】判据只在下面两处：`HasHeadmanSlot`（占不占栏位）与
+        //   `MeritHallManager.GetStationedStaff`（全部驻留者）。**其余地方一律调它们，不再特判侍女。**
+
+        /// <summary>
+        /// 该驻留者**占不占头人栏位**（= 他算不算这份"头人"统计里的一位）。
+        /// ⚠️ **唯一判据**，禁止在别处另写一份。
+        /// </summary>
+        public static bool HasHeadmanSlot(SquireInfo info)
+        {
+            return info != null && !info.IsStaffOnly;
+        }
+
+        /// <summary>该档案是不是「驻留头人」（驻留 ∧ 占头人栏位）。</summary>
+        public static bool IsHeadmanStationed(SquireInfo info)
+        {
+            return IsStationed(info) && HasHeadmanSlot(info);
+        }
+
+        /// <summary>
+        /// 把某位侍从的驻留身份**显式落库**：`asStaffOnly = true` ⇒ 只当岗位（不占头人栏位）。
+        /// ⚠️ 唯一写入口 —— 驻留/落位/求职路径都走这里，避免各处直接写 `IsStaffOnly` 造成口径分叉。
+        /// </summary>
+        public static void SetHeadmanDuty(SquireInfo info, bool asStaffOnly)
+        {
+            if (info == null) return;
+            info.IsStaffOnly = asStaffOnly;
+        }
+
+        /// <summary>某荣军院（或全部，hall 传 null）当前**占头人栏位的驻留者**数。
+        /// 这就是每日日报里的 `驻留=N/栏位` 的那个 N。</summary>
+        public static int CountStationedHeadmen(Settlement hall = null)
         {
             int n = 0;
             try
@@ -89,7 +123,7 @@ namespace MeritMod.Core
                     SquireInfo info = SquireManager.Squires[i];
                     if (info == null || string.IsNullOrEmpty(info.StationedHallId)) continue;
                     if (hall != null && info.StationedHallId != hall.StringId) continue;
-                    if (IsMaidInfo(info)) continue;        // 侍女是"职位"，不是头人
+                    if (!HasHeadmanSlot(info)) continue;   // 只当岗位的人不占栏位
                     n++;
                 }
             }
@@ -97,11 +131,34 @@ namespace MeritMod.Core
             return n;
         }
 
-        /// <summary>该档案是不是"正在当值的侍女"（职位，不是头人）。
-        /// ⚠️ 被玩家带走后就不再算职位（见 `MeritHallMaidService.IsActiveMaid`）。</summary>
-        private static bool IsMaidInfo(SquireInfo info)
+        /// <summary>某荣军院（或全部，hall 传 null）当前**驻留总人数**（头人 + 只当岗位的人）。
+        /// ⚠️ 与 `CountStationedHeadmen` 的分工：本方法是"院里住了几个人"（酒馆工作人员数的来源），
+        ///   那个是"占了几个头人栏位"。混用会重现解耦前"侍女到底算不算"的老问题。</summary>
+        public static int CountStationedAll(Settlement hall = null)
         {
-            return MeritHallMaidService.IsActiveMaid(info);
+            int n = 0;
+            try
+            {
+                if (SquireManager.Squires == null) return 0;
+                for (int i = 0; i < SquireManager.Squires.Count; i++)
+                {
+                    SquireInfo info = SquireManager.Squires[i];
+                    if (info == null || string.IsNullOrEmpty(info.StationedHallId)) continue;
+                    if (hall != null && info.StationedHallId != hall.StringId) continue;
+                    n++;
+                }
+            }
+            catch { }
+            return n;
+        }
+
+        /// <summary>
+        /// ⚠️ **兼容别名**：旧的"驻留人数"口径（解耦前 = 排除侍女的头人数）。
+        /// 新代码请按语义显式选 `CountStationedHeadmen`（占栏位）或 `CountStationedAll`（住几个人）。
+        /// </summary>
+        public static int CountStationed(Settlement hall = null)
+        {
+            return CountStationedHeadmen(hall);
         }
 
         /// <summary>能否驻留。reason 为不能的原因（可直接给玩家看）</summary>
@@ -141,7 +198,9 @@ namespace MeritMod.Core
                 foreach (SquireInfo info in SquireManager.Squires)
                 {
                     if (info == null || !IsStationed(info)) continue;
-                    if (IsMaidInfo(info)) continue;      // 侍女不是权贵，不参与"支持者"那套
+                    // ⭐ 2026-10-15 解耦后：只有**占头人栏位**的人才是权贵，才要保支持者；
+                    //   只当酒馆岗位的人（如侍女）不进 Notables ⇒ 没有 SupporterOf 这回事。
+                    if (!HasHeadmanSlot(info)) continue;
                     Hero hero = MeritDataManager.FindBoundHero(info.HeroStringId);
                     if (hero == null || !hero.IsAlive) continue;
                     try
@@ -274,10 +333,11 @@ namespace MeritMod.Core
             SquireInfo info = SquireManager.GetSquireByHero(hero);
             if (info == null) { reason = "找不到该侍从的档案"; return false; }
 
-            // ⚠️ **当值中**的侍女是「职位」不是头人（她本来就不该出现在头人列表里；这里是防回归的兜底）
-            if (MeritHallMaidService.IsActiveMaid(info))
+            // ⚠️ **只当岗位**的驻留者（侍女等）没有头人身份可切 —— 他是"岗位人员"，不是头人。
+            //    （解耦前这里靠 `IsActiveMaid` 特判侍女；现在改成读通用的栏位判据。）
+            if (!HasHeadmanSlot(info))
             {
-                reason = "她是本院的侍女（职位），不属于头人身份，不能切换。";
+                reason = "他是本院的岗位人员（只占酒馆岗位，不占头人栏位），没有头人身份可切。";
                 return false;
             }
 
@@ -289,6 +349,9 @@ namespace MeritMod.Core
             try
             {
                 info.IsNobleHeadman = asNoble;
+                // ⭐ 同时落"占头人栏位"这一位（唯一写入口）：能走到这里的人都过了上面的栏位判据，
+                //   必然不该是"只当岗位"。旧档的驻留者读出来本来就是 false ⇒ 这一写是幂等的。
+                SetHeadmanDuty(info, false);
                 MeritDebug.Log("荣军院", string.Format("头人身份：{0} → {1}（{2}）",
                     hero.StringId, asNoble ? "贵族" : "平民", hall.StringId));
                 InformationManager.DisplayMessage(new InformationMessage(asNoble
@@ -331,7 +394,7 @@ namespace MeritMod.Core
         /// 反向执行：清头人身份 → 离开定居点 → 加回玩家队伍 → 落库 Follow。
         /// ⚠️ 侍女也**允许被召回**（维护者 2026-09-27：「玩家也可以把她带在身边，带走的话就取消一切限制，
         ///   作为普通侍女侍从」）⇒ 带走之后她不再当值：酒馆 +10% 与酒馆侍女位自动失效（判据都是
-        ///   `MeritHallMaidService.IsPostActive`），她也恢复成能带队/能跟随/能改派的普通侍从。
+        ///   `MeritHallMaidService.IsMaidPostActive`），她也恢复成能带队/能跟随/能改派的普通侍从。
         ///   唯一保留的一条：**那座院全局只出过这一位**（`MaidHeroStringId` 不因召回而清空 ⇒ 不会再招第二个）。
         /// ⚠️ `force` 仍保留给**搬迁/撤销**这类内部流程（语义上等同普通召回，留参数是为了以后有特殊策略时不改签名）。</summary>
         public static bool Recall(Hero hero, out string reason, bool force = false)
@@ -397,12 +460,16 @@ namespace MeritMod.Core
             }
         }
         /// <summary>召回收尾（**内部共用**）：清掉"驻留"标记并落库 Follow。
-        /// ⚠️ `Recall`（正门）与 `FinishExternalRecall`（外部路径补做）共用这一处 ⇒ 口径唯一。</summary>
+        /// ⚠️ `Recall`（正门）与 `FinishExternalRecall`（外部路径补做）共用这一处 ⇒ 口径唯一。
+        /// ⚠️ 2026-10-15：身份位 `IsStaffOnly` **必须一并清掉** —— 他回到玩家队伍后就是普通侍从；
+        ///   下次再从「选派」进院时由 `Station` 重新落位（占栏位的头人）。
+        ///   忘了清会留下"他还是只当岗位的人"的脏身份，下次驻留不进栏位（典型静默错）。</summary>
         private static void ClearStationFlags(SquireInfo info)
         {
             if (info == null) return;
             info.StationedHallId = null;
             info.PartyModeRaw = (int)SquirePartyMode.Follow;
+            info.IsStaffOnly = false;
         }
 
         /// <summary>

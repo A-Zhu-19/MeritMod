@@ -333,7 +333,7 @@ namespace MeritMod.Core
                 Hero player = Hero.MainHero;
                 if (player == null) return;
 
-                var vassals = VassalClanManager.Vassals;
+                var vassals = VassalClanManager.PlayerVassals;   // ⚠️ 2026-10-18 T6：只结算玩家自己的附庸
                 if (vassals == null || vassals.Count == 0) return;
 
                 for (int i = 0; i < vassals.Count; i++)

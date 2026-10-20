@@ -335,7 +335,10 @@ namespace MeritMod
         private void UpdateLabels()
         {
             MeritModSettings settings = MeritModSettings.Instance;
-            if (settings != null && !settings.MapKingdomLabelsEnabled)
+            // ⭐ 2026-10-15 维护者定案：MCM「大地图显示区域划分」= 整个视图的总开关（不再只管国家名称）。
+            //   `settings == null` 暂时读不到配置时**保持显示**（与 `SettlementPatrolRangeMapView` 同口径）。
+            bool masterOn = settings == null || settings.MapKingdomLabelsEnabled;
+            if (!masterOn)
             {
                 foreach (LabelTarget target in _targets)
                 {

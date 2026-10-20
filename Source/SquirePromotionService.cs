@@ -701,6 +701,33 @@ namespace MeritMod.Core
         };
 
         /// <summary>
+        /// ⭐ **全部 21 项技能**（18 项原生 + 战帆 3 项）。
+        ///
+        /// ⚠️ 战帆那 3 项（`Mariner` / `Boatswain` / `Shipmaster`）**在 `NavalDLC` 程序集里注册**
+        /// （`NavalDLC.CharacterDevelopment.NavalSkills`，`Create(stringId)` ⇒ 注册 id 就是 "Mariner" 等）；
+        /// **没装战帆时它们根本不存在** ⇒ 我们一律按**字符串 id** 走 `FindSkillObject`，
+        /// 取不到就自动从候选里剔除 ⇒ **同一个列表同时解决"有 DLC"和"没 DLC"，代码零分支**（决策 ⑨ 同款手法）。
+        ///
+        /// ⚠️ 别改成直接引用 `NavalSkills.Mariner` —— 那会把 NavalDLC 变成**编译期依赖**。
+        /// </summary>
+        public static readonly string[] AllSkillIdsWithNaval = new string[]
+        {
+            "OneHanded", "TwoHanded", "Polearm", "Bow", "Crossbow", "Throwing",
+            "Riding", "Athletics", "Crafting", "Scouting", "Tactics", "Roguery",
+            "Charm", "Leadership", "Trade", "Steward", "Medicine", "Engineering",
+            "Mariner", "Boatswain", "Shipmaster"
+        };
+
+        /// <summary>
+        /// ⭐ 21 项用的**七档比例**（每档 3 项，合计 100%）。
+        /// ⚠️ 维护者 2026-10-19 定：AI 附属家族夫妻各 **3000** 点、覆盖**全部 21 项**，
+        ///   期望效果「**三个 250 左右**，其他纯随机」⇒ 第一档必须占 **25%**（750 / 3 项 = 250）。
+        ///   其余六档递减：17/15/13/11/10/9 ⇒ 每项约 170/150/130/110/100/90。
+        /// ⚠️ 没装战帆时只剩 18 项（6 档），算法按 `ratioSum` 归一 ⇒ 第一档约 275/项，仍在同一个量级。
+        /// </summary>
+        public static readonly double[] SevenTierRatios = new double[] { 0.25, 0.17, 0.15, 0.13, 0.11, 0.10, 0.09 };
+
+        /// <summary>
         /// 随机士兵底子目标技能：原生9个非活力/控制/耐力技能（社交3+智力6），不含海战。
         /// </summary>
         private static readonly string[] RandomBaseSkillIds = new string[]
@@ -738,18 +765,28 @@ namespace MeritMod.Core
         /// <param name="cap">单点上限（侍从 300；AI 附属家族同样 300）</param>
         /// <param name="skipExisting">兵种模板本身已有值的技能是否跳过（侍从 true；AI 始祖 false = 要给足）</param>
         /// <param name="logTag">日志前缀（如 "晋升" / "AI附属"）</param>
+        /// <param name="skillIds">
+        /// 目标技能 id 列表；**null = 老口径** `RandomBaseSkillIds`（9 项）。
+        /// ⭐ 2026-10-19 新增（AI 附属家族要覆盖全部 21 项时传 `AllSkillIdsWithNaval`）——
+        /// 加可选参数而不是另写一份算法，**默认行为一字不变** ⇒ 侍从晋升完全不受影响。
+        /// </param>
+        /// <param name="groupRatios">
+        /// 每档点数占比；**null = 老口径** 50% / 30% / 20%。档数 = ⌈技能数/3⌉，
+        /// 比例表的长度不足时**最后一档沿用它自己那一份兜底**（余数仍由代码按 `pool-used` 补齐）。
+        /// </param>
         public static Dictionary<string, int> DistributeRandomBase(int pool, CharacterObject troopChar,
-            int cap, bool skipExisting, string logTag)
+            int cap, bool skipExisting, string logTag,
+            string[] skillIds = null, double[] groupRatios = null)
         {
             var result = new Dictionary<string, int>();
             if (troopChar == null || pool <= 0) return result;
             if (cap <= 0) cap = 300;
             try
             {
-
+                string[] skills = (skillIds != null && skillIds.Length > 0) ? skillIds : RandomBaseSkillIds;
                 var available = new List<string>();
                 var cur = new Dictionary<string, int>();
-                foreach (string id in RandomBaseSkillIds)
+                foreach (string id in skills)
                 {
                     var sk = FindSkillObject(id);
                     if (sk == null) continue;
@@ -772,16 +809,20 @@ namespace MeritMod.Core
                 var groups = new List<List<string>>();
                 for (int s = 0; s < available.Count; s += 3)
                     groups.Add(available.GetRange(s, Math.Min(3, available.Count - s)));
-                double[] baseRatio = { 0.5, 0.3, 0.2 };
+                double[] baseRatio = (groupRatios != null && groupRatios.Length > 0)
+                    ? groupRatios
+                    : new double[] { 0.5, 0.3, 0.2 };
+                // ⚠️ 档数可能**多于**比例表长度（如 21 项=7 档）⇒ 越界时沿用最后一档的权重，绝不抛 IndexOutOfRange
+                Func<int, double> ratioOf = g => baseRatio[Math.Min(g, baseRatio.Length - 1)];
                 double ratioSum = 0;
-                for (int g = 0; g < groups.Count; g++) ratioSum += baseRatio[g];
+                for (int g = 0; g < groups.Count; g++) ratioSum += ratioOf(g);
                 int[] groupPoints = new int[groups.Count];
                 int used = 0;
                 for (int g = 0; g < groups.Count; g++)
                 {
                     if (g < groups.Count - 1)
                     {
-                        groupPoints[g] = (int)(pool * baseRatio[g] / ratioSum + 0.5);
+                        groupPoints[g] = (int)(pool * ratioOf(g) / ratioSum + 0.5);
                         used += groupPoints[g];
                     }
                     else groupPoints[g] = Math.Max(0, pool - used); // 最后一档兜底余数，保证总和精确=pool

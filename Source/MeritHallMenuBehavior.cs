@@ -143,7 +143,7 @@ namespace MeritMod.Core
                 //      ⚠️ 与驻军的区分靠 `MeritHallEscortService` 的双标记（名称 + baseSpeed），
                 //         `IsHallGarrison` 已排除护民队 ⇒ 粮草/军饷/拆队/场景巡逻都不会串味。
                 //      ⚠️ 护民队**不吃粮也不发饷**（详见 MeritHallEscortService 类注释）。
-                starter.AddGameMenuOption(MenuId, "merit_hall_escort", "管理荣军院护民队",
+                starter.AddGameMenuOption(MenuId, "merit_hall_escort", "管理荣军院押运队",
                     MeritHallEscortCondition, MeritHallEscortConsequence);
 
                 // ③ 扩建荣军院（模块 D：升级体系）
@@ -152,11 +152,14 @@ namespace MeritMod.Core
                 starter.AddGameMenuOption(MenuId, "merit_hall_upgrade", "扩建荣军院",
                     MeritHallUpgradeCondition, MeritHallUpgradeConsequence);
 
-                // ③-2 头人管理（模块 C · 2026-10-09 由「调整头人身份」改版）
-                //     一个入口做完三件事：选派侍从进驻 / 切换头人身份（平民 ⇄ 贵族）/ 离开荣军院（召回）。
-                //     ⚠️ 改版前「进驻 + 离开」只能挨个跟侍从对话（维护者原话：「依靠对话太繁琐了」）；
-                //        侍从对话那条老路**保留**，两条路共用同一组唯一出口 ⇒ 不会状态分叉。
-                starter.AddGameMenuOption(MenuId, "merit_hall_headman", "头人管理",
+                // ③-2 驻留角色管理（模块 C · 2026-10-15 由「头人管理」升级为**总入口**）
+                //     【维护者原话】「把头人管理改为驻留角色管理，现有的头人管理为 2 级面板内容，
+                //       同级加一个驻留管理。可以放入不占头人栏位的侍从。可以参与酒馆相关」
+                //     ⚠️ 菜单条目的**内部 id 仍是 `merit_hall_headman`** —— 它是注册用的稳定 id，
+                //       不是玩家可见文字；**不改**（改它只会增加"注册不上"的风险，收益为零）。
+                //     点进去 → 第 0 层「驻留角色管理」→ 同级两个二级面板：
+                //        头人管理（原三件事一字未改，只是下沉一级）/ 驻留管理（岗位人员：派岗位·改派·召回）。
+                starter.AddGameMenuOption(MenuId, "merit_hall_headman", "驻留角色管理",
                     MeritHallHeadmanCondition, MeritHallHeadmanConsequence);
 
                 // ④ 荣军院调整（**子菜单**）：改名 / 撤销 / 搬迁 —— 2026-09-16 维护者要求归拢成一项，
@@ -243,8 +246,8 @@ namespace MeritMod.Core
                 //   那一轮就因此查不出到底挂上没）。这里把**本次实际注册了哪些项**一次列清 —— 验收先看这一行。
                 //   ⚠️ "已注册" ≠ "会显示"：每项还要各自过 condition（如「改造为荣军院」只在非荣军院村显示）。
                 MeritDebug.Log("荣军院", "[菜单注册] village 菜单项已注册：改造为荣军院 / 【分封给骑士】(2026-10-09 新增) / "
-                    + "打开荣军院贮藏处 / 查看村庄物资 / 管理荣军院驻军 / 管理荣军院护民队 / 扩建荣军院 / "
-                    + "【头人管理】(2026-10-09 由「调整头人身份」改版) / 荣军院调整 / 迁入荣军院 / 走进英灵殿 / 荣军院酒馆"
+                    + "打开荣军院贮藏处 / 查看村庄物资 / 管理荣军院驻军 / 管理荣军院押运队 / 扩建荣军院 / "
+                    + "【驻留角色管理】(2026-10-15 由「头人管理」升级为总入口) / 荣军院调整 / 迁入荣军院 / 走进英灵殿 / 荣军院酒馆"
                     + "｜子菜单：英灵殿 / 荣军院酒馆 / 荣军院调整");
             }
             catch (Exception ex)
@@ -365,8 +368,11 @@ namespace MeritMod.Core
                 try { if (tv != null) raw = tv.Value; } catch { }
                 try { if (tv != null) shown = tv.ToString(); } catch (Exception ex) { shown = "(解析异常:" + ex.Message + ")"; }
 
-                MeritDebug.Log("荣军院", string.Format(
-                    "[菜单体检:{0}] 村庄={1} isHall={2}｜顶层Value={3}｜顶层ToString={4}",
+                // ⚠️ 2026-10-19：菜单体检改走**永久级**（`LogInfo` ⇒ 同时进 rgl，不再只留在 `MeritMod.log` 调试级）。
+                //    起因：真机崩溃那次，唯一能证明「菜单 init 在人不在村里时也跑起来了（`村庄=(null)`）」
+                //    的就是这几行体检行，而它们原来只看 rgl 根本看不到 ⇒ 白瞎了最好的证据。
+                MeritModSubModule.LogInfo(string.Format(
+                    "[荣军院] [菜单体检:{0}] 村庄={1} isHall={2}｜顶层Value={3}｜顶层ToString={4}",
                     phase, s != null ? s.StringId : "(null)",
                     isHall.HasValue ? (isHall.Value ? "True" : "False") : "?",
                     Clip(raw, 60), Clip(shown, 60)));
@@ -387,7 +393,7 @@ namespace MeritMod.Core
                     }
                 }
                 catch { }
-                MeritDebug.Log("荣军院", "[菜单体检:" + phase + "] 选项：" + Clip(opts, 400));
+                MeritModSubModule.LogInfo("[荣军院] [菜单体检:" + phase + "] 选项：" + Clip(opts, 400));
             }
             catch (Exception ex)
             {
@@ -521,7 +527,7 @@ namespace MeritMod.Core
             }
         }
 
-        /// <summary>条件：是荣军院 → 显示「头人管理」。
+        /// <summary>条件：是荣军院 → 显示「驻留角色管理」。
         /// ⚠️ 2026-10-09 **放宽**：原来还要求"已经有一位驻留头人"，而新面板要能**把第一个人招进来**
         ///   ⇒ 空院也必须能进（否则"第一次派驻"只能绕侍从对话，那正是维护者要消掉的繁琐）。
         /// </summary>
@@ -539,13 +545,14 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// 头人管理（2026-10-09 改版）：点开进**多层弹窗**，一个入口做完三件事 ——
-        ///   ① 选派侍从进入荣军院　② 切换头人身份　③ 离开荣军院（召回）。
-        /// 【为什么改】维护者原话「依靠对话太繁琐了」：改之前"进驻 / 离开"要挨个跟侍从对话、
-        ///   只有"换身份"在菜单里 ⇒ 三件事散在两个入口，还得先找到人。
+        /// 驻留角色管理（2026-10-15 由「头人管理」升级）：点开进**多层弹窗**，第 0 层给两个同级的二级面板 ——
+        ///   · **头人管理**（原第 0 层那三件事，一字未改）：选派侍从 / 切换头人身份 / 离开·召回；
+        ///   · **驻留管理**（新）：**不占头人栏位**的岗位人员 —— 派岗位 / 改派酒馆岗位 / 召回。
+        /// 【为什么加第二项】维护者 2026-10-15：「可以放入不占头人栏位的侍从。可以参与酒馆相关」——
+        ///   解耦后"头人"与"岗位人员"是两回事，原来只有一个入口 ⇒ 岗位人员没有自己的管理入口。
         /// ⚠️ 全部实现在独立文件 `MeritHallHeadmanManageUI`；**本方法只负责转调** ——
-        ///   真正的状态写入仍全部走 `MeritHallStationService` 的三个唯一出口
-        ///   （`Station` / `Recall` / `SetHeadmanIdentity`），与侍从对话那条老路同源。
+        ///   真正的状态写入仍全部走唯一出口：头人 `Station` / `Recall` / `SetHeadmanIdentity`，
+        ///   岗位人员 `MeritHallMaidService.TakePost`，改岗位直接写 `TavernRoleRaw`（与酒馆面板同口径）。
         /// </summary>
         private void MeritHallHeadmanConsequence(MenuCallbackArgs args)
         {

@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using MeritMod.Core;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.ViewModelCollection;
 using TaleWorlds.Core;
 using TaleWorlds.Core.ViewModelCollection.ImageIdentifiers;
@@ -219,11 +221,14 @@ namespace MeritMod.UI
                         if (hall == null) continue;
                         halls++;
 
-                        if (SquireManager.Squires == null) continue;
-                        for (int j = 0; j < SquireManager.Squires.Count; j++)
+                        // ⭐ 2026-10-15 维护者定案**彻底解耦**：本面板列**全部驻留者**，任何一位都能任岗位
+                        //   （解耦前列的是 `GetStationedHeadmen`，等于"只有头人能任岗位"）。
+                        List<SquireInfo> staff = MeritHallManager.GetStationedStaff(
+                            Settlement.Find(hall.SettlementId));
+                        for (int j = 0; j < staff.Count; j++)
                         {
-                            SquireInfo info = SquireManager.Squires[j];
-                            if (info == null || info.StationedHallId != hall.SettlementId) continue;
+                            SquireInfo info = staff[j];
+                            if (info == null) continue;
                             stationed++;
 
                             Hero hero = FindHero(info.HeroStringId);
@@ -234,14 +239,19 @@ namespace MeritMod.UI
                                 : (info.CustomPrefix ?? info.HeroStringId);
                             row.HallText = hall.DisplayName ?? hall.SettlementId;
                             row.RoleText = RoleName(info.TavernRoleRaw);
-                            row.StatusText = info.PartyModeRaw == (int)SquirePartyMode.Stationed ? "驻留中" : "—";
+                            // ⭐ 身份那一列要同时说清"占不占头人栏位"与"有没有在酒馆当值" ——
+                            //   解耦后这两件事彼此独立，只写岗位会让玩家看不出他还是不是头人。
+                            row.StatusText = BuildStatusText(info);
                             rows.Add(row);
                         }
                     }
                 }
 
                 Rows = rows;
-                SummaryText = string.Format("荣军院 {0} 座 ｜ 驻留侍从 {1} 人", halls, stationed);
+                // ⚠️ 分隔符用 **ASCII `|`**：全角 `｜`(U+FF5C) 在游戏字体里是**方框**
+                //    （`TerritoryPanelVM` 已经踩过一次，见 `内部资料` §2.0s B）。
+                //    （日志里的 `｜` 不受影响 —— 日志是写文件给维护者用编辑器看的。）
+                SummaryText = string.Format("荣军院 {0} 座 | 驻留侍从 {1} 人", halls, stationed);
                 FooterText = "点选左侧侍从 → 右侧指派岗位（老板/侍女/乐师/佣兵）；赌客与顾客由系统随机安排";
 
                 _selectedRow = null;
@@ -258,6 +268,36 @@ namespace MeritMod.UI
             {
                 MeritModSubModule.LogError("TavernPanelVM.Refresh异常", ex);
             }
+        }
+
+        /// <summary>左栏「状态」那一行：把**驻留身份**与**酒馆岗位**两件事分开说清。
+        /// 解耦后两者独立：占头人栏位的人也可以同时有酒馆岗位。
+        /// ⚠️ 控件窄（这是行内的次要信息位）⇒ 文案刻意压短，不写整句说明。</summary>
+        private static string BuildStatusText(SquireInfo info)
+        {
+            try
+            {
+                if (info == null) return "—";
+
+                string identity;
+                if (!MeritHallStationService.HasHeadmanSlot(info))
+                {
+                    // 只当岗位的人（如侍女）：不占头人栏位
+                    identity = MeritHallMaidService.IsStationedMaid(info) ? "侍女岗" : "岗位人员";
+                }
+                else
+                {
+                    identity = info.IsNobleHeadman ? "贵族头人" : "平民头人";
+                }
+
+                string post = info.TavernRoleRaw != 0
+                    ? RoleName(info.TavernRoleRaw)
+                    : "未指派";
+                // ⚠️ 分隔符用 **ASCII `|`**：全角 `｜`(U+FF5C) 在游戏字体里是**方框**
+                //    （`TerritoryPanelVM` 已经踩过一次，见 `内部资料` §2.0s B）。
+                return string.Format("{0} | 岗位：{1}", identity, post);
+            }
+            catch { return "—"; }
         }
 
         private static Hero FindHero(string heroStringId)
@@ -295,20 +335,23 @@ namespace MeritMod.UI
                     return;
                 }
 
-                // ⚠️ **当值中**的侍女岗位锁死在「侍女」（维护者 2026-09-27 拍板：面板里不可改）——
-                //    她的 +10% 酒馆收入与这个职位绑定。⚠️ 但**被玩家带走后**（召回）她就只是普通侍女侍从，
-                //    那时不再限制（判据 = `IsActiveMaid`：她是否正驻留在自己那座院当值）。
-                if (MeritHallMaidService.IsActiveMaid(info))
-                {
-                    InformationManager.DisplayMessage(new InformationMessage(
-                        string.Format("{0} 是本院的侍女，职位固定，不能改派其它岗位。", _selectedRow.NameText)));
-                    MeritDebug.Log("荣军院", "拒绝改派侍女岗位：" + _selectedRow.NameText);
-                    return;
-                }
-
+                // ⭐ 2026-10-15 维护者定案**彻底解耦**：酒馆岗位**任何人都能改派**（包括侍女）——
+                //    "岗位"与"占不占头人栏位"是两件独立的事，所以这里不再有"侍女的岗位锁死"特判。
+                //    改派只动 `TavernRoleRaw`，**绝不碰** `IsStaffOnly` / `IsNobleHeadman`
+                //    （那两位是"是不是头人"的口径，由 `MeritHallStationService` 那一侧管）。
+                bool wasStationedMaid = MeritHallMaidService.IsStationedMaid(info);
                 info.TavernRoleRaw = (int)role;
                 MeritDebug.Log("荣军院", string.Format("指派岗位：{0} → {1}",
                     _selectedRow.NameText, RoleName(info.TavernRoleRaw)));
+
+                // 把本院侍女改派去别的岗位 ⇒ 侍女位空缺（她的 +10% 与酒馆里的侍女站位随之失效）。
+                // 不拦、只如实提示 —— 维护者定的是"任意人任岗位"。
+                if (wasStationedMaid && role != MeritHallTavernRole.Wench)
+                {
+                    InformationManager.DisplayMessage(new InformationMessage(string.Format(
+                        "{0} 原是本院侍女，改派后侍女位空缺：酒馆收入里她的那份 +10% 消失，"
+                        + "酒馆场景里的侍女站位改由原生 NPC 顶班。", _selectedRow.NameText)));
+                }
 
                 Refresh();
             }
@@ -318,18 +361,11 @@ namespace MeritMod.UI
             }
         }
 
+        /// <summary>岗位名（⚠️ 走 `MeritHallTavernService.GetRoleName` **唯一出口**，
+        /// 本类不再自留一份 switch —— 那份重复表 2026-10-15 已删除）。</summary>
         private static string RoleName(int raw)
         {
-            switch ((MeritHallTavernRole)raw)
-            {
-                case MeritHallTavernRole.Tavernkeeper: return "老板";
-                case MeritHallTavernRole.Wench: return "侍女";
-                case MeritHallTavernRole.Musician: return "乐师";
-                case MeritHallTavernRole.Mercenary: return "佣兵";
-                case MeritHallTavernRole.Gambler: return "赌客";
-                case MeritHallTavernRole.Customer: return "顾客";
-                default: return "未指派（随机）";
-            }
+            return MeritHallTavernService.GetRoleName(raw);
         }
 
         public void ExecuteClose()

@@ -201,6 +201,73 @@ namespace MeritMod.Core
             MeritHallTavernRole.Mercenary,
         };
 
+        // ═══════════════ 岗位口径的唯一出口（2026-10-15 收口）═══════════════
+        // 【为什么收口】岗位名原先在 `TavernPanelVM.RoleName` 与 `MeritHallMaidService.TavernRoleText`
+        //   各写了一份（**同一概念两处判据 = 实际等于没判据**）。新增「驻留角色管理」还要第三处
+        //   ⇒ 现在统一成下面两个公开出口，任何地方都不许再写第三份岗位名表。
+
+        /// <summary>玩家可手动指派的四个酒馆岗位（只读）。</summary>
+        public static MeritHallTavernRole[] GetManualRoles()
+        {
+            return new MeritHallTavernRole[]
+            {
+                MeritHallTavernRole.Tavernkeeper,
+                MeritHallTavernRole.Wench,
+                MeritHallTavernRole.Musician,
+                MeritHallTavernRole.Mercenary,
+            };
+        }
+
+        /// <summary>岗位 → 玩家可见名（⚠️ **唯一出口**，别处不许再写一份 switch）。</summary>
+        public static string GetRoleName(MeritHallTavernRole role)
+        {
+            switch (role)
+            {
+                case MeritHallTavernRole.Tavernkeeper: return "老板";
+                case MeritHallTavernRole.Wench: return "侍女";
+                case MeritHallTavernRole.Musician: return "乐师";
+                case MeritHallTavernRole.Mercenary: return "佣兵";
+                case MeritHallTavernRole.Gambler: return "赌客";
+                case MeritHallTavernRole.Customer: return "顾客";
+                default: return "未指派";
+            }
+        }
+
+        /// <summary>岗位原始值 → 玩家可见名（调用方常只有 `int`）。</summary>
+        public static string GetRoleName(int raw)
+        {
+            return GetRoleName((MeritHallTavernRole)raw);
+        }
+
+        /// <summary>
+        /// 【岗位占用】本院该岗位**现在是谁在当值**（没有返回 null）。
+        /// ⚠️ 只认**驻留本院的侍从**；空位由原生 NPC 顶班（那是场景表现，不算"有人当值"）。
+        /// </summary>
+        public static SquireInfo GetRoleHolder(Settlement hall, MeritHallTavernRole role)
+        {
+            if (hall == null) return null;
+            try
+            {
+                if (SquireManager.Squires == null) return null;
+                for (int i = 0; i < SquireManager.Squires.Count; i++)
+                {
+                    SquireInfo info = SquireManager.Squires[i];
+                    if (info == null) continue;
+                    if (info.StationedHallId != hall.StringId) continue;
+                    if (!MeritHallStationService.IsStationed(info)) continue;
+                    if (info.TavernRoleRaw == (int)role) return info;
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        /// <summary>本院某岗位是否已有人当值（`GetRoleHolder != null` 的薄封装，便于调用方读起来顺）。</summary>
+        public static bool IsRoleTaken(Settlement hall, MeritHallTavernRole role)
+        {
+            return GetRoleHolder(hall, role) != null;
+        }
+
         /// <summary>岗位 → 场景站位点 tag。权威清单：SpawnPointDebugView.cs:483-491（SceneType.Tavern）</summary>
         private static string GetSpawnTag(MeritHallTavernRole role)
         {

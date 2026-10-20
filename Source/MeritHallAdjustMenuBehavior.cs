@@ -86,10 +86,19 @@ namespace MeritMod.Core
 
         private void RenameConsequence(MenuCallbackArgs args)
         {
+            ShowRenameDialog(Settlement.CurrentSettlement);
+        }
+
+        /// <summary>
+        /// 弹出「为荣军院改名」输入框（**唯一实现**）。
+        /// ⚠️ 2026-10-15：由 `private` 提为 `public`，供军务台「领地管理」面板直接转调 ——
+        ///   面板**不重写**改名逻辑，改名口径全项目只有这一处（纪律：同一概念禁止两处判据）。
+        /// </summary>
+        public static void ShowRenameDialog(Settlement s)
+        {
             try
             {
-                Settlement s = Settlement.CurrentSettlement;
-                if (!MeritHallManager.IsMeritHall(s)) return;
+                if (s == null || !MeritHallManager.IsMeritHall(s)) return;
 
                 MeritHallRecord rec = MeritHallManager.FindHall(s);
                 string cur = rec != null && !string.IsNullOrEmpty(rec.DisplayName)
@@ -206,6 +215,46 @@ namespace MeritMod.Core
 
         private void MoveCancelConsequence(MenuCallbackArgs args)
         {
+            RequestMoveCancel();
+        }
+
+        // ══════════════════ 供「领地管理」面板转调的公开入口（2026-10-15 新增）══════════════════
+        // ⚠️ 这三个入口只是把上面**菜单里那套代码**原样暴露出来给面板调，**没有第二份实现**：
+        //   面板点按钮 = 菜单点同名项，行为必然一致（含屏幕消息与副作用）。
+
+        /// <summary>撤销荣军院（还原为村庄）。⚠️ 与菜单项一样**没有二次确认**，调用即生效。</summary>
+        public static void RequestRestore(Settlement s)
+        {
+            try
+            {
+                if (s == null) return;
+                MeritHallManager.Restore(s);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHallAdjustMenuBehavior.RequestRestore异常", ex);
+            }
+        }
+
+        /// <summary>记下待搬迁源（走到另一座自家村庄再点「迁入荣军院」完成搬迁）。</summary>
+        public static void RequestMoveBegin(Settlement s)
+        {
+            try
+            {
+                if (s == null) return;
+                if (MeritHallManager.BeginMove(s))
+                    InformationManager.DisplayMessage(new InformationMessage(
+                        "已记下这座荣军院。走到你自己的另一座村庄点「迁入荣军院」即可完成搬迁。"));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritHallAdjustMenuBehavior.RequestMoveBegin异常", ex);
+            }
+        }
+
+        /// <summary>取消待搬迁的荣军院。</summary>
+        public static void RequestMoveCancel()
+        {
             try
             {
                 MeritHallManager.CancelMove();
@@ -213,7 +262,7 @@ namespace MeritMod.Core
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("MeritHallAdjustMenuBehavior.MoveCancelConsequence异常", ex);
+                MeritModSubModule.LogError("MeritHallAdjustMenuBehavior.RequestMoveCancel异常", ex);
             }
         }
     }

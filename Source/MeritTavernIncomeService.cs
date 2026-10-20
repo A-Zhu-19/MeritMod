@@ -16,14 +16,16 @@ namespace MeritMod.Core
     ///
     /// 【公式（维护者拍板）】
     ///   · 基础：村庄户数（`Village.Hearth`）× 1 第纳尔/户
-    ///   · 加成：每名**工作人员 +10%** —— 工作人员 = 驻留头人（平民 + 贵族，走 CountStationed）
-    ///     **+ 侍女职位 1 位**（2026-09-27 维护者拍板：荣军院的「侍女」职位算一名工作人员 ⇒ **额外 +10% 税收**）
+    ///   · 加成：每名**工作人员 +10%** —— 工作人员 = **全部驻留者**
+    ///     （占头人栏位的头人 + 只当酒馆岗位的岗位人员，走 `CountStationedAll`）
     ///   · 日收入 = 户数 × 1 × (1 + 0.1 × 工作人员数)
     ///   例：500 户 + 3 名驻留头人 + 1 位侍女 ⇒ 500 × 1.4 = 700 第纳尔/天
     ///   · 村庄状态非正常（被劫掠/烧毁）⇒ **归零**（与原生村庄收入口径一致）
     ///   · **不参与**原生的收入平滑（`RevenueSmoothenFraction`），数字直观
-    /// ⚠️ 侍女**不算头人**（不占头人栏位、不给平民头人那份 +10% 产业）⇒ `CountStationed` 已把她排除，
-    ///    这里**显式 +1** 是唯一给她的加成点；她阵亡/不在岗时 `IsPostActive` 为假，加成随之消失。
+    /// ⚠️ 2026-10-15 维护者定案**彻底解耦**后，这里不再有"侍女"专属分支：
+    ///    她**只当岗位**（不占头人栏位）⇒ `CountStationedAll` 会把她算进去，**一人一份**。
+    ///    解耦前是"`CountStationed` 排除她 + 显式 +1 补回"，数值完全等价，只是不再靠特判拼出来。
+    ///    ⚠️ 因此**不要再往这里加侍女相关的加项**（会变成一人两份）。
     /// </summary>
     internal static class MeritTavernIncomeService
     {
@@ -52,9 +54,11 @@ namespace MeritMod.Core
             if (h <= 0) return 0;
 
             int w = 0;
-            try { w = MeritHallStationService.CountStationed(s); } catch { }
-            // ⭐ 侍女职位：算 1 名工作人员 ⇒ 额外 +10%（唯一加成点，见类顶部说明）
-            try { if (MeritHallMaidService.IsPostActive(s)) w += 1; } catch { }
+            // ⭐ 2026-10-15 解耦后：**所有驻留者**都算 1 名工作人员（占头人栏位的 + 只当岗位的）。
+            //    以前这里是 `CountStationed`（排除侍女），再对侍女 **显式 +1** 补回来 ——
+            //    两条合起来是"一人一份"，与现在的 `CountStationedAll` 结果**完全相同**，
+            //    但不再需要"先排除再补加"这种容易漏的写法。
+            try { w = MeritHallStationService.CountStationedAll(s); } catch { }
 
             hearths = h;
             workers = w;

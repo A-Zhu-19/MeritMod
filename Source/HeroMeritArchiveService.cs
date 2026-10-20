@@ -26,6 +26,9 @@ namespace MeritMod.Core
         /// <summary>英雄功勋档案的来源文本（同时用作判定"这是英雄档案"的日志依据）</summary>
         public const string OriginHeroArchive = "英雄功勋档案";
 
+        /// <summary>世界领主档案的来源文本（2026-10-17 需求 1：全部领主纳入战功机制）</summary>
+        public const string OriginWorldLordArchive = "世界领主功勋档案";
+
         /// <summary>本项目自建的晋升兵种 id 前缀</summary>
         private const string CompanionPrefix = "companion_";
         private const string KnightPrefix = "knight_";
@@ -78,6 +81,9 @@ namespace MeritMod.Core
                 if (h == Hero.MainHero) return "玩家";
                 if (SquireManager.IsSquire(h)) return "侍从";
                 if (IsCompanion(h)) return "同伴";
+                // ⚠️ 2026-10-17 需求 1 扩展：以前这里只认自建前缀 `knight_`，世界领主（Occupation.Lord）
+                //    会落到"家族"、说不通。`IsLord`（原生 Hero.cs:400）才是"是不是领主"的判据。
+                if (h.IsLord) return "领主";
                 if (!string.IsNullOrEmpty(h.StringId) && h.StringId.StartsWith(KnightPrefix, StringComparison.Ordinal))
                     return "领主";
                 return "家族";
@@ -124,10 +130,17 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// 【建档主体】`EnsureRecord` 与 `EnsureVassalRecord` **共用** —— 一处判据：
-        /// 以后改 `VeteranRecord` 字段只需改这里（否则两个入口会分裂）。
+        /// 【建档主体】`EnsureRecord` / `EnsureVassalRecord` / `EnsureWorldLordRecord` **共用** —— 一处判据：
+        /// 以后改 `VeteranRecord` 字段只需改这里（否则三个入口会分裂）。
+        /// ⚠️ 2026-10-17：加了 `origin` 参数，只为让「世界领主档案」在来源文本上可区分（日志/面板排查用），
+        ///    其余字段与旧口径逐字一致。
         /// </summary>
         private static VeteranRecord BuildNewRecord(Hero h)
+        {
+            return BuildNewRecord(h, OriginHeroArchive);
+        }
+
+        private static VeteranRecord BuildNewRecord(Hero h, string origin)
         {
             int today = MeritDataManager.GetCurrentDay();
             var rec = new VeteranRecord
@@ -139,7 +152,7 @@ namespace MeritMod.Core
                 PromotedDay = today,        // ⚠️ 置位 = 英雄档案（豁免士兵逻辑），见类注释
                 IsHeroMeritArchive = true,
                 LocationId = ResolveLocation(h),
-                OriginText = OriginHeroArchive,
+                OriginText = origin,
                 GivenName = ResolveHeroName(h),
                 History = new List<VeteranHistoryEntry>(),
                 KillsByTier = new int[MeritTier.TierCount],
@@ -148,8 +161,8 @@ namespace MeritMod.Core
             rec.ServiceDays = 0;
             MeritDataManager.Veterans.Add(rec);
 
-            MeritDebug.Log("英雄功勋", string.Format("新建英雄功勋档案：{0}（{1}｜兵种 {2}｜第{3}天建档）",
-                rec.GivenName, GetRoleLabel(h), string.IsNullOrEmpty(rec.TroopId) ? "-" : rec.TroopId, today));
+            MeritDebug.Log("英雄功勋", string.Format("新建英雄功勋档案：{0}（{1}｜兵种 {2}｜第{3}天建档｜来源 {4}）",
+                rec.GivenName, GetRoleLabel(h), string.IsNullOrEmpty(rec.TroopId) ? "-" : rec.TroopId, today, origin));
             return rec;
         }
 
@@ -184,6 +197,87 @@ namespace MeritMod.Core
                 MeritModSubModule.LogError("附庸家族成员建档异常", ex);
                 return null;
             }
+        }
+
+        /// <summary>
+        /// 【世界领主建档】（2026-10-17 需求 1，维护者原话：「把全部领主纳入战功机制」）
+        ///
+        /// 判据 = `Hero.IsLord`（`Occupation.Lord`，反编译 `Hero.cs:400`）——**全世界所有王国的领主**都建档，
+        /// 不区分敌我。建档后他们的战功由两类记录累积：
+        ///   ① **参战次数**：本场 `MapEvent` 双方每支部队的领队英雄都记一次（`MeritDataManager.ProcessWorldHeroAttendance`）；
+        ///   ② **击杀/斩将/夺旗/分级击杀**：`MeritMissionBehavior` 的"英雄击杀"链已扩到**双方**英雄。
+        ///
+        /// ⚠️ **不进**玩家的「英雄功勋」面板的家族口径（面板靠家族/世界榜筛选，`IsTrackedHero` 未改）。
+        /// ⚠️ **不要每场战斗都全量遍历** `Hero.AllAliveHeroes`（几千个英雄）⇒ 只在**开局 / 读档 / 每日巡检**调用
+        ///    `EnsureWorldLords()`；战斗路径只做"档案存在就记账"。
+        /// </summary>
+        public static VeteranRecord EnsureWorldLordRecord(Hero h)
+        {
+            try
+            {
+                if (h == null || string.IsNullOrEmpty(h.StringId)) return null;
+                if (!h.IsLord) return null;                       // 只认领主（佣兵/商人/村民不建）
+                if (Campaign.Current == null) return null;
+
+                VeteranRecord rec = FindRecord(h);
+                if (rec != null)
+                {
+                    if (!rec.IsPromoted) rec.PromotedDay = MeritDataManager.GetCurrentDay();
+                    rec.IsHeroMeritArchive = true;
+                    if (string.IsNullOrEmpty(rec.LocationId)) rec.LocationId = ResolveLocation(h);
+                    return rec;
+                }
+                return BuildNewRecord(h, OriginWorldLordArchive);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("世界领主建档异常", ex);
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// 全量补齐世界领主档案（开局 / 读档 / 每日巡检调用；**不要**放战斗热路径）。
+        /// 返回新建条数；`created &gt; 0` 时打一行日志（含世界领主档案总数）。
+        /// </summary>
+        public static int EnsureWorldLords()
+        {
+            int created = 0;
+            try
+            {
+                if (Campaign.Current == null) return 0;
+                // ⚠️ 迭代副本：建档会往 Veterans 里加元素，但不改 AliveHeroes；仍用 MBReadOnlyList 直接遍历即可。
+                foreach (Hero h in Hero.AllAliveHeroes)
+                {
+                    if (h == null || string.IsNullOrEmpty(h.StringId)) continue;
+                    if (!h.IsLord) continue;
+                    if (FindRecord(h) != null) continue;
+                    if (EnsureWorldLordRecord(h) != null) created++;
+                }
+                if (created > 0)
+                {
+                    MeritDebug.Log("英雄功勋", string.Format(
+                        "本次新建世界领主功勋档案 {0} 份（世界领主档案共 {1} 份）", created, CountWorldLordArchives()));
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("世界领主档案补齐异常", ex);
+            }
+            return created;
+        }
+
+        /// <summary>世界领主档案份数（诊断/日志用）</summary>
+        public static int CountWorldLordArchives()
+        {
+            try
+            {
+                int n = 0;
+                foreach (VeteranRecord v in MeritDataManager.Veterans)
+                    if (v != null && v.IsHeroMeritArchive && v.OriginText == OriginWorldLordArchive) n++;
+                return n;
+            }
+            catch { return 0; }
         }
 
         /// <summary>把「玩家 + 家族 + 同伴」里还没建档的都补上；返回新建条数。开局/读档/每日巡检各调一次。</summary>

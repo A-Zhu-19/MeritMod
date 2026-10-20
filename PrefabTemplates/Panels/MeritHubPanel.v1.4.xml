@@ -91,16 +91,27 @@
                   </Children>
                 </ListPanel>
 
-                <!-- 第三行：战斗职位 -->
+                <!-- 第三行：战斗职位 / 领地管理（2026-10-15 新增第六张卡） -->
                 <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="!Card.Height" MarginTop="12" StackLayout.LayoutMethod="HorizontalLeftToRight">
                   <Children>
-                    <ButtonWidget Id="MhCombatRoleButton" DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="!Card.Width" SuggestedHeight="!Card.Height" Command.Click="ExecuteOpenCombatRole" Brush="ButtonBrush3" UpdateChildrenStates="true">
+                    <ButtonWidget Id="MhCombatRoleButton" DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="!Card.Width" SuggestedHeight="!Card.Height" MarginRight="12" Command.Click="ExecuteOpenCombatRole" Brush="ButtonBrush3" UpdateChildrenStates="true">
                       <Children>
                         <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" MarginLeft="16" MarginRight="16" MarginTop="14" MarginBottom="14" StackLayout.LayoutMethod="VerticalTopToBottom">
                           <Children>
                             <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="34" Brush.FontSize="24" Brush.TextVerticalAlignment="Center" Text="战斗职位" Brush.FontColor="#FFFFD27F" />
                             <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="22" MarginTop="6" Brush.FontSize="15" Brush.TextVerticalAlignment="Center" Text="职位增益 / 战绩" Brush.FontColor="#FFCCCCCC" />
                             <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="13" Brush.TextVerticalAlignment="Top" Text="当前总增益与每位持有职位者的战绩" Brush.FontColor="#FF999999" />
+                          </Children>
+                        </ListPanel>
+                      </Children>
+                    </ButtonWidget>
+                    <ButtonWidget Id="MhTerritoryButton" DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="!Card.Width" SuggestedHeight="!Card.Height" Command.Click="ExecuteOpenTerritory" Brush="ButtonBrush3" UpdateChildrenStates="true">
+                      <Children>
+                        <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" MarginLeft="16" MarginRight="16" MarginTop="14" MarginBottom="14" StackLayout.LayoutMethod="VerticalTopToBottom">
+                          <Children>
+                            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="34" Brush.FontSize="24" Brush.TextVerticalAlignment="Center" Text="领地管理" Brush.FontColor="#FF90EE90" />
+                            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="22" MarginTop="6" Brush.FontSize="15" Brush.TextVerticalAlignment="Center" Text="荣军院与骑士领（新增）" Brush.FontColor="#FFCCCCCC" />
+                            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="13" Brush.TextVerticalAlignment="Top" Text="看主城与归属、管驻军与押运队、取货与押送" Brush.FontColor="#FF999999" />
                           </Children>
                         </ListPanel>
                       </Children>

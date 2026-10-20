@@ -511,6 +511,16 @@ namespace MeritMod
         /// </summary>
         public static void LogError(string message, Exception ex)
         {
+            // ⚠️ 2026-10-19：**必须先判空**。玩家真机日志里出现过
+            //   `NullReferenceException | at MeritMod.MeritModSubModule.LogError(String message, Exception ex)`
+            //   —— 有调用点把 null 当异常传进来，于是「打错误日志」这一步自己炸了。
+            //   错误日志是取证链的最后一环，**不许它自己成为事故**。
+            if (ex == null)
+            {
+                MeritModLogFile.WriteError($"[{ModName} v{ModVersion}] [错误] {message}（异常对象为 null，调用方未提供堆栈）");
+                return;
+            }
+
             MeritModLogFile.WriteError($"[{ModName} v{ModVersion}] [错误] {message}: {ex.Message}");
             MeritModLogFile.WriteError($"异常堆栈: {ex.StackTrace}");
 

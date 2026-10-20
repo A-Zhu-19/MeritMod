@@ -434,8 +434,9 @@ namespace MeritMod
         // 【⚠️ 为什么不能照抄"全记"】`FirstChanceException` 在游戏里**极其频繁**（大量 try/catch 控制流），
         //   每次取 `StackTrace` 都很贵。所以这里做三层限流，命中一层才付代价：
         //     ① **类型白名单**（只关心"会坏事"的那几类，字符串比较，零成本）；
-        //     ② **同类型最多处理 `FcMaxPerType` 次**（白名单外的高频噪声不会反复付 StackTrace 成本）；
-        //     ③ **同"类型 + 首个我方帧"只记一次**（同一错误重复抛出只留一条，并注明重复次数）。
+        //     ② **同类型最多取 `FcMaxStackPerType` 次栈**（纯成本闸门；⚠️ 2026-10-19 前它是
+        //        "同类型最多记 3 条"，会把真崩溃饿掉 —— 见常量区注释）；
+        //     ③ **同"类型 + 首个非钩子帧"只记一次**（同一错误重复抛出只留一条，并注明重复次数）。
         //   另外还有总量上限 `FcMaxTotal`，防止某个循环异常把日志刷爆。
         //
         // 【⚠️ 只记"栈里有我们"的】归属判定沿用 `ModNamespacePrefix`：
@@ -450,8 +451,19 @@ namespace MeritMod
         private static readonly System.Collections.Generic.HashSet<string> _fcRecorded
             = new System.Collections.Generic.HashSet<string>();
         private static int _fcTotal;
-        private const int FcMaxPerType = 3;     // 同一异常类型最多处理几次（超了连 StackTrace 都不取）
-        private const int FcMaxTotal = 40;      // 本会话最多记几条
+
+        // ⚠️⚠️ 2026-10-19 修正（代价：真机崩溃的真栈被自己的日志吃掉）：
+        //   原来是 `FcMaxPerType = 3` 且**在取栈之前**就判 —— 意思是"**同一异常类型一局最多处理 3 条**"。
+        //   于是 pid=26544 那次：开局的 3 条 NRE 全是第三方噪声（HybridForgeMod 宣布 / ProwessMod
+        //   `GetEncounterKey` / 原生 `MapEvent.PlayerMapEvent`）⇒ 名额用光 ⇒ **18:54:38 真正把游戏搞崩的
+        //   那条 NRE（`PartyVM.ExecuteDone` 里）一条都没记**，`MeritMod_crash.log` 里只剩外壳
+        //   （TargetInvocationException / MetadataToken），`crash_seen.txt` 里也没有它。
+        //   ⇒ 现在拆成两道**互不干扰**的闸门：
+        //     ① `FcMaxStackPerType`：只限制"**取栈成本**"（同类型最多取几十次），不再限制"能不能记"；
+        //     ② 记录口径回到"**指纹**"：本会话首见指纹 ⇒ 永远完整记录；跨运行已知指纹 ⇒ 只写一行。
+        //   ⇒ 结论：**已知噪声不再抢占新 bug 的名额**（这是原来最致命的一条）。
+        private const int FcMaxStackPerType = 40;   // 同一异常类型最多"取栈"几次（纯成本闸门）
+        private const int FcMaxTotal = 80;          // 本会话最多记几条（完整 + 一行都算）
 
         /// <summary>值得关心的异常类型（会坏界面 / 坏数据 / 坏注入的那些）</summary>
         private static bool IsWatchedFirstChance(string typeName)
@@ -489,7 +501,9 @@ namespace MeritMod
 
                 int n;
                 _fcTypeHits.TryGetValue(tn, out n);
-                if (n >= FcMaxPerType) return;
+                // ⚠️ 这道闸门**只管成本**（同类型最多取 40 次栈），不再决定"能不能记" ——
+                //   原 `FcMaxPerType = 3` 的写法让启动期第三方噪声把名额吃光、真崩溃被吞（见常量区注释）。
+                if (n >= FcMaxStackPerType) return;
                 _fcTypeHits[tn] = n + 1;
 
                 // 到这里才付代价：取"抛出时刻"的调用栈（此时 ex.StackTrace 往往还是 null）
@@ -920,6 +934,115 @@ namespace MeritMod
             }
             catch { }
 
+            return null;
+        }
+
+        // ── 界面异常（⚠️ 2026-10-19 新增，**不受 FirstChance 配额限制**）────────────
+        //
+        // 【为什么单开一条通道】`Common.InvokeWithLog` 是 GauntletUI **所有绑定读写 + 命令执行的唯一漏斗**
+        //   （`GetPropertyValue` / `SetPropertyValue` / `ExecuteCommand` 全走它）。原生实现是
+        //   `try { methodInfo.Invoke(...) } catch (Exception e) { PrintDynamicInvokeDebugInfo(...); throw; }`
+        //   —— 打完**照抛**，于是异常一路穿出 `ScreenManager.Update`，**直接把游戏搞崩**
+        //   （2026-10-19 真机：`PartyVM.ExecuteDone` 里的 NRE ⇒ `crashes\2026-10-19_10.54.40\dump.dmp`）。
+        //
+        // ⚠️ 这类异常本该由 `OnFirstChanceException` 抓到，但那次被"同类型配额"饿掉了（见常量区注释）。
+        //   ⇒ 这里从 `MeritViewModelGuard` 的 **Harmony Finalizer** 直接送进来：**该通道永不受配额影响**，
+        //     因为"从界面里抛出来"这件事本身就是最高等级的取证对象。
+        //
+        // 【限流】只按"成员 + 异常类型"去重：首次写完整（含真实 InnerException 栈），
+        //   之后第 2 / 10 / 100 / 每 100 次写一行计数 —— 属性 getter 每帧抛也不会刷爆文件。
+
+        private static readonly System.Collections.Generic.Dictionary<string, int> _uiHits
+            = new System.Collections.Generic.Dictionary<string, int>();
+        private static int _uiTotal;
+        private const int UiMaxEntries = 200;
+
+        /// <summary>
+        /// 记一条"从界面命令/属性里抛出来的异常"。
+        /// ⚠️ 本方法**绝不外抛**（它在任何异常路径上被调用，再抛就雪崩）。
+        /// </summary>
+        /// <param name="memberName">被反射调用的成员名（如 `ExecuteDone` / `get_SomeProperty`）</param>
+        /// <param name="ownerType">声明它的类型（如 `TaleWorlds.CampaignSystem.ViewModelCollection.Party.PartyVM`）</param>
+        /// <param name="ex">原始异常；若是 `TargetInvocationException` 会自动展开到真实异常</param>
+        /// <returns>本次是否写了**完整**那一条（调用方据此决定要不要再往 rgl 打一行，避免刷屏）</returns>
+        internal static bool WriteInterfaceException(string memberName, string ownerType, Exception ex)
+        {
+            try
+            {
+                if (ex == null) return false;
+
+                // 反射包装只是外壳 —— 真正有用的是里面那条
+                Exception real = ex;
+                int guard = 0;
+                while (real is System.Reflection.TargetInvocationException && real.InnerException != null && guard++ < 8)
+                    real = real.InnerException;
+
+                string key = (memberName ?? "?") + "|" + (ownerType ?? "?") + "|" + real.GetType().Name;
+                int n;
+                lock (_lock)
+                {
+                    if (_uiHits.TryGetValue(key, out n)) n++; else n = 1;
+                    _uiHits[key] = n;
+                    if (n != 1 && n != 2 && n != 10 && n % 100 != 0) return false;
+                    if (_uiTotal >= UiMaxEntries) return false;
+                    _uiTotal++;
+                }
+
+                string target = string.Format("{0}（{1}）", memberName ?? "?", ownerType ?? "?");
+
+                if (n > 1)
+                {
+                    // 重复：一行计数即可（细节在首次那条）
+                    WriteAtTop("[" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "] " + Tag
+                        + " —— [界面异常 · 第 " + n + " 次] " + target
+                        + " ｜ " + real.GetType().Name + "（完整栈只在首次记录）\r\n\r\n");
+                    return false;
+                }
+
+                // 责任方：取真实异常栈的第一条"非框架帧"，判定口径与其它崩溃日志**逐字一致**
+                string culprit = null;
+                try
+                {
+                    string st = real.StackTrace;
+                    if (!string.IsNullOrEmpty(st)) culprit = OwnerOfFrame(FirstLine(st));
+                }
+                catch { }
+
+                StringBuilder sb = new StringBuilder(4096);
+                sb.AppendLine("======================================================================");
+                sb.Append("[").Append(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")).Append("] ")
+                  .Append(Tag).AppendLine(" —— ★界面命令/属性抛异常★（GauntletUI 的反射漏斗 `Common.InvokeWithLog`）");
+                sb.AppendLine("----------------------------------------------------------------------");
+                sb.AppendLine("  说明 : 这类异常从**界面绑定/命令**里抛出 ⇒ 界面会空/会卡，**也可能直接把游戏搞崩**");
+                sb.AppendLine("         （原生只打一行 `Exception occurred inside invoke: …` 然后照抛）。");
+                sb.Append("  成员     : ").AppendLine(target);
+                sb.Append("  责任方   : ").AppendLine(culprit ?? "(判定不了)");
+                sb.Append("  写这份日志的 mod : ").Append(ModName).Append(" v").Append(ModVersion).AppendLine();
+                sb.AppendLine("  --- 真实异常（含 InnerException 全链，这就是 rgl 日志里缺的那段栈）---");
+                sb.AppendLine(real.ToString());
+                sb.AppendLine("  · 请把这一段连同 " + ModName + " 的普通日志一起发给开发者。");
+                sb.AppendLine("======================================================================");
+                sb.AppendLine();
+                WriteAtTop(sb.ToString());
+                return true;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>取多行栈里的第一条 `at …`（没有就取第一行非空行）</summary>
+        private static string FirstLine(string stack)
+        {
+            try
+            {
+                string[] lines = stack.Split('\n');
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    string ln = lines[i] == null ? "" : lines[i].Trim();
+                    if (ln.Length == 0) continue;
+                    return ln;
+                }
+            }
+            catch { }
             return null;
         }
 

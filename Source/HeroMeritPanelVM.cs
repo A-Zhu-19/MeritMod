@@ -47,6 +47,11 @@ namespace MeritMod.UI
         private readonly List<Clan> _clanList = new List<Clan>();
         private readonly List<string> _clanNames = new List<string>();
 
+        // ⭐ 2026-10-17 需求 4：家族下拉的**最后一档 = 世界战功榜**（`_clanList` 里放 null 占位）。
+        //   `_worldBoardIndex` 在 BuildClanList 里定，`_isWorldBoard` 决定 Refresh 走哪条取人逻辑。
+        private int _worldBoardIndex = -1;
+        private bool _isWorldBoard;
+
         [DataSourceProperty]
         public CampaignOptionSelectorVM FilterSelector
         {
@@ -219,9 +224,20 @@ namespace MeritMod.UI
             }
             catch (Exception ex) { MeritModSubModule.LogError("英雄功勋面板：家族列表构建异常", ex); }
 
-            if (_clanNames.Count == 0) _clanNames.Add("玩家家族");   // 兜底：绝不出现空下拉
+            if (_clanNames.Count == 0)
+            {
+                // 兜底：绝不出现空下拉（此时 `_clanList` 与 `_clanNames` 必须同步加，否则索引错位）
+                _clanList.Add(null);
+                _clanNames.Add("玩家家族");
+            }
+
+            // ⭐ 2026-10-17 需求 4：最后一档 =「世界战功榜」（跨家族/跨王国，按战功排序）
+            _worldBoardIndex = _clanList.Count;
+            _clanList.Add(null);
+            _clanNames.Add("世界战功榜（全体领主）");
+
             MeritModSubModule.LogInfo(string.Format(
-                "[英雄功勋] 家族筛选已就绪：{0} 个家族（第 1 档 = 玩家家族）", _clanNames.Count));
+                "[英雄功勋] 家族筛选已就绪：{0} 个档位（第 1 档 = 玩家家族，最后一档 = 世界战功榜）", _clanNames.Count));
         }
 
         private static string SafeClanName(Clan c)
@@ -233,6 +249,7 @@ namespace MeritMod.UI
         private void OnClanSelected(SelectorVM<SelectorItemVM> selector)
         {
             _clanIndex = selector.SelectedIndex;
+            _isWorldBoard = _clanIndex > 0 && _clanIndex == _worldBoardIndex;
             Refresh();
         }
 
@@ -271,30 +288,53 @@ namespace MeritMod.UI
                 //   ⚠️ 取人来源要分开：玩家家族用 `CollectHeroes()`（**含家族同伴**），
                 //     附庸家族必须直接遍历 `clan.Heroes` —— `CollectHeroes()` **只覆盖玩家家族**，
                 //     用它去查附庸家族会恒为空（"下拉里有家族、列表空"的另一种成因）。
-                List<Hero> pool;
-                if (wantClan != null && wantClan != Clan.PlayerClan)
-                    pool = new List<Hero>(wantClan.Heroes);
-                else
-                    pool = HeroMeritArchiveService.CollectHeroes();
-
-                foreach (Hero h in pool)
+                if (_isWorldBoard)
                 {
-                    if (h == null || string.IsNullOrEmpty(h.StringId)) continue;
-                    if (wantClan != null && h.Clan != wantClan) continue;      // 双保险：去重前再核一次归属
-
-                    VeteranRecord rec = HeroMeritArchiveService.FindRecord(h);
-                    if (rec == null) { noArchive++; continue; }               // 没档案 ⇒ 不编假数据，只计数
-                    if (h.IsAlive != wantAlive) continue;
-                    if (h.CharacterObject == null) continue;                  // 拿不到形象就不进列表（同侍从档案）
-
-                    resolved.Add(new KeyValuePair<VeteranRecord, Hero>(rec, h));
+                    // ⭐ 2026-10-17 需求 4：**世界战功榜** —— 全世界有"英雄类档案"的人
+                    //   （玩家 / 家族 / 同伴 / 侍从 / 附庸 / 世界领主），按战功排序。
+                    //   判据用 `IsHeroMeritArchive || IsPromoted`：前者是英雄功勋档案，后者是侍从晋升档案。
+                    //   ⚠️ 数据边界：只有**玩家亲身参与过的战斗**会被记录（AI vs AI 没有 Mission），
+                    //      所以本榜是"我们打过的仗里谁攒的功最多"，不是全宇宙实时榜。
+                    var seenIds = new HashSet<string>();
+                    foreach (VeteranRecord rec in MeritDataManager.Veterans)
+                    {
+                        if (rec == null) continue;
+                        if (!rec.IsHeroMeritArchive && !rec.IsPromoted) continue;
+                        if (string.IsNullOrEmpty(rec.BoundHeroStringId)) continue;
+                        if (!seenIds.Add(rec.BoundHeroStringId)) continue;
+                        Hero h = MeritDataManager.FindBoundHero(rec.BoundHeroStringId);
+                        if (h == null || h.CharacterObject == null) continue;
+                        if (h.IsAlive != wantAlive) continue;
+                        resolved.Add(new KeyValuePair<VeteranRecord, Hero>(rec, h));
+                    }
                 }
+                else
+                {
+                    List<Hero> pool;
+                    if (wantClan != null && wantClan != Clan.PlayerClan)
+                        pool = new List<Hero>(wantClan.Heroes);
+                    else
+                        pool = HeroMeritArchiveService.CollectHeroes();
 
-                // ⚠️ 失败路径绝不静默：有人因"没档案"被跳过就把家族与人数打出来（永远可见）
-                if (noArchive > 0)
-                    MeritModSubModule.LogInfo(string.Format(
-                        "[英雄功勋] 家族筛选「{0}」：{1} 人**没有档案**被跳过（侍从若在此列，请把这行发我）",
-                        SafeClanName(wantClan), noArchive));
+                    foreach (Hero h in pool)
+                    {
+                        if (h == null || string.IsNullOrEmpty(h.StringId)) continue;
+                        if (wantClan != null && h.Clan != wantClan) continue;      // 双保险：去重前再核一次归属
+
+                        VeteranRecord rec = HeroMeritArchiveService.FindRecord(h);
+                        if (rec == null) { noArchive++; continue; }               // 没档案 ⇒ 不编假数据，只计数
+                        if (h.IsAlive != wantAlive) continue;
+                        if (h.CharacterObject == null) continue;                  // 拿不到形象就不进列表（同侍从档案）
+
+                        resolved.Add(new KeyValuePair<VeteranRecord, Hero>(rec, h));
+                    }
+
+                    // ⚠️ 失败路径绝不静默：有人因"没档案"被跳过就把家族与人数打出来（永远可见）
+                    if (noArchive > 0)
+                        MeritModSubModule.LogInfo(string.Format(
+                            "[英雄功勋] 家族筛选「{0}」：{1} 人**没有档案**被跳过（侍从若在此列，请把这行发我）",
+                            SafeClanName(wantClan), noArchive));
+                }
 
                 var key = SortKey();
                 foreach (var kv in resolved
@@ -307,9 +347,11 @@ namespace MeritMod.UI
 
                 if (Heroes.Count > 0) SelectHero(Heroes[0]);
 
-                CountText = wantAlive
-                    ? string.Format("存活英雄（{0}人）", Heroes.Count)
-                    : string.Format("阵亡英雄（{0}人）", Heroes.Count);
+                CountText = _isWorldBoard
+                    ? string.Format("世界战功榜 · {0}（{1}人）", wantAlive ? "存活" : "阵亡", Heroes.Count)
+                    : (wantAlive
+                        ? string.Format("存活英雄（{0}人）", Heroes.Count)
+                        : string.Format("阵亡英雄（{0}人）", Heroes.Count));
             }
             catch (Exception ex)
             {
@@ -339,6 +381,16 @@ namespace MeritMod.UI
             Hero hero = MeritDataManager.FindBoundHero(r.BoundHeroStringId);
 
             string role = HeroMeritArchiveService.GetRoleLabel(hero);
+            // ⭐ 2026-10-18 T3：**军衔 / 爵位双轨** —— 标签也由服务决定（国王⇒身份 / 侍从血统⇒军衔 / 其余⇒爵位）
+            string rankLabel = hero != null ? MeritNobleRankService.GetRankLabel(hero) : "爵位";
+            string noble = hero != null ? MeritNobleRankService.GetRankText(hero) : "未知";
+            string clanText = "未知";
+            try
+            {
+                if (hero != null && hero.Clan != null && hero.Clan.Name != null)
+                    clanText = hero.Clan.Name.ToString();
+            }
+            catch { }
             int level = 0;
             try { if (hero != null && hero.CharacterObject != null) level = hero.CharacterObject.Level; } catch { }
 
@@ -352,6 +404,10 @@ namespace MeritMod.UI
             id.AppendLine(string.Format("姓名：{0}", _selectedHero.TroopName));
             id.AppendLine();
             id.AppendLine(string.Format("身份：{0}", role));
+            id.AppendLine();
+            id.AppendLine(string.Format("{0}：{1}", rankLabel, noble));
+            id.AppendLine();
+            id.AppendLine(string.Format("家族：{0}", clanText));
             id.AppendLine();
             id.AppendLine(string.Format("等级：{0}", level));
             id.AppendLine();
@@ -429,10 +485,10 @@ namespace MeritMod.UI
                 try
                 {
                     var ev = Settlement.FindAll(x => x != null && x.StringId == escortVid).FirstOrDefault();
-                    if (ev != null) return string.Format("{0}（荣军院护民队）", ev.Name?.ToString() ?? escortVid);
+                    if (ev != null) return string.Format("{0}（荣军院押运队）", ev.Name?.ToString() ?? escortVid);
                 }
                 catch { }
-                return "荣军院护民队";
+                return "荣军院押运队";
             }
 
             if (MeritHideoutManager.IsHideoutLocation(loc)) return "藏兵洞";

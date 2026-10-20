@@ -419,10 +419,11 @@ namespace MeritMod.Core
         //     · 她的职位收益 = **本院酒馆日收入 +10%**（算 1 名"工作人员"，与驻留头人同一条线，
         //       见 `MeritTavernIncomeService.GetDailyIncomeFor`）；
         //     · 岗位**锁定为侍女**（`TavernRoleRaw = Wench`，酒馆场景站 `sp_tavern_wench`），面板里不可改。
-        // ⚠️⚠️ 因此「数头人」的地方必须**跳过她**（`MeritHallStationService.CountStationed`、
-        //   `MeritHallManager.GetStationedHeadmen`），再由 `MeritTavernIncomeService` **显式 +1** ——
-        //   只有这一处加，避免"既算头人又算侍女"重复给加成。
-        // ⚠️ 但 `SquireInfo.StationedHallId` 仍要写：这样"驻留者别去动他"的那一整套逻辑
+        // ⭐ 2026-10-15 维护者定案**彻底解耦**（取代上面"特判排除她"的做法）：
+        //   `SquireInfo.IsStaffOnly = true` 是**数据位**，判据收口在
+        //   `MeritHallStationService.HasHeadmanSlot` —— 谁"只当岗位"由数据说了算，
+        //   再没有"到处认侍女"的特判。侍女是**第一个**用这个位的人，不是唯一被写死的人。
+        //   ⚠️ 但 `SquireInfo.StationedHallId` 仍要写：这样"驻留者别去动他"的那一整套逻辑
         //   （每帧跟随 / 对话框 / 募兵 / 巡逻队）照旧生效，不用满项目加判断。
 
         /// <summary>该英雄是不是**这座**荣军院的侍女</summary>
@@ -461,33 +462,51 @@ namespace MeritMod.Core
         public static bool IsHallMaid(Hero hero) { Settlement ignored; return IsHallMaid(hero, out ignored); }
 
         /// <summary>
-        /// 该档案是否**正在当值**的侍女（= 她是某院的侍女 **且** 确实驻留在那座院）。
+        /// 该档案**是不是"占着酒馆岗位"的驻留者**（= 驻留本院**且**院里给了他一个酒馆岗位）。
         ///
-        /// ⚠️⚠️ 只有"当值"时才把她算作**职位**（不算头人、统计里跳过、岗位锁死）；
-        ///   **玩家把她带在身边**（召回）之后她就只是**普通侍女侍从** ——
-        ///   不再跳过她（她要是再去驻留就是正常头人）、岗位也随便改
-        ///   （维护者 2026-09-27：「带走的话就取消一切限制，作为普通侍女侍从」）。
+        /// <para>⚠️⚠️ 2026-10-15 维护者定案**彻底解耦**后，本判据**不再用来判断"她算不算头人"**
+        /// —— 那件事现在由 `MeritHallStationService.HasHeadmanSlot`（读 `SquireInfo.IsStaffOnly`）
+        /// 一处收口，与"是不是侍女"无关。本方法只剩下"他有没有在酒馆当值"这一个语义。</para>
+        ///
+        /// <para>⚠️ 名字里的 Maid 是历史遗留：判据本身要求"她是**本院记录里的那位侍女**"
+        /// （`MeritHallRecord.MaidHeroStringId`）**且**她占着酒馆岗位，所以**仍然只对侍女为真**。
+        /// 解耦后其它驻留者也能被指派酒馆岗位，他们的"有没有岗位"直接读
+        /// `SquireInfo.TavernRoleRaw != 0`，不需要本方法。</para>
+        ///
+        /// <para>**玩家把她带走**（召回）之后 `IsStationed` 为假 ⇒ 本方法也为假，
+        /// 她就只是**普通侍女侍从**（不再当值、酒馆加成消失）。</para>
         /// </summary>
-        public static bool IsActiveMaid(SquireInfo info)
+        public static bool HasTavernPost(SquireInfo info)
         {
             try
             {
                 if (info == null || string.IsNullOrEmpty(info.HeroStringId)) return false;
                 if (string.IsNullOrEmpty(info.StationedHallId)) return false;
+                if (info.TavernRoleRaw == 0) return false;      // 没岗位 ⇒ 不是在酒馆当值
                 Hero hero = MeritDataManager.FindBoundHero(info.HeroStringId);
                 if (hero == null) return false;
                 Settlement hall;
                 if (!IsHallMaid(hero, out hall) || hall == null) return false;
-                return hall.StringId == info.StationedHallId && IsPostActive(hall);
+                return hall.StringId == info.StationedHallId && IsMaidPostActive(hall);
             }
             catch { return false; }
         }
 
+        /// <summary>该档案是不是「本院那位**正驻留在岗**的侍女」（= `HasTavernPost` 的可读别名，
+        /// 给"头人管理里要单独把侍女认出来"这类地方用）。</summary>
+        public static bool IsStationedMaid(SquireInfo info)
+        {
+            return HasTavernPost(info);
+        }
+
         /// <summary>
-        /// 本院**侍女职位是否在岗**（= 那位侍女还活着、且确实驻留在本院）。
-        /// 这就是 +10% 酒馆收入的唯一判据 —— 她阵亡或不在了就不给（职位永久不补人，见 `CanRecruit`）。
+        /// 本院**侍女职位是否在岗**（= 那位侍女还活着、确实驻留在本院、**且占着侍女岗位**）。
+        /// 这就是 +10% 酒馆收入的唯一判据 —— 她阵亡 / 不在了 / 被改派去别的岗位都不给
+        /// （职位永久不补人，见 `CanRecruit`）。
+        /// ⚠️ 2026-10-15 解耦后补上 `TavernRoleRaw == Wench` 这一条：岗位既然可以改派，
+        ///   "人还在院里但已经不当侍女"就不该再吃这份侍女加成。
         /// </summary>
-        public static bool IsPostActive(Settlement hall)
+        public static bool IsMaidPostActive(Settlement hall)
         {
             try
             {
@@ -497,30 +516,39 @@ namespace MeritMod.Core
                 Hero maid = MeritDataManager.FindBoundHero(rec.MaidHeroStringId);
                 if (maid == null || !maid.IsAlive) return false;
                 SquireInfo info = SquireManager.GetSquireByHero(maid);
-                return info != null && info.StationedHallId == hall.StringId;
+                return info != null && info.StationedHallId == hall.StringId
+                    && info.TavernRoleRaw == (int)MeritHallTavernRole.Wench;
             }
             catch { return false; }
         }
 
         /// <summary>
-        /// 【落位】把侍女安进本院：**不碰职业**（保持 Lord ⇒ 不是头人、不进名流），
-        /// 只做「移出玩家队伍 → 进本院定居点 → 落库为驻留 + 岗位锁定侍女」。
+        /// 【落位】把某人安进本院当**岗位人员**：**不碰职业**（保持 Lord ⇒ 不进名流、不占头人栏位），
+        /// 只做「移出玩家队伍 → 进本院定居点 → 落库为驻留 + 岗位」。
         /// ⚠️ 与 `MeritHallStationService.Station` 的区别就在**第一件事**：那个会 `SetNewOccupation(Headman)`
-        ///   把侍从变成村庄名流（私人头人）；侍女不走那条路。
+        ///   把侍从变成村庄名流（私人头人）；岗位人员不走那条路。
+        /// ⚠️ 2026-10-15：新增 `role` 参数（默认**侍女**，与旧行为逐字一致）——
+        ///   「驻留角色管理 → 驻留管理」要能一次把岗位定成老板/乐师/佣兵，不必落位后再改一次。
         /// </summary>
         public static bool TakePost(Hero hero, Settlement hall)
+        {
+            return TakePost(hero, hall, MeritHallTavernRole.Wench);
+        }
+
+        /// <summary>【落位】岗位人员版本（见上方三参说明）。`role = None` 视为"未指派"。</summary>
+        public static bool TakePost(Hero hero, Settlement hall, MeritHallTavernRole role)
         {
             if (hero == null || hall == null) return false;
             try
             {
-                // ① 从玩家队伍移出（她本来就没有自己的部队）
+                // ① 从玩家队伍移出（他本来就没有自己的部队）
                 try { MobileParty.MainParty.MemberRoster.RemoveTroop(hero.CharacterObject); } catch { }
 
                 // ② 进本院定居点（用官方 Action，定居点侧的英雄列表由原生维护）。
-                //    ⚠️ 侍女**不改职业** ⇒ 不会进 `Settlement.Notables`（那条路要求 `IsNotable`）。
+                //    ⚠️ 岗位人员**不改职业** ⇒ 不会进 `Settlement.Notables`（那条路要求 `IsNotable`）。
                 EnterSettlementAction.ApplyForCharacterOnly(hero, hall);
 
-                // ③ 落库：驻留本院 + 岗位锁侍女 + 明确不是贵族头人
+                // ③ 落库：驻留本院 + 岗位 + 明确不是贵族头人
                 SquireInfo info = SquireManager.GetSquireByStringId(hero.StringId);
                 if (info == null)
                 {
@@ -530,11 +558,14 @@ namespace MeritMod.Core
                 info.StationedHallId = hall.StringId;
                 info.PartyModeRaw = (int)SquirePartyMode.Stationed;
                 info.IsNobleHeadman = false;
-                info.TavernRoleRaw = (int)MeritHallTavernRole.Wench;
+                // ⭐ 2026-10-15 解耦位：**只当岗位**，不占头人栏位（判据收口在
+                //   `MeritHallStationService.HasHeadmanSlot`）。这就是"岗位人员不是头人"的唯一落地点。
+                MeritHallStationService.SetHeadmanDuty(info, true);
+                info.TavernRoleRaw = (int)role;
 
                 MeritDebug.Log(LogTag, string.Format(
-                    "已任本院侍女：{0}（Occupation={1}，非头人；岗位={2}；酒馆站位 sp_tavern_wench）",
-                    hall.StringId, hero.Occupation, TavernRoleText(info.TavernRoleRaw)));
+                    "已任本院岗位人员：{0}（Occupation={1}；只当岗位、不占头人栏位；岗位={2}）",
+                    hall.StringId, hero.Occupation, MeritHallTavernService.GetRoleName(role)));
                 return true;
             }
             catch (Exception ex)
@@ -601,17 +632,8 @@ namespace MeritMod.Core
             }
         }
 
-        private static string TavernRoleText(int raw)
-        {
-            switch ((MeritHallTavernRole)raw)
-            {
-                case MeritHallTavernRole.Wench: return "侍女";
-                case MeritHallTavernRole.Tavernkeeper: return "老板";
-                case MeritHallTavernRole.Musician: return "乐师";
-                case MeritHallTavernRole.Mercenary: return "佣兵";
-                default: return "未指派（随机）";
-            }
-        }
+        // ⛔ 原 `TavernRoleText(int raw)` 已删（2026-10-15 口径收口）：
+        //   岗位名现在只有 `MeritHallTavernService.GetRoleName` 一个出口，别再在这里另写一份。
 
         /// <summary>从**女性**名字池取名（走 NameLibrary 唯一出口；拿不到返回 null，调用方必须中止）</summary>
         private static string PickFemaleName(CultureObject culture, string cultureId)

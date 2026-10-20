@@ -85,27 +85,113 @@ namespace MeritMod.Core
             return s.GatePosition;
         }
 
-        /// <summary>把任意自算目标点吸附到部队当前导航能力(陆/海/两栖)可通行的导航面；失败回退自身位置，绝不返回无效点/山体。</summary>
+        /// <summary>
+        /// 把任意自算目标点吸附到部队当前导航能力(陆/海/两栖)可通行的导航面；失败回退自身位置，绝不返回无效点/山体。
+        ///
+        /// 🔴🔴 2026-10-19 **真机崩溃修复**（CrashDoctor 完整栈，玩家 pid=14736 / 19:45:04）：
+        /// <code>
+        /// System.AccessViolationException（读/写受保护内存）
+        ///   at ManagedCallbacks.ScriptingInterfaceOfIMBMapScene.GetNearestFaceCenterForPositionWithPath
+        ///   at SandBox.MapScene.GetNearestFaceCenterForPositionWithPath
+        ///   at MeritMod.Core.SquireNavalHelper.SnapNavigable            ← 我们
+        ///   at MeritMod.Core.SquireNavalHelper.FixDirectivePoint        ← 我们
+        ///   at MeritMod.Core.SquireFollowAiPatch.Prefix                 ← 我们
+        ///   at MobilePartyAi.GetBehaviors_Patch1 → TickInternal → Campaign.PartiesThink
+        /// </code>
+        /// **根因**：`MBMapScene` 把 `pathFaceRecord.FaceIndex` **原样**传给原生当 `startFaceIndex`
+        /// （`MBMapScene.cs:20`），而 `MobileParty.CurrentNavigationFace` 就是 `Position.Face`
+        /// （`MobileParty.cs:988`），后者在**位置没有对应网格面时**是 `PathFaceRecord.NullFaceRecord` = **-1**
+        /// （`CampaignVec2.Face` 懒算 `MapSceneWrapper.GetFaceIndex`，拿不到就是 -1）。
+        /// ⇒ 原生拿 `-1` 去索引面表 = `faces[-1]` ⇒ **访问违例**。
+        /// ⚠️⚠️ **托管 try/catch 拦不住**：跨 P/Invoke 的 AV 在 .NET 4 默认策略下直接终结进程
+        ///   （不是普通异常，`catch` 里那一行永远执行不到）⇒ 唯一防线是**根本不发起这次调用**。
+        ///
+        /// **修法**（三道闸门，任何一道不过就回退，且**留一次可见日志**）：
+        ///   ① `MapSceneWrapper` 必须可用；② **`CurrentNavigationFace.IsValid()` 必须为真**（本次崩溃就是它）；
+        ///   ③ `excludedFaceIds` 不能为 null（`MBMapScene` 里会取 `.Length`）。
+        /// **顺带对齐原生口径**：原生三处调用（`MobileParty.MovePartyToTheClosestLand` /
+        ///   `MobilePartyAi:458` / `AIMoveToNearestLandBehavior:32`）**一律传 `targetIsLand: true`**，
+        ///   全游戏没有任何一处传 `false`；我们原来传 `!mp.IsCurrentlyAtSea` ⇒ 队伍在海上时会去找
+        ///   "另一张区域图"，而**没装 NavalDLC 时那张图根本不存在**（玩家这就是无 DLC 环境）。
+        ///   ⇒ 现在只有「真的在海上 **且** 模型确认它有航海能力」才传 `false`。
+        /// </summary>
         public static CampaignVec2 SnapNavigable(MobileParty mp, CampaignVec2 target)
         {
+            if (mp == null) return target;
             try
             {
-                if (mp == null) return target;
+                Campaign campaign = Campaign.Current;
+                if (campaign == null || campaign.MapSceneWrapper == null)
+                {
+                    NoteSkip("MapSceneWrapper 不可用");
+                    return Fallback(mp, target);
+                }
+
                 MobileParty.NavigationType nav = mp.NavigationCapability;
                 if (target.IsValid() && NavigationHelper.IsPositionValidForNavigationType(target, nav))
                     return target;
-                int[] invalid = Campaign.Current.Models.PartyNavigationModel.GetInvalidTerrainTypesForNavigationType(nav);
-                CampaignVec2 near = Campaign.Current.MapSceneWrapper.GetNearestFaceCenterForPositionWithPath(
-                    mp.CurrentNavigationFace, !mp.IsCurrentlyAtSea, Campaign.MapDiagonal * 0.5f, invalid);
+
+                // ② 本次崩溃的直接原因：FaceIndex = -1 传给原生 ⇒ faces[-1] ⇒ AV（catch 不住）
+                PathFaceRecord face = mp.CurrentNavigationFace;
+                if (!face.IsValid())
+                {
+                    NoteSkip("CurrentNavigationFace 无效(FaceIndex=-1)");
+                    return Fallback(mp, target);
+                }
+
+                int[] invalid = campaign.Models.PartyNavigationModel.GetInvalidTerrainTypesForNavigationType(nav);
+                if (invalid == null) invalid = _noInvalidTerrain;   // MBMapScene 会取 .Length
+
+                // 只有「真在海上 + 模型确认有航海能力」才允许指向另一张区域图（无 NavalDLC 时恒为 true）
+                bool navalRegion = false;
+                try
+                {
+                    navalRegion = mp.IsCurrentlyAtSea
+                        && campaign.Models.PartyNavigationModel.HasNavalNavigationCapability(mp);
+                }
+                catch { navalRegion = false; }
+
+                CampaignVec2 near = campaign.MapSceneWrapper.GetNearestFaceCenterForPositionWithPath(
+                    face, !navalRegion, Campaign.MapDiagonal * 0.5f, invalid);
                 if (near.IsValid()) return near;
-                return mp.Position.IsValid() ? mp.Position : target;
+                return Fallback(mp, target);
             }
             catch (Exception ex)
             {
                 MeritModSubModule.LogError("SnapNavigable异常", ex);
-                return (mp != null && mp.Position.IsValid()) ? mp.Position : target;
+                return Fallback(mp, target);
             }
         }
+
+        /// <summary>`excludedFaceIds` 的空表（`int[]` 不能传 null —— `MBMapScene` 会取 `.Length`）</summary>
+        private static readonly int[] _noInvalidTerrain = new int[0];
+
+        /// <summary>回退：优先部队自身位置，其次原目标点</summary>
+        private static CampaignVec2 Fallback(MobileParty mp, CampaignVec2 target)
+        {
+            try
+            {
+                if (mp != null && mp.Position.IsValid()) return mp.Position;
+            }
+            catch { }
+            return target;
+        }
+
+        /// <summary>跳过吸附的留痕：**按"部队+原因"去重**，同一支部队同一原因只打一行（避免每 tick 刷屏）。</summary>
+        private static void NoteSkip(string reason)
+        {
+            try
+            {
+                string key = reason ?? "?";
+                if (!_skipReasons.Add(key)) return;
+                MeritDebug.LogPermanent("侍从航海", string.Format(
+                    "导航吸附已跳过（{0}）：该原因本局只报一次。⚠️ 传 -1 面索引给原生会直接 AV（2026-10-19 玩家崩溃根因）",
+                    key));
+            }
+            catch { }
+        }
+
+        private static readonly HashSet<string> _skipReasons = new HashSet<string>();
 
         /// <summary>GetBehaviors 出口统一修正指令目标点：GoToSettlement 补门/港点，点类指令吸附可通行面；EngageParty 等跟部队指令不动。</summary>
         public static void FixDirectivePoint(MobileParty mp, SquirePartyBrain.AiDirective dir)

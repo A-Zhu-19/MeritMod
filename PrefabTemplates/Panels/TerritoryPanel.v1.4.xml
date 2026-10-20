@@ -1,0 +1,162 @@
+<Prefab>
+  <Window>
+    <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent">
+      <Children>
+        <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Sprite="BlankWhiteSquare_9" Color="#000000FF" AlphaFactor="0.6" />
+        <Widget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="1180" SuggestedHeight="740" HorizontalAlignment="Center" VerticalAlignment="Center">
+          <Children>
+            <ImageWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Sprite="StdAssets\Popup\canvas" />
+            <ImageWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Sprite="StdAssets\Popup\canvas_gradient" />
+            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="55" MarginTop="10" Brush.FontSize="28" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="领地管理" />
+            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="30" MarginTop="65" MarginLeft="30" Brush.FontSize="18" Text="@CountText" />
+            <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="36" SuggestedHeight="36" HorizontalAlignment="Right" MarginTop="12" MarginRight="12" Command.Click="ExecuteClose" Brush="ButtonBrush3"><Children><TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="22" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="X" /></Children></ButtonWidget>
+            <Widget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="465" SuggestedHeight="550" MarginLeft="25" MarginTop="105" Sprite="scrollable_field_9">
+              <Children>
+                <ScrollablePanel Id="EstateScroll" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" MarginRight="6" ClipRect="EstateClip" InnerPanel="EstateClip\EstateList" AutoHideScrollBars="true" MouseScrollAxis="Vertical" VerticalScrollbar="..\EstateScrollbar">
+                  <Children>
+                    <Widget Id="EstateClip" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" ClipContents="true" MarginLeft="10" MarginRight="10" MarginTop="8" MarginBottom="8">
+                      <Children>
+                        <NavigatableListPanel Id="EstateList" DataSource="{Estates}" WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" StackLayout.LayoutMethod="VerticalTopToBottom">
+                          <ItemTemplate>
+                            <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="96" MarginTop="6" MarginBottom="6" Brush="Party.TroopTupple.Right" DoNotPassEventsToChildren="true" Command.Click="ExecuteSelect">
+                              <Children>
+                                <Widget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="4" HorizontalAlignment="Left" Sprite="BlankWhiteSquare_9" Color="#FFD700FF" IsVisible="@IsSelected" />
+                                <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" MarginLeft="12" MarginRight="8" VerticalAlignment="Center" StackLayout.LayoutMethod="VerticalTopToBottom">
+                                  <Children>
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="22" Brush.FontSize="15" Brush.TextVerticalAlignment="Center" Brush.FontColor="#FFDAA520" Text="@TypeText" />
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="25" Brush.FontSize="17" Brush.TextVerticalAlignment="Center" Brush.FontColor="#FFFFE8C0" Text="@NameText" />
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="22" Brush.FontSize="13" Brush.TextVerticalAlignment="Center" Brush.FontColor="#FFAAAAAA" Text="@SubText" />
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="22" Brush.FontSize="13" Brush.TextVerticalAlignment="Center" Brush.FontColor="#FF999999" Text="@StatText" />
+                                  </Children>
+                                </ListPanel>
+                              </Children>
+                            </ButtonWidget>
+                          </ItemTemplate>
+                        </NavigatableListPanel>
+                      </Children>
+                    </Widget>
+                  </Children>
+                </ScrollablePanel>
+                <ScrollbarWidget Id="EstateScrollbar" WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="6" HorizontalAlignment="Right" VerticalAlignment="Center" MarginRight="6" MarginTop="8" MarginBottom="8" AlignmentAxis="Vertical" Handle="EstateScrollHandle" MaxValue="100" MinValue="0">
+                  <Children>
+                    <Widget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="3" HorizontalAlignment="Center" Sprite="BlankWhiteSquare_9" AlphaFactor="0.2" Color="#5a4033FF" />
+                    <ImageWidget Id="EstateScrollHandle" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="6" SuggestedHeight="10" HorizontalAlignment="Center" Brush="FaceGen.Scrollbar.Handle" />
+                  </Children>
+                </ScrollbarWidget>
+              </Children>
+            </Widget>
+            <TextWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="635" SuggestedHeight="300" MarginLeft="515" MarginTop="105" Brush.FontSize="16" Brush.TextVerticalAlignment="Top" Text="@DetailText" />
+            <TextWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="635" SuggestedHeight="30" MarginLeft="515" MarginTop="412" Brush.FontSize="22" Brush.FontColor="#FFDAA520" Text="@MenuTitle" />
+            <Widget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="635" SuggestedHeight="100" MarginLeft="515" MarginTop="448" IsVisible="@IsHallSelected">
+              <Children>
+                <ButtonWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="145" SuggestedHeight="42" Brush="ButtonBrush3" DoNotPassEventsToChildren="true" Command.Click="ExecuteManageGarrison"><Children><TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="17" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="管理驻军" /></Children></ButtonWidget>
+                <ButtonWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="145" SuggestedHeight="42" MarginLeft="155" Brush="ButtonBrush3" DoNotPassEventsToChildren="true" Command.Click="ExecuteManageEscort"><Children><TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="17" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="管理押运队" /></Children></ButtonWidget>
+                <ButtonWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="145" SuggestedHeight="42" MarginLeft="310" Brush="ButtonBrush3" DoNotPassEventsToChildren="true" Command.Click="ExecuteHeadman"><Children><TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="17" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="头人管理" /></Children></ButtonWidget>
+                <ButtonWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="145" SuggestedHeight="42" MarginLeft="465" Brush="ButtonBrush3" DoNotPassEventsToChildren="true" Command.Click="ExecuteUpgrade"><Children><TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="17" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="扩建荣军院" /></Children></ButtonWidget>
+              </Children>
+            </Widget>
+            <Widget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="635" SuggestedHeight="100" MarginLeft="515" MarginTop="498" IsVisible="@IsHallSelected">
+              <!-- 2026-10-15 维护者定案：**整行「取货」四个按钮暂时静默**（取出贮藏处 / 取出村庄库房 / 押送贮藏处 / 押送村庄库房）。
+                   原话：「取出没有出现运粮队，直接是放到我的背包了，不过暂时把存取的按钮静默掉，之后再说」。
+                   ⚠️ 这里的四个 ButtonWidget **一个都没删**（注释掉而已）⇒ **要恢复只需把下面这行的注释符号去掉**。
+                   ⚠️ 同时 `TerritoryPanelVM` 里对应的四个 `Execute*` 方法**也已清空为失败提示**（双保险：
+                      即使哪天有人把按钮放回来，也不会又变成「一点就静默进背包」）。
+                   ⚠️ 取货的正路仍在**村庄菜单**：打开荣军院贮藏处 / 查看村庄物资。 -->
+              <Children>
+                <!-- <ButtonWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="145" SuggestedHeight="42" Brush="ButtonBrush3" DoNotPassEventsToChildren="true" Command.Click="ExecuteWithdrawStash"><Children><TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="17" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="取出贮藏处物资" /></Children></ButtonWidget> -->
+                <!-- <ButtonWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="145" SuggestedHeight="42" MarginLeft="155" Brush="ButtonBrush3" DoNotPassEventsToChildren="true" Command.Click="ExecuteWithdrawVillage"><Children><TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="17" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="取出村庄库房物资" /></Children></ButtonWidget> -->
+                <!-- <ButtonWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="145" SuggestedHeight="42" MarginLeft="310" Brush="ButtonBrush3" DoNotPassEventsToChildren="true" Command.Click="ExecuteConvoyStash"><Children><TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="17" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="押送贮藏处物资" /></Children></ButtonWidget> -->
+                <!-- <ButtonWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="145" SuggestedHeight="42" MarginLeft="465" Brush="ButtonBrush3" DoNotPassEventsToChildren="true" Command.Click="ExecuteConvoyVillage"><Children><TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="17" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="押送村庄库房物资" /></Children></ButtonWidget> -->
+              </Children>
+            </Widget>
+            <Widget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="635" SuggestedHeight="100" MarginLeft="515" MarginTop="548" IsVisible="@IsHallSelected">
+              <Children>
+                <ButtonWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="145" SuggestedHeight="42" Brush="ButtonBrush3" DoNotPassEventsToChildren="true" Command.Click="ExecuteAdjustMenu"><Children><TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="17" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="荣军院调整" /></Children></ButtonWidget>
+                <ButtonWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="145" SuggestedHeight="42" MarginLeft="155" Brush="ButtonBrush3" DoNotPassEventsToChildren="true" Command.Click="ExecuteHallStaff"><Children><TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="17" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="荣军院人手" /></Children></ButtonWidget>
+                <ButtonWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="145" SuggestedHeight="42" MarginLeft="310" Brush="ButtonBrush3" DoNotPassEventsToChildren="true" Command.Click="ExecuteRecruitMaid"><Children><TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="17" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="招募侍女" /></Children></ButtonWidget>
+              </Children>
+            </Widget>
+            <Widget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="635" SuggestedHeight="100" MarginLeft="515" MarginTop="448" IsVisible="@IsEstateSelected">
+              <Children>
+                <ButtonWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="145" SuggestedHeight="42" Brush="ButtonBrush3" DoNotPassEventsToChildren="true" Command.Click="ExecuteEstateGarrison"><Children><TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="17" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="管理骑士领驻军" /></Children></ButtonWidget>
+                <ButtonWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="145" SuggestedHeight="42" MarginLeft="155" Brush="ButtonBrush3" DoNotPassEventsToChildren="true" Command.Click="ExecuteEstateTalk"><Children><TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="17" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="与他谈话" /></Children></ButtonWidget>
+              </Children>
+            </Widget>
+            <Widget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="635" SuggestedHeight="100" MarginLeft="515" MarginTop="448" IsVisible="@IsAdjustMenu">
+              <Children>
+                <ButtonWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="145" SuggestedHeight="42" Brush="ButtonBrush3" DoNotPassEventsToChildren="true" Command.Click="ExecuteRename"><Children><TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="17" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="为荣军院改名" /></Children></ButtonWidget>
+                <ButtonWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="145" SuggestedHeight="42" MarginLeft="155" Brush="ButtonBrush3" DoNotPassEventsToChildren="true" Command.Click="ExecuteMoveBegin"><Children><TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="17" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="搬迁荣军院" /></Children></ButtonWidget>
+                <ButtonWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="145" SuggestedHeight="42" MarginLeft="310" Brush="ButtonBrush3" DoNotPassEventsToChildren="true" Command.Click="ExecuteRestore"><Children><TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="17" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="撤销荣军院" /></Children></ButtonWidget>
+                <ButtonWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="145" SuggestedHeight="42" MarginLeft="465" Brush="ButtonBrush3" DoNotPassEventsToChildren="true" Command.Click="ExecuteBackToMain"><Children><TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="17" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="返回上一级" /></Children></ButtonWidget>
+              </Children>
+            </Widget>
+            <Widget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="635" SuggestedHeight="100" MarginLeft="515" MarginTop="498" IsVisible="@IsAdjustMenu">
+              <Children>
+                <ButtonWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="145" SuggestedHeight="42" Brush="ButtonBrush3" DoNotPassEventsToChildren="true" Command.Click="ExecuteMoveCancel" IsVisible="@HasPendingMove"><Children><TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="17" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="取消荣军院搬迁" /></Children></ButtonWidget>
+              </Children>
+            </Widget>
+            <Widget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="635" SuggestedHeight="100" MarginLeft="515" MarginTop="448" IsVisible="@IsGarrisonMenu">
+              <Children>
+                <ButtonWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="145" SuggestedHeight="42" Brush="ButtonBrush3" DoNotPassEventsToChildren="true" Command.Click="ExecuteToggleHallRecruit"><Children><TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="17" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="@HallRecruitToggleText" /></Children></ButtonWidget>
+                <ButtonWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="145" SuggestedHeight="42" MarginLeft="155" Brush="ButtonBrush3" DoNotPassEventsToChildren="true" Command.Click="ExecuteOpenGarrisonTroops"><Children><TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="17" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="@HallSourceText" /></Children></ButtonWidget>
+                <ButtonWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="145" SuggestedHeight="42" MarginLeft="310" Brush="ButtonBrush3" DoNotPassEventsToChildren="true" Command.Click="ExecuteOpenGarrisonParty"><Children><TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="17" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="远程放兵" /></Children></ButtonWidget>
+                <ButtonWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="145" SuggestedHeight="42" MarginLeft="465" Brush="ButtonBrush3" DoNotPassEventsToChildren="true" Command.Click="ExecuteBackToMain"><Children><TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="17" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="返回上一级" /></Children></ButtonWidget>
+              </Children>
+            </Widget>
+            <Widget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="635" SuggestedHeight="100" MarginLeft="515" MarginTop="448" IsVisible="@IsEscortMenu">
+              <Children>
+                <ButtonWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="145" SuggestedHeight="42" Brush="ButtonBrush3" DoNotPassEventsToChildren="true" Command.Click="ExecuteToggleEscortRecruit"><Children><TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="17" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="@EscortRecruitToggleText" /></Children></ButtonWidget>
+                <ButtonWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="145" SuggestedHeight="42" MarginLeft="155" Brush="ButtonBrush3" DoNotPassEventsToChildren="true" Command.Click="ExecuteCycleEscortSource"><Children><TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="17" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="@EscortSourceText" /></Children></ButtonWidget>
+                <ButtonWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="145" SuggestedHeight="42" MarginLeft="310" Brush="ButtonBrush3" DoNotPassEventsToChildren="true" Command.Click="ExecuteOpenEscortParty"><Children><TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="17" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="远程放兵" /></Children></ButtonWidget>
+                <ButtonWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="145" SuggestedHeight="42" MarginLeft="465" Brush="ButtonBrush3" DoNotPassEventsToChildren="true" Command.Click="ExecuteBackToMain"><Children><TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="17" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="返回上一级" /></Children></ButtonWidget>
+              </Children>
+            </Widget>
+            <Widget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="635" SuggestedHeight="250" MarginLeft="515" MarginTop="442" IsVisible="@IsGarrisonTroopsMenu">
+              <Children>
+                <TextWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="635" SuggestedHeight="44" MarginLeft="0" MarginTop="0" Brush.FontSize="15" Brush.TextVerticalAlignment="Center" Text="@HeadmenHintText" Brush.FontColor="#FFCCCCCC" />
+                <Widget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="635" SuggestedHeight="150" MarginLeft="0" MarginTop="48" Sprite="scrollable_field_9">
+                  <Children>
+                    <ScrollablePanel Id="HeadmanScroll" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" MarginRight="6" ClipRect="HeadmanClip" InnerPanel="HeadmanClip\HeadmanList" AutoHideScrollBars="true" MouseScrollAxis="Vertical" VerticalScrollbar="..\HeadmanScrollbar">
+                      <Children>
+                        <Widget Id="HeadmanClip" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" ClipContents="true" MarginLeft="10" MarginRight="10" MarginTop="8" MarginBottom="8">
+                          <Children>
+                            <NavigatableListPanel Id="HeadmanList" DataSource="{Headmen}" WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" StackLayout.LayoutMethod="VerticalTopToBottom">
+                              <ItemTemplate>
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="34" MarginTop="2" MarginBottom="2" Brush="Party.TroopTupple.Right" DoNotPassEventsToChildren="true" Command.Click="ExecuteToggle">
+                                  <Children>
+                                    <Widget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="4" HorizontalAlignment="Left" Sprite="BlankWhiteSquare_9" Color="#FFD700FF" IsVisible="@IsPicked" />
+                                    <TextWidget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="250" MarginLeft="12" Brush.FontSize="15" Brush.TextVerticalAlignment="Center" Text="@NameText" />
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="14" Brush.TextVerticalAlignment="Center" Text="@TroopText" Brush.FontColor="#FFAAAAAA" />
+                                    <TextWidget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="60" HorizontalAlignment="Right" Brush.FontSize="14" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="@PickMarkText" Brush.FontColor="#FFFFD27F" />
+                                  </Children>
+                                </ButtonWidget>
+                              </ItemTemplate>
+                            </NavigatableListPanel>
+                          </Children>
+                        </Widget>
+                      </Children>
+                    </ScrollablePanel>
+                    <ScrollbarWidget Id="HeadmanScrollbar" WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="6" HorizontalAlignment="Right" VerticalAlignment="Center" MarginRight="6" MarginTop="8" MarginBottom="8" AlignmentAxis="Vertical" Handle="HeadmanScrollHandle" MaxValue="100" MinValue="0">
+                      <Children>
+                        <Widget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="3" HorizontalAlignment="Center" Sprite="BlankWhiteSquare_9" AlphaFactor="0.2" Color="#5a4033FF" />
+                        <ImageWidget Id="HeadmanScrollHandle" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="6" SuggestedHeight="10" HorizontalAlignment="Center" Brush="FaceGen.Scrollbar.Handle" />
+                      </Children>
+                    </ScrollbarWidget>
+                  </Children>
+                </Widget>
+                <Widget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="635" SuggestedHeight="100" MarginLeft="0" MarginTop="206">
+                  <Children>
+                    <ButtonWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="145" SuggestedHeight="42" MarginLeft="0" Brush="ButtonBrush3" DoNotPassEventsToChildren="true" Command.Click="ExecuteSelectAllHeadmen"><Children><TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="17" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="全选" /></Children></ButtonWidget>
+                    <ButtonWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="145" SuggestedHeight="42" MarginLeft="155" Brush="ButtonBrush3" DoNotPassEventsToChildren="true" Command.Click="ExecuteClearHeadmen"><Children><TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="17" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="全不选" /></Children></ButtonWidget>
+                    <ButtonWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="145" SuggestedHeight="42" MarginLeft="310" Brush="ButtonBrush3" DoNotPassEventsToChildren="true" Command.Click="ExecuteBackToGarrison"><Children><TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="17" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="返回上一级" /></Children></ButtonWidget>
+                  </Children>
+                </Widget>
+              </Children>
+            </Widget>
+            <TextWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="635" SuggestedHeight="24" MarginLeft="515" MarginTop="700" Brush.FontSize="14" Brush.FontColor="#FFAAAAAA" Text="@FeedbackText" />
+          </Children>
+        </Widget>
+      </Children>
+    </Widget>
+  </Window>
+</Prefab>

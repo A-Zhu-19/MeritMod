@@ -75,11 +75,16 @@ namespace MeritMod.Core
             get { return _vassals.Count == 0; }
         }
 
-        /// <summary>左侧列表标题（带条数）</summary>
+        /// <summary>左侧列表标题（带条数）—— ⭐ 2026-10-18（T4 派系）附加"派系共几个家族"</summary>
         [DataSourceProperty]
         public string HeaderText
         {
-            get { return string.Format("附庸家族（{0}）", _vassals.Count); }
+            get
+            {
+                MeritFactionService.FactionView fv = MeritFactionService.GetPlayerFaction();
+                if (fv == null) return string.Format("附庸家族（{0}）", _vassals.Count);
+                return string.Format("附庸家族（{0}）· 派系共 {1} 个家族", _vassals.Count, fv.ClanCount);
+            }
         }
 
         /// <summary>空状态主文案</summary>
@@ -124,7 +129,7 @@ namespace MeritMod.Core
                 _vassals.Clear();
 
                 int skipped = 0;
-                foreach (VassalClanRecord rec in VassalClanManager.Vassals)
+                foreach (VassalClanRecord rec in VassalClanManager.PlayerVassals)   // ⚠️ 2026-10-18 T6：只列**玩家自己的**附庸（AI 附属家族不在这里）
                 {
                     if (rec == null || !rec.IsActive) continue;
                     if (VassalClanManager.ResolveClan(rec.ClanId) == null) { skipped++; continue; }

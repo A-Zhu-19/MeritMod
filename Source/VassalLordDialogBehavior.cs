@@ -124,6 +124,16 @@ namespace MeritMod.Core
                     "{=!}我想给你重新安排一处封地。", CanRegrantEstate, null);
                 starter.AddPlayerLine("merit_vassal_estate_back", "merit_vassal_estate_node", "merit_vassal_root",
                     "{=!}算了，这事以后再说。", null, null);
+                // ⭐ 2026-10-18（计划书 T7）：**领地级**封地可随时收回（⛔ 不扣关系，维护者定案）。
+                //    ⚠️ 只在"他家名下真的有城镇/城堡"时出现；村庄骑士领仍走上面的「收回封地」。
+                starter.AddPlayerLine("merit_vassal_domain_revoke", "merit_vassal_estate_node", "merit_vassal_domain_revoke_node",
+                    "{=!}我要收回你的领地。", CanRevokeDomain, null);
+                starter.AddDialogLine("merit_vassal_domain_revoke_prompt", "merit_vassal_domain_revoke_node", "merit_vassal_domain_revoke_node",
+                    "{=!}您要收回哪一处？", CanRevokeDomain, null);
+                starter.AddPlayerLine("merit_vassal_domain_revoke_yes", "merit_vassal_domain_revoke_node", "close_window",
+                    "{=!}我这就收回。", CanRevokeDomain, OnRevokeDomain);
+                starter.AddPlayerLine("merit_vassal_domain_revoke_no", "merit_vassal_domain_revoke_node", "merit_vassal_estate_node",
+                    "{=!}再想想。", null, null);
 
                 // ── ⭐ 2026-10-04 深夜：**搬迁（换个地方）** —— 有封地时的"一步换地" ──
                 starter.AddDialogLine("merit_vassal_move_prompt", "merit_vassal_move_node", "merit_vassal_move_node",
@@ -379,7 +389,12 @@ namespace MeritMod.Core
                     if (h.Clan != null)
                     {
                         VassalClanRecord byClan = VassalClanManager.FindByClanId(h.Clan.StringId);
-                        if (byClan != null && byClan.IsActive) ours = true;
+                        // ⚠️⚠️ 2026-10-18（T6 修正 · 维护者实测）：**只认玩家自己的附庸**。
+                        //   AI 领主的侍从附属家族（`SuzerainClanId = AI 家族`）**不该进我们的对话树** ——
+                        //   他们必须走**原生 AI 领主对话**（规范 §七：AI 侧交还原生）。
+                        //   之前只判"记录存在" ⇒ AI 附属家族的人也会拿到我们整套侍从/附庸选项（维护者报的就是这个），
+                        //   而且他们的对话一结束就会触发 `MarkOurConversationEnded` ⇒ 连带撞上"拦界面"那条路。
+                        if (byClan != null && byClan.IsActive && VassalClanManager.IsPlayerSuzerain(byClan)) ours = true;
                     }
                 }
                 catch { }
@@ -390,7 +405,8 @@ namespace MeritMod.Core
                     try
                     {
                         VassalClanRecord rec = VassalClanManager.FindByFounder(h.StringId);
-                        if (rec != null && rec.IsActive && VassalClanManager.ResolveClan(rec.ClanId) != null) ours = true;
+                        if (rec != null && rec.IsActive && VassalClanManager.IsPlayerSuzerain(rec)
+                            && VassalClanManager.ResolveClan(rec.ClanId) != null) ours = true;
                     }
                     catch { }
                 }
@@ -411,6 +427,8 @@ namespace MeritMod.Core
                 if (h == null) return false;
                 VassalClanRecord rec = VassalClanManager.FindByFounder(h.StringId);
                 if (rec == null || !rec.IsActive) return false;
+                // ⚠️ 2026-10-18（T6 修正）：**只认玩家自己的附庸**（AI 附属家族走原生对话）
+                if (!VassalClanManager.IsPlayerSuzerain(rec)) return false;
                 if (VassalClanManager.ResolveClan(rec.ClanId) == null) return false;
                 if (!h.IsClanLeader) return false;
 
@@ -500,6 +518,33 @@ namespace MeritMod.Core
         ///   点下去 `TryRevoke` 只会得到一句「他现在没有封地。」（`VassalClanService.cs:699`）——
         ///   白点一次，看着就像坏掉了。
         /// </summary>
+        /// <summary>【T7】该附庸家族名下是否有**领地级**据点（城镇/城堡）可收回</summary>
+        private static bool CanRevokeDomain()
+        {
+            try
+            {
+                Hero h; VassalClanRecord rec; bool landless;
+                if (!TryGetVassalContext(out h, out rec, out landless)) return false;
+                return SquireDomainGrantService.GetGrantedDomains(rec).Count > 0;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>【T7】打开「收回领地」弹窗（落地走 `SquireDomainGrantService.RevokeDomain`，⛔ 不扣关系）</summary>
+        private static void OnRevokeDomain()
+        {
+            try
+            {
+                Hero h; VassalClanRecord rec; bool landless;
+                if (!TryGetVassalContext(out h, out rec, out landless)) return;
+                SquireDomainPickerUI.ShowRevoke(rec, null);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("VassalLordDialogBehavior.OnRevokeDomain异常", ex);
+            }
+        }
+
         private static bool CanRevokeEstate()
         {
             try

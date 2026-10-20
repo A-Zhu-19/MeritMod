@@ -102,12 +102,36 @@ namespace MeritMod.Core
         {
             try
             {
-                if (name != ClanVassalMixin.PropClanVassals && name != ClanVassalMixin.PropIsVassalsSelected) return true;
+                // ⭐ 2026-10-19：接管范围加入服役记录页的 6 个属性名 + MCM 开关（`IsServiceRecordsEnabled`）
+                bool isVassalProp = (name == ClanVassalMixin.PropClanVassals || name == ClanVassalMixin.PropIsVassalsSelected);
+                bool isEnabledProp = (name == ClanVassalMixin.PropIsServiceRecordsEnabled);
+                bool isRecordsProp = (name == ClanVassalMixin.PropClanRecords
+                    || name == ClanVassalMixin.PropIsRecordsSelected
+                    || name == ClanVassalMixin.PropIsSoldierRecordsSelected
+                    || name == ClanVassalMixin.PropIsSquireRecordsSelected
+                    || name == ClanVassalMixin.PropIsKnightRecordsSelected
+                    || name == ClanVassalMixin.PropIsVassalRecordsSelected);
+                if (!isVassalProp && !isEnabledProp && !isRecordsProp) return true;
                 var vm = __instance as ClanManagementVM;
                 if (vm == null) return true;
 
-                ClanVassalsVM sub = ClanVassalMixin.GetVassalsVM(vm);
-                __result = (name == ClanVassalMixin.PropClanVassals) ? (object)sub : sub.IsSelected;
+                if (isEnabledProp)
+                {
+                    // MCM 总开关（默认关闭）—— 唯一读取口，不存第二份状态
+                    __result = MeritModSettings.ClanRecordsTabsOn;
+                }
+                else if (isVassalProp)
+                {
+                    ClanVassalsVM sub = ClanVassalMixin.GetVassalsVM(vm);
+                    __result = (name == ClanVassalMixin.PropClanVassals) ? (object)sub : sub.IsSelected;
+                }
+                else
+                {
+                    ClanServiceRecordsVM recs = ClanVassalMixin.GetRecordsVM(vm);
+                    if (name == ClanVassalMixin.PropClanRecords) __result = recs;
+                    else if (name == ClanVassalMixin.PropIsRecordsSelected) __result = recs.IsSelected;
+                    else __result = IsRecordsGroupOn(recs, name);
+                }
                 return false;   // 已接管
             }
             catch (Exception ex)
@@ -117,16 +141,40 @@ namespace MeritMod.Core
             }
         }
 
+        /// <summary>属性名 → 该派系页的高亮布尔（4 个按钮各绑一个）</summary>
+        private static bool IsRecordsGroupOn(ClanServiceRecordsVM recs, string name)
+        {
+            if (recs == null) return false;
+            if (name == ClanVassalMixin.PropIsSoldierRecordsSelected) return recs.Group == ServiceGroup.Soldier;
+            if (name == ClanVassalMixin.PropIsSquireRecordsSelected) return recs.Group == ServiceGroup.Squire;
+            if (name == ClanVassalMixin.PropIsKnightRecordsSelected) return recs.Group == ServiceGroup.Knight;
+            if (name == ClanVassalMixin.PropIsVassalRecordsSelected) return recs.Group == ServiceGroup.Vassal;
+            return false;
+        }
+
         /// <summary>同上：绑定求值时会先问属性类型（决定用哪种绑定），所以两个都要接管。</summary>
         private static bool GetPropertyTypePrefix(ViewModel __instance, string name, ref Type __result)
         {
             try
             {
-                if (name != ClanVassalMixin.PropClanVassals && name != ClanVassalMixin.PropIsVassalsSelected) return true;
+                bool isVassalProp = (name == ClanVassalMixin.PropClanVassals || name == ClanVassalMixin.PropIsVassalsSelected);
+                bool isEnabledProp = (name == ClanVassalMixin.PropIsServiceRecordsEnabled);
+                bool isRecordsProp = (name == ClanVassalMixin.PropClanRecords
+                    || name == ClanVassalMixin.PropIsRecordsSelected
+                    || name == ClanVassalMixin.PropIsSoldierRecordsSelected
+                    || name == ClanVassalMixin.PropIsSquireRecordsSelected
+                    || name == ClanVassalMixin.PropIsKnightRecordsSelected
+                    || name == ClanVassalMixin.PropIsVassalRecordsSelected);
+                if (!isVassalProp && !isEnabledProp && !isRecordsProp) return true;
                 var vm = __instance as ClanManagementVM;
                 if (vm == null) return true;
 
-                __result = (name == ClanVassalMixin.PropClanVassals) ? typeof(ClanVassalsVM) : typeof(bool);
+                if (isVassalProp)
+                    __result = (name == ClanVassalMixin.PropClanVassals) ? typeof(ClanVassalsVM) : typeof(bool);
+                else if (isEnabledProp)
+                    __result = typeof(bool);
+                else
+                    __result = (name == ClanVassalMixin.PropClanRecords) ? typeof(ClanServiceRecordsVM) : typeof(bool);
                 return false;
             }
             catch (Exception ex)
@@ -140,13 +188,45 @@ namespace MeritMod.Core
         /// Prefix：`index == 4` ⇒ 我们接管（四个原生子页全部收起 + 打开附庸页），返回 false 跳过原生；
         /// 其余 index 一律放行（让原生照常工作），由 Postfix 关掉我们的页。
         /// </summary>
+        /// <summary>
+        /// 标签下标 → 服役记录人群（5/6/7/8）；其它返回 null。
+        /// ⚠️ 与 `ClanRecordsPrefabExtensions` 里四个按钮的 `CommandParameter.Click` **必须一一对应**。
+        /// </summary>
+        private static ServiceGroup? ToRecordsGroup(int index)
+        {
+            switch (index)
+            {
+                case 5: return ServiceGroup.Soldier;
+                case 6: return ServiceGroup.Squire;
+                case 7: return ServiceGroup.Knight;
+                case 8: return ServiceGroup.Vassal;
+                default: return null;
+            }
+        }
+
         private static bool SetSelectedCategoryPrefix(ClanManagementVM __instance, int index, out bool __state)
         {
             __state = false;
             try
             {
                 if (__instance == null) return true;
-                if (index != VassalTabIndex) return true;   // 原生下标 ⇒ 不做任何事，原样放行
+
+                // ⭐ 2026-10-19：接管范围从「只有附庸页(4)」扩到 **4~8**
+                //   4 = 附庸家族；5/6/7/8 = 服役记录的 士兵/侍从/骑士/封臣
+                // ⚠️ 原生只有 0~3，index >= 4 都会掉进原生 default 去选中「其他」页 ⇒ 必须全部拦下。
+                bool isVassal = (index == VassalTabIndex);
+                ServiceGroup? recordsGroup = ToRecordsGroup(index);
+                if (!isVassal && recordsGroup == null) return true;   // 原生下标 ⇒ 原样放行
+
+                // ⭐ 2026-10-19：MCM 开关（默认关闭）关掉时，5~8 一律不接管 ⇒ 交还原生。
+                //   正常情况那 4 个标签的 `IsVisible` 已是 false（点不到），这里是**第二道防线**：
+                //   万一别的 mod / 键位绕过来，也不能把界面切进一个不显示的页。
+                if (recordsGroup != null && !MeritModSettings.ClanRecordsTabsOn)
+                {
+                    MeritDebug.Log(VassalClanManager.LogTag, string.Format(
+                        "服役记录页已被 MCM 开关关闭（tab {0}），放行原生切页", index));
+                    return true;
+                }
 
                 __state = true;                             // 通知 Postfix：这一趟由我们接管了
 
@@ -164,14 +244,26 @@ namespace MeritMod.Core
                 __instance.IsFiefsSelected = false;
                 __instance.IsIncomeSelected = false;
 
-                // 3) 打开附庸页 + 拉一次数据（切页是低频动作，这里打一行正面日志便于验收检索）
-                ClanVassalsVM sub = ClanVassalMixin.GetVassalsVM(__instance);
-                sub.RefreshVassalList();
-                ClanVassalMixin.SetVassalsSelected(__instance, true);
+                // 3) 打开对应的页 + 拉一次数据（切页是低频动作，这里打一行正面日志便于验收检索）
+                if (isVassal)
+                {
+                    ClanVassalMixin.ClearRecordsSelected(__instance);      // 关掉服役记录页（两页互斥）
+                    ClanVassalsVM sub = ClanVassalMixin.GetVassalsVM(__instance);
+                    sub.RefreshVassalList();
+                    ClanVassalMixin.SetVassalsSelected(__instance, true);
 
-                MeritDebug.Log(VassalClanManager.LogTag, string.Format(
-                    "切到「附庸家族」标签页：{0} 个家族{1}",
-                    sub.Vassals.Count, sub.Vassals.Count == 0 ? "（空状态：与见习骑士对话争取一处封地即可建立）" : ""));
+                    MeritDebug.Log(VassalClanManager.LogTag, string.Format(
+                        "切到「附庸家族」标签页：{0} 个家族{1}",
+                        sub.Vassals.Count, sub.Vassals.Count == 0 ? "（空状态：与见习骑士对话争取一处封地即可建立）" : ""));
+                }
+                else
+                {
+                    ClanVassalMixin.SetVassalsSelected(__instance, false); // 关掉附庸页（两页互斥）
+                    ServiceGroup g = recordsGroup.Value;
+                    ClanVassalMixin.SetRecordsSelected(__instance, g);
+                    MeritDebug.Log(VassalClanManager.LogTag, string.Format(
+                        "切到「{0}」服役记录页（tab {1}）", ClanServiceRecordsVM.GroupName(g), index));
+                }
 
                 return false;   // 跳过原生（否则 index=4 会落进 default 去选中"其他"页）
             }
@@ -195,6 +287,7 @@ namespace MeritMod.Core
                 if (__state || __instance == null) return;
                 ClanVassalsVM sub = ClanVassalMixin.PeekVassalsVM(__instance);
                 if (sub != null && sub.IsSelected) ClanVassalMixin.SetVassalsSelected(__instance, false);
+                ClanVassalMixin.ClearRecordsSelected(__instance);   // ⭐ 服役记录页也要关（否则与原生页叠着显示）
             }
             catch (Exception ex)
             {

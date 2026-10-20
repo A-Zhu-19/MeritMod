@@ -475,9 +475,38 @@ namespace MeritMod.Core
 
                 // ⚠️ **只拦一次**：拦住就清标志 ⇒ 玩家之后自己开界面完全不受影响
                 _suppressNextOverlay = false;
-                gsm.PopState();
+
+                // ⚠️⚠️ 2026-10-18 加固（维护者实测崩溃：CrashDoctor 报
+                //   `GauntletClanScreen.OnDeactivate → ScreenBase.RemoveLayer(null)` NRE）：
+                //   根因 = 在 **`OnActivate` 同一帧**就 `PopState` —— 此时界面层还没装配完，
+                //   原生 `OnDeactivate` 去 `RemoveLayer` 会拿到 null。异常虽被本方法 catch，
+                //   但界面状态已经不干净（CrashDoctor 会弹报告）。
+                //   ⇒ 改成**延后一帧**再弹：`MeritDeferredAction` 每帧驱动（Campaign.Tick / Mission tick 两条），
+                //     等 `OnActivate` 跑完再关，避开"层未装配"的窗口。
+                string target = n;
+                MeritDeferredAction.Enqueue(() =>
+                {
+                    try
+                    {
+                        GameStateManager g2 = (Game.Current != null) ? Game.Current.GameStateManager : null;
+                        if (g2 == null) return;
+                        GameState cur = g2.ActiveState;
+                        if (cur == null) return;
+                        string cn = cur.GetType().Name;
+                        bool stillClan = cn.IndexOf("ClanState", StringComparison.OrdinalIgnoreCase) >= 0;
+                        bool stillParty = cn.IndexOf("PartyState", StringComparison.OrdinalIgnoreCase) >= 0;
+                        if (!stillClan && !stillParty) return;   // 已经自己关了 / 换成别的界面 ⇒ 不动
+                        g2.PopState();
+                        MeritModSubModule.LogInfo(string.Format(
+                            "[界面] ⭐ 拦下界面恢复（延后一帧）：{0} 在我方对话结束后被激活 ⇒ 已关闭（回到大地图）", cn));
+                    }
+                    catch (Exception ex2)
+                    {
+                        MeritModSubModule.LogError("界面：延后关闭叠加界面失败（可能仍停留在家族/其它界面）", ex2);
+                    }
+                });
                 MeritModSubModule.LogInfo(string.Format(
-                    "[界面] ⭐ 拦下界面恢复：{0} 在我方对话结束后被激活 ⇒ 当场关闭（回到大地图）", n));
+                    "[界面] 已排入「拦界面恢复」：{0}（下一帧关，避开界面层未装配的窗口）", target));
             }
             catch (Exception ex)
             {

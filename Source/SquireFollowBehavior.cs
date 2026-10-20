@@ -183,6 +183,9 @@ namespace MeritMod.Core
         private static int _tickErrLogTick;
         private const int TickErrLogIntervalMs = 10000;
 
+        /// <summary>上次「导航面体检」的签名（有效×1000+无效）；-1 = 还没报过 ⇒ 只在数字变化时打一行</summary>
+        private static int _lastNavFaceSignature = -1;
+
         /// <summary>每小时/读档：对所有独立带队的侍从按其模式重新下发指令；Raid额外推进队列</summary>
         public static void RefreshAll()
         {
@@ -200,6 +203,32 @@ namespace MeritMod.Core
                 // 清理点②：每小时按「模式是否仍在返航」+「部队是否还在 MobileParty.All」兜底清理避敌状态残留
                 //（覆盖：模式被别处改掉、部队已销毁、读档换存档 —— MobileParty 作 key 会阻止实例回收）
                 SquirePartyBrain.CleanupNotReturningFleeStates();
+                // ⭐ 2026-10-19 新增：**导航面体检**（只观察、不改行为）
+                //   背景：玩家那次原生 AV（CrashDoctor 栈 = `SnapNavigable → GetNearestFaceCenterForPositionWithPath`）
+                //   的触发前提是「侍从队当前位置算不出有效网格面」。本地一直复现不出来，就因为看不到这个状态。
+                //   ⇒ 每小时数一次"有效 / 无效"，**只在数字变化时打一行**（进 rgl）⇒ 本机也能看到有没有接近危险状态。
+                int navValid = 0, navInvalid = 0;
+                foreach (SquireInfo info in SquireManager.Squires)
+                {
+                    if (info == null) continue;
+                    MobileParty p = GetIndependentParty(info);
+                    if (p == null) continue;
+                    try
+                    {
+                        if (p.CurrentNavigationFace.IsValid()) navValid++;
+                        else navInvalid++;
+                    }
+                    catch { }
+                }
+                int navSig = navValid * 1000 + navInvalid;
+                if (navSig != _lastNavFaceSignature)
+                {
+                    _lastNavFaceSignature = navSig;
+                    MeritDebug.LogPermanent("侍从航海", string.Format(
+                        "导航面体检：侍从独立队 {0} 支 ⇒ 面有效 {1} / **面无效 {2}**。面无效=0 说明本机一直碰不到那个 AV 分支（正常）；出现 >0 ⇒ `SnapNavigable` 会跳过吸附并留痕",
+                        navValid + navInvalid, navValid, navInvalid));
+                }
+
                 foreach (SquireInfo info in SquireManager.Squires)
                 {
                     if (info == null) continue;

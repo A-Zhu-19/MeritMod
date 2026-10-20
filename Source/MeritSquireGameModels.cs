@@ -237,6 +237,16 @@ namespace MeritMod.Core
                 int recruitCap = SquireRecruitPartyService.GetRecruitPartySizeLimit(party.MobileParty);
                 if (recruitCap > 0) return new ExplainedNumber(recruitCap);
 
+                // ⭐ 2026-10-15：荣军院**押送车队**（同样是 CustomPartyComponent，同样没有队长）。
+                //    ⚠️ 顺序同募兵队：必须在下面 `LeaderHero` 判定**之前**，否则会吃原生 20 人上限。
+                int convoyCap = MeritMod.Core.MeritConvoyService.GetConvoyPartySizeLimit(party.MobileParty);
+                if (convoyCap > 0) return new ExplainedNumber(convoyCap);
+
+                // ⭐ 2026-10-15：荣军院**送兵队**（临时送兵部队，同样是 CustomPartyComponent、同样没队长）。
+                //    ⚠️ 顺序同募兵队/押送车队：必须在下面 `LeaderHero` 判定**之前**。
+                int deliveryCap = MeritMod.Core.MeritTroopDeliveryService.GetDeliveryPartySizeLimit(party.MobileParty);
+                if (deliveryCap > 0) return new ExplainedNumber(deliveryCap);
+
                 Hero leader = party.MobileParty?.LeaderHero;
                 if (leader == null || !SquireManager.IsSquire(leader)) return result;
                 int cap = SquireRank.GetLeaderCap(leader);

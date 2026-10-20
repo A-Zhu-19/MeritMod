@@ -48,7 +48,7 @@ namespace MeritMod.Core
         {
             // 构造函数打一条，是最直接的「注册通路已生效」证据：
             // 只要这条日志出现，就说明 AddModel 成功替换了 Campaign.Current.Models.MobilePartyAIModel。
-            MeritDebug.Log("原生AI模型", "MeritMobilePartyAIModel 已实例化，侍从AI已接入原生决策链");
+            MeritDebug.LogPermanent("原生AI模型", "MeritMobilePartyAIModel 已实例化，侍从AI已接入原生决策链");
         }
 
         /// <summary>
@@ -296,7 +296,7 @@ namespace MeritMod.Core
                     ? bestInitiativeTargetParty.Party.EstimatedStrength
                     : 0f;
 
-                MeritDebug.Log("原生AI模型", string.Format(
+                MeritDebug.LogPermanent("原生AI模型", string.Format(
                     "{0}{1} 原生决策={2} 目标={3} 评分={4:F2} 我方战力={5:F0} 敌方战力={6:F0} 侵略性={7:F2} 在海上={8}",
                     self,
                     isSquire ? "(侍从)" : "",

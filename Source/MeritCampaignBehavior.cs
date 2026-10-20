@@ -506,6 +506,9 @@ namespace MeritMod.Core
                 MeritDataManager.ReconcileOnLoad();
                 // 兜底：补激活旧版本遗留的NotSpawned侍从
                 SquireManager.EnsureSquiresActive();
+                // ⭐ 2026-10-18（计划书 T5 绝对忠诚）：把侍从与主家族的关系**每日纠回满值**。
+                //    ⚠️ 只放每日 tick：原生事件仍会改关系，但每帧纠没意义（规范 §八 第 3 条）。
+                SquireLoyaltyService.DailyTick();
                 // ⭐【荣军院功能总开关】关闭时整块跳过（产出/驻军维护/练兵/志愿兵池/状态快照都不跑）
                 if (MeritModSettings.HallSystemOn)
                 {
@@ -520,6 +523,9 @@ namespace MeritMod.Core
                 if (MeritModSettings.VassalSystemOn)
                 {
                     VassalEstateDailyService.DailyTick();
+                    // ⭐ 2026-10-18（计划书 T6）：AI 领主的侍从附属家族**随天数渐现**（一天最多 1 家、全世界有上限）。
+                    //    ⚠️ 与玩家侧完全隔离：登记时 `SuzerainClanId = AI 家族` ⇒ 玩家结算全部走 `PlayerVassals` 过滤。
+                    MeritAiVassalService.DailyTick();
                 }
                 else
                 {
@@ -554,6 +560,8 @@ namespace MeritMod.Core
                 MeritHallTroopTraining.DailyTick();
                 // ⭐ 2026-10-03：荣军院驻军**本地补员**（每 100 户每天 1 人；不碰头人池）
                 GarrisonLocalRecruitService.RecruitDailyForHalls();
+                // ⭐ 2026-10-15：**押运队本地补员**（与驻军分开调控；每座院自己一个开关，默认关）
+                GarrisonLocalRecruitService.RecruitDailyForEscorts();
                 // ⚠️ 2026-09-27 停用：`MeritHallNobleVolunteerService.DailyTick()`（原「整池换成贵族基础兵」）。
                 //    维护者改口径：池子刷新时按原生填「**他兵种树的一级兵**」，之后由头人增益驱动原生逐级升级
                 //    ⇒ 不再需要整池改写（那反而会打断原生节奏）。文件保留不删（静默归档），要回滚把本行恢复即可。
@@ -997,6 +1005,10 @@ namespace MeritMod.Core
                 SquirePartyBrain.ClearRuntimeState();            // 侍从AI：以 MobileParty 为 key 的避敌滞回 + 各冷却/节流字典
                 MeritTroopTreeService.Invalidate();              // 兵种树索引（CharacterObject 每次开档都会重建）
 
+                // 【世界领主】2026-10-17 需求 1：开局给全世界领主建档（新档领主此时已全部生成）
+                try { HeroMeritArchiveService.EnsureWorldLords(); }
+                catch (Exception wex) { MeritModSubModule.LogError("开局世界领主建档异常", wex); }
+
                 MeritModSubModule.LogInfo("新游戏，荣誉MOD数据已初始化");
             }
             catch (Exception ex)
@@ -1036,6 +1048,10 @@ namespace MeritMod.Core
                 SquireManager.EnsureSquireVeteranRecords();
                 // 旧档兼容：侍从已达成等阶静默初始化为当前阶（不补历史履历），须在补建档案之后
                 MeritDataManager.InitializeAchievedRanksSilently();
+
+                // 【世界领主】2026-10-17 需求 1：读档后给全世界领主补档（幂等；每日巡检也会补）
+                try { HeroMeritArchiveService.EnsureWorldLords(); }
+                catch (Exception wex) { MeritModSubModule.LogError("读档世界领主建档异常", wex); }
 
                 // 【熟练度镜像】（2026-09-25 新增，勿回退）：`CharacterObject.DefaultCharacterSkills`
                 //   既与**兵种模板共用实例**、又不是可存档字段（读档会被指回模板）⇒

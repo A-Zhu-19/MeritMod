@@ -199,6 +199,57 @@ namespace MeritMod
         [SettingPropertyGroup("基础功能/晋升设置/专精点")]
         public int MeritPerFocusPoint { get; set; } = 100;
 
+        // ⭐ 2026-10-17 维护者要求（需求3）：**侍从等阶门槛做成滑块**。
+        //    ⚠️ 这三项是"个人爵位档"的唯一阈值（威名爵位 1/2/3 档），
+        //       同时 3 级那个还是**分封骑士领的门槛**（VassalClanService.RequiredMerit）。
+        //    ⚠️ 改大 ⇒ 已攒够战功的侍从会**立刻降级**（战功数字不变、等级实时重算）。
+        [SettingPropertyInteger(
+            "侍从1级所需战功",
+            100,
+            50000,
+            RequireRestart = false,
+            HintText = "侍从达到1级（见习侍从）所需的累计战功，默认1000；低于下限时按100算")]
+        [SettingPropertyGroup("基础功能/晋升设置/侍从等级")]
+        public int SquireRank1Merit { get; set; } = 1000;
+
+        [SettingPropertyInteger(
+            "侍从2级所需战功",
+            100,
+            50000,
+            RequireRestart = false,
+            HintText = "侍从达到2级（熟练侍从）所需的累计战功，默认3000；不高于1级门槛时按1级+1算")]
+        [SettingPropertyGroup("基础功能/晋升设置/侍从等级")]
+        public int SquireRank2Merit { get; set; } = 3000;
+
+        [SettingPropertyInteger(
+            "侍从3级所需战功",
+            100,
+            50000,
+            RequireRestart = false,
+            HintText = "侍从达到3级（见习骑士）所需的累计战功，默认10000；同时是分封骑士领的门槛，不高于2级门槛时按2级+1算")]
+        [SettingPropertyGroup("基础功能/晋升设置/侍从等级")]
+        public int SquireRank3Merit { get; set; } = 10000;
+
+        // ⭐ 2026-10-18（计划书 T1）：侍从等阶 3 档 → **5 档**（维护者定案曲线 1000/3000/10000/20000/30000）
+        //    ⚠️ 3 级门槛（10000）同时是**分封骑士领的门槛**（`VassalClanService.RequiredMerit` 直接取它）⇒ 前 3 档刻意不动。
+        [SettingPropertyInteger(
+            "侍从4级所需战功",
+            100,
+            100000,
+            RequireRestart = false,
+            HintText = "侍从达到4级（熟练骑士）所需的累计战功，默认20000；不高于3级门槛时按3级+1算")]
+        [SettingPropertyGroup("基础功能/晋升设置/侍从等级")]
+        public int SquireRank4Merit { get; set; } = 20000;
+
+        [SettingPropertyInteger(
+            "侍从5级所需战功",
+            100,
+            100000,
+            RequireRestart = false,
+            HintText = "侍从达到5级（传奇骑士）所需的累计战功，默认30000；不高于4级门槛时按4级+1算。5级为满级，不再升阶")]
+        [SettingPropertyGroup("基础功能/晋升设置/侍从等级")]
+        public int SquireRank5Merit { get; set; } = 30000;
+
         // ⭐ 2026-10-02 新增：骑士领分封（附庸家族）的**验收调试开关**
         //    ⚠️ 正式门槛很高（见习骑士 = 10000 个人战功 + 关系 50 + 8000 金币 + 玩家得有领地），
         //    开发期几乎不可能自然满足 ⇒ 给一个开关把前置检查放宽，方便验收；默认关闭。
@@ -218,6 +269,19 @@ namespace MeritMod
             HintText = "关闭后骑士领不再每日结算收入（酒馆与村庄税收分成都不入账），已有的家族与骑士领记录照旧保留。默认开启")]
         [SettingPropertyGroup("基础功能/晋升设置/附庸家族")]
         public bool VassalSystemEnabled { get; set; } = true;
+
+        // ⭐ 2026-10-20 维护者要求：给「AI 诞生附属家族」一个**独立开关**。
+        //   ⚠️ 在此之前它**没有自己的闸**：只被包在 `MeritCampaignBehavior.OnDailyTick` 的
+        //     `if (VassalSystemOn)` 块里 ⇒ 想「骑士领照常结算收入、世界里不再长新家族」**做不到**。
+        //   ⚠️ 默认**开启** = 与旧行为逐字一致（老 JSON 里没有这个键 ⇒ MCM 会取代码默认值 true）。
+        //   ⚠️ 关闭**只停「新建」**：已生成的 AI 家族、成员、名额盘点全部保留，绝不删除、不改名。
+        //   ⚠️ 属性名 = MCM 的 JSON 键 ⇒ 定了就别改（改名会让老玩家的开关静默退回默认值）。
+        [SettingPropertyBool(
+            "AI 领主生成附属家族",
+            RequireRestart = false,
+            HintText = "开启后，家族等级 5/6 的 AI 领主会按各自名额、每天最多 1 家地自然长出侍从附属家族。关闭后不再生成新的，已经生成的家族与成员保留。默认开启")]
+        [SettingPropertyGroup("基础功能/晋升设置/附庸家族")]
+        public bool AiVassalSpawnEnabled { get; set; } = true;
 
         [SettingPropertyButton(
             "测试：杀死当前国王（触发选王）",
@@ -254,6 +318,14 @@ namespace MeritMod
             HintText = "开启后：侍从战功不足 1000 也能带队；战功不足 10000 也能受封建骑士领。默认关闭")]
         [SettingPropertyGroup("基础功能/晋升设置/附庸家族")]
         public bool VassalIgnoreMeritLimits { get; set; } = false;
+
+        // ⭐⭐ 2026-10-18（计划书 T2 · 维护者授权「全删 4 个」）：**家族等级 4 个战功滑块已删除**。
+        //    原因：家族等级改成「**跟随始祖军衔 − 2**」（范围 1~3，见 `VassalFamilyRankService`）⇒
+        //    家族战功不再参与等级判定；侍从军衔那边已有 5 个滑块，家族这边再留一套门槛只会两处打架。
+        //    ⚠️ 删项 = 动维护者配置资产，本次经维护者明确授权；旧 JSON 里的 4 个键**会被 MCM 静默忽略**，
+        //       下次保存时自动清掉（不报错、不影响其它设置）。
+        //    ⚠️ 旧五档名（村贵族家/骑士家/男爵家/伯爵家/公爵家）随之退役 ⇒ 现为 村贵族 / 男爵 / 子爵。
+        //    净项数：53 →（T1 +2）55 →（T2 −4）**51 项 / 22 组**（组「附庸家族」从 9 项降到 5 项）。
 
         // ── 战斗统计设置（双互斥开关：恒有且仅有一个为true）──
 
@@ -397,7 +469,31 @@ namespace MeritMod
             }
         }
 
+        // ── 界面显示（2026-10-19）──
+        //
+        // ⭐ 维护者 2026-10-19 要求：「上次家族界面的 UI 修改给个 MCM 开关，默认关闭」。
+        //   被开关控制的是**服役记录四页**（家族界面顶层第 6~9 个标签：士兵 / 侍从 / 骑士 / 封臣，
+        //   `CommandParameter.Click` = 5/6/7/8）。关掉时那 4 个标签**不显示**、`SetSelectedCategory`
+        //   也不接管 5~8 ⇒ 家族界面回到原生四个子页 + 我们已有的「附庸家族」页。
+        //   ⚠️ 「附庸家族」页（Click=4，2026-10-03 上线）**不受本开关影响**。
+        //   ⚠️ 默认 **关闭**：这是新 UI，没真机验收过 ⇒ 先不上屏，验完再让维护者自己打开。
+        [SettingPropertyBool(
+            "家族界面：服役记录四页",
+            RequireRestart = false,
+            HintText = "开启后家族界面顶层多出「士兵 / 侍从 / 骑士 / 封臣」四个标签页（只读清点你的兵与封臣）。默认关闭；改完重开一次家族界面即可生效，不用重启游戏")]
+        [SettingPropertyGroup("基础功能/界面显示")]
+        public bool ClanRecordsTabsEnabled { get; set; } = false;
+
         // ═══════ 功能总开关的**统一读取口**（设置对象取不到时一律按「开启」处理）═══════
+
+        /// <summary>
+        /// 家族界面「服役记录四页」开关。**取不到设置对象时按关闭处理（保守）** ——
+        /// 与其它总开关相反，因为这个是**新 UI**：默认值就是"不显示"，取不到时更不能自己冒出来。
+        /// </summary>
+        public static bool ClanRecordsTabsOn
+        {
+            get { MeritModSettings s = Instance; return s != null && s.ClanRecordsTabsEnabled; }
+        }
 
         /// <summary>荣军院功能总开关。关闭 ⇒ 荣军院每日产出/驻军维护/练兵/巡逻队/护民队/村民移速/菜单入口全部停用。</summary>
         public static bool HallSystemOn
@@ -417,11 +513,99 @@ namespace MeritMod
             get { MeritModSettings s = Instance; return s == null || s.VassalSystemEnabled; }
         }
 
+        /// <summary>
+        /// AI 领主**诞生**侍从附属家族的开关（2026-10-20 新增，唯一读取口 —— 业务代码别直接摸 `Instance`）。
+        /// ⚠️ 与 `VassalSystemOn` **互相独立**：总开关关掉时整块（含 AI 生成）都不跑；
+        ///   本开关关掉只停「新建家族」，骑士领日结算照跑。
+        /// ⚠️ 取不到设置对象时按**开启**处理 —— 与其它总开关一致（默认值就是"照旧生成"，
+        ///   取不到设置时不该把世界上的家族生成悄悄掐掉）。
+        /// </summary>
+        public static bool AiVassalSpawnOn
+        {
+            get { MeritModSettings s = Instance; return s == null || s.AiVassalSpawnEnabled; }
+        }
+
         /// <summary>解除战功限制（带队 1000 / 受封 10000 两处门槛）—— 取不到设置时按**关闭**处理（保守）</summary>
         public static bool VassalIgnoreMeritLimitsOn
         {
             get { MeritModSettings s = Instance; return s != null && s.VassalIgnoreMeritLimits; }
         }
+
+        // ⭐⭐ 2026-10-17 维护者要求（需求3）：**侍从等级 / 家族等级所需的战功全部做成滑块**。
+        //    ⚠️ 唯一读取口在这里（业务代码别直接摸 Instance，否则钳制会被绕过）。
+        //    ⚠️ **单调钳制**：1级 < 2级 < 3级、2级 < 3级 < 4级 < 5级 —— 玩家把低档调得比高档还高时，
+        //       按"上一级 + 1"兜底。不钳制的话 `GetRankByMerit`（从高到低判）会出现
+        //       "战功够 2 级、却因为 1 级门槛更高而显示 1 级"的倒挂账。
+        //    ⚠️ 设置对象取不到时用与 MCM 默认值相同的常量（绝不给 0，否则全员立刻满级）。
+        private static int ClampRankThreshold(int v, int min, int max)
+        {
+            if (v < min) return min;
+            if (v > max) return max;
+            return v;
+        }
+
+        /// <summary>侍从1级（见习侍从）门槛，默认 1000</summary>
+        public static int SquireRank1MeritOn
+        {
+            get
+            {
+                MeritModSettings s = Instance;
+                return ClampRankThreshold(s == null ? 1000 : s.SquireRank1Merit, 100, 50000);
+            }
+        }
+
+        /// <summary>侍从2级（熟练侍从）门槛，默认 3000；自动 ≥ 1级门槛 + 1</summary>
+        public static int SquireRank2MeritOn
+        {
+            get
+            {
+                MeritModSettings s = Instance;
+                int v = ClampRankThreshold(s == null ? 3000 : s.SquireRank2Merit, 100, 50000);
+                int prev = SquireRank1MeritOn;
+                return v > prev ? v : prev + 1;
+            }
+        }
+
+        /// <summary>侍从3级（见习骑士）门槛，默认 10000；自动 ≥ 2级门槛 + 1。
+        /// ⚠️ 它同时是**分封骑士领的门槛**（`VassalClanService.RequiredMerit` 直接取这个值）。</summary>
+        public static int SquireRank3MeritOn
+        {
+            get
+            {
+                MeritModSettings s = Instance;
+                int v = ClampRankThreshold(s == null ? 10000 : s.SquireRank3Merit, 100, 50000);
+                int prev = SquireRank2MeritOn;
+                return v > prev ? v : prev + 1;
+            }
+        }
+
+        /// <summary>侍从4级（熟练骑士）门槛，默认 20000；自动 ≥ 3级门槛 + 1。
+        /// ⚠️ 上界给 100000（不是 50000）：维护者随时可能在 MCM 里把 5 级往上调，别把余量写死。</summary>
+        public static int SquireRank4MeritOn
+        {
+            get
+            {
+                MeritModSettings s = Instance;
+                int v = ClampRankThreshold(s == null ? 20000 : s.SquireRank4Merit, 100, 100000);
+                int prev = SquireRank3MeritOn;
+                return v > prev ? v : prev + 1;
+            }
+        }
+
+        /// <summary>侍从5级（传奇骑士）门槛，默认 30000；自动 ≥ 4级门槛 + 1。5 级为**满级**。</summary>
+        public static int SquireRank5MeritOn
+        {
+            get
+            {
+                MeritModSettings s = Instance;
+                int v = ClampRankThreshold(s == null ? 30000 : s.SquireRank5Merit, 100, 100000);
+                int prev = SquireRank4MeritOn;
+                return v > prev ? v : prev + 1;
+            }
+        }
+
+        // ⚠️ **2026-10-18（T2）删除**：`VassalFamilyRank2~5MeritOn` 四个家族战功读取口已随 MCM 项一起移除。
+        //    家族等级现由「始祖军衔 − 2」派生（`VassalFamilyRankService.GetRankForVassal`），不再有战功门槛。
 
         // ⚠️ 下面三个是**骑士领收入的读取口**（唯一出口，别在业务代码里直接摸 Instance）：
         //    设置对象取不到时一律用与 MCM 默认值相同的常量，绝不给 0（否则会"莫名没有收入"）。
@@ -474,7 +658,7 @@ namespace MeritMod
         [SettingPropertyBool(
             "荣军院功能总开关",
             RequireRestart = false,
-            HintText = "关闭后荣军院的每日产出、驻军维护、练兵、巡逻队、护民队与菜单入口（含英灵殿）全部停用。默认开启")]
+            HintText = "关闭后荣军院的每日产出、驻军维护、练兵、押运队与菜单入口（含英灵殿）全部停用。默认开启")]
 
         [SettingPropertyGroup("荣军院功能")]
         public bool MeritHallSystemEnabled { get; set; } = true;
@@ -616,6 +800,28 @@ namespace MeritMod
             HintText = "老兵的绿色点点（按住 Alt 可见）。只影响显示，加成与任命照旧。默认开启")]
         [SettingPropertyGroup("战斗职位功能")]
         public bool MeritVeteranMarkerEnabled { get; set; } = true;
+
+
+        // ⭐ 2026-10-15 维护者定案：本项由「只开关国家名称」改成**整个大地图区域划分视图的总开关**。
+        //   总闸落在视图层第一句（`SettlementPatrolRangeMapView.OnMapScreenUpdate` /
+        //   `MeritMapKingdomLabelMapView.UpdateLabels`）：关闭 = 边界线 / 王国填色 / 国家名称
+        //   **一律不画**（连 Voronoi 网格都不再建），与相机距离无关。
+        //   ⚠️ **属性名沿用 `MapKingdomLabelsEnabled`** —— MCM 按 C# 属性名存值，改属性名会动到维护者
+        //     现网配置；只改显示名与提示，那份 JSON 里的 `MapKingdomLabelsEnabled: true` 照旧生效。
+        [SettingPropertyBool(
+            "大地图显示区域划分",
+            RequireRestart = false,
+            HintText = "关掉它，大地图上的王国边界线 / 王国填色 / 国家名称全都不再显示（拉远拉近都不出）。"
+                + "开着时按相机距离分三段：拉近不显示、中景只有边界线、拉远才出填色与国家名。默认开启")]
+        [SettingPropertyGroup("基础功能/大地图区域划分")]
+        public bool MapKingdomLabelsEnabled { get; set; } = true;
+
+        // ⛔ 2026-10-15 维护者定案：**删掉「远景王国填色透明度」与「远景王国填色高度」两个 MCM 滑块**。
+        //   理由（维护者原话）：「这个调整后要重启，所以没便捷性」—— 填色网格只在建图时写一次顶点，
+        //   滑块改了必须重启游戏才生效 ⇒ 留着只是误导。
+        //   ⇒ 两个值改为**代码常量**（见 `SettlementPatrolRangeMapView.FillAlpha / FillHeight`）：
+        //     高度固定 **5**（维护者定），透明度固定 **1.0（不透明纯色块）**。
+        //   ⚠️ 旧配置 JSON 里那两个键会变成孤儿键 —— MCM 忽略多余键，**不需要迁移、也不会报错**。
 
 
         [SettingPropertyBool(

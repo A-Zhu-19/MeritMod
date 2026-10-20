@@ -1365,7 +1365,7 @@ namespace MeritMod.Core
 
                 // 只在目标变化 / 满一小时重下时走到这里 ⇒ 这条日志天然节流
                 Hero lh = mp.LeaderHero;
-                MeritDebug.Log("募兵", string.Format("[募兵] {0} 前往 {1} 募兵",
+                MeritDebug.LogPermanent("募兵", string.Format("[募兵] {0} 前往 {1} 募兵",
                     lh != null && lh.Name != null ? lh.Name.ToString() : id,
                     target.Name != null ? target.Name.ToString() : target.StringId));
             }
@@ -3342,13 +3342,13 @@ namespace MeritMod.Core
                 MobileParty target = Campaign.Current?.CampaignObjectManager?.Find<MobileParty>(info.ChaseLockTargetId);
                 if (target == null || !target.IsActive)
                 {
-                    MeritDebug.Log("侍从清剿", "锁定目标已被打败，解除强锁定");
+                    MeritDebug.LogPermanent("侍从清剿", "锁定目标已被打败，解除强锁定");
                     ClearChaseLock(info);
                     return null;
                 }
                 if (CampaignTime.Now.ToDays - info.ChaseLockStartDay > ChaseLockMaxDays)
                 {
-                    MeritDebug.Log("侍从清剿", string.Format("锁定{0}超过{1}天仍未结束，判定追不上，解除强锁定",
+                    MeritDebug.LogPermanent("侍从清剿", string.Format("锁定{0}超过{1}天仍未结束，判定追不上，解除强锁定",
                         target.Name?.ToString() ?? "?", ChaseLockMaxDays));
                     ClearChaseLock(info);
                     return null;
@@ -3381,7 +3381,7 @@ namespace MeritMod.Core
                 {
                     info.ChaseLockTargetId = info.ChaseLastTargetId;
                     info.ChaseLockStartDay = CampaignTime.Now.ToDays;
-                    MeritDebug.Log("侍从清剿", string.Format(
+                    MeritDebug.LogPermanent("侍从清剿", string.Format(
                         "同一目标被中断{0}次，转入强锁定（突破领地，直到打败才停）", info.ChaseBreakCount));
                 }
             }

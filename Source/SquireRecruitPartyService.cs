@@ -633,7 +633,7 @@ namespace MeritMod.Core
                 MobileParty sp = squire.PartyBelongedTo;
                 if (sp == null || !sp.IsActive || sp.LeaderHero != squire)
                 {
-                    MeritDebug.Log("募兵", string.Format("[募兵] 下令失败：{0} 当前没有自己的独立部队",
+                    MeritDebug.LogPermanent("募兵", string.Format("[募兵] 下令失败：{0} 当前没有自己的独立部队",
                         squire.Name != null ? squire.Name.ToString() : squire.StringId));
                     return false;
                 }
@@ -932,7 +932,7 @@ namespace MeritMod.Core
 
             if (partyGone)
             {
-                MeritDebug.Log("募兵", string.Format("[募兵] 目标部队已不在地图上，清掉任务（侍从 {0}，已招 {1}/{2}）",
+                MeritDebug.LogPermanent("募兵", string.Format("[募兵] 目标部队已不在地图上，清掉任务（侍从 {0}，已招 {1}/{2}）",
                     squire.Name != null ? squire.Name.ToString() : "?", job.Got, job.Need));
                 RemoveJobAt(index, "目标部队已不存在");
                 return;
@@ -1204,7 +1204,7 @@ namespace MeritMod.Core
                 int count = CountRecruitParty(party);
                 if (count > 0) DismissRemainingTroops(party, reason);
                 DestroyPartyAction.Apply(null, party);
-                MeritDebug.Log("募兵", string.Format("[募兵] 已销毁募兵队（剩 {0} 人，原因：{1}）", count, reason ?? "-"));
+                MeritDebug.LogPermanent("募兵", string.Format("[募兵] 已销毁募兵队（剩 {0} 人，原因：{1}）", count, reason ?? "-"));
             }
             catch (Exception ex)
             {

@@ -72,7 +72,7 @@ namespace MeritMod.Core
             // ⚠️ 必须由**募兵侍从本人**说：募兵队无队长，它自己开不了对话（见 SquireReportOpener 的队长校验）。
             var recruitDeliver = starter.AddDialogLine(
                 "squire_recruit_deliver_line", "start", "squire_recruit_deliver",
-                "{=!}回{PLAYER_TITLE}，募兵队已经带回来了，一共{RECRUIT_DELIVER_COUNT}，都在营外候着。",
+                "{=!}回{PLAYER_TITLE}，人都给您带回来了，一共{RECRUIT_DELIVER_COUNT}，都在营外候着。",
                 IsRecruitDeliverReporting, null);
             Traverse.Create(recruitDeliver).Property("Priority").SetValue(214);
 
@@ -141,6 +141,10 @@ namespace MeritMod.Core
             // 已够格带队但玩家在定居点内：不开分兵界面，走"城内不便"台词（避免城镇内开PartyState锁键盘）
             starter.AddPlayerLine("squire_menu_create_intown", "squire_root", "squire_in_town",
                 "我想让你带领一支部队。", ConditionCanLeadPartyInTown, null);
+            // ⭐ 2026-10-18（计划书 T7 · 维护者定案）：**传奇骑士可受领地级封地**（城镇/城堡）。
+            //    ⚠️ 入口只在"军衔 ≥ 5 且已有自己的附庸家族"时出现；真正落地走 `SquireDomainGrantService`（唯一写入口）。
+            starter.AddPlayerLine("squire_menu_domain_grant", "squire_root", "close_window",
+                "我赐你一处领地。", ConditionCanReceiveDomain, DoGrantDomain);
             starter.AddDialogLine("squire_rank_low_line", "squire_rank_low", "squire_root",
                 "{=!}{PLAYER_TITLE}，我这点战功还压不住弟兄们，等攒够资历、挣到见习侍从的名分，再为您独领一军吧。",
                 IsSquireConversation, null);
@@ -770,6 +774,35 @@ namespace MeritMod.Core
         }
 
         /// <summary>让侍从独立带队：先做支数上限检测，通过则打开原生"为该英雄建队"分兵界面（左新队/右主力，取消无副作用）</summary>
+        /// <summary>【T7】他能不能受领地级封地（军衔 ≥ 5 且已有自己的附庸家族）</summary>
+        private bool ConditionCanReceiveDomain()
+        {
+            try
+            {
+                string reason;
+                return IsSquireConversation()
+                    && SquireDomainGrantService.IsEligible(Hero.OneToOneConversationHero, out reason);
+            }
+            catch { return false; }
+        }
+
+        /// <summary>【T7】打开「赐予领地」弹窗（判据与落地都在 service，这里只做转调）</summary>
+        private void DoGrantDomain()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            if (h == null) return;
+            string reason;
+            if (!SquireDomainGrantService.IsEligible(h, out reason))
+            {
+                MeritModSubModule.LogInfo("[领地] 放弃：" + (reason ?? "未知"));
+                InformationManager.DisplayMessage(new InformationMessage(reason));
+                return;
+            }
+            // ⚠️ 与其它 `close_window` 选项同款收尾（否则 PlayerEncounter 残留会把会面菜单切成敌对遭遇）
+            OnSquireConversationLeave();
+            SquireDomainPickerUI.ShowGrant(h, null);
+        }
+
         private void DoCreateOwnParty()
         {
             Hero h = Hero.OneToOneConversationHero;
@@ -901,7 +934,7 @@ namespace MeritMod.Core
                 h.Name != null ? h.Name.ToString() : h.StringId));
             OnSquireConversationLeave();
             if (!SquireRecruitPartyService.OpenDeliveryScreenFor(h, true))
-                InformationManager.DisplayMessage(new InformationMessage("募兵队已经不在地图上了，没能打开交接界面。"));
+                InformationManager.DisplayMessage(new InformationMessage("那支队伍已经不在了，没能打开交接界面。"));
         }
 
         private void OpenManageEquipment()

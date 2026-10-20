@@ -69,6 +69,14 @@ namespace MeritMod.Core
         /// </summary>
         public int MaintenanceArrearsDays { get; set; } = 0;
 
+        /// <summary>
+        /// 【领地级封授】2026-10-18（计划书 T7）加：传奇骑士受封的**城镇 / 城堡** `Settlement.StringId` 列表。
+        /// ⚠️ 与骑士领（村庄级）**范式不同**：领地被**真的转移主权**（`ChangeOwnerOfSettlementAction.ApplyByGift`），
+        ///   所以**必须落档**才知道该剥夺谁；而村庄骑士领**归属不变**、只绑在家族身上（`EstateVillageId`）。
+        /// ⚠️ 新增字段 ⇒ 旧档 JSON 里没有该键 ⇒ 反序列化得 null ⇒ `EnsureDefaults()` 补空表（天然兼容、无需迁移）。
+        /// </summary>
+        public List<string> DomainSettlementIds { get; set; } = new List<string>();
+
         public void EnsureDefaults()
         {
             if (string.IsNullOrEmpty(ClanNameSnapshot)) ClanNameSnapshot = "（未命名家族）";
@@ -77,6 +85,8 @@ namespace MeritMod.Core
             if (TributeRatio < 0f || TributeRatio > 0.3f) TributeRatio = 0.1f;   // 策划 §8.2：0% ~ 30%
             if (FamilyRank < 1) FamilyRank = 1;
             if (FamilyRank > VassalFamilyRankService.MaxRank) FamilyRank = VassalFamilyRankService.MaxRank;
+            // ⚠️ 旧档没有领地字段 ⇒ 补空表（别给 null，后面到处要遍历）
+            if (DomainSettlementIds == null) DomainSettlementIds = new List<string>();
         }
     }
 
@@ -169,8 +179,49 @@ namespace MeritMod.Core
         /// <summary>骑士领记录的存档键</summary>
         public const string SaveKeyEstates = "Merit_KnightEstates";
 
-        /// <summary>附庸家族列表</summary>
+        /// <summary>附庸家族列表（**全量**：玩家派系 + AI 派系的附属家族都在这里，用 `SuzerainClanId` 区分）</summary>
         public static List<VassalClanRecord> Vassals { get; private set; } = new List<VassalClanRecord>();
+
+        /// <summary>
+        /// 该记录是否**归玩家派系管**（宗主 = 玩家家族）。
+        /// ⚠️⚠️ **2026-10-18（T6）新增**：从这一版起 `Vassals` 里会同时装**AI 领主的附属家族**（规范 §七）
+        ///   ⇒ 凡是"**按我的附庸结算/展示**"的地方（日结算 / 纳贡 / 维系费 / 家族界面 / 彩礼系数 / 家族财务）
+        ///   **一律走 `PlayerVassals`**，⛔ 直接遍历 `Vassals` 会把 AI 家族也算进去。
+        /// </summary>
+        public static bool IsPlayerSuzerain(VassalClanRecord rec)
+        {
+            if (rec == null || !rec.IsActive) return false;
+            try
+            {
+                Clan pc = Clan.PlayerClan;
+                if (pc == null) return false;
+                return rec.SuzerainClanId == pc.StringId;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>
+        /// ⭐ **玩家自己的附庸家族**（唯一出口，现算过滤、不缓存）。
+        /// ⇒ 玩家侧的日结算 / 界面 / 系数**只准用它**；`Vassals` 只给"跨派系聚合"（如 `MeritFactionService`）用。
+        /// </summary>
+        public static List<VassalClanRecord> PlayerVassals
+        {
+            get
+            {
+                var list = new List<VassalClanRecord>();
+                try
+                {
+                    if (Vassals == null) return list;
+                    for (int i = 0; i < Vassals.Count; i++)
+                    {
+                        VassalClanRecord rec = Vassals[i];
+                        if (IsPlayerSuzerain(rec)) list.Add(rec);
+                    }
+                }
+                catch { }
+                return list;
+            }
+        }
 
         /// <summary>骑士领列表（一个家族一个，键是村庄 id）</summary>
         public static List<KnightEstateRecord> Estates { get; private set; } = new List<KnightEstateRecord>();
