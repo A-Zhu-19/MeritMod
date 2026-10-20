@@ -29,6 +29,9 @@ namespace MeritMod.Core
     ///        拦遭遇会连对话一起废掉（本轮踩过，见 `BlockHostileActionPrefix` 的注释）；
     ///     ④ **他们不会因领袖阵亡而覆灭**（拦 `DestroyClanAction`）。
     ///   ⭐ 玩家**有自己的王国**时一切照原生（分封时就把他们并入你的王国 ⇒ 原生的友军/外交全自动生效）。
+    ///   ⭐⭐ **2026-10-20 边界修正**：本类**只对「玩家的附庸」生效**（判据 `IsPlayerVassalClan` =
+    ///     记录 Active + 宗主 = 玩家家族）。AI 领主的附属家族（2026-10-18 T6 起同表登记）
+    ///     **完全按原生 + 跟随自己的宗主**，本类一律放行 —— 判据见 `IsPlayerVassalClan` 的注释（含实测后果）。
     /// </summary>
     public static class VassalDiplomacyGuard
     {
@@ -111,16 +114,30 @@ namespace MeritMod.Core
 
         // ══════════════════════ 判据（唯一出口）══════════════════════
 
-        /// <summary>这个家族是不是**有效附庸家族**（唯一判据，三处拦截共用）</summary>
-        private static bool IsActiveVassalClan(Clan clan)
+        /// <summary>
+        /// 这个家族是不是**玩家的**附庸家族（本类所有拦截的唯一判据）。
+        ///
+        /// ⚠️⚠️ **2026-10-20 修正（维护者实测：AI 附庸的阵营跟着玩家走）**：
+        ///   2026-10-18（T6）起 `VassalClanManager.Vassals` 里**同时装 AI 领主的附属家族**
+        ///   （`MeritAiVassalService` 登记，宗主 = AI 家族）—— `VassalClanManager` 里当时就写了规则：
+        ///   「凡是按'我的附庸'结算/展示的地方一律走 `PlayerVassals`」。
+        ///   本类原先只判「在表里 + Active」，**漏了宗主判据** ⇒ AI 附庸被当成"你的附庸"一起接管，实测后果：
+        ///     · 被拦「加入王国」 ⇒ 无法跟随自己的宗主换阵营；
+        ///     · 被拦原生建队（`BlockVassalPartySpawnPrefix`）⇒ **整族没有部队**（我方按家族等级发栏位只覆盖玩家附庸）；
+        ///     · 被拦家族销毁 / 成员被拦搬走；
+        ///     · `DailyGuard` 把它们往**玩家王国**里拉 ⇒ **政治立场跟随玩家而不是宗主**（维护者报的现象）。
+        /// ⇒ 本类每一条拦截都是为"玩家附庸"写的（友方 / 不动武 / 不覆灭 / 住骑士领），
+        ///   **AI 附庸应当完全按原生 + 跟随自己的宗主**。
+        /// </summary>
+        private static bool IsPlayerVassalClan(Clan clan)
         {
             try
             {
                 if (clan == null) return false;
                 if (clan == Clan.PlayerClan) return false;          // 玩家自己的家族不算
-                if (!VassalClanManager.IsVassalClan(clan)) return false;
                 VassalClanRecord rec = VassalClanManager.FindByClanId(clan.StringId);
-                return rec != null && rec.IsActive;
+                // 记录在表 + Active + **宗主 = 玩家家族**（AI 附庸在这里被正确排除）
+                return VassalClanManager.IsPlayerSuzerain(rec);
             }
             catch { return false; }
         }
@@ -153,7 +170,7 @@ namespace MeritMod.Core
         {
             try
             {
-                if (!IsActiveVassalClan(clan)) return true;
+                if (!IsPlayerVassalClan(clan)) return true;
 
                 // ⭐ 目标就是玩家自己的王国 ⇒ 放行（这是"友方"的正解，必须允许）
                 Kingdom playerKingdom = null;
@@ -195,7 +212,7 @@ namespace MeritMod.Core
 
                 PartyBase other = attackerIsPlayer ? defenderParty : attackerParty;
                 Clan otherClan = ResolvePartyClan(other);
-                if (!IsActiveVassalClan(otherClan)) return true;              // 不是附庸 ⇒ 放行
+                if (!IsPlayerVassalClan(otherClan)) return true;              // 不是附庸 ⇒ 放行
 
                 string name = VassalLogName(otherClan);
                 InformationManager.DisplayMessage(new InformationMessage(string.Format(
@@ -243,7 +260,7 @@ namespace MeritMod.Core
         {
             try
             {
-                if (!IsActiveVassalClan(destroyedClan)) return true;
+                if (!IsPlayerVassalClan(destroyedClan)) return true;
                 MeritDebug.Log(LogTag, string.Format(
                     "[附庸外交] 拦下家族销毁：{0} 是你的附庸，家族与骑士领予以保留（原生销毁动作已跳过）",
                     VassalLogName(destroyedClan)));
@@ -278,7 +295,7 @@ namespace MeritMod.Core
             {
                 if (hero == null) return true;
                 if (hero.PartyBelongedTo != null) return true;         // 有部队 ⇒ 原生本来也不会搬他
-                if (!IsActiveVassalClan(hero.Clan)) return true;        // 不是附庸家族的人 ⇒ 放行原生
+                if (!IsPlayerVassalClan(hero.Clan)) return true;        // 不是附庸家族的人 ⇒ 放行原生
                 LogVassalRelocateBlockedOncePerDay(hero);
                 return false;
             }
@@ -303,7 +320,7 @@ namespace MeritMod.Core
         {
             try
             {
-                if (!IsActiveVassalClan(clan)) return true;             // 不是附庸家族 ⇒ 放行原生
+                if (!IsPlayerVassalClan(clan)) return true;             // 不是附庸家族 ⇒ 放行原生
                 LogVassalPartySpawnBlockedOncePerDay(clan);
                 return false;
             }
@@ -394,7 +411,12 @@ namespace MeritMod.Core
                 if (pc == null) return;
 
                 int neutralFixed = 0, kingdomFixed = 0;
-                foreach (VassalClanRecord rec in VassalClanManager.Vassals)
+                // ⚠️⚠️ 2026-10-20 修正：**只遍历 `PlayerVassals`**（= 宗主是玩家家族的记录）。
+                //   原先是 `VassalClanManager.Vassals`（里面同时装 AI 附庸）⇒ 下面的「王国归属纠偏」
+                //   会把 AI 附庸的 `expected` 算成**玩家王国**，于是把它们从自己的宗主王国里揪出来、
+                //   塞进玩家王国（玩家没王国时则强制脱离）—— 表现就是「附属家族的政治立场跟着玩家走」。
+                //   AI 附庸的阵营由 `MeritAiVassalService` 建族时并入宗主王国 + 原生外交负责，本类不得插手。
+                foreach (VassalClanRecord rec in VassalClanManager.PlayerVassals)
                 {
                     if (rec == null || !rec.IsActive) continue;
                     Clan clan = VassalClanManager.ResolveClan(rec.ClanId);
