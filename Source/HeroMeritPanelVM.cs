@@ -206,7 +206,10 @@ namespace MeritMod.UI
                     _clanNames.Add(string.Format("玩家家族（{0}）", SafeClanName(pc)));
                 }
 
-                var recs = VassalClanManager.Vassals;
+                // ⚠️ 2026-10-20（批·十六）**必须走 `PlayerVassals`**：`Vassals` 自 2026-10-18（T6）起
+                //   同时装 AI 领主的附属家族（宗主 = AI 家族）⇒ 直接遍历会把**别人家的侍从家**
+                //   当成"你的附庸 · N 级"列进下拉，还会对它们跑 `EnsureMemberArchives`（不该我们管）。
+                var recs = VassalClanManager.PlayerVassals;
                 if (recs != null)
                 {
                     for (int i = 0; i < recs.Count; i++)
