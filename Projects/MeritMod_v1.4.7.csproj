@@ -287,6 +287,9 @@
 
     <Compile Include="..\Source\MeritModCrashDiag.cs" />
     <Compile Include="..\Source\MeritModNativeCrashGuard.cs" />
+    <Compile Include="..\Source\MeritBattleNotification.cs" />
+    <Compile Include="..\Source\MeritBannerLibrary.cs" />
+    <Compile Include="..\Source\MeritBattleShout.cs" />
     <Compile Include="..\Source\MeritModSubModule.cs" />
     <Compile Include="..\Source\MeritNavigationElement.cs" />
     <Compile Include="..\Source\MapNavigationButtonPatch.cs" />
@@ -308,6 +311,8 @@
     <Compile Include="..\Source\VeteranHistoryEntry.cs" />
     <Compile Include="..\Source\VeteranRecord.cs" />
     <Compile Include="..\Source\BattleSessionData.cs" />
+    <Compile Include="..\Source\BattleLedger.cs" />
+    <Compile Include="..\Source\SoldierSurvivalRules.cs" />
     <Compile Include="..\Source\MeritDataManager.cs" />
     <Compile Include="..\Source\MeritCampaignBehavior.cs" />
     <Compile Include="..\Source\MeritSaveCodec.cs" />

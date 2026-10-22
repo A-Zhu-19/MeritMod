@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
@@ -444,8 +444,8 @@ namespace MeritMod.Core
                     && LootPrisonersPatch.RescuableTroopIds.Contains(element.StringId);
                 if (LootPrisonersPatch.CurrentRescuerEnemyName != null && inRescueWhitelist)
                 {
-                    string origin = string.Format("于{0}从{1}手中拯救",
-                        MeritDataManager.FormatDay(day), LootPrisonersPatch.CurrentRescuerEnemyName);
+                    // 2026-10-21 维护者定：来源文本**不带时间**（时间另有 EnlistDay 字段）
+                    string origin = string.Format("从{0}手中拯救", LootPrisonersPatch.CurrentRescuerEnemyName);
                     MeritDataManager.AddTroops(element.StringId, numberToAdd,
                         MeritDataManager.PlayerPartyLocation, origin, day);
                     MeritDebug.Log("解救士兵", string.Format("{0} x{1} 来源「{2}」 via {3}",

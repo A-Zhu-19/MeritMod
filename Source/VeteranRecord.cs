@@ -97,6 +97,31 @@ namespace MeritMod.Core
         /// <summary>参战总次数（无论有无击杀）</summary>
         public int BattleCount { get; set; }
 
+        /// <summary>
+        /// 【重伤次数（2026-10-21 · 0.6.0 · 真实记账第一块地基）】
+        /// 在战场上**被打晕**（`AgentState.Unconscious`）的累计次数。
+        /// ⚠️ 与 `DeathDay` 完全分开：**打晕 = 人还活着、只是这场退场**；只有 `AgentState.Killed` 才算阵亡。
+        ///    在此之前本 mod 根本区分不出"打死"和"打晕"（只能看 MapEvent 的总数），所以这个字段以前不存在。
+        /// ⚠️ 老档没有这个键 ⇒ JSON 读出来就是 0，**不需要迁移**（与 `TitleKindId` 同一条纪律）。
+        /// ⚠️ 目前只做**记录**：谁挨过多少下。让它影响生死（旧伤/命硬）是 P2 的事，别在 P1 里偷偷改概率。
+        /// </summary>
+        public int WoundCount { get; set; }
+
+        /// <summary>最后一次被打晕的游戏天数（0 = 从未；只给界面显示"上次重伤"用）</summary>
+        public int LastWoundDay { get; set; }
+
+        /// <summary>
+        /// 【旧伤次数（⭐ 2026-10-21 · 0.6.0 批·五 · P2「老兵命硬」）】
+        ///
+        /// 含义：**这一刀本来会死，被"命硬"救了下来**的次数（见 VeteranPlotArmor）。
+        ///   ⚠️ 与 WoundCount 是两件事：WoundCount = 挨了多少次打晕（含本来就只是打晕的）——
+        ///      **它才是判定生死时用的那一个**（SoldierSurvivalRules.WoundPenaltyFor：受伤越多真死概率越高）。
+        ///      ScarCount 只数**"本来会死、被命硬救下"**的次数，目前**纯记录**，不参与任何衰减
+        ///      （2026-10-21 维护者改口径：「记录受伤次数、受伤越多越容易死」，衰减统一交给 WoundCount，避免两套打架）。
+        ///   ⚠️ 只增不减（不随时间恢复）；老档没这个键 ⇒ 读出来 0，**不需要迁移**。
+        /// </summary>
+        public int ScarCount { get; set; }
+
         /// <summary>领兵击杀：作为部队领袖时部队累计击杀数（坐镇按贡献度估算，玩家参战按精确统计）</summary>
         public int LeadKills { get; set; }
 
@@ -333,6 +358,27 @@ namespace MeritMod.Core
                 DismissDay = day;
         }
 
+        /// <summary>
+        /// 记一次"在战场上被打晕"（**不是阵亡**）。返回累计次数。
+        /// 由 `BattleLedger` 在结算时调用（`MeritDataManager.ProcessDeaths`）。
+        /// </summary>
+        public int MarkWounded(int day)
+        {
+            WoundCount++;
+            if (day > 0) LastWoundDay = day;
+            return WoundCount;
+        }
+
+        /// <summary>
+        /// 记一道**旧伤**："这一刀本来会死，被命硬救下来了"。由 MeritMissionBehavior.GetAgentState
+        /// 在 VeteranPlotArmor 判定为 commuted 时立刻调用（当场生效，下一次豁免就更难）。
+        /// </summary>
+        public int AddScar()
+        {
+            ScarCount++;
+            return ScarCount;
+        }
+
         /// <summary>旧存档兼容</summary>
         public void EnsureDefaults()
         {
@@ -362,6 +408,12 @@ namespace MeritMod.Core
                 CaptainBattleCount = 0;
             if (AchievedRank < 0)
                 AchievedRank = 0;
+            if (WoundCount < 0)
+                WoundCount = 0;
+            if (ScarCount < 0)
+                ScarCount = 0;
+            if (LastWoundDay < 0)
+                LastWoundDay = 0;
             if (FirstOverWallCount < 0)
                 FirstOverWallCount = 0;
             if (BreakFormationCount < 0)

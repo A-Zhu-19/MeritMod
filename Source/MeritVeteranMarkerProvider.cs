@@ -128,7 +128,15 @@ namespace MeritMod.Core
                     if (agent == null || !agent.IsActive()) continue;
 
                     // ⭐ 点点颜色：**有战斗职位＝金点**、**无职位＝绿点**（维护者 2026-09-26 拍板）
-                    bool titled = !string.IsNullOrEmpty(kv.Value.TitleKindId);
+                    bool titled = kv.Value != null && !string.IsNullOrEmpty(kv.Value.TitleKindId);
+
+                    // ⚠️⚠️ 2026-10-21（0.6.0 · 真实记账）：**这一行是必须的，删了就会复发 2026-09-27 那个 bug**
+                    //   （维护者当时报「所有士兵头上都有绿色圈」）。
+                    //   原因：身份层现在的池子是**全部士兵**（记账要绑全员），而以前它的池子只放 `IsVeteran || 带职位`。
+                    //   ⇒ "没职位就画绿点"这句在今天是错的，必须自己判 `IsVeteran`。
+                    //   ⚠️ 有职位的照旧金点（**战功不够也算**，与面板「持职位者按老兵列」口径一致）。
+                    if (!titled && (kv.Value == null || !kv.Value.IsVeteran)) continue;
+
                     if (titled && !showTitledDots) continue;      // 关掉「显示职位标识」⇒ 有战斗职位的一个都不画
                     if (!titled && !showVeteranDots) continue;    // 关掉「显示老兵标识」⇒ 没战斗职位的一个都不画
                     string iconType = stylesReady

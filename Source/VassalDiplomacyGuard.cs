@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem;
@@ -256,17 +256,73 @@ namespace MeritMod.Core
         ///   `Clan.Gold => Leader?.Gold ?? 0` ⇒ 金库读作 0（我们的代码本来就 null-safe）。
         ///   真要"传承"（自动选新领袖）是另一件事，需要维护者另外拍板，本类不做。
         /// </summary>
+        /// <summary>已经为哪个 AI 侍从家打过"拦下销毁"的永久日志（防每天刷屏；超上限清空重来）</summary>
+        private static readonly HashSet<string> _aiBlockLogged = new HashSet<string>();
+
         private static bool BlockDestroyClanPrefix(Clan destroyedClan)
         {
             try
             {
-                if (!IsPlayerVassalClan(destroyedClan)) return true;
-                MeritDebug.Log(LogTag, string.Format(
-                    "[附庸外交] 拦下家族销毁：{0} 是你的附庸，家族与骑士领予以保留（原生销毁动作已跳过）",
-                    VassalLogName(destroyedClan)));
-                return false;
+                if (IsPlayerVassalClan(destroyedClan))
+                {
+                    MeritDebug.Log(LogTag, string.Format(
+                        "[附庸外交] 拦下家族销毁：{0} 是你的附庸，家族与骑士领予以保留（原生销毁动作已跳过）",
+                        VassalLogName(destroyedClan)));
+                    return false;
+                }
+
+                // ⭐⭐ 2026-10-21 修（维护者报「AI 侍从家读档后整族覆灭、成员已失踪」）：
+                //   AI 领主的侍从家以前**没有被这段保护覆盖**（2.0ak 把本类收窄成"只对玩家附庸生效"时漏了这一侧），
+                //   于是原生 FactionDiscontinuationCampaignBehavior 那条规矩（无王国 + 无封地 ⇒ 28 天后整族抹掉）
+                //   一旦轮到它们，就是家族连同**全部成员**一起消失。
+                //   ⇒ 现在只要**宗主还活着、且宗主还有王国**，就一并保住（侍从家本该随宗主存亡；宗主没了就放行）。
+                VassalClanRecord aiRec = MeritAiVassalService.FindAiVassalRecord(destroyedClan);
+                if (aiRec != null)
+                {
+                    Clan suzerain = VassalClanManager.ResolveClan(aiRec.SuzerainClanId);
+                    var suzKingdom = (suzerain != null) ? suzerain.Kingdom : null;
+                    if (suzerain != null && suzKingdom != null)
+                    {
+                        if (!_aiBlockLogged.Contains(aiRec.ClanId))
+                        {
+                            if (_aiBlockLogged.Count > 200) _aiBlockLogged.Clear();
+                            _aiBlockLogged.Add(aiRec.ClanId);
+                            MeritDebug.LogPermanent("AI附属", string.Format(
+                                "★拦下销毁★ AI 侍从家「{0}」(ClanId={1}) 被原生要求销毁；宗主 {2} 仍在「{3}」⇒ 已跳过（否则全家成员会被一起抹掉）。调用方栈：{4}",
+                                aiRec.ClanNameSnapshot ?? aiRec.ClanId, aiRec.ClanId,
+                                VassalLogName(suzerain),
+                                suzKingdom.Name != null ? suzKingdom.Name.ToString() : suzKingdom.StringId,
+                                CallerFrames()));
+                        }
+                        return false;
+                    }
+                }
+
+                return true;
             }
             catch { return true; }
+        }
+
+        /// <summary>取调用方栈的前几帧（只在我们真的拦下东西时调，不是热路径）</summary>
+        private static string CallerFrames()
+        {
+            try
+            {
+                var st = new System.Diagnostics.StackTrace(1, false);
+                var sb = new System.Text.StringBuilder();
+                int n = 0;
+                for (int i = 0; i < st.FrameCount && n < 6; i++)
+                {
+                    var m = st.GetFrame(i)?.GetMethod();
+                    if (m == null) continue;
+                    string cls = (m.DeclaringType != null) ? m.DeclaringType.Name : "?";
+                    if (sb.Length > 0) sb.Append(" ← ");
+                    sb.Append(cls).Append('.').Append(m.Name);
+                    n++;
+                }
+                return sb.ToString();
+            }
+            catch { return "?"; }
         }
 
         // ══════════════════════ ④ 位置与建队守卫（2026-10-04 深夜，维护者拍板 A + B）══════════════════════

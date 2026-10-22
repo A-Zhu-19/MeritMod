@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using MCM.Abstractions.Attributes;
 using MCM.Abstractions.Attributes.v2;
 using MCM.Abstractions.Base.Global;
@@ -24,6 +24,32 @@ namespace MeritMod
             {
                 string result = NameLibrary.ManualExport();
                 InformationManager.DisplayMessage(new InformationMessage(result));
+            };
+
+            // 【打开名字库文件夹】2026-10-22（维护者：「没找到文件夹内的修改位置」）
+            //   一个按钮同时打开姓名库（custom.txt）与战功横幅库（banners.txt）所在的 names 目录。
+            //   ⚠️ 路径含空格（Mount and Blade II Bannerlord）⇒ explorer 的参数**必须带引号**。
+            //   ⚠️ 这里只负责"打开"，不创建/不修改文件（横幅库由 MeritBannerLibrary 在加载期生成）。
+            OpenNamesFolder = () =>
+            {
+                string dir = MeritPaths.NamesDir;
+                try
+                {
+                    if (!System.IO.Directory.Exists(dir)) System.IO.Directory.CreateDirectory(dir);
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                    {
+                        FileName = "explorer.exe",
+                        Arguments = "\"" + dir + "\"",
+                        UseShellExecute = true
+                    });
+                    InformationManager.DisplayMessage(new InformationMessage("已打开名字库文件夹：" + dir));
+                }
+                catch (Exception ex)
+                {
+                    InformationManager.DisplayMessage(new InformationMessage(
+                        "打开文件夹失败：" + ex.Message + "　路径：" + dir));
+                    MeritModSubModule.LogError("打开名字库文件夹失败", ex);
+                }
             };
 
             RunValhallaSelfTest = () =>
@@ -327,48 +353,15 @@ namespace MeritMod
         //    ⚠️ 旧五档名（村贵族家/骑士家/男爵家/伯爵家/公爵家）随之退役 ⇒ 现为 村贵族 / 男爵 / 子爵。
         //    净项数：53 →（T1 +2）55 →（T2 −4）**51 项 / 22 组**（组「附庸家族」从 9 项降到 5 项）。
 
-        // ── 战斗统计设置（双互斥开关：恒有且仅有一个为true）──
-
-        private bool _useRealisticDistribution = true;
-        private bool _useClassicDistribution = false;
-
-        [SettingPropertyBool(
-            "真实击杀分配（默认）",
-            RequireRestart = false,
-            HintText = "同兵种老兵随机均分击杀、斩将随机归属，不跨兵种树抢功；无同兵种老兵则击杀浪费。与经典模式互斥")]
-        [SettingPropertyGroup("基础功能/战斗统计/击杀分配")]
-        public bool UseRealisticDistribution
-        {
-            get => _useRealisticDistribution;
-            set
-            {
-                if (_useRealisticDistribution == value) return;
-                _useRealisticDistribution = value;
-                if (value) _useClassicDistribution = false;
-                else if (!_useClassicDistribution) _useClassicDistribution = true; // 不允许两项全关
-                OnPropertyChanged(nameof(UseRealisticDistribution));
-                OnPropertyChanged(nameof(UseClassicDistribution));
-            }
-        }
-
-        [SettingPropertyBool(
-            "经典抢功模式",
-            RequireRestart = false,
-            HintText = "少数最强老兵吃全部击杀、斩将归最强者，无老兵时击杀按1/10分给同升级树。与真实模式互斥")]
-        [SettingPropertyGroup("基础功能/战斗统计/击杀分配")]
-        public bool UseClassicDistribution
-        {
-            get => _useClassicDistribution;
-            set
-            {
-                if (_useClassicDistribution == value) return;
-                _useClassicDistribution = value;
-                if (value) _useRealisticDistribution = false;
-                else if (!_useRealisticDistribution) _useRealisticDistribution = true; // 不允许两项全关
-                OnPropertyChanged(nameof(UseRealisticDistribution));
-                OnPropertyChanged(nameof(UseClassicDistribution));
-            }
-        }
+        // ── 战斗统计设置 ──
+        // ⭐⭐ 2026-10-21（0.6.0 · 真实记账 · 维护者明确授权「直接删掉两个键」）：
+        //    「真实击杀分配（`UseRealisticDistribution`）」与「经典抢功模式（`UseClassicDistribution`）」**已删除**。
+        //    为什么：击杀归属改成**逐人真实记账**（`BattleLedger` + 绑定到具体档案的击杀者）⇒
+        //      · 真实模式原来那套"同兵种随机撒"降级成**余量兜底**（坐镇/未绑定时的估算），不再是"一种可选的分配哲学"；
+        //      · 经典模式（少数最强者吃全部）**整体退场** ⇒ `内部归档`。
+        //    ⚠️ 旧 JSON 里的这两键会变成**孤儿键**（MCM 只按现存属性名读 ⇒ 静默忽略，无害、不清理、不迁移）。
+        //    ⚠️ 净项数：53 → **51 项 / 22 组**（Bool 17→15；组「基础功能/战斗统计/击杀分配」整个消失，23→22 组）。
+        //    另见：`内部资料` §6.2。
 
         // ── 战功权重（2026-09-24 战功重构）──
         // ⚠️⚠️ 改这里的数值会**立刻重算全部历史档案**：`MeritScore` 是实时计算属性、不落盘
@@ -709,6 +702,13 @@ namespace MeritMod
             HintText = "导出各文化原生名字并合并到custom.txt，玩家自填名字保留")]
         [SettingPropertyGroup("基础功能/名字库/测试")]
         public Action ExportNameLibrary { get; set; }
+
+        [SettingPropertyButton(
+            "打开名字库文件夹（姓名库 + 横幅库）",
+            RequireRestart = false,
+            HintText = "直接打开 Configs\\MeritMod\\names 目录：custom.txt 是姓名库，banners.txt 是战功横幅文案库。两个文件改完都要重启游戏才生效；改坏了直接删掉，游戏会重新生成默认内容")]
+        [SettingPropertyGroup("基础功能/名字库/测试")]
+        public Action OpenNamesFolder { get; set; }
 
         // ── 英灵殿（阶段 1 自检）──
 

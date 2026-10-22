@@ -458,6 +458,104 @@ namespace MeritMod.Core
         // ══════════════════════ 读档自愈 ══════════════════════
 
         /// <summary>
+        /// 【读档体检（⭐ 2026-10-21 从 `SyncData` 挪到这里，并加上"逐家人数体检"）】
+        ///
+        /// ⚠️⚠️ **为什么必须从 `SyncData` 挪走**：`SyncData` 是在**读档过程当中**执行的
+        ///   （`IDataStore` 一边反序列化一边回调）—— 那一刻 `Clan.All` 有没有装完，**没有任何保证**。
+        ///   一旦没装完，`ResolveClan` 就会返回 null ⇒ 把活着的家族**误判成"不存在"** ⇒ 记录作废 ⇒
+        ///   名额空出 ⇒ 当天又长一批新的 ⇒ 表现成"**每次读档名字都不一样**"，而家族其实活得好好的。
+        ///   ⇒ 现在判定统一放在 `OnGameLoaded`（读档真正结束、对象图完整）里做。
+        ///
+        /// ⚠️ **为什么要加"人数体检"**：原生的
+        ///   `KillCharacterAction.cs:137 → DestroyClanAction.ApplyByClanLeaderDeath`
+        ///   会在**领袖死亡**时销毁整族（并且**完全不看这个家族有没有王国**），销毁时还会
+        ///   `foreach (Hero x in clan.Heroes) KillCharacterAction.ApplyByRemove(x)` ⇒ 全家成员一起"失踪"。
+        ///   只查"家族在不在"**根本区分不出**"家族被抹掉"和"领袖先死、家族随后被销毁"这两种情况
+        ///   ⇒ 这里把**领袖是否活着 / 成员几个人 / 是否已灭 / 王国是谁 / 封地几块**一起打出来。
+        ///
+        /// 日志纪律：正常的一律走**调试级**（一行/家）；异常（已灭 / 领袖死 / 成员空）走**永久级** `★成员体检异常★`。
+        /// </summary>
+        public static void AuditAfterLoad()
+        {
+            try
+            {
+                // ① 老判定：家族 / 村庄不存在 ⇒ 记录作废（只标记不删，打永久级日志）
+                ValidateAndHeal();
+
+                // ② 新判定：逐家人数体检
+                int checkedCount = 0, leaderDead = 0, noHero = 0, eliminated = 0, noSuzerain = 0;
+                foreach (var v in Vassals)
+                {
+                    if (v == null || !v.IsActive) continue;
+                    Clan clan = ResolveClan(v.ClanId);
+                    if (clan == null) continue;      // 上一步已作废并打过永久级日志
+
+                    Hero leader = null;
+                    int heroes = 0, fiefs = 0;
+                    bool elim = false;
+                    string kingdom = "(无)";
+                    try { leader = clan.Leader; } catch { }
+                    try { heroes = clan.Heroes != null ? clan.Heroes.Count : 0; } catch { }
+                    try { fiefs = clan.Settlements != null ? clan.Settlements.Count : 0; } catch { }
+                    try { if (clan.Kingdom != null) kingdom = clan.Kingdom.Name != null ? clan.Kingdom.Name.ToString() : clan.Kingdom.StringId; } catch { }
+                    try { elim = clan.IsEliminated; } catch { }
+
+                    bool isAi = !IsPlayerSuzerain(v);
+                    string suzerainName = "";
+                    if (isAi)
+                    {
+                        Clan suz = ResolveClan(v.SuzerainClanId);
+                        if (suz != null) suzerainName = "｜宗主=" + SafeHeroOrClanName(suz.Leader, suz.StringId);
+                        else noSuzerain++;
+                    }
+
+                    bool leaderAlive = leader != null && leader.IsAlive;
+                    string line = string.Format(
+                        "{0}（{1}）｜已灭={2}｜王国={3}｜领袖={4}(活={5})｜成员{6}人｜封地{7}块{8}",
+                        v.ClanNameSnapshot ?? v.ClanId, isAi ? "AI" : "玩家", elim, kingdom,
+                        leader != null ? SafeHeroOrClanName(leader, "?") : "(空)", leaderAlive, heroes, fiefs, suzerainName);
+
+                    checkedCount++;
+                    bool bad = elim || !leaderAlive || heroes <= 0;
+                    if (bad)
+                    {
+                        if (elim) eliminated++;
+                        if (!leaderAlive) leaderDead++;
+                        if (heroes <= 0) noHero++;
+                        MeritDebug.LogPermanent(LogTag, "★成员体检异常★ " + line);
+                    }
+                    else
+                    {
+                        MeritDebug.Log(LogTag, "[成员体检] " + line);
+                    }
+                }
+
+                if (checkedCount > 0)
+                {
+                    MeritModSubModule.LogInfo(string.Format(
+                        "[读档体检] 附庸家族 {0} 家已逐家人数体检：已灭 {1}｜领袖死 {2}｜成员空 {3}｜宗主丢失 {4}（正常项明细见调试日志）",
+                        checkedCount, eliminated, leaderDead, noHero, noSuzerain));
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("VassalClanManager.AuditAfterLoad异常", ex);
+            }
+        }
+
+        /// <summary>英雄名 / 家族名 的安全取法（取不到就退回 id，绝不抛）</summary>
+        private static string SafeHeroOrClanName(Hero h, string fallbackId)
+        {
+            try
+            {
+                if (h == null) return fallbackId;
+                if (h.Name != null) { string s = h.Name.ToString(); if (!string.IsNullOrEmpty(s)) return s; }
+                return string.IsNullOrEmpty(h.StringId) ? fallbackId : h.StringId;
+            }
+            catch { return fallbackId; }
+        }
+
+        /// <summary>
         /// 读档后体检：家族 / 村庄 / 英雄任一不存在 ⇒ 该记录作废（`IsActive=false`）并打日志。
         /// ⚠️ **只标记、不删除**：附庸家族的历史（战功/纳贡）在后续阶段还要用，删了不可恢复；
         ///   而且"作废了但仍留在列表里"能让玩家在面板上看到"这个家族没了"，比静默消失好。
@@ -477,7 +575,9 @@ namespace MeritMod.Core
                     {
                         v.IsActive = false;
                         dead++;
-                        MeritDebug.Log(LogTag, string.Format("附庸家族作废：{0}（家族在={1}｜村庄在={2}）",
+                        // ⭐ 2026-10-21：这行原来是**调试级**（总开关默认关）⇒ 维护者排查"家族怎么没了"时什么都看不到。
+                        //   它是诊断的第一现场，必须永久级（与 rgl 双写）。
+                        MeritDebug.LogPermanent(LogTag, string.Format("★附庸家族作废★ {0}（家族在={1}｜村庄在={2}）⇒ 记录保留但不再计入名额",
                             v.ClanNameSnapshot ?? v.ClanId, clanAlive, villageAlive));
                     }
                 }

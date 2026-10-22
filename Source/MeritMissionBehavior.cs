@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.MapEvents;
@@ -14,9 +14,147 @@ namespace MeritMod.Core
     /// 参考ProwessMod KillStatMissionBehavior：OnAgentRemoved实时记录到私有session，
     /// OnBattleEnded时Flush到CurrentBattle，避免直接写共享状态导致的重复/丢失
     /// </summary>
-    public class MeritMissionBehavior : MissionLogic
+    public class MeritMissionBehavior : MissionLogic, IAgentStateDecider
     {
         public override MissionBehaviorType BehaviorType => MissionBehaviorType.Logic;
+
+        // ══════════ 2026-10-21 探针：IAgentStateDecider（"老兵命硬"的唯一正规入口）══════════
+        private static bool _loggedAgentStateProbe;
+
+        // ── 每场统计（实例字段：本 behavior 每场一个）──
+        private int _agentStateCalls;      // 本场 GetAgentState 被调了多少次
+        private int _agentStateOwn;        // 其中我方
+        private int _agentStateEnemy;      // 其中敌方/中立
+        private int _agentStateHero;       // 其中英雄
+        private bool _agentStateSummaryLogged;
+
+        // ── 老兵命硬（P2 · 2026-10-21）本场统计 ──
+        private int _plotArmorDecisions;   // 我们插手判了多少次生死（我方、已绑定、够格的兵）
+        private int _plotArmorSaves;       // 其中"本来会死、被救下来"的次数
+
+        /// <summary>
+        /// ⚠️ **探针版，对游戏行为零影响**：恒定返回 <see cref="AgentState.None"/> = 交还原生掷骰。
+        ///
+        /// 为什么要先打这一枪：引擎里"倒下之后算不算真死"只有一处决断点 ——
+        /// `Mission.GetAgentState(affector, agent, damageType, weaponFlags)`（反编译 `Mission.cs:5011`），
+        /// 它会遍历 `MissionBehaviors`、**第一个实现 `IAgentStateDecider` 的行为接管**，只有返回 `None` 才落回原生随机。
+        /// 原生自己在**两处**实现过它：竞技场（`ArenaAgentStateDeciderLogic`，恒 `Unconscious`）
+        /// 与海战（`DefaultNavalMissionLogic.GetNavalAgentState`，落水恒死）——
+        /// 但**单人野战到底会不会走这条路，本项目从没验证过**。
+        ///
+        /// ⇒ 本探针只做一件事：被调到就打一行**永久级**日志（与 rgl 双写）。
+        ///    · 日志出现 ⇒ "老兵命硬"（逐人降真死概率）可以安全落在这里（P2）；
+        ///    · 日志不出现 ⇒ 这条路在单人野战不可达，P2 整批作废，别浪费时间。
+        /// ⚠️ 本方法**不消费随机数、也不改 `usedSurgery`**（原生在 `None` 分支会自己重算）⇒ 与"不实现该接口"完全等价。
+        /// </summary>
+        public AgentState GetAgentState(Agent affectedAgent, float deathProbability, out bool usedSurgery)
+        {
+            usedSurgery = false;
+            try
+            {
+                _agentStateCalls++;
+                if (affectedAgent != null)
+                {
+                    if (affectedAgent.IsHero) _agentStateHero++;
+                    if (IsAgentOnPlayerSide(affectedAgent)) _agentStateOwn++; else _agentStateEnemy++;
+                }
+                if (!_loggedAgentStateProbe)
+                {
+                    _loggedAgentStateProbe = true;
+                    MeritDebug.LogPermanent("生死判定探针", string.Format(
+                        "★探针到达★ Mission.GetAgentState 在单人战斗里被调用了（首例：{0}，原生真死概率 {1:0.###}）⇒ 老兵命硬有正规入口，P2 可开工",
+                        affectedAgent != null && affectedAgent.Character != null
+                            ? affectedAgent.Character.StringId : "(null)",
+                        deathProbability));
+                }
+
+                // ⭐⭐ 2026-10-21（**全体士兵**的受伤/命硬，见 `SoldierSurvivalRules`）：有修正项就由我们判生死，
+                //   其余（敌人 / 英雄 / 没绑定 / 受伤 0 且无保护）一律 None 交还原生。
+                //   ⚠️ 必须在返回 None 之前 —— 一旦返回 None 原生就自己掷骰了，没我们的事了。
+                try
+                {
+                    if (IsAgentOnPlayerSide(affectedAgent))
+                    {
+                        AgentState decided;
+                        VeteranRecord soldierRec;
+                        bool saved;
+                        float protect, woundPenalty;
+                        if (SoldierSurvivalRules.TryDecide(affectedAgent, deathProbability,
+                                out decided, out soldierRec, out saved, out protect, out woundPenalty))
+                        {
+                            _plotArmorDecisions++;
+                            if (saved)
+                            {
+                                _plotArmorSaves++;
+                                if (soldierRec != null) soldierRec.AddScar();   // 只作"被救次数"记录，不再参与衰减
+                                MeritDebug.Log("受伤与命硬", string.Format(
+                                    "  {0} 本来会阵亡 ⇒ 命硬救下（保护 {1:P0}｜受伤 {2} 次 ⇒ ×{3:0.##}｜战功 {4}｜判定 {5:0.###}→{6:0.###}）",
+                                    MeritCombatRoleService.DescribeVeteran(soldierRec), protect,
+                                    soldierRec != null ? soldierRec.WoundCount : 0, woundPenalty,
+                                    soldierRec != null ? soldierRec.MeritScore : 0,
+                                    deathProbability,
+                                    deathProbability * (1f - protect) * woundPenalty));
+
+                                // 【救回横幅】2026-10-22 维护者：「这个战场横幅加一条救回播报。触发我们的救活的话」
+                                // ⚠️ **只在 saved（本来会死、被命硬救下）时弹**：普通打晕本来就不会死，弹了会刷屏。
+                                // ⚠️ 横幅只是氛围 ⇒ 单独 try-catch，任何异常都不许影响生死判定本身的返回值。
+                                try
+                                {
+                                    MeritBattleNotification.NotifySavedFromDeath(
+                                        affectedAgent,
+                                        MeritBattleNotification.LabelForSoldier(soldierRec, affectedAgent));
+                                }
+                                catch { }
+                            }
+                            // ⚠️⚠️ `usedSurgery` 必须是 true：Sandbox 模型的 `useSurgeryProbability` 恒为 1f，
+                            //   原生几乎每次都置真并据此给**医术经验**（`BattleSurgeonLogic.OnGetAgentState`）；
+                            //   我们接管后若报 false，玩家会白丢那份经验。同队误伤那条由引擎自己归零。
+                            usedSurgery = true;
+                            return decided;
+                        }
+                    }
+                }
+                catch { }
+
+
+            }
+            catch { }
+            return AgentState.None;
+        }
+
+        /// <summary>
+        /// 【探针汇总】本场 Mission.GetAgentState 被调了几次（**只在真的发生过时打，一场一次**）。
+        /// ⭐ 这是"老兵命硬（P2）能不能开工"的判据：有次数 ⇒ 这条路在单人战斗里是通的；
+        ///    0 次却确实打了一场 ⇒ 这条路不通，P2 整批作废。
+        /// ⚠️ 由 OnMissionResultReady / OnEndMissionInternal 两个落盘点各调一次（幂等）。
+        /// </summary>
+        private void LogAgentStateProbeSummary(string from)
+        {
+            try
+            {
+                if (_agentStateSummaryLogged) return;
+                if (_agentStateCalls <= 0) return;
+
+                _agentStateSummaryLogged = true;
+                // 只在"真的打过一场"时才值得永久级；其它场景（城镇/村庄里）不必刷 rgl
+                bool battle = false;
+                try
+                {
+                    Mission m = Mission.Current;
+                    battle = m != null && (m.IsFieldBattle || m.IsSiegeBattle || m.IsSallyOutBattle || m.IsNavalBattle);
+                }
+                catch { }
+
+                string msg = string.Format(
+                    "★探针统计★ 本场 Mission.GetAgentState 被调用 {0} 次（我方 {1} / 敌方 {2} / 英雄 {3}）｜受伤/命硬：插手 {4} 次、救回 {5} 次（落盘点={6}）",
+                    _agentStateCalls, _agentStateOwn, _agentStateEnemy, _agentStateHero,
+                    _plotArmorDecisions, _plotArmorSaves, from);
+
+                if (battle) MeritDebug.LogPermanent("生死判定探针", msg);
+                else MeritDebug.Log("生死判定探针", msg);
+            }
+            catch { }
+        }
 
         /// <summary>本场战斗各兵种击杀数（私有session，OnAgentRemoved写入，OnBattleEnded flush）</summary>
         private readonly Dictionary<string, int> _sessionKills = new Dictionary<string, int>();
@@ -85,6 +223,21 @@ namespace MeritMod.Core
         /// <summary>原始OnAgentRemoved触发计数（最前置探针）</summary>
         private int _rawProbe = 0;
 
+        /// <summary>
+        /// 【武器探针结论 · 2026-10-22 已归档】
+        /// 原 `_weaponProbe` 字段与 `OnAgentRemoved` 里的采集代码**已删除**（不该进发布版），
+        /// 结论保留在这里，免得后人再摸一遍：
+        ///   · ⭐ **25/25 条都能拿到真名**（`affectorAgent.WieldedWeapon.Item.Name`），
+        ///     **远程击杀也一样**（实测 `草原反曲弓`/`猎弓`/`草原战弓`）⇒ `{weapon}` 这条路成立；
+        ///   · ⛔ 远程时 `KillingBlow.WeaponClass` 给的是**弹药**（`Arrow`）而不是弓
+        ///     ⇒ 近战/远程判据必须用 **`KillingBlow.IsMissile`**；
+        ///   · ⚠️ `KillingBlow.VictimBodyPart` 会出现 `CriticalBodyPartsBegin`（枚举边界值、非真实部位）
+        ///     ⇒ **部位不可靠**，不要拿它做"斩落首级"这类文案；
+        ///   · ⛔ `OnAgentRemoved` 会因**马匹**死亡触发（实测出现过「目标=马匹」）
+        ///     ⇒ 横幅必须加 `!affectedAgent.IsMount` 门，否则文案会变成"XX 的马被射穿"；
+        ///   · `KillingBlow.DamageType` 可靠（远程 `Pierce`、刀 `Cut`），可用来区分利器/钝器。
+        /// </summary>
+
         public MeritMissionBehavior()
         {
             MeritDebug.Log("Mission挂载探针", "MeritMissionBehavior 被构造");
@@ -100,8 +253,16 @@ namespace MeritMod.Core
             {
                 base.OnMissionTick(dt);
                 MeritHallPatrolService.TickFormation(dt);
+
+                // ⭐ 2026-10-21（真实记账）：**身份层的驱动放在这里**，不放在战斗职位光环那边。
+                //   原因：`MeritVeteranBinder` 以前只由光环/名牌两条链驱动，而那两条都受「战斗职位总开关」影响；
+                //   记账是所有人都要的，不该被一个"要不要显示头顶圆点"的开关决定绑不绑人。
+                //   本类始终被注册（`MeritModSubModule:329`），而且 `EnsureBuilt` 自带三重节流（1 秒 / 连续空转即停 / 有兵生成就唤醒）。
+                MeritVeteranBinder.EnsureBuilt();
+
                 TickFirstOverWall();   // 先登检测（内部三重节流，非攻城/非攻方一次判死）
                 TickCaptainSampling(); // 队长身份采样（内部 1 秒节流；补救"结算时阵型已拆、抓不到队长"）
+                MeritBattleShout.Tick();   // 战场喊话：每帧比对 MovementOrder.OrderType（⚠️ 原生没有指令回调，只能轮询）
                 FlushIfDirty();        // ⚠️ 实时落盘：判定成立后还会清场数秒，靠它把那段击杀也收进 CurrentBattle
 
                 // ⭐⭐ 2026-10-04 深夜（维护者报「你连对话本身都没关闭」）—— **补第二条"下一帧待办"驱动**。
@@ -145,6 +306,14 @@ namespace MeritMod.Core
                 // OnAgentRemoved/OnBattleEnded，战斗过滤交给运行时事件；这里只负责尽早建战场数据与英雄缓存，
                 // 若此刻还拿不到 MapEvent，则延迟到首次 OnAgentRemoved 时懒建立。
                 EnsureBattleReady();
+
+                // ⭐ 2026-10-21（0.6.0 · 真实记账）：开一本新的逐人账本。
+                // ⚠️ 幂等：同一个 Mission 重复调用不清数据（`Begin` 内部判实例）；换了 Mission 才重置。
+                BattleLedger.Begin(Mission.Current, MeritDataManager.GetCurrentDay());
+
+                // ⭐ 2026-10-22【四大战功横幅】：每场清零（弹出条数 / 同文案去重 / 逐人击杀计数）
+                MeritBattleNotification.BeginBattle();
+            MeritBattleShout.BeginBattle();   // 战场喊话：清本场计数/限流/职位已喊表
             }
             catch (System.Exception ex)
             {
@@ -160,6 +329,24 @@ namespace MeritMod.Core
         }
 
         /// <summary>
+        /// Agent 生成（含我方增援 / 分批入场）⇒ 立刻把这个人绑到档案上。
+        /// ⚠️ 2026-10-21（真实记账）：以前只有光环行为在 `OnAgentBuild` 里 `NotifyAgentSpawned()`（唤醒节流的那套），
+        ///   现在在**这里**也立刻试绑一次单兵 —— 因为记账要的是"第一刀就认得人"，
+        ///   等 1 秒节流的下一次扫描会丢掉开场那几秒的击杀归属（那几刀只能落进估算）。
+        /// ⚠️ 全程 try-catch：这是每生成一个 Agent 都会走的热路径。
+        /// </summary>
+        public override void OnAgentBuild(Agent agent, Banner banner)
+        {
+            base.OnAgentBuild(agent, banner);
+            try
+            {
+                MeritVeteranBinder.NotifyAgentSpawned();
+                MeritVeteranBinder.TryBindAgent(agent);
+            }
+            catch { }
+        }
+
+        /// <summary>
         /// 任务**真正拆场**的回调（`Mission.EndMissionInternal()` 会遍历 `MissionBehaviors` 调它，`Mission.cs:4615-4618`）。
         /// 最后一网：补 `OnMissionTick` 最后一次之后、拆场之前可能残留的击杀/阵亡。
         /// ⚠️ 别指望 `OnBattleEnded` 干这活 —— 那个**只在"放弃战斗 / 撤退询问"弹窗的按钮回调**里被调
@@ -170,12 +357,15 @@ namespace MeritMod.Core
         {
             base.OnEndMissionInternal();
             FlushSession("OnEndMissionInternal");
+            LogAgentStateProbeSummary("OnEndMissionInternal");
+            MeritBattleNotification.LogSummary("OnEndMissionInternal");
         }
 
         public override void OnMissionResultReady(MissionResult result)
         {
             base.OnMissionResultReady(result);
             FlushSession("OnMissionResultReady");
+            LogAgentStateProbeSummary("OnMissionResultReady");
         }
 
         /// <summary>
@@ -560,7 +750,42 @@ namespace MeritMod.Core
                             _sessionDeaths[troopId]++;
                         else
                             _sessionDeaths[troopId] = 1;
+
+                        // ⭐ 2026-10-21（真实记账）：**逐人**记下"谁倒下了"。
+                        //   `agentState` 就是这名士兵的最终去向（反编译 `BattleAgentLogic.cs:99-125`）：
+                        //     `Unconscious` ⇒ `Origin.SetWounded()`（打晕，人还活着）
+                        //     `Killed`      ⇒ `Origin.SetKilled()`  （真死）
+                        //   ⇒ 这是本 mod 第一次能区分"打死"和"打晕"（以前只能看 MapEvent 的总数）。
+                        //   ⚠️ 这里**只入账本、不改档案**：真正标死/记伤在结算时做，
+                        //      因为结算要以 roster 的阵亡总数为准做对平（详见 `BattleLedger` 类注释）。
+                        VeteranRecord fallenRec;
+                        if (MeritVeteranBinder.TryGet(affectedAgent, out fallenRec) && fallenRec != null)
+                        {
+                            if (agentState == AgentState.Killed)
+                                BattleLedger.MarkDead(fallenRec);
+                            else
+                                BattleLedger.MarkWounded(fallenRec);
+                        }
                     }
+                }
+
+                // ⭐⭐ 2026-10-21（维护者：「侍从英雄单位也要，这些是统一的」）：
+                //   **英雄/侍从的"受伤"也要进同一套账**（WoundCount + 履历）。我们**不改**英雄的生死
+                //   （那由 Hero.IsAlive + SyncPromotedSquires 负责），但"他这一场被打晕了"是事实，必须记。
+                if (affectedAgent != null && affectedAgent.IsHero
+                    && agentState == AgentState.Unconscious
+                    && IsAgentOnPlayerSide(affectedAgent))
+                {
+                    try
+                    {
+                        Hero woundedHero = GetHeroFromAgentCached(affectedAgent);
+                        if (woundedHero != null && !string.IsNullOrEmpty(woundedHero.StringId))
+                        {
+                            VeteranRecord heroRec = HeroMeritArchiveService.FindRecord(woundedHero);
+                            if (heroRec != null) BattleLedger.MarkWounded(heroRec);
+                        }
+                    }
+                    catch { }
                 }
 
                 // 统计击杀：仅玩家主力的非英雄士兵击杀/击晕敌人（家族带队部队走分桶，互不吃战果）
@@ -573,30 +798,101 @@ namespace MeritMod.Core
                     string killerTroopId = affectorAgent.Character?.StringId;
                     if (!string.IsNullOrEmpty(killerTroopId))
                     {
+                        // 先把"这一刀的战果特征"算一次，供 session（按兵种的总账）与账本（逐人）共用
+                        int victimTier = ResolveVictimTier(affectedAgent);
+                        bool bannerKilled = IsBannerBearer(affectedAgent);
+                        string lordName = (affectedAgent.IsHero && affectedAgent.Character != null)
+                            ? (affectedAgent.Character.Name?.ToString() ?? "未知敌将")
+                            : null;
+
                         if (_sessionKills.ContainsKey(killerTroopId))
                             _sessionKills[killerTroopId]++;
                         else
                             _sessionKills[killerTroopId] = 1;
 
                         // 【分级击杀】记下**击杀对象**的兵种等阶（英雄恒 0、level<=5 的杂兵也是 0 ⇒ 由 MeritTier 钳到 T1）
-                        AddTierKill(_sessionKillsByTier, killerTroopId, ResolveVictimTier(affectedAgent));
+                        AddTierKill(_sessionKillsByTier, killerTroopId, victimTier);
 
                         // 【夺旗】阵斩敌方掌旗官（英雄不扛旗 ⇒ 这是独立于"斩将"的一条）
-                        if (IsBannerBearer(affectedAgent))
+                        if (bannerKilled)
                         {
                             BumpDict(_sessionBannerKills, killerTroopId);
                             MeritDebug.Log("夺旗", string.Format("  {0} 阵斩敌方掌旗官", killerTroopId));
                         }
 
                         // 斩将：被击杀的是敌方英雄（领主/族长等）
-                        if (affectedAgent.IsHero && affectedAgent.Character != null)
+                        if (lordName != null)
                         {
-                            string lordName = affectedAgent.Character.Name?.ToString() ?? "未知敌将";
                             if (!_sessionLordKills.ContainsKey(killerTroopId))
                                 _sessionLordKills[killerTroopId] = new List<string>();
                             _sessionLordKills[killerTroopId].Add(lordName);
                             MeritDebug.Log("斩将", string.Format("  {0} 斩杀 {1}", killerTroopId, lordName));
                         }
+
+                        // ⭐ 2026-10-21（真实记账）：击杀者若已绑定到具体档案 ⇒ **当场记到这个人头上**。
+                        //   · 绑定没认出来（开场几秒 / 非主队 / 该兵种还没建档）⇒ 进 `UnassignedKills`，
+                        //     结算时并进该兵种的估算余量，**绝不丢账**；
+                        //   · `session` 那本"按兵种"的总账照旧写 —— 它是 roster 对平时的总账，不能动。
+                        VeteranRecord killerRec;
+                        if (MeritVeteranBinder.TryGet(affectorAgent, out killerRec) && killerRec != null)
+                            BattleLedger.AddKill(killerRec, victimTier, lordName, bannerKilled);
+                        else
+                            BattleLedger.AddUnassignedKill(killerTroopId);
+
+                        // ⭐ 2026-10-22【四大战功横幅】（维护者：「头像+士兵名字+兵种名字+触发XXXX，斩将加敌将名、
+                        //   陷阵加杀敌数」）：斩将 / 夺旗 / 陷阵三条都在这里，`killerRec` 已在上面拿到，
+                        //   人不认得（开场几秒未绑定）时前缀退回兵种名，横幅照弹。
+                        try
+                        {
+                            // ⚠️ 2026-10-22 探针实测：`OnAgentRemoved` 也会因**马匹**死亡触发
+                            //   （日志里出现过「目标=马匹」）⇒ 马匹绝不播报，否则文案会变成"XX 的马被射穿"。
+                            if (affectedAgent == null || !affectedAgent.IsMount)
+                            {
+                                // 武器短语 + 远近判定（2026-10-22 维护者：「其他战功也得加上武器名」）
+                                //   `ResolveWeaponName` 保证非空；`blow.IsMissile` 是**唯一**可靠的远近判据
+                                //   （⛔ 远程时 `blow.WeaponClass` 给的是弹药 `Arrow`）。
+                                string weapon = MeritBattleNotification.ResolveWeaponName(affectorAgent, blow);
+                                bool isRanged = blow.IsMissile;
+
+                                // 【玩家本人】2026-10-22 维护者：「给玩家也加上横幅，这样很好玩」
+                                //   玩家没有 VeteranRecord（士兵档案）⇒ 走 LabelForSoldier 会退成兵种名；
+                                //   而且下面"英雄分支"也会为玩家弹一次、文案不同挡不住去重 ⇒
+                                //   这里单独走一条，并让英雄分支明确跳过玩家本人。
+                                bool isMainPlayer = Mission.Current != null && affectorAgent == Mission.Current.MainAgent;
+                                if (isMainPlayer)
+                                {
+                                    string pname = null;
+                                    try
+                                    {
+                                        pname = Hero.MainHero != null && Hero.MainHero.Name != null
+                                            ? Hero.MainHero.Name.ToString() : null;
+                                    }
+                                    catch { }
+                                    string plabel = MeritBattleNotification.LabelForPlayer(pname);
+                                    if (lordName != null)
+                                        MeritBattleNotification.NotifyLordKill(affectorAgent, plabel, lordName, weapon, isRanged);
+                                    if (bannerKilled)
+                                        MeritBattleNotification.NotifyBanner(affectorAgent, plabel, weapon, isRanged);
+                                    MeritBattleNotification.CountKillForPlayerBreakFormation(affectorAgent, plabel, weapon, isRanged);
+                                }
+                                else
+                                {
+                                    string meritLabel = MeritBattleNotification.LabelForSoldier(killerRec, affectorAgent);
+                                    if (lordName != null)
+                                        MeritBattleNotification.NotifyLordKill(affectorAgent, meritLabel, lordName, weapon, isRanged);
+                                    if (bannerKilled)
+                                        MeritBattleNotification.NotifyBanner(affectorAgent, meritLabel, weapon, isRanged);
+                                    MeritBattleNotification.CountKillForBreakFormation(affectorAgent, killerRec, meritLabel, weapon, isRanged);
+                                }
+
+                                // 【编队表彰】编队击杀每满 5 人，或编队内有人拿斩将/夺旗 ⇒ 队长夸一句。
+                                //   ⚠️ 陷阵/先登的表彰暂不接：它们在内部计数里触发，挂点不在这段。
+                                MeritBattleShout.OnKill(affectorAgent);
+                                if (lordName != null || bannerKilled)
+                                    MeritBattleShout.OnExploit(affectorAgent);
+                            }
+                        }
+                        catch { }
                     }
                 }
 
@@ -605,7 +901,10 @@ namespace MeritMod.Core
                     affectorAgent.IsHero &&
                     IsAgentOnPlayerSide(affectorAgent) &&
                     affectedAgent != null &&
-                    !IsAgentOnPlayerSide(affectedAgent))
+                    !IsAgentOnPlayerSide(affectedAgent) &&
+                    // ⚠️ 2026-10-22：玩家本人已在上面的士兵击杀段走专属分支（`LabelForPlayer`），
+                    //    这里必须排除，否则同一次击杀会弹两条不同文案（`_shownTexts` 按文本去重，挡不住）。
+                    !(Mission.Current != null && affectorAgent == Mission.Current.MainAgent))
                 {
                     Hero killerHero = GetHeroFromAgentCached(affectorAgent);
                     if (killerHero != null && HeroMeritArchiveService.IsHeroMeritTarget(killerHero) &&
@@ -638,6 +937,26 @@ namespace MeritMod.Core
                                 _sessionHeroLordKills[heroId].Add(lordName);
                                 MeritDebug.Log("侍从斩将", string.Format("  {0} 斩杀 {1}", killerHero.Name, lordName));
                             }
+
+                            // ⭐ 2026-10-22【四大战功横幅】侍从/英雄版：斩将 + 夺旗。
+                            //   ⚠️ 英雄没有"兵种"，人话前缀只写名字（`「复核者」`）——
+                            //     硬拼兵种名会把同一个名字重复两遍。
+                            //   ⚠️ 英雄**没有陷阵/先登**这两条（结算侧只按士兵档案的 `row.Kills` 判）
+                            //     ⇒ 这里也绝不编，保持与账本同口径。
+                            try
+                            {
+                                string heroLabel = MeritBattleNotification.LabelForHero(
+                                    killerHero.Name != null ? killerHero.Name.ToString() : null);
+                                // 2026-10-22：侍从/英雄也带武器名 + 远近分池
+                                string hWeapon = MeritBattleNotification.ResolveWeaponName(affectorAgent, blow);
+                                bool hRanged = blow.IsMissile;
+                                if (IsBannerBearer(affectedAgent))
+                                    MeritBattleNotification.NotifyBanner(affectorAgent, heroLabel, hWeapon, hRanged);
+                                if (affectedAgent.IsHero && affectedAgent.Character != null)
+                                    MeritBattleNotification.NotifyLordKill(affectorAgent, heroLabel,
+                                        affectedAgent.Character.Name?.ToString() ?? "未知敌将", hWeapon, hRanged);
+                            }
+                            catch { }
                         }
                     }
                 }
@@ -889,6 +1208,17 @@ namespace MeritMod.Core
                     _sessionFirstOverWallTroopId = troopId;
                     _firstOverWallRecorded = true;
                     MeritDebug.Log("先登", string.Format("本场先登：{0}（我方第一个进入城内）", troopId));
+
+                    // ⭐ 2026-10-22【四大战功横幅】先登：认到"是谁"时立刻弹一条（本场最多 1 次，天然不刷屏）
+                    try
+                    {
+                        VeteranRecord wallRec;
+                        MeritVeteranBinder.TryGet(a, out wallRec);
+                        MeritBattleNotification.NotifyFirstOverWall(a, MeritBattleNotification.LabelForSoldier(wallRec, a),
+                                    // 先登这里没有 `KillingBlow`（不是被击杀事件）⇒ 用默认 blow 走"真名优先、通名兜底"
+                                    MeritBattleNotification.ResolveWeaponName(a, default(KillingBlow)));
+                    }
+                    catch { }
                     return;
                 }
             }

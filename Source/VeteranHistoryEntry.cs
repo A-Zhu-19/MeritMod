@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -55,6 +55,12 @@ namespace MeritMod.Core
         ///   **纯领兵记录**（侍从独立带队、本人本场无个人击杀）走 `Kills` 字段，这两个值恒为 0。
         /// </summary>
         public int LeadKills { get; set; }
+
+        /// <summary>
+        /// 本场**这位士兵自己是否受伤退场**（0/1；2026-10-21 · 与击杀数并列展示，文案「受伤退场」）。
+        /// ⚠️ 只统计**已绑定**的我方士兵；0 = 没受伤 ⇒ 履历里不写这一段（与"没获得就不写"同口径）。
+        /// </summary>
+        public int Wounds { get; set; }
 
         /// <summary>本场**领军伤亡**（我方阵亡）。语义同上：只有融合记录会填。</summary>
         public int LeadDeaths { get; set; }
@@ -206,29 +212,35 @@ namespace MeritMod.Core
             // 【巨大战功标记】先登 / 陷阵 / 夺旗 —— **没获得就不写**（斩将已由上面那句承担）
             string greatMeritText = BuildGreatMeritTags();
 
+            // 【受伤】2026-10-22 维护者改口径：这一段原来插在击杀数后面（「，受伤退场」），
+            //   现在改成**句末独立一句**「英勇作战，不幸负伤。」—— 先读完这一场的战果，最后补一句他挂了彩。
+            // ⚠️ 不带次数：一个 Agent 一场只会被移除一次（身份层一场也只绑他一次）⇒ 单场最多 1 次。
+            //   累计次数看履历面板统计行的「受伤 N」（`VeteranRecord.WoundCount`，也是判生死用的那个数）。
+            string woundText = Wounds > 0 ? "英勇作战，不幸负伤。" : "";
+
             // 【融合记录】个人战绩 + 领军战绩合成一条（2026-09-24 维护者要求：主角履历一场出两行太绕）。
             // ⚠️ 判据 = 既是领兵记录、又带了领兵数值：**纯领兵记录**（侍从独立带队）这两个值恒为 0。
             if (IsLeadBattle && (LeadKills > 0 || LeadDeaths > 0))
             {
                 return string.Format(
-                    "在{0}，{1}率部与{2}（总兵力{3}）交战，个人击杀{4}人{5}，全军击杀{6}人、阵亡{7}人。{8}{9}",
+                    "在{0}，{1}率部与{2}（总兵力{3}）交战，个人击杀{4}人{5}，全军击杀{6}人、阵亡{7}人。{8}{9}{10}",
                     MeritDataManager.FormatDay(Day), PlayerName,
                     EnemyName, EnemyStrength, Kills, tierText, LeadKills, LeadDeaths,
-                    lordKillText, greatMeritText);
+                    lordKillText, greatMeritText, woundText);
             }
 
             if (IsLeadBattle)
             {
                 return string.Format(
-                    "在{0}，{1}带领部队与{2}（总兵力{3}）交战，领兵击杀{4}人，领兵伤亡{5}人。{6}{7}",
+                    "在{0}，{1}带领部队与{2}（总兵力{3}）交战，领兵击杀{4}人，领兵伤亡{5}人。{6}{7}{8}",
                     MeritDataManager.FormatDay(Day), PlayerName,
-                    EnemyName, EnemyStrength, Kills, FriendlyDeaths, lordKillText, greatMeritText);
+                    EnemyName, EnemyStrength, Kills, FriendlyDeaths, lordKillText, greatMeritText, woundText);
             }
 
             return string.Format(
-                "在{0}，跟随{1}（总兵力{2}）与{3}（总兵力{4}）交战，击杀{5}人{6}，我方阵亡{7}人。{8}{9}",
+                "在{0}，跟随{1}（总兵力{2}）与{3}（总兵力{4}）交战，击杀{5}人{6}，我方阵亡{7}人。{8}{9}{10}",
                 MeritDataManager.FormatDay(Day), PlayerName, PlayerStrength,
-                EnemyName, EnemyStrength, Kills, tierText, FriendlyDeaths, lordKillText, greatMeritText);
+                EnemyName, EnemyStrength, Kills, tierText, FriendlyDeaths, lordKillText, greatMeritText, woundText);
         }
 
         /// <summary>分级击杀括号文本：`（T2：3 T3：2）`；无分级数据（旧档/坐镇）返回空串 ⇒ 不显示括号</summary>

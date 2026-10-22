@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.MapEvents;
@@ -27,6 +28,19 @@ namespace MeritMod.Core
         {
             try
             {
+                // ⭐⭐ 2026-10-21（坐镇受伤三次修·根因）：**这里才是坐镇真正的"开战瞬间"**。
+                //   实测时间戳：本 Prefix 在 22:50:31.070 首次运行，而第一个战伤（挂起减员）在 22:50:31.110
+                //   —— 比战伤还早 40 ms；而 `BeginBattle` 直到 22:50:42.174（结算时重建）才被调到。
+                //   ⇒ 战前伤员快照只能在这里（或更早的 MapEventStarted）拍，放在 BeginBattle 里等于拍战后。
+                //   `CapturePreBattleWounded` 本身幂等 ⇒ 连调多次（坐镇每回合一次）也只拍第一下。
+                try
+                {
+                    MapEvent me = __instance.MapEvent;
+                    if (me != null && me.IsPlayerMapEvent)
+                        MeritDataManager.CapturePreBattleWounded("坐镇模拟");
+                }
+                catch (Exception cex) { MeritModSubModule.LogError("坐镇战前快照异常", cex); }
+
                 // ⭐⭐ 2026-10-09 幂等（方案 A）：当前挂着的**已经是自己**时直接复用，不再新包一层。
                 //   为什么必须幂等：`BattleSimulation.Tick` 的 `SimulationState.Skip` 分支是
                 //     `while (!ShouldFinishSimulation()) SimulateBattle();`

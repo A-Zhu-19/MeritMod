@@ -28,6 +28,10 @@ namespace MeritMod.Core
 
             // 玩家战斗结束
             CampaignEvents.OnPlayerBattleEndEvent.AddNonSerializedListener(this, OnPlayerBattleEnd);
+            // ⭐ 2026-10-21（坐镇受伤根因）：战斗**开始**瞬间拍我方伤员快照。
+            //   派发点 = `MapEvent.Initialize` 末尾，早于一切战伤与坐镇模拟
+            //   ⇒ 这是"战前"唯一可靠的时点（放 `BeginBattle` 里在坐镇路径上会晚到 8 秒）。
+            CampaignEvents.MapEventStarted.AddNonSerializedListener(this, OnMapEventStarted);
             // 任意战斗结束（玩家未参战的、由同伴/侍从带队的家族部队独立作战在此结算）
             CampaignEvents.MapEventEnded.AddNonSerializedListener(this, OnAnyMapEventEnded);
             // 部队被销毁（被歼/解散/队长战死）：封存家族带队部队的残留老兵档案
@@ -392,8 +396,12 @@ namespace MeritMod.Core
             ds.SyncData(VassalClanManager.SaveKeyEstates, ref knightEstates);
             VassalClanManager.LoadEstatesFromStrings(knightEstates);
 
-            // 读档体检：家族 / 村庄没了 ⇒ 记录标记作废（只标记不删，打日志）
-            VassalClanManager.ValidateAndHeal();
+            // ⭐ 2026-10-21：**读档体检挪走了** —— 原来在这里直接 ValidateAndHeal()，而 SyncData 是
+            //   在**读档过程当中**回调的（一边反序列化一边调）⇒ 那一刻 Clan.All 是否装完**没有保证**：
+            //   没装完就会把活着的家族误判成「不存在」⇒ 记录作废 ⇒ 名额空出 ⇒ 当天又长一批新家族
+            //   ⇒ 表现成「每次读档名字都不一样」。
+            //   ⇒ 现在统一在 OnGameLoaded（对象图已完整）里做：VassalClanManager.AuditAfterLoad()。
+            //   ⚠️ 这里**只加载数据、不判定**，别再把判定加回来。
 
             // 荣军院「待搬迁源」（独立键；旧档无此键 → null → 没有进行中的搬迁）
             List<string> hallMove = null;
@@ -576,6 +584,24 @@ namespace MeritMod.Core
             }
         }
 
+        /// <summary>
+        /// ⭐ 战斗**开始**（`MapEvent.Initialize` 末尾派发）—— 拍我方战前伤员快照。
+        /// ⚠️ 只处理玩家参战的地图事件：`_preWounded` 说的始终是**玩家主部队** roster 的伤员数，
+        ///   全世界 AI 互殴时不该覆盖它。
+        /// </summary>
+        private void OnMapEventStarted(MapEvent mapEvent, PartyBase attackerParty, PartyBase defenderParty)
+        {
+            try
+            {
+                if (mapEvent == null || !mapEvent.IsPlayerMapEvent) return;
+                MeritDataManager.CapturePreBattleWounded("MapEventStarted");
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("OnMapEventStarted异常", ex);
+            }
+        }
+
         private void OnPlayerBattleEnd(MapEvent mapEvent)
         {
             try
@@ -602,16 +628,22 @@ namespace MeritMod.Core
             try
             {
                 if (mapEvent == null) return;
-                // 战斗结束：冲刷战斗外事件挂起的减员
-                RosterChangeTracker.FlushPendingLoss();
                 if (mapEvent.IsPlayerMapEvent)
                 {
                     // 兜底：玩家主动撤退等场景 PlayerEncounter.ApplyResults 可能延迟/绕过 OnPlayerBattleEnd，
                     // 导致roster已扣减但档案未结算。MapEvent真正移除时再保一次，ProcessBattleEnd内部去重不会双算。
                     MeritDebug.Log("战斗事件", "MapEventEnded玩家战斗兜底结算");
                     MeritDataManager.ProcessBattleEnd(mapEvent);
+                    // ⚠️⚠️ 2026-10-21 修（实测：一场死 5 人，却关掉 10 条档案）：
+                    //   战斗中被移除的兵会进 `RosterChangeTracker` 的挂起队列，而它们**已经**由上面的
+                    //   `ProcessBattleEnd` → `ProcessDeaths` 按**阵亡**记过账。
+                    //   旧代码在**结算之前**就 `FlushPendingLoss()`（按"任务消耗"遣散）⇒ 同一批减员被**算两次**。
+                    //   ⇒ 玩家参战的事件：结算完直接**丢弃**队列；非玩家事件仍走冲刷（家属部队/城外事件）。
+                    RosterChangeTracker.DiscardPendingLoss();
                     return;
                 }
+                // 非玩家参战的地图事件：冲刷战斗外事件挂起的减员（战斗结算不覆盖它们）
+                RosterChangeTracker.FlushPendingLoss();
                 MeritDataManager.ProcessAllClanPartyBattles(mapEvent, false);
             }
             catch (Exception ex)
@@ -756,7 +788,6 @@ namespace MeritMod.Core
                 if (roster == null) return;
 
                 int day = MeritDataManager.GetCurrentDay();
-                string origin = string.Format("于{0}从俘虏中征召", MeritDataManager.FormatDay(day));
 
                 // FlattenedTroopRoster每个元素代表单个士兵，按兵种分组计数
                 var counts = new Dictionary<string, int>();
@@ -1033,6 +1064,13 @@ namespace MeritMod.Core
 
                 // 读档后全量对账，修正任何数据不一致
                 MeritDataManager.ReconcileOnLoad();
+                // ⭐ 2026-10-21：附庸家族读档体检（**必须在这里**做，不能在 SyncData 里 —— 那时 Clan.All 可能没装完）。
+                //   = 老的「家族/村庄不存在 ⇒ 记录作废」+ 新的「逐家人数体检」（领袖是否活着 / 成员几个 / 是否已灭 / 王国是谁）。
+                //   为什么查人：原生 KillCharacterAction:137 ⇒ DestroyClanAction.ApplyByClanLeaderDeath
+                //   会在领袖死亡时销毁整族（**完全不看有没有王国**），只查「家族在不在」区分不出这一支。
+                VassalClanManager.AuditAfterLoad();
+                // ⭐ 2026-10-21：档案来源体检 —— 现有多少条「途中收编」（维护者报的升级老 bug 的痕迹，用清单直接判案）
+                MeritDataManager.AuditFallbackOrigins();
                 // 旧档自愈：清掉第一版模块H 在村庄上建的 GarrisonPartyComponent 部队。
                 // ⚠️ 那种部队 IsGarrison=true 但村庄没有 Town ⇒ 原生会裸访问 CurrentSettlement.Town
                 //    （DefaultMobilePartyFoodConsumptionModel / DefaultCombatXpModel 等），迟早 0xC0000005。

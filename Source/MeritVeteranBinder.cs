@@ -1,7 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Text;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.AgentOrigins;
 using TaleWorlds.CampaignSystem.Party;
@@ -16,13 +14,21 @@ namespace MeritMod.Core
     /// ⚠️⚠️ **为什么必须新做这一层**（反编译 + 现有代码实证）：
     ///   本项目**从来没有** Agent ↔ 档案的对应关系 —— 采集侧只按兵种聚合（`MeritMissionBehavior` 用
     ///   `agent.Character.StringId` 当 troopId 存计数），结算侧才在池子里**随机撒**战果
-    ///   （`MeritDataManager.ProcessKillsRealistic`：`Veterans.Where(IsAlive && !IsPromoted && TroopId==x && LocationId==y)`
+    ///   （旧 `ProcessKillsRealistic`：`Veterans.Where(IsAlive && !IsPromoted && TroopId==x && LocationId==y)`
     ///   然后 `_rng.Next(pool.Count)`）。⇒ "战场上第 3 个巴旦木精锐弓手是谁"在系统里没有答案。
     ///   战斗职位的**头顶标记**与**光环 buff** 都要先认出"这个兵是老兵"，因此本类是第一块地基。
     ///
-    /// 【口径（与结算池完全一致，勿另立标准）】池子判据照抄 `MeritDataManager.ProcessKillsRealistic`：
-    ///   `IsAlive && !IsPromoted && TroopId == troopId && LocationId == MeritDataManager.PlayerPartyLocation`，
-    ///   并按 **战功降序** 取 ⇒ "高战功老兵优先在场上"，可解释、可日志。
+    /// ⭐⭐ **2026-10-21（0.6.0 · 真实记账）本类被改造了三处，改动理由都在下面，别退回旧写法**：
+    ///   ① **绑"全员"而不是"老兵"**：旧口径只绑 `IsVeteran || TitleKindId 非空`（那是给"头顶绿点/金点"用的）。
+    ///      但记账要的是"每场战斗里**每个**我方士兵对应哪条档案"，只绑老兵等于大部分击杀还是没人认领。
+    ///      ⇒ 池子改成**该兵种全部存活未晋升档案**；而"要不要画点/给光环"改由**显示层自己过滤**
+    ///      （`MeritVeteranMarkerProvider` 判 `IsVeteran`、`MeritCombatRoleAuraBehavior` 判 `TitleKindId`）。
+    ///   ② **随机绑定，⛔ 绝不按战功排序**：旧口径按 `MeritScore` 降序取池（为了让最强的老兵在场上被看到）。
+    ///      可是**死亡也要落到档案上**了 —— 按战功排序绑定 = 「上场的就是最强的那些」 = **最强的先死**，
+    ///      这是个致命偏差（强者恒强在档案上，却在战场上先阵亡）。⇒ 池子先 Fisher–Yates 打乱再弹。
+    ///   ③ **不再受「战斗职位总开关」管辖**：旧代码在 `MeritCombatRoleSystemEnabled` 关掉时直接不绑。
+    ///      记账是所有人都要的，不该被"要不要显示头顶圆点"决定绑不绑人 ⇒ 那个门控已删。
+    ///      驱动也从"光环/名牌两条链"改成 `MeritMissionBehavior.OnMissionTick` + `OnAgentBuild`（本类自带三重节流）。
     ///
     /// 【生命周期】每场战斗建一次（`Mission` 实例作标记）；`OnAgentRemoved` 即时摘除单个；
     ///   战后由 `MeritCombatRoleAuraBehavior` 统一 `Clear()`。**绝不跨场复用**（Agent 是每场新实例）。
@@ -44,6 +50,27 @@ namespace MeritMod.Core
         /// <summary>已经用掉的档案（防止同一条档案被绑到两个兵身上）</summary>
         private static readonly HashSet<VeteranRecord> _used = new HashSet<VeteranRecord>();
 
+        /// <summary>
+        /// 【最近摘除的绑定】（2026-10-21 加的保险）：RemoveAgent 摘掉之后仍留一份，供**同一帧稍后**的查询用。
+        ///
+        /// ⚠️ 为什么需要它：阵亡归属要靠 TryGet(affectedAgent) 认人，而 MissionBehaviors 的回调是**按注册顺序**调的 ——
+        ///   MeritCombatRoleAuraBehavior（注册在后，MeritModSubModule.cs:332）会在自己的 OnAgentRemoved 里
+        ///   RemoveAgent(affectorAgent)。目前 MeritMissionBehavior（:329）先跑，所以查得到；
+        ///   但只要哪天注册顺序被调、或者别的 mod 也来摘，账本就会**静默**把这个人当成"没绑定" ⇒ 战果掉进估算。
+        ///   有了这张表，顺序就不再是正确性的前提。
+        /// ⚠️ 每场清一次（Clear()），不跨场累积。
+        /// </summary>
+        private static readonly Dictionary<Agent, VeteranRecord> _recentlyRemoved = new Dictionary<Agent, VeteranRecord>();
+
+        /// <summary>
+        /// 【2026-10-21】每个兵种的**待绑池**（已打乱）。懒建、随绑定弹出。
+        /// ⚠️ 池子里放的是"还能绑的档案"；用完就是 null ⇒ 该兵种的后续 Agent 绑不上（击杀会进 `UnassignedKills`）。
+        /// </summary>
+        private static readonly Dictionary<string, List<VeteranRecord>> _freePool = new Dictionary<string, List<VeteranRecord>>();
+
+        /// <summary>随机源（绑定顺序要随机；⛔ 见类注释 ②）</summary>
+        private static readonly Random _rng = new Random();
+
         /// <summary>集合版本号：绑定表任何变化都 +1（供名牌层判断要不要重建标记，避免每帧比对）</summary>
         private static int _version;
 
@@ -56,9 +83,24 @@ namespace MeritMod.Core
         /// <summary>连续几次"一点都没认出来"就停止扫描（有兵生成时会被 `NotifyAgentSpawned` 唤醒）</summary>
         private const int MaxIdleAttempts = 3;
 
+        /// <summary>
+        /// 保险丝：本场最多绑多少人。
+        /// ⚠️ 2026-10-21 从 400 提到 **1200** —— 因为现在绑的是**全员**（含炮灰），
+        ///   千人级会战的场上 Agent 数会顶到 400 以上。仍然只是防极端情况的保险丝。
+        /// </summary>
+        private const int SanityMaxBound = 1200;
+
         private static int _lastAttemptTick;
         private static int _idleAttempts;
         private static bool _loggedNoAgents;
+
+        /// <summary>
+        /// 【本场累计绑定人数】2026-10-22 修"日志说假话"（维护者 10-22 确认，`内部资料` §3.6 第 9 条）：
+        ///   `Clear()` 原来打的是 `_bound.Count`（**收尾时还剩几个**），却写成「本场认出过 N 人」——
+        ///   实测 pid=708 那一场实际绑了 19 人，日志却写 5（10 个死人被 `RemoveAgent` 摘掉了）。
+        ///   ⇒ 现在两条日志都改口径：**累计**用本字段，**收尾剩余**单独标出来。
+        /// </summary>
+        private static int _totalBoundThisBattle;
         private static bool _loggedSanityCap;
 
         /// <summary>只读遍历用（不要改它）</summary>
@@ -89,16 +131,22 @@ namespace MeritMod.Core
         {
             try
             {
-                if (_bound.Count > 0)
+                if (_totalBoundThisBattle > 0)
                 {
-                    MeritDebug.Log("职位", string.Format("[职位] 身份层已清空（本场认出过 {0} 位老兵）", _bound.Count));
+                    // ⚠️ 口径修正（2026-10-22）：以前这里打 `_bound.Count` 却写"本场认出过 N 人"⇒ 假话。
+                    //    现在：累计 = `_totalBoundThisBattle`；收尾仍绑着 = `_bound.Count`（阵亡者已被摘掉）。
+                    MeritDebug.Log("职位", string.Format(
+                        "[职位] 身份层已清空（本场累计绑定 {0} 人｜收尾仍绑着 {1} 人）", _totalBoundThisBattle, _bound.Count));
                 }
                 _bound.Clear();
                 _used.Clear();
+                _freePool.Clear();
+                _recentlyRemoved.Clear();
                 _builtFor = null;
                 _idleAttempts = 0;
                 _lastAttemptTick = 0;
                 _loggedNoAgents = false;
+                _totalBoundThisBattle = 0;
                 _version++;
             }
             catch (Exception ex)
@@ -113,7 +161,13 @@ namespace MeritMod.Core
             try
             {
                 if (agent == null) return;
-                if (_bound.Remove(agent)) _version++;
+                VeteranRecord rec;
+                if (_bound.TryGetValue(agent, out rec))
+                {
+                    _bound.Remove(agent);
+                    if (rec != null) _recentlyRemoved[agent] = rec;   // 见 _recentlyRemoved 的注释
+                    _version++;
+                }
             }
             catch (Exception ex)
             {
@@ -125,7 +179,9 @@ namespace MeritMod.Core
         {
             record = null;
             if (agent == null) return false;
-            return _bound.TryGetValue(agent, out record);
+            if (_bound.TryGetValue(agent, out record)) return true;
+            // 同一帧里可能已经有人先 RemoveAgent 了（见 _recentlyRemoved）⇒ 用备用表兜住
+            return _recentlyRemoved.TryGetValue(agent, out record);
         }
 
         public static bool IsBoundVeteran(Agent agent)
@@ -134,10 +190,47 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// 幂等建立本场绑定表。**可以在任何时机调用**（名牌 provider 的 CreateMarkers、光环行为的首个 tick 都会调），
-        /// 因为 `OnBehaviorInitialize` 太早（那时 Agent 还没生成）。
+        /// 【单兵即时绑定】（2026-10-21 新增）：Agent 一生成就试着绑，别等 1 秒节流的下一次扫描。
+        /// 记账要"第一刀就认得人"；等扫描会把开场那几秒的战果全推到估算里。
+        /// ⚠️ 英雄（侍从）不走这条 —— 他们要靠 `BoundHeroStringId` 在 `EnsureBuilt` 里认。
         /// </summary>
-        /// <returns>是否绑上了至少一名老兵</returns>
+        public static bool TryBindAgent(Agent agent)
+        {
+            try
+            {
+                if (agent == null || !agent.IsActive()) return false;
+                Mission mission = Mission.Current;
+                if (mission == null) return false;
+                if (_builtFor != mission) return false;          // 还没为本场建表 ⇒ 交给 EnsureBuilt
+                if (mission.Mode != MissionMode.Battle && mission.Mode != MissionMode.Deployment) return false;
+                if (agent.Character == null) return false;
+                if (agent.Character.IsHero) return false;       // 英雄走侍从那条
+                if (_bound.ContainsKey(agent)) return false;
+                if (GetPlayerPartyKey(agent) != MeritDataManager.PlayerPartyLocation) return false;
+
+                string troopId = agent.Character.StringId;
+                if (string.IsNullOrEmpty(troopId)) return false;
+
+                VeteranRecord rec = PopFreeFor(troopId);
+                if (rec == null) return false;
+
+                _bound[agent] = rec;
+                _used.Add(rec);
+                _totalBoundThisBattle++;
+                _version++;
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 幂等建立本场绑定表。**可以在任何时机调用**（名牌 provider 的 CreateMarkers、光环行为的首个 tick、
+        /// `MeritMissionBehavior.OnMissionTick` 都会调），因为 `OnBehaviorInitialize` 太早（那时 Agent 还没生成）。
+        /// </summary>
+        /// <returns>是否绑上了至少一个人</returns>
         public static bool EnsureBuilt()
         {
             try
@@ -150,12 +243,18 @@ namespace MeritMod.Core
                 {
                     _bound.Clear();
                     _used.Clear();
+                    _freePool.Clear();
+                    _recentlyRemoved.Clear();
                     _builtFor = mission;
                     _idleAttempts = 0;
                     _lastAttemptTick = 0;
                     _loggedNoAgents = false;
+                    _totalBoundThisBattle = 0;
                     _version++;
                 }
+
+                // ⚠️ 2026-10-21：**这里不再看 `MeritCombatRoleSystemEnabled`。** 记账不归"头顶圆点"那个开关管。
+                //    显示层自己过滤（名牌判 IsVeteran、光环判 TitleKindId），见类注释 ③。
 
                 // 已经稳定了（连续几次没进展）⇒ 不再扫；有兵生成时 `NotifyAgentSpawned` 会唤醒
                 if (_idleAttempts >= MaxIdleAttempts) return _bound.Count > 0;
@@ -173,17 +272,6 @@ namespace MeritMod.Core
                     return _bound.Count > 0;
                 }
 
-                MeritMod.MeritModSettings cfg = MeritMod.MeritModSettings.Instance;
-                if (cfg != null && !cfg.MeritCombatRoleSystemEnabled)
-                {
-                    _idleAttempts++;
-                    return _bound.Count > 0;
-                }
-
-                // ⭐ 2026-09-26 维护者拍板：「**老兵可以有无数个**」⇒ 这里不再有"每场最多标记的老兵数"上限，
-                //    场上**认得出多少就绑多少**（原来的 MCM 选项已删）。只留一条**保险丝**防极端情况：
-                const int SanityMaxBound = 400;
-
                 List<VeteranRecord> all = MeritDataManager.Veterans;
                 if (all == null || all.Count == 0)
                 {
@@ -192,21 +280,25 @@ namespace MeritMod.Core
                 }
 
                 int before = _bound.Count;
-                int fieldSoldiers = 0;   // 场上我方普通兵 Agent 总数（日志用：说清"筛掉了多少还没到老兵门槛的兵"）
+                int fieldSoldiers = 0;   // 场上我方普通兵 Agent 总数（日志用：说清"筛掉了多少"）
+                int newly = 0;           // 本次扫出来几个新的
+                int newlyVeteran = 0;    // 其中战功已够老兵线的
+                int newlyTitled = 0;     // 其中持有战斗职位的
+                int noPool = 0;          // 有 Agent 但该兵种档案池空了的
 
-                // ① 收集场上**玩家主队**、且**还没绑过**的普通兵 Agent，按兵种分组
-                //    ⚠️ Origin 有两种实现（单一部队 / 战斗编队），判据照抄 MeritMissionBehavior.GetTrackedPartyKey
-                Dictionary<string, List<Agent>> byTroop = new Dictionary<string, List<Agent>>();
-                // ⭐ 英雄 Agent（= 我们自己的侍从/英雄）：单独收一份，供下面"继承战斗职位的侍从"分支认人（2026-09-26 维护者拍板）
+                // ⭐ 侍从（已晋升的持有职位者）仍然走 `BoundHeroStringId`：
+                //    他们在场上就是**英雄 Agent**，没有"兵种池"可言（2026-09-26 维护者拍板：晋升继承战斗职位 + 照常生效 + 照旧占名额）。
                 Dictionary<string, Agent> heroAgents = new Dictionary<string, Agent>();
+
                 var agents = mission.Agents;
                 for (int i = 0; i < agents.Count; i++)
                 {
                     Agent a = agents[i];
                     if (a == null || !a.IsActive() || !a.IsHuman) continue;
-                    // 英雄不进普通兵那条路（他没有"兵种池"），但**要收进 heroAgents**：侍从继承的战斗职位靠他落地
+
                     if (a.Character != null && a.Character.IsHero)
                     {
+                        // 英雄不进普通兵那条路；但要收进 heroAgents，供下面"继承战斗职位的侍从"分支认人
                         if (!_bound.ContainsKey(a))
                         {
                             string hid = a.Character.StringId;
@@ -222,88 +314,37 @@ namespace MeritMod.Core
                         }
                         continue;
                     }
+
                     if (a.Character == null) continue;
                     if (_bound.ContainsKey(a)) continue;                        // 已经认过了（支持分批生成）
                     if (GetPlayerPartyKey(a) != MeritDataManager.PlayerPartyLocation) continue;
 
                     string troopId = a.Character.StringId;
                     if (string.IsNullOrEmpty(troopId)) continue;
-
-                    List<Agent> list;
-                    if (!byTroop.TryGetValue(troopId, out list))
-                    {
-                        list = new List<Agent>();
-                        byTroop[troopId] = list;
-                    }
-                    list.Add(a);
                     fieldSoldiers++;
-                }
 
-                if (byTroop.Count == 0 && heroAgents.Count == 0)
-                {
-                    // ⚠️ 只报一次：Agent 生成前的那几秒会连续走到这里，逐秒刷屏会把日志埋掉
-                    if (!_loggedNoAgents && _bound.Count == 0)
-                    {
-                        _loggedNoAgents = true;
-                        MeritDebug.Log("职位", "[职位] 场上暂时还没有我方普通兵（Agent 可能还在生成），1 秒后自动重试…");
-                    }
-                    _idleAttempts++;
-                    return _bound.Count > 0;
-                }
-
-                // ② 每个兵种按战功降序取（与结算池同序）—— **数量不限**，只有保险丝 SanityMaxBound
-                int newly = 0;
-                List<string> picked = new List<string>();
-                foreach (KeyValuePair<string, List<Agent>> kv in byTroop)
-                {
-                    if (before + newly >= SanityMaxBound) break;   // 保险丝（正常永不触发）
-
-                    string troopId = kv.Key;
-                    // ⭐⭐ 2026-09-27 修（维护者报「所有士兵头上都有绿色圈」）：
-                    //    本层的判据是**照抄结算池**（`IsAlive && !IsPromoted && TroopId == x && LocationId == player_party`）的，
-                    //    但结算池的口径是「**全士兵建档**」（每个兵都有档案、战后按兵种随机撒战果）⇒ 直接拿来当"谁是老兵"用，
-                    //    结果就是**主队里每个兵都被认成老兵**、人人头上一个绿点。
-                    //    ⇒ 标记/光环要的是「**老兵**（`IsVeteran` = 战功 ≥ 1000）**或持有职位者**」：
-                    //      · 老兵 ⇒ 绿点；· 持有职位 ⇒ 金点（有衔的老兵/侍从就算战功不到 1000 也必须绑，否则任命对他就静默失效）。
-                    List<VeteranRecord> pool = all
-                        .Where(v => v != null && v.IsAlive && !v.IsPromoted
-                                    && (v.IsVeteran || !string.IsNullOrEmpty(v.TitleKindId))
-                                    && v.TroopId == troopId
-                                    && v.LocationId == MeritDataManager.PlayerPartyLocation
-                                    && !_used.Contains(v))          // 同一条档案不会绑到两个兵身上
-                        .OrderByDescending(v => v.MeritScore)
-                        .ThenByDescending(v => v.TotalKills)
-                        .ToList();
-                    if (pool.Count == 0) continue;
-
-                    int take = pool.Count;
-                    if (take > kv.Value.Count) take = kv.Value.Count;
-                    int room = SanityMaxBound - (before + newly);   // 保险丝（正常情况下永远够用）
-                    if (take > room) take = room;
-                    if (take <= 0)
+                    if (before + newly >= SanityMaxBound)
                     {
                         if (!_loggedSanityCap)
                         {
                             _loggedSanityCap = true;
-                            MeritModSubModule.LogInfo("[职位] 老兵数量触到保险丝 " + SanityMaxBound
-                                + "（极罕见；本场只处理前 " + SanityMaxBound + " 位，标记与光环照常）");
+                            MeritModSubModule.LogInfo("[职位] 绑定人数触到保险丝 " + SanityMaxBound
+                                + "（极罕见；本场只绑前 " + SanityMaxBound + " 人，记账其余部分会走估算）");
                         }
                         break;
                     }
 
-                    for (int i = 0; i < take; i++)
-                    {
-                        _bound[kv.Value[i]] = pool[i];
-                        _used.Add(pool[i]);
-                        newly++;
+                    VeteranRecord rec = PopFreeFor(troopId);
+                    if (rec == null) { noPool++; continue; }
 
-                        // 日志给人的看：战斗职位 + 称号/角色名 + 中文兵种名（而不是内部 id）
-                        if (picked.Count < 12) picked.Add(MeritCombatRoleService.DescribeVeteran(pool[i]));
-                    }
+                    _bound[a] = rec;
+                    _used.Add(rec);
+                    newly++;
+                    if (rec.IsVeteran) newlyVeteran++;
+                    if (!string.IsNullOrEmpty(rec.TitleKindId)) newlyTitled++;
                 }
 
-                // ③ ⭐ 侍从（已晋升的持有职位者）：维护者 2026-09-26 拍板「晋升继承战斗职位 + 照常生效 + 照旧占名额」。
-                //    侍从在场上就是**英雄 Agent**，按 `BoundHeroStringId`（= 英雄自己的 StringId）认人。
+                // ③ 侍从（已晋升的持有职位者）：按 `BoundHeroStringId` 认人。
                 //    ⚠️ 只绑"**带战斗职位**"的侍从：没战斗职位的侍从不挂标记、也不给光环（与在役老兵同一口径）。
                 int newlySquires = 0;
                 List<string> squirePicked = new List<string>();
@@ -329,13 +370,16 @@ namespace MeritMod.Core
 
                 if (newly <= 0 && newlySquires <= 0)
                 {
-                    // 场上有我方兵、但档案池里没有能对上的（例如刚上任的新兵种还没建档）
-                    if (!_loggedNoAgents && _bound.Count == 0)
+                    // 场上有我方兵、但档案池里没有能对上的（例如刚上任的新兵种还没建档 / 该兵种档案全绑完了）
+                    // ⚠️ 2026-10-22 修"日志说假话"：以前**场上一个人都还没生成**时也会打这句"本场没认出人"
+                    //    （实测 pid=708 12:33:25 就是开场那一刻），害得排查时以为绑定坏了。
+                    //    ⇒ 现在只有"**场上确实有我方单位**却一个都没认出来"才报。
+                    if (!_loggedNoAgents && _bound.Count == 0 && (fieldSoldiers > 0 || heroAgents.Count > 0))
                     {
                         _loggedNoAgents = true;
                         MeritDebug.Log("职位", string.Format(
-                            "[职位] 本场没认出人：场上我方 {0} 个兵种、英雄 {1} 位，都没有能对上的档案（在役老兵需位置=主队；侍从需带衔且本人到场）",
-                            byTroop.Count, heroAgents.Count));
+                            "[身份] ★认不出人★ 场上有我方普通兵 {0} 位（其中 {1} 位所属兵种的档案池已空）、英雄 {2} 位，但一个都没匹配上（在役档案需位置=主队；侍从需带衔且本人到场）",
+                            fieldSoldiers, noPool, heroAgents.Count));
                     }
                     _idleAttempts++;
                     return _bound.Count > 0;
@@ -343,12 +387,12 @@ namespace MeritMod.Core
 
                 _version++;
                 _idleAttempts = 0;
+                _totalBoundThisBattle += newly + newlySquires;
                 if (newly > 0)
                 {
                     MeritDebug.Log("职位", string.Format(
-                        "[职位] 认出 {0} 位老兵（本场累计 {1}；场上我方普通兵 {2} 位，其余还没到老兵门槛/没战斗职位）：{3}{4}",
-                        newly, _bound.Count, fieldSoldiers, string.Join("、", picked.ToArray()),
-                        picked.Count < newly ? "…" : ""));
+                        "[身份] 绑定 {0} 人（本场累计 {1}；场上我方普通兵 {2} 位；其中老兵 {3} / 带职位 {4}）⇒ 记账将按人落账",
+                        newly, _bound.Count, fieldSoldiers, newlyVeteran, newlyTitled));
                 }
                 if (newlySquires > 0)
                 {
@@ -363,6 +407,65 @@ namespace MeritMod.Core
                 MeritModSubModule.LogError("老兵身份层：建立异常", ex);
                 return false;
             }
+        }
+
+        /// <summary>
+        /// 从该兵种的待绑池里弹一条**随机**档案（池懒建 + 已打乱）。
+        /// ⚠️ 返回 null = 该兵种没有可绑的档案了 ⇒ 这个 Agent 这一场都绑不上（他的击杀会进 `UnassignedKills`）。
+        /// </summary>
+        private static VeteranRecord PopFreeFor(string troopId)
+        {
+            if (string.IsNullOrEmpty(troopId)) return null;
+
+            List<VeteranRecord> pool;
+            if (!_freePool.TryGetValue(troopId, out pool))
+            {
+                pool = BuildFreePool(troopId);
+                _freePool[troopId] = pool;
+            }
+
+            while (pool.Count > 0)
+            {
+                int last = pool.Count - 1;
+                VeteranRecord r = pool[last];
+                pool.RemoveAt(last);
+                if (r == null) continue;
+                if (_used.Contains(r)) continue;
+                if (!r.IsAlive || r.IsPromoted) continue;         // 战中可能刚好被标死/晋升 ⇒ 跳过
+                return r;
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// 建"该兵种的可绑档案"池：**该兵种全部存活、未晋升、位置=玩家主队**的档案，然后 **Fisher–Yates 打乱**。
+        /// ⛔ 绝不能按 `MeritScore` 排序 —— 死亡现在也落到档案上了，按战功排序绑定等于"最强的先上场、最强的先死"。
+        /// </summary>
+        private static List<VeteranRecord> BuildFreePool(string troopId)
+        {
+            var list = new List<VeteranRecord>();
+            List<VeteranRecord> all = MeritDataManager.Veterans;
+            if (all == null) return list;
+
+            for (int i = 0; i < all.Count; i++)
+            {
+                VeteranRecord v = all[i];
+                if (v == null) continue;
+                if (!v.IsAlive || v.IsPromoted) continue;
+                if (v.TroopId != troopId) continue;
+                if (v.LocationId != MeritDataManager.PlayerPartyLocation) continue;
+                if (_used.Contains(v)) continue;
+                list.Add(v);
+            }
+
+            for (int i = list.Count - 1; i > 0; i--)
+            {
+                int j = _rng.Next(i + 1);
+                VeteranRecord tmp = list[i];
+                list[i] = list[j];
+                list[j] = tmp;
+            }
+            return list;
         }
 
         /// <summary>

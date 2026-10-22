@@ -36,7 +36,7 @@ namespace MeritMod
         /// <summary>
         /// 模组版本号，用于日志追踪与问题排查
         /// </summary>
-        public const string ModVersion = "0.5.5";
+        public const string ModVersion = "0.6.0";
 
         /// <summary>
         /// Harmony 全局实例，供所有补丁类统一使用
@@ -120,6 +120,12 @@ namespace MeritMod
             // 0. 一次性全量迁移旧版本玩家数据（游戏安装目录 -> 我的文档），复制并删旧，幂等
             try { MeritPaths.MigrateAllLegacyData(); }
             catch (Exception ex) { LogError("旧数据全量迁移失败", ex); }
+
+            // 0.5 战功横幅文案库：**加载期就确保文件存在**（不再等第一次触发战功才懒生成）
+            //   ⚠️ 2026-10-22 维护者实测反馈「没找到文件夹内的修改位置」：原先 19:30 进游戏、19:31:29 首次斩将才生成文件。
+            //   必须放在 MeritPaths 迁移之后（那时 NamesDir 才是最终位置）；文件已存在则直接返回，不覆盖玩家改动。
+            try { MeritBannerLibrary.EnsureFileExists(); }
+            catch (Exception ex) { LogError("战功横幅文案库初始化失败（战斗时仍用内置默认）", ex); }
 
             // 1. 初始化 Harmony 补丁系统
             try

@@ -136,6 +136,10 @@ namespace MeritMod.Core
                 //    ⚠️ 闸门放在**服务内部**、不放调用点 —— 本方法就是唯一生成入口，
                 //      将来别处再调也一并挡得住（别在 CampaignBehavior 里再写一份判断）。
                 //    ⚠️ 关闭只停「新建」：已生成的家族 / 成员 / 名额盘点全部保留（不删、不改名、不接管）。
+                // ⭐⭐ 2026-10-21 修（维护者报「读档后 AI 侍从家全体覆灭、成员已失踪、每次读档名字都不一样」）：
+                //   **锚定与失效清理必须在开关闸门之前** —— 这是维护，不是"生成新家族"。
+                AnchorAiVassalsToSuzerain();
+
                 if (!GateSpawnSwitch()) return;
 
                 // ① 全世界层面：还有没有空名额（= Σ 各家名额 − 现有总数）
@@ -173,6 +177,103 @@ namespace MeritMod.Core
             }
         }
 
+        // ══════════════════════ ⭐ 每日锚定与失效清理（2026-10-21 修）══════════════════════
+
+        /// <summary>已经为哪几个"家族消失"打过永久日志（防每天刷屏；超过上限就整体清空重来）</summary>
+        private static readonly HashSet<string> _missingLogged = new HashSet<string>();
+
+        /// <summary>
+        /// 【根因 · 2026-10-21 排查】AI 附属家族**没有任何东西把它拴在宗主的王国上**，而原生有一条会杀它的规矩：
+        ///
+        /// `FactionDiscontinuationCampaignBehavior`（反编译 `:119-140`）：
+        /// <code>
+        /// CanClanBeDiscontinued(clan) = clan.Kingdom == null &amp;&amp; !Rebel &amp;&amp; !Bandit &amp;&amp; !Minor &amp;&amp; != PlayerClan
+        ///                               &amp;&amp; clan.Settlements.IsEmpty();      // ← 我们这类家族**必然**没有封地
+        /// OnClanChangedKingdom(newKingdom == null) ⇒ AddIndependentClan(clan)   // 记 28 天倒计时（进存档）
+        /// DailyTickClan: 倒计时到期 ⇒ DiscontinueClan ⇒ DestroyClanAction.Apply
+        /// DestroyClanAction: DeactivateClan() + 全员 KillCharacterAction.ApplyByRemove()
+        /// </code>
+        /// ⇒ 只要某一个瞬间这个家族**没有王国**（宗主换国/王国覆灭/被踢出），28 天后**整族连同成员一起被抹掉**；
+        ///   而**玩家**的附庸家族每天都被 `VassalDiplomacyGuard.DailyGuard` 强行拉回"预期王国"，所以从不触发。
+        /// ⇒ 这里给 AI 附属家族补上同款待遇：**每天**把家族按回"宗主当前所在王国"。
+        ///
+        /// 顺带修第二个洞：记录只在**读档**时被 `ValidateAndHeal` 复查过一次，
+        ///   中途死掉的家族会**永久占着名额**（`CountAiVassalsOf` 数的是 IsActive 的记录）
+        ///   ⇒ 名额再也长不出新家族。现在每天复查，家族没了就把记录作废（与读档同一语义）。
+        ///
+        /// ⚠️ 只处理 **AI 附属家族**（`SuzerainClanId` 不是玩家家族）：玩家侧有 `DailyGuard` 那套，别重复管。
+        /// ⚠️ 宗主没了 / 宗主没有王国 ⇒ **不纠**（让原生按规矩走），只留痕迹。侍从家本该随宗主存亡。
+        /// </summary>
+        public static void AnchorAiVassalsToSuzerain()
+        {
+            try
+            {
+                List<VassalClanRecord> all = VassalClanManager.Vassals;
+                if (all == null || all.Count == 0) return;
+
+                int repaired = 0;
+                int buried = 0;
+
+                for (int i = 0; i < all.Count; i++)
+                {
+                    VassalClanRecord rec = all[i];
+                    if (rec == null || !rec.IsActive) continue;
+                    if (VassalClanManager.IsPlayerSuzerain(rec)) continue;      // 玩家侧另有 DailyGuard
+
+                    Clan clan = VassalClanManager.ResolveClan(rec.ClanId);
+                    if (clan == null)
+                    {
+                        // 家族对象已经不存在（被原生抹掉 / 存档里丢了）⇒ 记录作废，把名额还回去
+                        rec.IsActive = false;
+                        buried++;
+                        if (!_missingLogged.Contains(rec.ClanId))
+                        {
+                            if (_missingLogged.Count > 200) _missingLogged.Clear();
+                            _missingLogged.Add(rec.ClanId);
+                            MeritDebug.LogPermanent("AI附属", string.Format(
+                                "★家族消失★ 「{0}」(ClanId={1}) 在世界里已经不存在 ⇒ 记录作废、名额归还（原生 DestroyClanAction 会连带抹掉成员；原因见 AnchorAiVassalsToSuzerain 的注释）",
+                                rec.ClanNameSnapshot ?? rec.ClanId, rec.ClanId));
+                        }
+                        continue;
+                    }
+
+                    Clan suzerain = VassalClanManager.ResolveClan(rec.SuzerainClanId);
+                    if (suzerain == null) continue;                             // 宗主没了 ⇒ 不纠
+                    Kingdom k = null;
+                    try { k = suzerain.Kingdom; } catch { }
+                    if (k == null) continue;                                    // 宗主自己没王国 ⇒ 不纠（会被原生按规矩处理）
+
+                    Kingdom cur = null;
+                    try { cur = clan.Kingdom; } catch { }
+                    if (cur == k) continue;
+
+                    try
+                    {
+                        ChangeKingdomAction.ApplyByJoinToKingdom(clan, k, default(CampaignTime), false);
+                        repaired++;
+                        MeritDebug.LogPermanent("AI附属", string.Format(
+                            "★已锚定★ 「{0}」的王国由「{1}」纠正为宗主 {2} 所在的「{3}」（原生会把「无王国且无封地」的家族在 28 天后整族抹掉）",
+                            rec.ClanNameSnapshot ?? rec.ClanId,
+                            cur != null ? (cur.Name != null ? cur.Name.ToString() : cur.StringId) : "(无)",
+                            SafeName(suzerain),
+                            k.Name != null ? k.Name.ToString() : k.StringId));
+                    }
+                    catch (Exception ex)
+                    {
+                        MeritDebug.Log("AI附属", "[AI附属] 锚定王国失败: " + ex.Message);
+                    }
+                }
+
+                if (buried > 0)
+                    MeritModSubModule.LogInfo(string.Format("[AI附属] 每日复查：{0} 条记录对应的家族已不存在 ⇒ 已作废并归还名额", buried));
+                if (repaired > 0)
+                    MeritModSubModule.LogInfo(string.Format("[AI附属] 每日锚定：{0} 家侍从家族被拉回宗主所在王国", repaired));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritAiVassalService.AnchorAiVassalsToSuzerain异常", ex);
+            }
+        }
         // ══════════════════════ 开关闸门（⭐ 2026-10-20 独立 MCM 开关）══════════════════════
 
         /// <summary>上次报过的开关状态（-1 = 还没报过）—— 用来做「只在状态变化时打一行」</summary>
@@ -292,6 +393,29 @@ namespace MeritMod.Core
             }
             catch { }
             return false;
+        }
+
+        /// <summary>
+        /// 【2026-10-21】这个家族是**AI 领主的**附属家族吗（记录在册且 IsActive，并且宗主不是玩家家族）。
+        /// ⚠️ 与 IsOurVassalClan 的区别：那个把**玩家自己的**附庸也算进来，这里只认 AI 那一侧。
+        /// </summary>
+        public static bool IsAiVassalClan(Clan c)
+        {
+            return FindAiVassalRecord(c) != null;
+        }
+
+        /// <summary>取这个家族的 AI 附属记录（不是 / 已作废 ⇒ null）</summary>
+        public static VassalClanRecord FindAiVassalRecord(Clan c)
+        {
+            if (c == null) return null;
+            try
+            {
+                VassalClanRecord rec = VassalClanManager.FindByClanId(c.StringId);
+                if (rec == null || !rec.IsActive) return null;
+                if (VassalClanManager.IsPlayerSuzerain(rec)) return null;
+                return rec;
+            }
+            catch { return null; }
         }
 
         /// <summary>现有 AI 附属家族数量（宗主不是玩家家族的）</summary>
@@ -528,6 +652,22 @@ namespace MeritMod.Core
                     MeritModSubModule.LogInfo(string.Format(
                         "[AI附属] ★失败★ {0} 建族后仍没有王国（宗主 {1}，目标王国={2}）⇒ 本批**不登记**该家族（避免原生 OnClanChangedKingdom 撞空王国 NRE）",
                         clanName, SafeName(suzerain), line ?? "?"));
+                    // ⭐⭐ 2026-10-21 修（排查「AI 侍从家会莫名其妙出现又全家失踪」时发现）：
+                    //   旧代码只 return false，**已经建出来的家族和 4 个英雄就留在世界里了** —— 正好是最危险的那种：
+                    //   **无王国 + 无封地** ⇒ 原生 FactionDiscontinuationCampaignBehavior 记 28 天倒计时 ⇒
+                    //   到期 DestroyClanAction.Apply ⇒ 家族覆灭 + **全体成员被 KillCharacterAction.ApplyByRemove 抹掉**
+                    //   （玩家看到的正是「家族覆灭 / 成员已失踪」）。⇒ 这里必须把它自己拆干净。
+                    try
+                    {
+                        DestroyClanAction.Apply(clan);
+                        MeritDebug.LogPermanent("AI附属", string.Format(
+                            "★已清理★ 半成品家族「{0}」已就地销毁（不留无王国孤儿；否则 28 天后会被原生整族抹掉）", clanName));
+                    }
+                    catch (Exception dex)
+                    {
+                        MeritDebug.LogPermanent("AI附属", string.Format(
+                            "★清理失败★ 半成品家族「{0}」销毁异常：{1}（它会成为无王国孤儿，28 天后被原生抹掉）", clanName, dex.Message));
+                    }
                     return false;
                 }
 
