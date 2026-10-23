@@ -510,10 +510,29 @@ namespace MeritMod.Core
                     }
 
                     bool leaderAlive = leader != null && leader.IsAlive;
+
+                    // ⭐ 2026-10-23 诊断探针（维护者报「家族里面的人读档就消失了」，实测今天 6 局**每局**都报成员 0 人）。
+                    //   目的：一次定性到底是哪种，别再猜。三种读数含义：
+                    //     ① `领袖Clan为null(关系丢失)`  ⇒ **真的丢**：`Hero.Clan` 读档后没恢复 ⇒ 要走读档自愈
+                    //     ② `领袖Clan≠本族(实际=X)`    ⇒ 人被搬到别的家族（或解绑）
+                    //     ③ `领袖Clan==本族`           ⇒ 关系还在，是 `clan.Heroes` 缓存 / 读档时机的问题（体检量早了）
+                    string clanDiag = "";
+                    if (heroes <= 0)
+                    {
+                        try
+                        {
+                            if (leader == null) clanDiag = "｜诊断=领袖为null";
+                            else if (leader.Clan == null) clanDiag = "｜诊断=领袖Clan为null(关系丢失)";
+                            else if (leader.Clan.StringId != clan.StringId) clanDiag = "｜诊断=领袖Clan≠本族(实际=" + leader.Clan.StringId + ")";
+                            else clanDiag = "｜诊断=领袖Clan==本族(关系在,疑cache或读档时机)";
+                        }
+                        catch (Exception dex) { clanDiag = "｜诊断异常=" + dex.Message; }
+                    }
+
                     string line = string.Format(
-                        "{0}（{1}）｜已灭={2}｜王国={3}｜领袖={4}(活={5})｜成员{6}人｜封地{7}块{8}",
+                        "{0}（{1}）｜已灭={2}｜王国={3}｜领袖={4}(活={5})｜成员{6}人｜封地{7}块{8}{9}",
                         v.ClanNameSnapshot ?? v.ClanId, isAi ? "AI" : "玩家", elim, kingdom,
-                        leader != null ? SafeHeroOrClanName(leader, "?") : "(空)", leaderAlive, heroes, fiefs, suzerainName);
+                        leader != null ? SafeHeroOrClanName(leader, "?") : "(空)", leaderAlive, heroes, fiefs, suzerainName, clanDiag);
 
                     checkedCount++;
                     bool bad = elim || !leaderAlive || heroes <= 0;
