@@ -443,9 +443,46 @@ namespace MeritMod.Core
         {
             try
             {
+                if (clan == null) return null;
+
+                // ⚠️⚠️ 2026-10-23 **实证修正**（此前我一直用推理，错了三轮）：
+                //   **不能只遍历 `clan.Heroes`** —— 读档后这个缓存字段可能是空的
+                //   （`Clan._heroesCache` 由 `OnLordAdded/Removed` 维护，读档时英雄的 `Hero.Clan` 恢复了
+                //    但这个缓存不一定重建）。日志实证：
+                //     · `Occupation 修正` 全部成功（14 条）—— 因为它走的是 `clan.Leader`（单字段，可靠）；
+                //     · 补队却一家都没建出来，且**日志里没有 `建队异常`** ⇒ 说明 `commander == null`，
+                //       即 `clan.Heroes` 遍历不到任何人。
+                //   ⇒ 与 `AuditAfterLoad` / 探针同一兜底口径：按 `Hero.AllAliveHeroes` + `h.Clan == clan` 现数。
+                //   ⚠️ 代价是 O(全部英雄)；但只在读档/每日补队时走，且 `clan.Heroes` 非空时**先走快路径**。
+                System.Collections.Generic.List<Hero> pool = null;
+                try
+                {
+                    if (clan.Heroes != null && clan.Heroes.Count > 0)
+                    {
+                        pool = new System.Collections.Generic.List<Hero>(clan.Heroes);
+                    }
+                }
+                catch { }
+
+                if (pool == null || pool.Count == 0)
+                {
+                    pool = new System.Collections.Generic.List<Hero>();
+                    try
+                    {
+                        foreach (Hero ah in Hero.AllAliveHeroes)
+                        {
+                            if (ah != null && ah.Clan == clan) pool.Add(ah);
+                        }
+                    }
+                    catch { }
+                    MeritDebug.Log("附庸带兵", string.Format(
+                        "找指挥官：clan.Heroes 为空 ⇒ 按 Hero.AllAliveHeroes 现数得 {0} 人（家族 {1}）",
+                        pool.Count, clan.StringId));
+                }
+
                 float best = -1f;
                 Hero pick = null;
-                foreach (Hero h in clan.Heroes)
+                foreach (Hero h in pool)
                 {
                     if (h == null || !h.IsAlive || !h.IsActive) continue;
                     if (h.IsHumanPlayerCharacter) continue;
