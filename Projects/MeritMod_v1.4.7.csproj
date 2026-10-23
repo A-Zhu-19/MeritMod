@@ -389,6 +389,7 @@
     <Compile Include="..\Source\SquireDomainPickerUI.cs" />
     <Compile Include="..\Source\MeritAiVassalService.cs" />
     <Compile Include="..\Source\MeritAiVassalProbe.cs" />
+    <Compile Include="..\Source\HeroNameWatchPatch.cs" />
     <Compile Include="..\Source\ClanRecordsPrefabExtensions.cs" />
     <Compile Include="..\Source\MeritViewModelGuard.cs" />
     <Compile Include="..\Source\ClanServiceRecordsVM.cs" />

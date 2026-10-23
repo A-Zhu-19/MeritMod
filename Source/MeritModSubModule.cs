@@ -164,6 +164,12 @@ namespace MeritMod
                 // 附庸外交与生存守卫（拦加入他国 / 拦玩家与附庸遭遇 / 拦附庸家族被销毁）
                 try { VassalDiplomacyGuard.Apply(HarmonyInstance); }
                 catch (Exception ex) { LogError("VassalDiplomacyGuard注册失败", ex); }
+                // 原生改名监听（2026-10-23 维护者定）：玩家用**原生家族界面**改名时，把新名字回写进我们的档案。
+                // ⚠️ 不挂 Hero.SetName 是因为它在**创建英雄**时也会被调（HeroCreator:314/318）——
+                //    一次读档几千个英雄就几千次回调，每次都要在几千条档案里找绑定 ⇒ 读档卡顿。
+                //    `OnNamingHeroOver` 只在玩家点改名弹窗确认时走，频率极低、范围精确（v1.3/v1.4 签名一致）。
+                try { HeroNameWatchPatch.Apply(HarmonyInstance); }
+                catch (Exception ex) { LogError("HeroNameWatchPatch注册失败", ex); }
                 // 装备变更审计探针（**只读**：Hero.ResetEquipments + RemoveCompanionAction.ApplyInternal）
                 // ⚠️ 2026-10-04 维护者拍板（方案 B）：查「角色透明」前先把"装备有没有被改、被谁改"钉死
                 try { MeritHeroProbe.RegisterEquipmentAuditPatches(HarmonyInstance); }
