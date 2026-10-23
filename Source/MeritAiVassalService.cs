@@ -219,7 +219,12 @@ namespace MeritMod.Core
                         if (leaderHero != null)
                         {
                             TrySetLordOccupation(leaderHero);
-                            if (leaderHero.Spouse != null) TrySetLordOccupation(leaderHero.Spouse);
+                            TryActivateHero(leaderHero);              // 旧档：非激活 ⇒ 永远建不出队
+                            if (leaderHero.Spouse != null)
+                            {
+                                TrySetLordOccupation(leaderHero.Spouse);
+                                TryActivateHero(leaderHero.Spouse);
+                            }
                         }
                     }
                     catch (Exception oex) { MeritDebug.Log(LogTag, "[AI附属] 旧档 Occupation 修正异常: " + oex.Message); }
@@ -639,6 +644,41 @@ namespace MeritMod.Core
             }
         }
 
+        /// <summary>
+        /// 让英雄进入 `CharacterStates.Active`（= `IsActive == true`）。
+        ///
+        /// ⚠️ **2026-10-23 最终根因**（逐人诊断打出来的，不是猜的）：
+        ///   AI 附属家族的**全部成员都是「非激活」**。日志原文：
+        ///   `★找不到指挥官★ …｜奥朗哈尔·富尔尼耶=非激活｜布伦达·菲茨杰拉德=非激活｜拉马克·雷诺=非激活｜科尔桑·索瓦热=非激活`
+        ///   —— 4 人 × 10 家，**无一例外**。
+        ///   而 `FindAvailableCommander` 第三道闸就是 `!h.IsActive ⇒ continue`（照抄原生判据）
+        ///   ⇒ 永远找不到指挥官 ⇒ 永远不建队 ⇒ 永远悬空、`率队0`。
+        ///   这也顺带解释了**原生为什么同样不管这个家族**：原生也不会驱动"非激活"的英雄。
+        ///
+        /// ⚠️ 手法照抄项目自己的 `SquireManager.EnsureSquiresActive`：`hero.ChangeState(Hero.CharacterStates.Active)`
+        ///   （原生 `Hero.cs:1693-1695` 是同款写法）。⛔ **不要反射写 `_isActive`** —— 那是状态机的产物，不是开关。
+        /// </summary>
+        private static bool TryActivateHero(Hero h)
+        {
+            if (h == null) return false;
+            try
+            {
+                if (h.IsActive) return true;
+                if (!h.IsAlive) return false;          // 死人不激活
+                Hero.CharacterStates before = h.HeroState;
+                h.ChangeState(Hero.CharacterStates.Active);
+                bool ok = h.IsActive;
+                MeritDebug.Log(LogTag, string.Format("[AI附属] 激活：{0}  {1} → {2}（成功={3}）",
+                    h.Name, before, h.HeroState, ok));
+                return ok;
+            }
+            catch (Exception ex)
+            {
+                MeritDebug.Log(LogTag, "★激活异常★ " + ex.Message);
+                return false;
+            }
+        }
+
         // ══════════════════════ 贵族兵种模板 ══════════════════════
 
         /// <summary>
@@ -764,12 +804,14 @@ namespace MeritMod.Core
                 // ⭐ 2026-10-23：始祖必须先是 `Occupation.Lord`，否则原生不认他有领主资格 ⇒ 永远不建队。
                 //   ⚠️ 放在 `SetLeader` 之后、建队之前 —— 建队判据（`Occupation == Lord`）就靠这一步。
                 TrySetLordOccupation(founder);
+                TryActivateHero(founder);   // ⭐ 2026-10-23：非激活 = 永远找不到指挥官 ⇒ 必须先激活
 
                 // ③-b 妻子入族 + 结婚（⚠️ `Hero.Spouse` 的 setter **自动双向**，只需设一次）
                 if (wife != null)
                 {
                     try { wife.Clan = clan; } catch { }
                     TrySetLordOccupation(wife);   // 配偶也要有领主资格，否则她那一栏永远带不了兵
+                    TryActivateHero(wife);        // 同上：非激活 ⇒ 带不了兵
                     try { founder.Spouse = wife; } catch (Exception ex) { MeritDebug.Log(LogTag, "[AI附属] 设置夫妻关系失败: " + ex.Message); }
                 }
 
@@ -782,6 +824,7 @@ namespace MeritMod.Core
                         if (child == null) continue;
                         child.Father = founder;
                         if (wife != null) child.Mother = wife;
+                        TryActivateHero(child);   // 孩子也要激活（未成年由 CanLeadParty/Age 自己挡，不必额外判）
                         RenameByGender(child, culture);
                     }
                     catch (Exception ex) { MeritDebug.Log(LogTag, "[AI附属] 生成孩子失败（跳过）: " + ex.Message); }
