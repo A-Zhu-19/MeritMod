@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -539,6 +539,13 @@ namespace MeritMod.Core
                 {
                     MeritDebug.Log(VassalClanManager.LogTag, "[附庸] 功能总开关已关闭，跳过骑士领日结算");
                 }
+                // ⭐ 2026-10-23（维护者要）【AI 附属家族现况探针】：这批 AI 家族按规范是「**AI 侧零逻辑**」，
+                //   生成之后不成长、不结算、决策全交原生 ⇒ 在我们眼里是**全黑的**（有没有部队、
+                //   在打谁、有没有被俘、家族还在不在，一条日志都没有）。
+                //   ⚠️ 故意放在 `VassalSystemOn` 开关**外面**：开关只停「新建 + 骑士领日结算」，
+                //      已生成的家族仍在世界上跑；关掉开关后它们从所有视野里消失不是"干净"，是"瞎"。
+                //   ⚠️ 它自身受 `MeritDebug.MasterEnabled` 门控，且**只在状态变化时**打印（不刷屏）。
+                MeritAiVassalProbe.DailyTick();
             }
             catch (Exception ex)
             {
@@ -1034,6 +1041,7 @@ namespace MeritMod.Core
                 MeritHallEscortDispatchBehavior.Clear();         // 护民队外派登记
                 MeritHallVillageOutputCopyBehavior.Clear();      // 村庄产出汇总（键含旧档村 id）
                 SquirePartyBrain.ClearRuntimeState();            // 侍从AI：以 MobileParty 为 key 的避敌滞回 + 各冷却/节流字典
+                MeritAiVassalProbe.ClearRuntimeState();          // AI附属现况探针：每族的"上次签名"（不清则新档第一天不出快照）
                 MeritTroopTreeService.Invalidate();              // 兵种树索引（CharacterObject 每次开档都会重建）
 
                 // 【世界领主】2026-10-17 需求 1：开局给全世界领主建档（新档领主此时已全部生成）
