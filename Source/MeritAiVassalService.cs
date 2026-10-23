@@ -643,6 +643,35 @@ namespace MeritMod.Core
                 }
                 catch (Exception ex) { MeritDebug.Log(LogTag, "[AI附属] 并入宗主王国失败: " + ex.Message); }
 
+                // ⭐⭐ 2026-10-23 维护者定：「家园放在宗主的定居点」。
+                //   ⚠️ 不加这一步的后果（探针实测 12 家 × 4 人）：**全部 `活·无队伍`**，
+                //      `CurrentSettlement == null && PartyBelongedTo == null` ⇒ 英雄在世界地图上**没有位置**，
+                //      原生 AI 无从安置 ⇒ 永远不建队、什么都不干。
+                //      这违背 2026-10-18 维护者的原话「**作为正常的领主存在**」。
+                //   玩家附庸侧一直有这一步（`VassalClanService:579/:686` 的 `SetInitialHomeSettlement`），
+                //   AI 侧此前**漏了** —— 两边就差了这一行。
+                try
+                {
+                    Settlement home = suzerain != null ? suzerain.HomeSettlement : null;
+                    if (home != null)
+                    {
+                        clan.SetInitialHomeSettlement(home);
+                        MeritDebug.Log(LogTag, string.Format("[AI附属] 家园已设为宗主的定居点：{0}（家族 {1}）",
+                            home.Name != null ? home.Name.ToString() : home.StringId, clanName));
+                    }
+                    else
+                    {
+                        // ⛔ 不静默：设不上要留痕，否则以后又变成"没队伍但不知道为什么"
+                        MeritDebug.Log(LogTag, string.Format(
+                            "[AI附属] ★家园未设置★ 宗主 {0} 没有 HomeSettlement ⇒ 本族领主可能一直无队伍（家族 {1}）",
+                            SafeName(suzerain), clanName));
+                    }
+                }
+                catch (Exception hex)
+                {
+                    MeritDebug.Log(LogTag, "[AI附属] SetInitialHomeSettlement 失败: " + hex.Message);
+                }
+
                 // ② ⭐ 并入后**回查**：仍然没有王国 ⇒ 这就是上面那个 NRE 的窗口。
                 //    ⇒ 显式失败 + **不登记记录**（不留半成品家族），避免它在世界地图上变成"无王国孤儿"。
                 if (clan.Kingdom == null)
