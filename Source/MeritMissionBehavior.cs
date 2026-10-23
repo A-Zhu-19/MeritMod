@@ -262,7 +262,10 @@ namespace MeritMod.Core
 
                 TickFirstOverWall();   // 先登检测（内部三重节流，非攻城/非攻方一次判死）
                 TickCaptainSampling(); // 队长身份采样（内部 1 秒节流；补救"结算时阵型已拆、抓不到队长"）
-                MeritBattleShout.Tick();   // 战场喊话：每帧比对 MovementOrder.OrderType（⚠️ 原生没有指令回调，只能轮询）
+                // ⛔ 2026-10-23 停用：战场喊话（原 `MeritBattleShout.Tick()`）。
+                //   维护者要求「把队长和职位喊话去掉，放入废弃功能之中」⇒ 整块喊话已抽离到
+                //   `内部归档`，这里不再每帧轮询移动指令。
+                //   ⚠️ 上一行 `TickCaptainSampling()` **保留** —— 它是**战功结算**用的队长身份采样，不属喊话。
                 FlushIfDirty();        // ⚠️ 实时落盘：判定成立后还会清场数秒，靠它把那段击杀也收进 CurrentBattle
 
                 // ⭐⭐ 2026-10-04 深夜（维护者报「你连对话本身都没关闭」）—— **补第二条"下一帧待办"驱动**。
@@ -313,7 +316,7 @@ namespace MeritMod.Core
 
                 // ⭐ 2026-10-22【四大战功横幅】：每场清零（弹出条数 / 同文案去重 / 逐人击杀计数）
                 MeritBattleNotification.BeginBattle();
-            MeritBattleShout.BeginBattle();   // 战场喊话：清本场计数/限流/职位已喊表
+                // ⛔ 2026-10-23 停用：`MeritBattleShout.BeginBattle()`（原清喊话计数/限流/职位已喊表）
             }
             catch (System.Exception ex)
             {
@@ -885,11 +888,10 @@ namespace MeritMod.Core
                                     MeritBattleNotification.CountKillForBreakFormation(affectorAgent, killerRec, meritLabel, weapon, isRanged);
                                 }
 
-                                // 【战功表彰】2026-10-23 维护者：「夸奖不该这么频繁，接在巨大战功之后，队长多一句夸奖就好」
-                                //   ⇒ **删掉"编队每满 N 人夸一次"**（`MeritBattleShout.OnKill` 已移除），
-                                //     只在斩将 / 夺旗之后让队长补一句，而且那句必须带被夸人的名字（`{target}`）。
-                                if (lordName != null || bannerKilled)
-                                    MeritBattleShout.OnExploit(affectorAgent);
+                                // ⛔ 2026-10-23 停用：战场喊话**整块**（指令喊话 / 职位喊话 / 战功表彰三类）
+                                //   已抽离到 `内部归档`，这里不再触发任何喊话。
+                                //   ⚠️ 四大战功横幅（上面几行的 `NotifyLordKill` / `NotifyBanner`）**不受影响**，
+                                //      它们是独立功能，照旧正常推送。
                             }
                         }
                         catch { }

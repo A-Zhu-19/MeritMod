@@ -289,7 +289,6 @@
     <Compile Include="..\Source\MeritModNativeCrashGuard.cs" />
     <Compile Include="..\Source\MeritBattleNotification.cs" />
     <Compile Include="..\Source\MeritBannerLibrary.cs" />
-    <Compile Include="..\Source\MeritBattleShout.cs" />
     <Compile Include="..\Source\MeritModSubModule.cs" />
     <Compile Include="..\Source\MeritNavigationElement.cs" />
     <Compile Include="..\Source\MapNavigationButtonPatch.cs" />
