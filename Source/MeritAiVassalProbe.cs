@@ -208,6 +208,26 @@ namespace MeritMod.Core
             try { if (c.Heroes != null) heroes.AddRange(c.Heroes); }
             catch { }
 
+            // ⭐ 2026-10-23 实测（同一类坑，和 `VassalClanManager.AuditAfterLoad` 同一修法）：
+            //   读档来的家族，`clan.Heroes` 这个**缓存字段**在早期还没重建 ⇒ 读出来是 0，
+            //   而实际上人是挂在族里的（`Hero.Clan` 关系正常）。
+            //   日志铁证（19:53:35 同一时刻两处读数）：
+            //     `[成员体检] … 成员4人 … ｜HeroAll现数=4`    ← 按 hero.Clan 现数 = 4
+            //     `[AI附属现况] 家族「戴·科尔坦的侍从家」… 成员=0(活0/死0)` ← 走 c.Heroes = 0
+            //   对照：同一局 19:54:52 **新生成**的「贡达罗夫」家族成员 4 人完全正常（新建的缓存是好的）。
+            //   ⇒ 为 0 时按 `hero.Clan` 现数一遍。只在缓存为空时才付这个 O(全部英雄) 的代价。
+            if (heroes.Count == 0)
+            {
+                try
+                {
+                    foreach (Hero h in Hero.AllAliveHeroes)
+                    {
+                        if (h != null && h.Clan == c) heroes.Add(h);
+                    }
+                }
+                catch { }
+            }
+
             StringBuilder members2 = new StringBuilder(384);
             for (int i = 0; i < heroes.Count; i++)
             {
