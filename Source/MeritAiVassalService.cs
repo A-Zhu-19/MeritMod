@@ -140,6 +140,11 @@ namespace MeritMod.Core
                 //   **锚定与失效清理必须在开关闸门之前** —— 这是维护，不是"生成新家族"。
                 AnchorAiVassalsToSuzerain();
 
+                // ⭐ 2026-10-23（维护者「just do it」）：给没有队伍的 AI 家族补队。
+                //   ⚠️ 这是**维护**不是生成 ⇒ 必须放在 `GateSpawnSwitch()` 闸门**之前**：
+                //      关掉"生成新家族"开关后，老档里那些"活着但没人给建队"的家族照样要能补上。
+                EnsureAllAiClanParties();
+
                 if (!GateSpawnSwitch()) return;
 
                 // ① 全世界层面：还有没有空名额（= Σ 各家名额 − 现有总数）
@@ -174,6 +179,63 @@ namespace MeritMod.Core
             catch (Exception ex)
             {
                 MeritModSubModule.LogError("MeritAiVassalService.DailyTick异常", ex);
+            }
+        }
+
+        /// <summary>
+        /// ⭐ 2026-10-23（维护者「just do it」）：给**所有** AI 附属家族补队。
+        ///
+        /// ⚠️ 背景（探针实测）：AI 附属家族生成后**从没被安置进世界** ⇒ 领主悬空 ⇒ 原生不建队
+        ///   ⇒ 12 家 × 4 人全部「活·无队伍」。补 `SetInitialHomeSettlement` 只解决"家族地址"，
+        ///   解决不了"英雄本人不在任何地方" ⇒ 只能由我们按玩家附庸那套把队伍建出来。
+        /// ⚠️ **幂等**：栏位满了直接跳过（比较 `WarPartyComponents.Count` 与 `GetPartySlotCount`），
+        ///   所以每天跑不会重复建队、也不会刷日志。
+        /// ⚠️ 只补"栏位不够"的家族；无家园 / 建队失败各计一行汇总，不逐家刷屏。
+        /// </summary>
+        private static void EnsureAllAiClanParties()
+        {
+            try
+            {
+                int healed = 0, gained = 0, noHome = 0, failed = 0;
+                List<VassalClanRecord> snapshot = VassalClanManager.Vassals;
+                if (snapshot == null) return;
+
+                foreach (VassalClanRecord rec in new List<VassalClanRecord>(snapshot))
+                {
+                    if (rec == null || !rec.IsActive) continue;
+                    if (VassalClanManager.IsPlayerSuzerain(rec)) continue;   // ⛔ 只管 AI 侧（玩家附庸走 MarriageSpouseService）
+
+                    Clan clan = VassalClanManager.ResolveClan(rec.ClanId);
+                    if (clan == null || clan.IsEliminated) continue;
+
+                    int have = 0;
+                    try { have = clan.WarPartyComponents != null ? clan.WarPartyComponents.Count : 0; } catch { }
+                    int want = MarriageSpouseService.GetPartySlotCount(clan, rec);
+                    if (have >= want) continue;   // 栏位够 ⇒ 静默（这类家族占绝大多数，不能刷屏）
+
+                    string note;
+                    int made = MarriageSpouseService.EnsureAiClanParties(clan, rec, out note);
+                    if (made > 0)
+                    {
+                        healed++;
+                        gained += made;
+                        MeritDebug.Log(LogTag, string.Format("[AI附属] 补队：{0} ⇒ {1}（栏位 {2}/{3}）",
+                            rec.ClanNameSnapshot ?? rec.ClanId, note, have + made, want));
+                    }
+                    else if (note != null && note.IndexOf("没有 HomeSettlement", StringComparison.Ordinal) >= 0) noHome++;
+                    else failed++;
+                }
+
+                if (healed > 0 || noHome > 0 || failed > 0)
+                {
+                    MeritModSubModule.LogInfo(string.Format(
+                        "[AI附属] 补队巡检：新建成 {0} 家 / 共 {1} 支队｜无家园 {2} 家｜失败 {3} 家（各家栏位已满的不计）",
+                        healed, gained, noHome, failed));
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("EnsureAllAiClanParties异常", ex);
             }
         }
 
@@ -727,6 +789,22 @@ namespace MeritMod.Core
                 };
                 rec.EnsureDefaults();
                 VassalClanManager.Vassals.Add(rec);
+
+                // ⭐ 2026-10-23（维护者「just do it」）：**建族后立刻把队伍建出来**，不等次日巡检。
+                //   ⚠️ 没有这一步，新家族会先"悬空"一整天（探针里就是 `活·无队伍`），
+                //      而每日巡检 `EnsureAllAiClanParties` 只是兜底补齐（含老档与被打灭后重建）。
+                //   ⚠️ 幂等：`EnsureClanPartySlots` 在栏位已满时直接 return。
+                try
+                {
+                    string partyNote;
+                    int built = MarriageSpouseService.EnsureAiClanParties(clan, rec, out partyNote);
+                    MeritDebug.Log(LogTag, string.Format("[AI附属] 建族后立即补队：{0} ⇒ {1} 支队",
+                        clanName, built > 0 ? partyNote : ("没建出队伍（" + (partyNote ?? "栏位已满") + "）")));
+                }
+                catch (Exception pex)
+                {
+                    MeritDebug.Log(LogTag, "[AI附属] 建族后补队异常（不影响家族生成）: " + pex.Message);
+                }
 
                 int clanRank = ResolveAiFamilyRank(suzerain);
                 MeritDebug.Log(LogTag, string.Format(

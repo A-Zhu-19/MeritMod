@@ -330,6 +330,46 @@ namespace MeritMod.Core
         /// ⚠️ 栏位满 / 没人可带队 ⇒ **什么都不做**（维护者："家族没人就空着"）—— 但不打日志（免得每天刷屏）；
         ///   只在**真的建了队**时打一行永远可见的正面日志。
         /// </summary>
+        /// <summary>
+        /// 🆕 2026-10-23（维护者「just do it」）：**给 AI 附属家族补队** —— 复用玩家附庸那套
+        /// 「栏位口径 + `LordPartyComponent.CreateLordParty` + 基础兵 12~15 / 精锐 10~15」。
+        ///
+        /// ⚠️ 为什么必须补：AI 附属家族按规范「AI 侧零逻辑」只负责**生成**，生成之后**从没被安置进世界**
+        ///   （`CreateSpecialHero(template, born, null, null, age)` 的 clan / partyTemplate 都传 null，
+        ///   此后也没有任何 `EnterSettlement` / `MobileParty` 创建）⇒ 领主悬空 ⇒ **原生不给他建队**。
+        ///   探针实测（2026-10-23）：12 家 × 4 人 = **全部「活·无队伍」**，100/100 条无队伍，金库天天涨但人不动。
+        ///   同日已补 `clan.SetInitialHomeSettlement(宗主定居点)` —— **仍不够**：那只填家族「地址」字段，
+        ///   英雄的 `CurrentSettlement` 依旧是 null，原生照样不管 ⇒ 只能由我们把队伍建出来。
+        ///
+        /// ⚠️ `home` 取 `clan.HomeSettlement`（= 宗主定居点，2026-10-23 已设）。没有家园 ⇒ 建不了并写 `note`。
+        /// ⚠️ **幂等**：栏位满了 `EnsureClanPartySlots` 内部直接 return，重复调用不会多建。
+        /// </summary>
+        public static int EnsureAiClanParties(Clan clan, VassalClanRecord rec, out string note)
+        {
+            note = null;
+            if (clan == null) { note = "clan 为空"; return 0; }
+
+            Settlement home = null;
+            try { home = clan.HomeSettlement; } catch { }
+            if (home == null) { note = "没有 HomeSettlement（无法建队）"; return 0; }
+
+            int before = 0, after = 0;
+            try { before = clan.WarPartyComponents != null ? clan.WarPartyComponents.Count : 0; } catch { }
+            try
+            {
+                EnsureClanPartySlots(clan, rec, home);
+            }
+            catch (Exception ex)
+            {
+                note = "建队异常: " + ex.Message;
+                return 0;
+            }
+            try { after = clan.WarPartyComponents != null ? clan.WarPartyComponents.Count : 0; } catch { }
+
+            if (after > before) note = string.Format("新建 {0} 支队（{1} → {2}）", after - before, before, after);
+            return after - before;
+        }
+
         private static void EnsureClanPartySlots(Clan clan, VassalClanRecord rec, Settlement estate)
         {
             try
