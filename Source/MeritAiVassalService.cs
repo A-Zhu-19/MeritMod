@@ -208,6 +208,21 @@ namespace MeritMod.Core
                     Clan clan = VassalClanManager.ResolveClan(rec.ClanId);
                     if (clan == null || clan.IsEliminated) continue;
 
+                    // ⭐ 2026-10-23 旧档修正：2026-10-23 之前生成的家族，始祖/配偶的 `Occupation` 都是
+                    //   `Soldier`（`CreateSpecialHero` 不设 Occupation，从兵种模板继承）⇒ **原生不认他们能带队**，
+                    //   所以老档那十几家一直是 `率队0`。这里在补队前先把领袖与配偶修正回 `Lord`。
+                    //   ⚠️ 只修领袖与领袖配偶：孩子未成年，设 Lord 反而不合适（`CanLeadParty` 会自己挡）。
+                    try
+                    {
+                        Hero leaderHero = clan.Leader;
+                        if (leaderHero != null)
+                        {
+                            TrySetLordOccupation(leaderHero);
+                            if (leaderHero.Spouse != null) TrySetLordOccupation(leaderHero.Spouse);
+                        }
+                    }
+                    catch (Exception oex) { MeritDebug.Log(LogTag, "[AI附属] 旧档 Occupation 修正异常: " + oex.Message); }
+
                     int have = 0;
                     try { have = clan.WarPartyComponents != null ? clan.WarPartyComponents.Count : 0; } catch { }
                     int want = MarriageSpouseService.GetPartySlotCount(clan, rec);
@@ -553,6 +568,62 @@ namespace MeritMod.Core
             return list;
         }
 
+        // ══════════════════════ ⭐ Occupation 修正（2026-10-23）══════════════════════
+
+        /// <summary>
+        /// 把 AI 附属家族的**始祖与配偶**设成 `Occupation.Lord`。
+        ///
+        /// ⚠️ 为什么必须 —— 这一条串起了 2026-10-23 全部现象：
+        ///   1. `HeroCreator.CreateSpecialHero` **完全没有调 `SetOccupation`**
+        ///      （反编译 v1.4 `HeroCreator.cs:189-213` 只设了 名字 / 出生地 / 家族 / 支持者）；
+        ///   2. 所以 Occupation **从兵种模板继承**，而我们的模板是 `culture.EliteBasicTroop`（兵种）⇒ `Soldier`；
+        ///   3. `Hero.IsLord => Occupation == Occupation.Lord`；**原生建队流程**与我们复用的
+        ///      `MarriageSpouseService.FindAvailableCommander`（`Occupation != Lord ⇒ continue`）**都要求 Lord**
+        ///      ⇒ **永远建不出队伍**（实测 14 家全部"失败"、探针 `率队0`、成员 100/100 `无队伍`、金库却天天涨）；
+        ///   4. 没有队伍的领主在世界地图上是**悬空的**（`CurrentSettlement == null`）⇒ 什么都不做。
+        ///   ⇒ 不设 Lord，这家就不是维护者要的「**作为正常的领主存在**」（2026-10-18 原话）。
+        ///
+        /// ⚠️ **与"⛔ 不改 Occupation 枚举"那条旧注释的关系**：那条本意是"别为了显示去动枚举"，
+        ///   怕碰坏原生。现在的事实正好相反 —— **不改才碰坏原生**（原生从此不认这家族有领主）。
+        ///   血统差异仍然只体现在显示层（`IsSquireBlood`），与 Occupation 无关。
+        ///
+        /// ⚠️ `Hero.Occupation` 是 `{ get; private set; }` ⇒ **只能反射写**（项目已有先例：
+        ///   `VassalFamilyRankService.SyncNativeTier` 反射写 `Clan._tier`）。⛔ 写失败必须留痕，不许静默。
+        /// </summary>
+        private static bool TrySetLordOccupation(Hero h)
+        {
+            if (h == null) return false;
+            try
+            {
+                if (h.Occupation == Occupation.Lord) return true;
+                Occupation before = h.Occupation;
+
+                System.Reflection.PropertyInfo pi = typeof(Hero).GetProperty(
+                    "Occupation",
+                    System.Reflection.BindingFlags.Instance
+                    | System.Reflection.BindingFlags.Public
+                    | System.Reflection.BindingFlags.NonPublic);
+
+                if (pi == null || !pi.CanWrite)
+                {
+                    MeritDebug.Log(LogTag, string.Format(
+                        "[AI附属] ★Occupation 不可写★ {0} 仍是 {1} ⇒ 该族可能永远建不出队伍", h.Name, before));
+                    return false;
+                }
+
+                pi.SetValue(h, Occupation.Lord, null);
+                bool ok = h.Occupation == Occupation.Lord;
+                MeritDebug.Log(LogTag, string.Format("[AI附属] Occupation 修正：{0}  {1} → {2}（成功={3}）",
+                    h.Name, before, h.Occupation, ok));
+                return ok;
+            }
+            catch (Exception ex)
+            {
+                MeritDebug.Log(LogTag, "[AI附属] ★Occupation 修正异常★ " + ex.Message);
+                return false;
+            }
+        }
+
         // ══════════════════════ 贵族兵种模板 ══════════════════════
 
         /// <summary>
@@ -675,10 +746,15 @@ namespace MeritMod.Core
                 founder.Clan = clan;
                 clan.SetLeader(founder);
 
+                // ⭐ 2026-10-23：始祖必须先是 `Occupation.Lord`，否则原生不认他有领主资格 ⇒ 永远不建队。
+                //   ⚠️ 放在 `SetLeader` 之后、建队之前 —— 建队判据（`Occupation == Lord`）就靠这一步。
+                TrySetLordOccupation(founder);
+
                 // ③-b 妻子入族 + 结婚（⚠️ `Hero.Spouse` 的 setter **自动双向**，只需设一次）
                 if (wife != null)
                 {
                     try { wife.Clan = clan; } catch { }
+                    TrySetLordOccupation(wife);   // 配偶也要有领主资格，否则她那一栏永远带不了兵
                     try { founder.Spouse = wife; } catch (Exception ex) { MeritDebug.Log(LogTag, "[AI附属] 设置夫妻关系失败: " + ex.Message); }
                 }
 
@@ -799,7 +875,34 @@ namespace MeritMod.Core
                     string partyNote;
                     int built = MarriageSpouseService.EnsureAiClanParties(clan, rec, out partyNote);
                     MeritDebug.Log(LogTag, string.Format("[AI附属] 建族后立即补队：{0} ⇒ {1} 支队",
-                        clanName, built > 0 ? partyNote : ("没建出队伍（" + (partyNote ?? "栏位已满") + "）")));
+                        clanName, built > 0 ? partyNote : ("没建出队伍（" + (partyNote ?? "原因未知") + "）")));
+
+                    // ⭐ 2026-10-23 诊断（实测：10+ 家全部"失败"且率队仍 0）：把"为什么没人能带队"逐条打出来。
+                    //   `FindAvailableCommander` 有五道闸，最可疑的是 `Occupation != Occupation.Lord`
+                    //   （本类注释明写「不改 Occupation 枚举：始祖保持原生值」⇒ 始祖很可能不是 Lord，
+                    //    而原生 `ClanPartyBehavior` 大概率也卡同一条 ⇒ 这才是"原生不给建队"的真正原因）。
+                    if (built <= 0)
+                    {
+                        try
+                        {
+                            var diag = new System.Text.StringBuilder();
+                            int n = 0;
+                            foreach (Hero dh in clan.Heroes)
+                            {
+                                if (dh == null) continue;
+                                n++;
+                                bool adult = false;
+                                try { adult = dh.Age >= Campaign.Current.Models.AgeModel.HeroComesOfAge; } catch { }
+                                diag.Append(string.Format("｜{0}:活={1} Occ={2} 年龄={3:F0} 成年={4} CanLead={5} 有队={6}",
+                                    dh.Name, dh.IsAlive,
+                                    dh.CharacterObject != null ? dh.CharacterObject.Occupation.ToString() : "null",
+                                    dh.Age, adult, dh.CanLeadParty(), dh.PartyBelongedTo != null));
+                            }
+                            MeritDebug.Log(LogTag, string.Format("[AI附属] ★补队诊断★ {0}｜clan.Heroes={1} 人{2}",
+                                clanName, n, diag.ToString()));
+                        }
+                        catch (Exception dex) { MeritDebug.Log(LogTag, "[AI附属] 补队诊断异常: " + dex.Message); }
+                    }
                 }
                 catch (Exception pex)
                 {
