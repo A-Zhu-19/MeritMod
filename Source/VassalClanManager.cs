@@ -512,10 +512,10 @@ namespace MeritMod.Core
                     bool leaderAlive = leader != null && leader.IsAlive;
 
                     // ⭐ 2026-10-23 诊断探针（维护者报「家族里面的人读档就消失了」，实测今天 6 局**每局**都报成员 0 人）。
-                    //   目的：一次定性到底是哪种，别再猜。三种读数含义：
-                    //     ① `领袖Clan为null(关系丢失)`  ⇒ **真的丢**：`Hero.Clan` 读档后没恢复 ⇒ 要走读档自愈
-                    //     ② `领袖Clan≠本族(实际=X)`    ⇒ 人被搬到别的家族（或解绑）
-                    //     ③ `领袖Clan==本族`           ⇒ 关系还在，是 `clan.Heroes` 缓存 / 读档时机的问题（体检量早了）
+                    //   📌 **实测结论（19:43:39 那一局，探针读数）**：`领袖Clan==本族(关系在,疑cache或读档时机)`
+                    //   ⇒ **人根本没丢**，`Hero.Clan` 关系是好的；是 `clan.Heroes` 这个**缓存**在读档期还没重建。
+                    //   （`Clan.Heroes` 是 `MBReadOnlyList<Hero>` 的缓存字段，`Clan.Leader` 却是单独字段
+                    //     ⇒ 所以才会出现"领袖有值、Heroes 为 0"这种自相矛盾的读数。）
                     string clanDiag = "";
                     if (heroes <= 0)
                     {
@@ -529,18 +529,40 @@ namespace MeritMod.Core
                         catch (Exception dex) { clanDiag = "｜诊断异常=" + dex.Message; }
                     }
 
+                    // ⭐⭐ 2026-10-23 **修误报**（诊断读数定性后）：`clan.Heroes` 这个缓存读档期可能还没重建
+                    //   ⇒ 这时改用 `Hero.All` 按 `hero.Clan` **现数一遍**，取较大者。
+                    //   ⚠️ 只在**读档体检**这一次用（`Hero.All` 是 O(全部英雄)，几千人一次可接受）；
+                    //      热路径（每日 / 战斗）仍用 `clan.Heroes` —— 那时缓存早就稳了，没必要付这个代价。
+                    int heroesCounted = heroes;
+                    if (heroes <= 0)
+                    {
+                        try
+                        {
+                            int live = 0;
+                            // ⚠️ 用 `Hero.AllAliveHeroes`（项目里 `HeroMeritArchiveService:250` 已在用的静态属性），
+                            //    ⛔ 不是 `Hero.All`（不存在）。
+                            foreach (Hero h in Hero.AllAliveHeroes)
+                            {
+                                if (h != null && h.Clan == clan) live++;
+                            }
+                            if (live > heroesCounted) heroesCounted = live;
+                            clanDiag += "｜HeroAll现数=" + live;
+                        }
+                        catch (Exception aex) { clanDiag += "｜HeroAll异常=" + aex.Message; }
+                    }
+
                     string line = string.Format(
                         "{0}（{1}）｜已灭={2}｜王国={3}｜领袖={4}(活={5})｜成员{6}人｜封地{7}块{8}{9}",
                         v.ClanNameSnapshot ?? v.ClanId, isAi ? "AI" : "玩家", elim, kingdom,
-                        leader != null ? SafeHeroOrClanName(leader, "?") : "(空)", leaderAlive, heroes, fiefs, suzerainName, clanDiag);
+                        leader != null ? SafeHeroOrClanName(leader, "?") : "(空)", leaderAlive, heroesCounted, fiefs, suzerainName, clanDiag);
 
                     checkedCount++;
-                    bool bad = elim || !leaderAlive || heroes <= 0;
+                    bool bad = elim || !leaderAlive || heroesCounted <= 0;
                     if (bad)
                     {
                         if (elim) eliminated++;
                         if (!leaderAlive) leaderDead++;
-                        if (heroes <= 0) noHero++;
+                        if (heroesCounted <= 0) noHero++;
                         MeritDebug.LogPermanent(LogTag, "★成员体检异常★ " + line);
                     }
                     else
