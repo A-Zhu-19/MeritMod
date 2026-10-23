@@ -70,7 +70,24 @@ namespace MeritMod.Core
                     if (c == null || c.IsEliminated) continue;
                     if (!MeritAiVassalService.IsAiVassalClan(c)) continue;
                     fam++;
-                    try { if (c.Heroes != null) mem += c.Heroes.Count; } catch { }
+                    int n = 0;
+                    try { if (c.Heroes != null) n = c.Heroes.Count; } catch { }
+
+                    // ⚠️ 2026-10-23 实测补漏：**就绪行原来也走 `c.Heroes`**，于是同一份日志里出现
+                    //   `就绪行：7 家 / 成员 0 人` 而紧接着的 `家族块：成员=4` —— 自相矛盾。
+                    //   ⇒ 与家族块同一修法：缓存为 0 时按 `hero.Clan` 现数。
+                    if (n == 0)
+                    {
+                        try
+                        {
+                            foreach (Hero h in Hero.AllAliveHeroes)
+                            {
+                                if (h != null && h.Clan == c) n++;
+                            }
+                        }
+                        catch { }
+                    }
+                    mem += n;
                 }
                 MeritDebug.LogPermanent(LogTag, string.Format(
                     "探针已就绪：本档 AI 附属家族 {0} 家 / 成员 {1} 人 —— 快照在每日 tick 打（状态变了才打，0 家也会报一行）",
