@@ -75,6 +75,12 @@ namespace MeritMod.Core
                 MeritDebug.LogPermanent(LogTag, string.Format(
                     "探针已就绪：本档 AI 附属家族 {0} 家 / 成员 {1} 人 —— 快照在每日 tick 打（状态变了才打，0 家也会报一行）",
                     fam, mem));
+
+                // ⭐ 2026-10-23 补：**读档立刻拍一次**，不等战役日推进。
+                //   真机实测两次都是这个形状：维护者读档看两分钟就退了，`DailyTick` 从头到尾没触发过
+                //   ⇒ 只有就绪行、没有家族块。而"我想看看他们在干什么"这个需求，等一天是接不上的。
+                //   （读档时 `Clan.All` 已装完 —— 本方法就挂在 `AuditAfterLoad()` 之后。）
+                DailyTick("读档");
             }
             catch (Exception ex)
             {
@@ -86,7 +92,7 @@ namespace MeritMod.Core
         /// 每天拍一次快照。由 `MeritCampaignBehavior.OnDailyTick()` 调，
         /// **紧跟 `MeritAiVassalService.DailyTick()` 之后**（先让生成/锚定/清理跑完，再拍）。
         /// </summary>
-        public static void DailyTick()
+        public static void DailyTick(string reason = "每日")
         {
             // 门控在最前：调试日志关掉时这条路径上什么都不做
             if (!MeritDebug.MasterEnabled) return;
@@ -125,11 +131,13 @@ namespace MeritMod.Core
 
                 // ⭐ 总览行：**0 家也要打**（首次或变化时）。
                 //   没有它，"今天跑过了但没有家族"和"今天根本没跑"在日志里长得一模一样。
+                //   ⚠️ 键里带 `reason`：读档一次、每日一次是**两件不同的事**，共用键会互相覆盖。
                 string overview = string.Format(
-                    "本日巡检：AI 附属家族 {0} 家 / 成员 {1} 人（其中有队伍 {2} 人）", scanned, totalMembers, withParty);
-                if (!_lastSig.TryGetValue("__overview__", out string lastOverview) || lastOverview != overview)
+                    "巡检（{0}）：AI 附属家族 {1} 家 / 成员 {2} 人（其中有队伍 {3} 人）", reason, scanned, totalMembers, withParty);
+                string overviewKey = "__overview__:" + reason;
+                if (!_lastSig.TryGetValue(overviewKey, out string lastOverview) || lastOverview != overview)
                 {
-                    _lastSig["__overview__"] = overview;
+                    _lastSig[overviewKey] = overview;
                     MeritDebug.Log(LogTag, overview);
                 }
 
@@ -140,9 +148,9 @@ namespace MeritMod.Core
                     List<string> stale = new List<string>();
                     foreach (KeyValuePair<string, string> kv in _lastSig)
                     {
-                        // ⚠️ `__overview__` 是总览行的键，不对应任何家族 ⇒ 必须排除，
-                        //    否则每天都会被当成"已不在册"清掉，总览行就变成天天刷。
-                        if (kv.Key == "__overview__") continue;
+                        // ⚠️ `__overview__:<reason>` 是总览行的键，不对应任何家族 ⇒ 必须排除，
+                        //    否则每次都会被当成"已不在册"清掉，总览行就变成天天刷。
+                        if (kv.Key.StartsWith("__overview__")) continue;
                         if (!seen.Contains(kv.Key)) stale.Add(kv.Key);
                     }
                     for (int i = 0; i < stale.Count; i++) _lastSig.Remove(stale[i]);
