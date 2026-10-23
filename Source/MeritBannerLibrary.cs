@@ -96,8 +96,10 @@ namespace MeritMod.Core
         // 职位喊话（前缀 + 职位内部 id，⛔ 别用中文名当键：中文名以后改了会连带断掉）
         internal const string ShoutRolePrefix = "喊话·职位·";
 
-        // 表彰喊话（队长）
-        internal const string ShoutPraiseKills = "喊话·表彰·击杀";
+        // 战功表彰（斩将 / 夺旗之后补的一句）
+        // ⚠️ 2026-10-23：原 `ShoutPraiseKills`（`喊话·表彰·击杀`）**已删除** ——
+        //   维护者「夸奖对话好像也不该这么频繁，修改为接在巨大战功之后，队长多一句夸奖就好」
+        //   ⇒ "编队每满 N 人夸一次"那一整类不再触发，常量与默认池一并移除。
         internal const string ShoutPraiseExploit = "喊话·表彰·大功";
         internal static string TagKillLordMelee { get { return TagKillLord + SepMelee; } }
         internal static string TagKillLordRanged { get { return TagKillLord + SepRanged; } }
@@ -375,19 +377,18 @@ namespace MeritMod.Core
                 "{name}低语：「这一战，是献给你的。」",
             };
 
-            // ── 表彰喊话（队长夸编队）──
-            d[ShoutPraiseKills] = new[]
-            {
-                "{name}吼道：「干得漂亮！再来几个！」",
-                "{name}喊道：「就这样！把他们的阵线压垮！」",
-                "{name}举刀高呼：「打得好！继续！」",
-            };
-
+            // ── 战功表彰（斩将 / 夺旗之后，队长或队里老兵补的那一句）──
+            // ⚠️ 2026-10-23 维护者：「夸奖会话缺少对象的名字，听起来就像是自言自语一样，这能对吗。
+            //   其实夸奖对话好像也不该这么频繁，修改为接在巨大战功之后，队长多一句夸奖就好。」
+            //   ⇒ ① **删掉原来"按人头夸"的 `ShoutPraiseKills` 整池**（那三句只有说话人、没有对象，而且触发太密）；
+            //     ② 每句都带 `{target}`（立功者），口气是维护者选的「命令式带士气」。
+            //   ⚠️ 老 `banners.txt` 里若还留着 `[喊话·表彰·击杀]` 段，只是**不再被触发**（不报错、不删玩家文件）。
             d[ShoutPraiseExploit] = new[]
             {
-                "{name}高声喝道：「都看见了没有？这就是我们的本事！」",
-                "{name}吼道：「干得好！记下这一笔！」",
-                "{name}举刀指向前方：「跟着他，杀出一条路来！」",
+                "{name}喝道：「都学着点，{target}是怎么打的！」",
+                "{name}举刀指向{target}：「好样的！这才叫打仗！」",
+                "{name}吼道：「{target}办了件大事，你们也给我上！」",
+                "{name}拍着{target}的肩：「干得漂亮，接着来！」",
             };
 
             return d;
@@ -406,7 +407,14 @@ namespace MeritMod.Core
         ///    因为文案里 `{weapon}` 若被抹掉会把句子语法弄坏（"XX的破开了YY的防线"）。
         /// </param>
         /// <param name="isRiding">击杀那一刻是否骑乘（`Agent.HasMount`）⇒ 决定是否走 `·骑` 细分池</param>
-        internal static string Build(string tag, string name, string lord, int kills, string weapon, bool isRiding)
+        /// <param name="target">
+        /// **被夸的人**（2026-10-23 新增，只有「战功表彰」用）。
+        /// 起因：维护者 2026-10-23「夸奖会话缺少对象的名字，听起来就像是自言自语一样」——
+        /// 改前 `{name}` 只有**说话人**，队长对着空气喊"干得漂亮"，听着像自言自语。
+        /// ⇒ 文案里用 `{target}` 指代立功者。默认 null ⇒ 现有调用点一处都不用改。
+        /// </param>
+        internal static string Build(string tag, string name, string lord, int kills, string weapon, bool isRiding,
+            string target = null)
         {
             try
             {
@@ -436,6 +444,7 @@ namespace MeritMod.Core
                 if (!string.IsNullOrEmpty(lord)) body = body.Replace("{lord}", lord);
                 if (kills > 0) body = body.Replace("{kills}", kills.ToString());
                 if (!string.IsNullOrEmpty(weapon)) body = body.Replace("{weapon}", weapon);
+                if (!string.IsNullOrEmpty(target)) body = body.Replace("{target}", target);
 
                 // 占位符没被替换（模板里写了 {lord} 但这次没有敌将名）⇒ 别把花括号露给玩家
                 body = StripLeftoverPlaceholders(body);

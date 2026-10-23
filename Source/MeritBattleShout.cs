@@ -11,10 +11,15 @@ namespace MeritMod.Core
     /// 使用横幅鼓舞士兵，队长在自由指挥指令时可以按指令进行对应喊话，然后职位老兵则是按职位喊话」
     /// +「每次指令变化时顺带喊一个，然后编队每多杀几人，或者编队内有人进行了巨大战功，队长可以进行表彰式鼓励喊话」）
     ///
-    /// ── 三类喊话 ──
+    /// ── 喊话的三种场合（2026-10-23 重划）──
     ///   ① **指令喊话**：编队移动指令变化时，由该编队**队长**（`Formation.Captain`）喊；
-    ///   ② **职位喊话**：与上面**同一次指令变化顺带**喊一条，喊的人是该编队里**与这条指令相关**的职位老兵；
-    ///   ③ **表彰喊话**：编队击杀每满 `KillStep` 人，或编队内有人拿到斩将/夺旗 ⇒ 队长夸一句。
+    ///   ② **职位喊话**：与①**同一次指令变化顺带**喊一条 —— 该编队里**与这条指令相关**的职位老兵；
+    ///      没有带衔老兵时退一级，让任意有档案的老兵用 `喊话·通用` 喊（见下方「发声源」）；
+    ///   ③ **战功表彰**：**只在斩将 / 夺旗之后**让队长补一句，而且那句必须带**被夸人的名字**（`{target}`）。
+    ///      ⚠️ 2026-10-23 维护者：「夸奖会话缺少对象的名字，听起来就像是自言自语一样，这能对吗。
+    ///         其实夸奖对话好像也不该这么频繁，修改为接在巨大战功之后，队长多一句夸奖就好。」
+    ///      ⇒ **删掉了"编队击杀每满 N 人夸一次"整条**（原 `OnKill` / `KillStep` / `MaxPraiseKills`）——
+    ///        它既是刷屏主因（实测一场 5 条全是同一个骑射队长），又只有说话人没有对象。
     ///
     /// ── 🔴 崩溃教训（2026-10-22，必须遵守）──
     ///   本类第一版走 Harmony patch `OrderController.SetOrder(OrderType)`，结果**一进战斗就崩**：
@@ -34,7 +39,7 @@ namespace MeritMod.Core
     /// ── 抗刷屏（四重闸）──
     ///   · 任意两条喊话之间至少隔 `MinGapSeconds`；
     ///   · 同一条指令 `OrderCooldownSeconds` 内不重复（**按编队各记各的**，2026-10-23 改）；
-    ///   · 整场 ≤ `MaxShouts`；表彰两类各自 ≤ `MaxPraise*`；兜底喊话 ≤ `MaxPlainShouts`；
+    ///   · 整场 ≤ `MaxShouts`；战功表彰 ≤ `MaxPraiseExploit`；兜底喊话 ≤ `MaxPlainShouts`；
     ///   · 横幅显示端还有一道**抢占**（新消息顶掉旧消息，见 `MeritBattleNotification` 类注释）。
     ///
     /// ── 🔴 发声源（2026-10-23 维护者：「基本上全是队长在喊」，日志实证后改）──
@@ -63,16 +68,10 @@ namespace MeritMod.Core
         private const float OrderCooldownSeconds = 8f;
 
         /// <summary>
-        /// 编队击杀里程碑步长（每满这么多人，队长表彰一次）。
-        /// ⚠️ 2026-10-23 由 5 调到 8：实测那一场 5 条横幅**全是同一个骑射队长的表彰**
-        ///    （`MeritMod.log` 15:10:28/31/35…），每 5 人一次太密。
+        /// 战功表彰（斩将 / 夺旗之后补的那一句）每场上限。
+        /// ⚠️ 2026-10-23 维护者：「夸奖对话好像也不该这么频繁，修改为接在巨大战功之后，队长多一句夸奖就好」
+        ///    ⇒ 原 5 → 3；同时**整条删掉"按人头表彰"**（原 `KillStep` / `MaxPraiseKills` / `OnKill` 已移除）。
         /// </summary>
-        private const int KillStep = 8;
-
-        /// <summary>表彰·击杀 每场上限（2026-10-23：5 → 3，防同一队长包场）</summary>
-        private const int MaxPraiseKills = 3;
-
-        /// <summary>表彰·大功 每场上限（2026-10-23：5 → 3）</summary>
         private const int MaxPraiseExploit = 3;
 
         /// <summary>
@@ -108,8 +107,10 @@ namespace MeritMod.Core
         private static readonly Dictionary<Formation, MovementOrder.MovementOrderEnum> _lastOrderEnum =
             new Dictionary<Formation, MovementOrder.MovementOrderEnum>();
 
-        private static readonly Dictionary<Formation, int> _formationKills = new Dictionary<Formation, int>();
-        private static int _praiseKills;
+        /// <summary>
+        /// 战功表彰已用条数（斩将/夺旗后的那句）。
+        /// ⚠️ 2026-10-23 起**不再有"按编队人头"的计数**（`_formationKills`/`_praiseKills` 已随 `OnKill` 一起移除）。
+        /// </summary>
         private static int _praiseExploit;
 
         /// <summary>本场已喊过的职位 id（每职位只喊一次，防同一职位刷屏）</summary>
@@ -124,8 +125,6 @@ namespace MeritMod.Core
                 _lastAnyShoutTime = -999f;
                 _lastByOrderByFormation.Clear();
                 _lastOrderEnum.Clear();
-                _formationKills.Clear();
-                _praiseKills = 0;
                 _praiseExploit = 0;
                 _roleShouted.Clear();
                 _plainShouted.Clear();
@@ -380,43 +379,22 @@ namespace MeritMod.Core
             }
         }
 
-        /// <summary>编队击杀 +1；每满 `KillStep` 人让队长表彰一次。</summary>
-        internal static void OnKill(Agent killer)
-        {
-            try
-            {
-                if (killer == null) return;
-                Formation f = killer.Formation;
-                if (f == null) return;
-
-                int n;
-                _formationKills.TryGetValue(f, out n);
-                n++;
-                _formationKills[f] = n;
-
-                if (n % KillStep != 0) return;
-                if (_praiseKills >= MaxPraiseKills) return;
-                if (_shoutCount >= MaxShouts) return;
-
-                Agent captain = f.Captain;
-                if (captain == null) return;
-
-                string label = LabelFor(captain);
-                if (string.IsNullOrEmpty(label)) return;
-
-                string body = MeritBannerLibrary.Build(
-                    MeritBannerLibrary.ShoutPraiseKills, label, null, n, null, false);
-                if (string.IsNullOrEmpty(body)) return;
-
-                _praiseKills++;
-                _shoutCount++;
-                if (Mission.Current != null) _lastAnyShoutTime = Mission.Current.CurrentTime;
-                MeritBattleNotification.PushRaw(captain, body, "喊话");
-            }
-            catch { }
-        }
-
-        /// <summary>编队内有人拿到斩将/夺旗 ⇒ 队长表彰一次（每场有上限）。</summary>
+        /// <summary>
+        /// 编队内有人拿到斩将 / 夺旗 ⇒ 队长（或队里老兵）补一句夸奖（每场上限 `MaxPraiseExploit`）。
+        ///
+        /// ⚠️ 2026-10-23 维护者：「夸奖会话缺少对象的名字，听起来就像是自言自语一样，这能对吗。
+        ///    其实夸奖对话好像也不该这么频繁，修改为接在巨大战功之后，队长多一句夸奖就好。」
+        ///    ⇒ 两条改动：
+        ///      ① **删掉"编队每满 N 人夸一次"**（原 `OnKill` + `KillStep` + `MaxPraiseKills`）——
+        ///         那是最主要的刷屏源：实测一场 5 条横幅**全是同一个骑射队长的表彰**；
+        ///      ② 夸奖**必须带被夸的人**：新占位符 `{target}` = 立功者，`{name}` 仍是说话人。
+        ///         改前 `{name}` 只有说话人 ⇒ 队长对着空气喊"干得漂亮"，听着像自言自语。
+        ///
+        /// ⚠️ **队长本人就是立功者时不能自夸**（玩家亲手斩将时最常见）⇒ 改由**队里老兵**喊，
+        ///    见 `TryExploitPraiseFromCompanion`（维护者 2026-10-23 选「让队里老兵喊」）。
+        /// ⚠️ 范围仍是**只有斩将 / 夺旗**（维护者 2026-10-23 选「只算斩将 + 夺旗」）：
+        ///    陷阵/先登有自家横幅，不再额外加分队长夸奖。
+        /// </summary>
         internal static void OnExploit(Agent achiever)
         {
             try
@@ -428,21 +406,76 @@ namespace MeritMod.Core
                 Formation f = achiever.Formation;
                 if (f == null) return;
 
+                // 被夸的人（文案里的 {target}）—— 拿不到就整条不喊，宁可不夸也不能再"自言自语"
+                string target = LabelFor(achiever);
+                if (string.IsNullOrEmpty(target)) return;
+
                 Agent captain = f.Captain;
-                if (captain == null) return;
-                if (captain == achiever) return;   // 队长自己拿的功就别自夸了
+
+                // 没有队长 / 队长就是立功者 ⇒ 不能自夸，交给队里老兵
+                if (captain == null || captain == achiever)
+                {
+                    TryExploitPraiseFromCompanion(f, achiever, target);
+                    return;
+                }
 
                 string label = LabelFor(captain);
-                if (string.IsNullOrEmpty(label)) return;
+                if (string.IsNullOrEmpty(label))
+                {
+                    TryExploitPraiseFromCompanion(f, achiever, target);
+                    return;
+                }
 
                 string body = MeritBannerLibrary.Build(
-                    MeritBannerLibrary.ShoutPraiseExploit, label, null, 0, null, false);
+                    MeritBannerLibrary.ShoutPraiseExploit, label, null, 0, null, false, target);
                 if (string.IsNullOrEmpty(body)) return;
 
                 _praiseExploit++;
                 _shoutCount++;
                 if (Mission.Current != null) _lastAnyShoutTime = Mission.Current.CurrentTime;
                 MeritBattleNotification.PushRaw(captain, body, "喊话");
+            }
+            catch { }
+        }
+
+        /// <summary>
+        /// 队长自己就是立功者时的替代方案：让**同编队里另一个有档案的老兵**来夸（2026-10-23 新增）。
+        /// ⚠️ 排除立功者本人（不自夸）与队长本人；仍然消耗一次 `MaxPraiseExploit` 名额。
+        /// ⚠️ 玩家自己就是队长、亲手斩将时走的就是这条路 —— 否则玩家永远听不到这句夸奖。
+        /// </summary>
+        private static void TryExploitPraiseFromCompanion(Formation f, Agent achiever, string targetLabel)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(targetLabel)) return;
+                Mission m = Mission.Current;
+                if (m == null || m.PlayerTeam == null) return;
+
+                Agent pick = null;
+                foreach (Agent a in m.PlayerTeam.ActiveAgents)
+                {
+                    if (a == null || !a.IsActive() || a.Formation != f) continue;
+                    if (a == achiever) continue;
+                    if (a == f.Captain) continue;
+
+                    VeteranRecord rec;
+                    if (!MeritVeteranBinder.TryGet(a, out rec) || rec == null) continue;
+                    pick = a;
+                    break;
+                }
+                if (pick == null) return;
+
+                string label = LabelFor(pick);
+                if (string.IsNullOrEmpty(label)) return;
+
+                string body = MeritBannerLibrary.Build(
+                    MeritBannerLibrary.ShoutPraiseExploit, label, null, 0, null, false, targetLabel);
+                if (string.IsNullOrEmpty(body)) return;
+
+                _praiseExploit++;
+                _shoutCount++;
+                _lastAnyShoutTime = m.CurrentTime;
+                MeritBattleNotification.PushRaw(pick, body, "喊话");
             }
             catch { }
         }

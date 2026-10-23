@@ -885,9 +885,9 @@ namespace MeritMod.Core
                                     MeritBattleNotification.CountKillForBreakFormation(affectorAgent, killerRec, meritLabel, weapon, isRanged);
                                 }
 
-                                // 【编队表彰】编队击杀每满 5 人，或编队内有人拿斩将/夺旗 ⇒ 队长夸一句。
-                                //   ⚠️ 陷阵/先登的表彰暂不接：它们在内部计数里触发，挂点不在这段。
-                                MeritBattleShout.OnKill(affectorAgent);
+                                // 【战功表彰】2026-10-23 维护者：「夸奖不该这么频繁，接在巨大战功之后，队长多一句夸奖就好」
+                                //   ⇒ **删掉"编队每满 N 人夸一次"**（`MeritBattleShout.OnKill` 已移除），
+                                //     只在斩将 / 夺旗之后让队长补一句，而且那句必须带被夸人的名字（`{target}`）。
                                 if (lordName != null || bannerKilled)
                                     MeritBattleShout.OnExploit(affectorAgent);
                             }
