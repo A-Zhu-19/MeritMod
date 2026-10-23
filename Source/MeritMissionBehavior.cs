@@ -791,6 +791,50 @@ namespace MeritMod.Core
                     catch { }
                 }
 
+                // ⭐⭐ 2026-10-23（维护者报「玩家自己触发没有横幅？」）—— 修一个**从未接线**的分支：
+                //   下面的士兵段入口有 `!affectorAgent.IsHero`，而玩家 `Mission.Current.MainAgent`
+                //   **本身就是英雄** ⇒ 2026-10-22 深夜加的 `isMainPlayer` 分支写在闸门里面，
+                //   **一次都进不去**（代码写了、注释也说"已加"，但永远走不到）。
+                //   日志实证：19:04—19:07 那一场整场只有 1 条横幅，还是士兵的（`「楚里格·日丹诺夫」…`）。
+                //   ⇒ 这里单独开一条，**只发横幅、绝不碰记账**（玩家没有 VeteranRecord，
+                //      战功账仍只走士兵，⛔ 不能把玩家的击杀混进 `_sessionKills` / `BattleLedger`）。
+                if (affectorAgent != null
+                    && Mission.Current != null
+                    && affectorAgent == Mission.Current.MainAgent
+                    && affectedAgent != null
+                    && !IsAgentOnPlayerSide(affectedAgent))
+                {
+                    try
+                    {
+                        bool pBannerKilled = IsBannerBearer(affectedAgent);
+                        string pLordName = (affectedAgent.IsHero && affectedAgent.Character != null)
+                            ? (affectedAgent.Character.Name?.ToString() ?? "未知敌将")
+                            : null;
+
+                        string pname = null;
+                        try
+                        {
+                            pname = Hero.MainHero != null && Hero.MainHero.Name != null
+                                ? Hero.MainHero.Name.ToString() : null;
+                        }
+                        catch { }
+                        string plabel = MeritBattleNotification.LabelForPlayer(pname);
+
+                        string pWeapon = MeritBattleNotification.ResolveWeaponName(affectorAgent, blow);
+                        bool pRanged = blow.IsMissile;
+
+                        if (pLordName != null)
+                            MeritBattleNotification.NotifyLordKill(affectorAgent, plabel, pLordName, pWeapon, pRanged);
+                        if (pBannerKilled)
+                            MeritBattleNotification.NotifyBanner(affectorAgent, plabel, pWeapon, pRanged);
+                        MeritBattleNotification.CountKillForPlayerBreakFormation(affectorAgent, plabel, pWeapon, pRanged);
+                    }
+                    catch (System.Exception pex)
+                    {
+                        MeritDebug.Log("战功横幅", "玩家横幅异常（已忽略，不影响战功）: " + pex.Message);
+                    }
+                }
+
                 // 统计击杀：仅玩家主力的非英雄士兵击杀/击晕敌人（家族带队部队走分桶，互不吃战果）
                 if (affectorAgent != null &&
                     !affectorAgent.IsHero &&
@@ -857,36 +901,15 @@ namespace MeritMod.Core
                                 string weapon = MeritBattleNotification.ResolveWeaponName(affectorAgent, blow);
                                 bool isRanged = blow.IsMissile;
 
-                                // 【玩家本人】2026-10-22 维护者：「给玩家也加上横幅，这样很好玩」
-                                //   玩家没有 VeteranRecord（士兵档案）⇒ 走 LabelForSoldier 会退成兵种名；
-                                //   而且下面"英雄分支"也会为玩家弹一次、文案不同挡不住去重 ⇒
-                                //   这里单独走一条，并让英雄分支明确跳过玩家本人。
-                                bool isMainPlayer = Mission.Current != null && affectorAgent == Mission.Current.MainAgent;
-                                if (isMainPlayer)
-                                {
-                                    string pname = null;
-                                    try
-                                    {
-                                        pname = Hero.MainHero != null && Hero.MainHero.Name != null
-                                            ? Hero.MainHero.Name.ToString() : null;
-                                    }
-                                    catch { }
-                                    string plabel = MeritBattleNotification.LabelForPlayer(pname);
-                                    if (lordName != null)
-                                        MeritBattleNotification.NotifyLordKill(affectorAgent, plabel, lordName, weapon, isRanged);
-                                    if (bannerKilled)
-                                        MeritBattleNotification.NotifyBanner(affectorAgent, plabel, weapon, isRanged);
-                                    MeritBattleNotification.CountKillForPlayerBreakFormation(affectorAgent, plabel, weapon, isRanged);
-                                }
-                                else
-                                {
-                                    string meritLabel = MeritBattleNotification.LabelForSoldier(killerRec, affectorAgent);
-                                    if (lordName != null)
-                                        MeritBattleNotification.NotifyLordKill(affectorAgent, meritLabel, lordName, weapon, isRanged);
-                                    if (bannerKilled)
-                                        MeritBattleNotification.NotifyBanner(affectorAgent, meritLabel, weapon, isRanged);
-                                    MeritBattleNotification.CountKillForBreakFormation(affectorAgent, killerRec, meritLabel, weapon, isRanged);
-                                }
+                                // ⚠️ 2026-10-23：**玩家本人的横幅已移到本方法前面**独立处理（见「玩家横幅」块）。
+                                //   原来这里有一段 `if (isMainPlayer) {...}`，但它写在 `!affectorAgent.IsHero`
+                                //   这道闸里面 —— 而玩家 MainAgent 就是英雄 ⇒ **一次都进不去**（死分支，已删除）。
+                                string meritLabel = MeritBattleNotification.LabelForSoldier(killerRec, affectorAgent);
+                                if (lordName != null)
+                                    MeritBattleNotification.NotifyLordKill(affectorAgent, meritLabel, lordName, weapon, isRanged);
+                                if (bannerKilled)
+                                    MeritBattleNotification.NotifyBanner(affectorAgent, meritLabel, weapon, isRanged);
+                                MeritBattleNotification.CountKillForBreakFormation(affectorAgent, killerRec, meritLabel, weapon, isRanged);
 
                                 // ⛔ 2026-10-23 停用：战场喊话**整块**（指令喊话 / 职位喊话 / 战功表彰三类）
                                 //   已抽离到 `内部归档`，这里不再触发任何喊话。
