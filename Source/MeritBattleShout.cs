@@ -433,7 +433,9 @@ namespace MeritMod.Core
                 _praiseExploit++;
                 _shoutCount++;
                 if (Mission.Current != null) _lastAnyShoutTime = Mission.Current.CurrentTime;
-                MeritBattleNotification.PushRaw(captain, body, "喊话");
+                // ⚠️ 用 `PriorityPraise` 而不是普通喊话优先级：斩将横幅此刻正在槽里显示，
+                //    按普通喊话走会被"让位规则"直接丢掉 ⇒ 这句夸奖永远弹不出来（2026-10-23 踩到并修掉）。
+                MeritBattleNotification.PushRaw(captain, body, "战功表彰", MeritBattleNotification.PriorityPraise);
             }
             catch { }
         }
@@ -475,7 +477,7 @@ namespace MeritMod.Core
                 _praiseExploit++;
                 _shoutCount++;
                 _lastAnyShoutTime = m.CurrentTime;
-                MeritBattleNotification.PushRaw(pick, body, "喊话");
+                MeritBattleNotification.PushRaw(pick, body, "战功表彰", MeritBattleNotification.PriorityPraise);
             }
             catch { }
         }

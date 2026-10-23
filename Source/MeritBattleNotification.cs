@@ -49,8 +49,12 @@ namespace MeritMod.Core
     ///      （原生 public 方法，行为 = `_items.Clear() + GotNotification=false`）把旧横幅**当场掐掉**；
     ///      新横幅随即成为 Current（`AddGameNotification` 走 `!GotNotification` 分支 `:313-315`）。
     ///
-    ///   ⚠️ **优先级：战功横幅 > 喊话**。单条槽下如果无脑抢，斩将横幅会被 1.5 秒后的喊话顶掉 ⇒
-    ///      规则是「当前显示的是**战功横幅**时，喊话**直接丢**（打 `│让位│` 留痕）」，反过来一律抢。
+    ///   ⚠️ **优先级三档**（2026-10-23 第二轮定，常量 `PriorityBattle` / `PriorityShout` / `PriorityPraise`）：
+    ///      · `PriorityBattle`（战功横幅：斩将/夺旗/陷阵/先登/救回）—— 最高，**抢**一切非对话横幅；
+    ///      · `PriorityShout`（普通喊话：指令/职位/兜底）—— 高频氛围，遇到战功横幅**直接丢**（`│让位│`）；
+    ///      · `PriorityPraise`（战功表彰：队长夸立功者）—— 遇到战功横幅**排队等它播完**（`│排队│`），**不丢**。
+    ///      🔴 为什么必须有第三档：**斩将横幅和"队长夸他"是同一瞬间发生的**，表彰若按普通喊话处理，
+    ///      会被让位规则当场丢掉 ⇒ 那句夸奖永远弹不出来（第一轮这么白改了一次，第二轮踩到并修掉）。
     ///      "当前是不是我们的战功横幅"**不猜标签**，只拿 `CurrentNotification.GameNotificationText`
     ///      与 `_lastPushedText` **文本比对** —— 别人推的横幅文本必然不同 ⇒ 判为非我方 ⇒ 允许抢。
     ///
@@ -92,7 +96,14 @@ namespace MeritMod.Core
         private static int _skippedByPriority;      // 因优先级让位：当前显示战功横幅时，喊话直接丢
         private static int _preemptedCount;         // 抢占次数：真的把上一条掐掉了
         private static string _lastPushedText;      // 最后一条成功推上去的文本（判"当前槽里是不是我们的"）
-        private static bool _lastPushedHigh;        // 最后一条是不是战功横幅（高优先，喊话不得顶掉它）
+        private static int _lastPushedPriority;     // 最后一条的优先级（见 Priority* 常量）
+
+        // ── 横幅优先级（2026-10-23 第二轮）──
+        // ⚠️ 为什么要有三档：斩将横幅弹出来时，队长那句"夸奖"如果按普通喊话处理会被**让位规则直接丢掉**
+        //   ⇒ 那这句夸奖几乎永远弹不出来（斩将和夸奖是同一瞬间发生的）。所以表彰单独一档：让位但**排队**。
+        internal const int PriorityBattle = 0;      // 战功横幅（斩将/夺旗/陷阵/先登/救回）—— 最高，抢一切
+        internal const int PriorityShout = 1;       // 普通喊话（指令/职位/兜底）—— 高频氛围，遇到战功横幅直接丢
+        internal const int PriorityPraise = 2;      // 战功表彰（队长夸立功者）—— 遇到战功横幅**排队等它播完**，不丢
 
         // 反射句柄只缓存 PropertyInfo/FieldInfo，**不缓存 VM 实例**（场景切换会重建 VM）
         private static PropertyInfo _nativeCurrentProp;
@@ -121,7 +132,7 @@ namespace MeritMod.Core
             _skippedByPriority = 0;
             _preemptedCount = 0;
             _lastPushedText = null;
-            _lastPushedHigh = false;
+            _lastPushedPriority = PriorityBattle;
         }
 
         /// <summary>本场收尾统计（只有真弹过/真跳过了才打，避免每场刷一行）。</summary>
@@ -308,17 +319,16 @@ namespace MeritMod.Core
         /// 喊话与战功横幅**共用同一条原生队列与同一套同文案去重**（`_shownTexts`），
         /// 但不占用四大战功的 12 条名额（喊话自己有限流，见 `MeritBattleShout`）。
         /// </summary>
-        internal static void PushRaw(Agent agent, string body, string tag)
+        internal static void PushRaw(Agent agent, string body, string tag, int priority = PriorityShout)
         {
-            // 喊话 = **低优先级**（2026-10-23）：当前槽若在显示战功横幅，这条喊话直接丢，
-            // 不让它把「斩将/夺旗」这种玩家真正想看的东西顶掉。
-            Fire(agent, body, tag, false, true);
+            Fire(agent, body, tag, false, priority);
         }
 
         /// <summary>
         /// 唯一出口：真正把横幅推给原生。所有异常都兜住（这是战斗热路径，绝不能把异常抛回引擎）。
         /// </summary>
-        private static void Fire(Agent agent, string body, string tag, bool isSaveNotice = false, bool isShout = false)
+        private static void Fire(Agent agent, string body, string tag, bool isSaveNotice = false,
+            int priority = PriorityBattle)
         {
             try
             {
@@ -344,7 +354,7 @@ namespace MeritMod.Core
                 }
 
                 // ⭐ 2026-10-23 抢占：新消息顶掉旧消息（见类注释「抢占」段）。返回 false = 让位，这条不弹。
-                if (!TryPreempt(tag, body, isShout)) return;
+                if (!TryPreempt(tag, body, priority)) return;
 
                 BasicCharacterObject co = (agent != null) ? agent.Character : null;
                 if (co == null && !_loggedUnavailable)
@@ -359,7 +369,7 @@ namespace MeritMod.Core
                 // 真的推上去了才登记：去重表 + "当前槽里是谁"（后者给抢占判优先级用）
                 _shownTexts.Add(body);
                 _lastPushedText = body;
-                _lastPushedHigh = !isShout;
+                _lastPushedPriority = priority;
 
                 if (isSaveNotice) _savedShownThisBattle++; else _shownThisBattle++;
                 MeritDebug.Log("战功横幅", string.Format("弹出【{0}】{1}（头像={2}）",
@@ -377,7 +387,7 @@ namespace MeritMod.Core
         /// ⚠️ 拿不到原生 VM 时**不阻塞**（返回 true，退回原生排队）——
         ///    横幅只是氛围，不能因为反射失败就一条都不弹。
         /// </summary>
-        private static bool TryPreempt(string tag, string body, bool isShout)
+        private static bool TryPreempt(string tag, string body, int priority)
         {
             try
             {
@@ -395,18 +405,28 @@ namespace MeritMod.Core
                     return false;
                 }
 
-                // ② 优先级：当前显示的是**我们的战功横幅**时，喊话直接丢
-                bool curIsOurHigh = _lastPushedHigh
+                // ② 当前槽里是不是**我们的战功横幅**（文本比对，不猜标签）
+                bool curIsOurBattle = _lastPushedPriority == PriorityBattle
                     && !string.IsNullOrEmpty(_lastPushedText)
                     && string.Equals(cur.GameNotificationText, _lastPushedText, StringComparison.Ordinal);
-                if (isShout && curIsOurHigh)
+
+                // ③ 战功表彰遇到战功横幅 ⇒ **排队**（不丢！斩将和"队长夸他"是同一瞬间发生的，
+                //    按普通喊话丢弃就等于这句夸奖永远弹不出来 —— 2026-10-23 第二轮踩到并修掉）
+                if (priority == PriorityPraise && curIsOurBattle)
+                {
+                    MeritDebug.Log("战功横幅", string.Format("│排队│ {0}（等战功横幅播完再上）{1}", tag, body));
+                    return true;   // 不抢占，但仍推送 ⇒ 进原生队列顺序播放
+                }
+
+                // ④ 普通喊话（指令/职位/兜底）遇到战功横幅 ⇒ **丢弃**：高频氛围，不抢玩家真正想看的
+                if (priority == PriorityShout && curIsOurBattle)
                 {
                     _skippedByPriority++;
                     MeritDebug.Log("战功横幅", string.Format("│让位│ {0}（当前正在显示战功横幅，喊话不抢）{1}", tag, body));
                     return false;
                 }
 
-                // ③ 其余一律抢：ClearNotifications = `_items.Clear() + GotNotification=false`
+                // ⑤ 其余一律抢：ClearNotifications = `_items.Clear() + GotNotification=false`
                 //    ⇒ prefab 的 `IsVisible="@GotNotification"` 立刻隐藏，旧横幅当场消失；
                 //    紧接着 AddQuickInformation 因 `!GotNotification` 走 :313-315 分支，新条目直接成为 Current。
                 string oldText = cur.GameNotificationText;
