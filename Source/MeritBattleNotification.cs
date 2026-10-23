@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using TaleWorlds.Core;
+using TaleWorlds.Core.ViewModelCollection.Information;
 using TaleWorlds.Localization;
 using TaleWorlds.MountAndBlade;
 
@@ -36,6 +38,29 @@ namespace MeritMod.Core
     ///      ⇒ 本类再叠一层"本场同文案只弹一次"，重复的那条**打日志留痕**，不静默。
     ///
     /// ⚠️ 只在 **Mission（实战）** 里有意义：坐镇没有 Agent、也没有战场，天然不弹（结算时战功照记）。
+    ///
+    /// ── 🔴 抢占：新消息顶掉旧消息（2026-10-23 维护者：「都想做成横幅，那就新的挤掉旧的吧。其他不变」）──
+    ///   病根（实测 2026-10-23 15:09—15:11 那场）：原生 `GameNotificationVM` **只有一条槽**
+    ///   （`GameNotificationVM.cs:17`），`AddGameNotification` 遇到"当前正在显示"就**无条件塞进队列尾部**
+    ///   （`:310`），不顶掉；而单条要占 `0.6 + 3.0 ≈ 3.6 秒`（`:31`），喊话却 1.5 秒就来一条
+    ///   ⇒ **生产快于消化，结构性必然积压**。积压的战功横幅要等十几秒才轮到，
+    ///   场景一切走还被 `OnFinalize → ClearNotifications` 直接丢弃 —— 这就是维护者看到的"被压住"。
+    ///   ⇒ 本版改为**抢占**：推新横幅前，若原生槽正被「非过场对话」占着，就调 `ClearNotifications()`
+    ///      （原生 public 方法，行为 = `_items.Clear() + GotNotification=false`）把旧横幅**当场掐掉**；
+    ///      新横幅随即成为 Current（`AddGameNotification` 走 `!GotNotification` 分支 `:313-315`）。
+    ///
+    ///   ⚠️ **优先级：战功横幅 > 喊话**。单条槽下如果无脑抢，斩将横幅会被 1.5 秒后的喊话顶掉 ⇒
+    ///      规则是「当前显示的是**战功横幅**时，喊话**直接丢**（打 `│让位│` 留痕）」，反过来一律抢。
+    ///      "当前是不是我们的战功横幅"**不猜标签**，只拿 `CurrentNotification.GameNotificationText`
+    ///      与 `_lastPushedText` **文本比对** —— 别人推的横幅文本必然不同 ⇒ 判为非我方 ⇒ 允许抢。
+    ///
+    ///   ⚠️ **过场对话（`IsDialog`）一律不抢**：那类自带 `+10000 秒` 的时长（`:42-45`），
+    ///      抢掉会让剧情对话直接消失。
+    ///
+    ///   ⚠️ **拿原生 VM 只走反射、不 patch**：`GauntletGameNotification.Current` 是 `protected static`、
+    ///      `_dataSource` 是 `protected` 字段（v1.3 反编译 `:13/:19` 与 v1.4 **结构一致**）。
+    ///      ⇒ 只缓存 `PropertyInfo`/`FieldInfo`，**不缓存实例**（场景切换会重建 VM，缓存实例会指向废对象）。
+    ///      ⛔ 绝不 patch `AddGameNotification` —— 那会连别的 mod 和原生横幅一起改，冲突面太大。
     /// </summary>
     internal static class MeritBattleNotification
     {
@@ -63,6 +88,17 @@ namespace MeritMod.Core
         private static int _skippedOverLimit;
         private static readonly HashSet<string> _shownTexts = new HashSet<string>();
 
+        // ── 抢占（2026-10-23，见类注释「抢占」段）──
+        private static int _skippedByPriority;      // 因优先级让位：当前显示战功横幅时，喊话直接丢
+        private static int _preemptedCount;         // 抢占次数：真的把上一条掐掉了
+        private static string _lastPushedText;      // 最后一条成功推上去的文本（判"当前槽里是不是我们的"）
+        private static bool _lastPushedHigh;        // 最后一条是不是战功横幅（高优先，喊话不得顶掉它）
+
+        // 反射句柄只缓存 PropertyInfo/FieldInfo，**不缓存 VM 实例**（场景切换会重建 VM）
+        private static PropertyInfo _nativeCurrentProp;
+        private static FieldInfo _nativeDataSourceField;
+        private static bool _nativeHandleResolved;
+
         /// <summary>本场每人击杀计数（判"陷阵"用；与结算侧 `row.Kills >= BreakFormationThreshold` 同一口径）</summary>
         private static readonly Dictionary<VeteranRecord, int> _killsByRec = new Dictionary<VeteranRecord, int>();
 
@@ -81,6 +117,11 @@ namespace MeritMod.Core
             _skippedOverLimit = 0;
             _shownTexts.Clear();
             _killsByRec.Clear();
+            // 抢占计数也要清（不然跨场累加，"让位 N 条"会一场比一场多）
+            _skippedByPriority = 0;
+            _preemptedCount = 0;
+            _lastPushedText = null;
+            _lastPushedHigh = false;
         }
 
         /// <summary>本场收尾统计（只有真弹过/真跳过了才打，避免每场刷一行）。</summary>
@@ -88,10 +129,12 @@ namespace MeritMod.Core
         {
             try
             {
-                if (_shownThisBattle <= 0 && _savedShownThisBattle <= 0 && _skippedDuplicate <= 0 && _skippedOverLimit <= 0) return;
+                if (_shownThisBattle <= 0 && _savedShownThisBattle <= 0 && _skippedDuplicate <= 0
+                    && _skippedOverLimit <= 0 && _skippedByPriority <= 0 && _preemptedCount <= 0) return;
                 MeritDebug.Log("战功横幅", string.Format(
-                    "本场四大战功横幅：弹出 {0} 条｜救回 {1} 条｜同文案跳过 {2} 条（原生按文本去重）｜超上限跳过 {3} 条（落盘点={4}）",
-                    _shownThisBattle, _savedShownThisBattle, _skippedDuplicate, _skippedOverLimit, from));
+                    "本场四大战功横幅：弹出 {0} 条｜救回 {1} 条｜同文案跳过 {2} 条（原生按文本去重）｜超上限跳过 {3} 条｜抢占 {4} 次｜让位 {5} 条（落盘点={6}）",
+                    _shownThisBattle, _savedShownThisBattle, _skippedDuplicate, _skippedOverLimit,
+                    _preemptedCount, _skippedByPriority, from));
             }
             catch { }
         }
@@ -267,13 +310,15 @@ namespace MeritMod.Core
         /// </summary>
         internal static void PushRaw(Agent agent, string body, string tag)
         {
-            Fire(agent, body, tag);
+            // 喊话 = **低优先级**（2026-10-23）：当前槽若在显示战功横幅，这条喊话直接丢，
+            // 不让它把「斩将/夺旗」这种玩家真正想看的东西顶掉。
+            Fire(agent, body, tag, false, true);
         }
 
         /// <summary>
         /// 唯一出口：真正把横幅推给原生。所有异常都兜住（这是战斗热路径，绝不能把异常抛回引擎）。
         /// </summary>
-        private static void Fire(Agent agent, string body, string tag, bool isSaveNotice = false)
+        private static void Fire(Agent agent, string body, string tag, bool isSaveNotice = false, bool isShout = false)
         {
             try
             {
@@ -288,12 +333,18 @@ namespace MeritMod.Core
                     MeritDebug.Log("战功横幅", string.Format("│超上限跳过│ {0} {1}", tag, body));
                     return;   // 记账照常，只是不弹
                 }
-                if (!_shownTexts.Add(body))
+
+                // ⚠️ 去重**只查不加**：抢占/让位会在下面提前 return，若在这里就 Add 进表，
+                //    这条文本下次会被当成"重复"**静默丢掉** ⇒ 必须等它真的推上去了才登记。
+                if (_shownTexts.Contains(body))
                 {
                     _skippedDuplicate++;
                     MeritDebug.Log("战功横幅", string.Format("│同文案跳过│ {0} {1}", tag, body));
                     return;
                 }
+
+                // ⭐ 2026-10-23 抢占：新消息顶掉旧消息（见类注释「抢占」段）。返回 false = 让位，这条不弹。
+                if (!TryPreempt(tag, body, isShout)) return;
 
                 BasicCharacterObject co = (agent != null) ? agent.Character : null;
                 if (co == null && !_loggedUnavailable)
@@ -304,6 +355,12 @@ namespace MeritMod.Core
 
                 // ⚠️ `{=!}` = 不查本地化表、原样显示（本工作区既定文本规范）
                 MBInformationManager.AddQuickInformation(new TextObject("{=!}" + body), ExtraTimeMs, co, null, SoundPath);
+
+                // 真的推上去了才登记：去重表 + "当前槽里是谁"（后者给抢占判优先级用）
+                _shownTexts.Add(body);
+                _lastPushedText = body;
+                _lastPushedHigh = !isShout;
+
                 if (isSaveNotice) _savedShownThisBattle++; else _shownThisBattle++;
                 MeritDebug.Log("战功横幅", string.Format("弹出【{0}】{1}（头像={2}）",
                     tag, body, co != null ? "有" : "无"));
@@ -313,6 +370,87 @@ namespace MeritMod.Core
                 // 横幅只是氛围，**绝不能**因为它把战斗搞崩
                 MeritModSubModule.LogError("战功横幅异常（已忽略，战斗继续）", ex);
             }
+        }
+
+        /// <summary>
+        /// 抢占判定（2026-10-23）：返回 true = 可以推（必要时已把旧横幅掐掉）；false = 让位，这条别弹。
+        /// ⚠️ 拿不到原生 VM 时**不阻塞**（返回 true，退回原生排队）——
+        ///    横幅只是氛围，不能因为反射失败就一条都不弹。
+        /// </summary>
+        private static bool TryPreempt(string tag, string body, bool isShout)
+        {
+            try
+            {
+                GameNotificationVM vm = GetNativeNotificationVm();
+                if (vm == null || !vm.GotNotification) return true;   // 槽空 ⇒ 不用抢
+
+                GameNotificationItemVM cur = vm.CurrentNotification;
+                if (cur == null) return true;
+
+                // ① 过场对话一律不抢：那类自带 +10000 秒时长，抢掉剧情对话就没了
+                if (cur.IsDialog)
+                {
+                    _skippedByPriority++;
+                    MeritDebug.Log("战功横幅", string.Format("│让位│ {0}（当前槽是过场对话，不抢）{1}", tag, body));
+                    return false;
+                }
+
+                // ② 优先级：当前显示的是**我们的战功横幅**时，喊话直接丢
+                bool curIsOurHigh = _lastPushedHigh
+                    && !string.IsNullOrEmpty(_lastPushedText)
+                    && string.Equals(cur.GameNotificationText, _lastPushedText, StringComparison.Ordinal);
+                if (isShout && curIsOurHigh)
+                {
+                    _skippedByPriority++;
+                    MeritDebug.Log("战功横幅", string.Format("│让位│ {0}（当前正在显示战功横幅，喊话不抢）{1}", tag, body));
+                    return false;
+                }
+
+                // ③ 其余一律抢：ClearNotifications = `_items.Clear() + GotNotification=false`
+                //    ⇒ prefab 的 `IsVisible="@GotNotification"` 立刻隐藏，旧横幅当场消失；
+                //    紧接着 AddQuickInformation 因 `!GotNotification` 走 :313-315 分支，新条目直接成为 Current。
+                string oldText = cur.GameNotificationText;
+                vm.ClearNotifications();
+                _preemptedCount++;
+                MeritDebug.Log("战功横幅", string.Format("│抢占│ 顶掉上一条「{0}」→ 换上 {1} {2}", oldText, tag, body));
+                return true;
+            }
+            catch
+            {
+                return true;   // 抢占只是优化，任何异常都不影响横幅照常弹
+            }
+        }
+
+        /// <summary>
+        /// 拿原生横幅的 `GameNotificationVM`（**纯反射、不 patch** —— 理由见类注释）。
+        /// ⚠️ `GauntletGameNotification.Current` 是 `protected static` 属性、`_dataSource` 是 `protected` 字段；
+        ///    v1.3 与 v1.4 结构一致（均已反编译核实）。
+        /// ⚠️ 只缓存反射句柄、**不缓存实例**：场景切换会 `new` 一个新 VM，缓存实例会指向废对象。
+        /// </summary>
+        private static GameNotificationVM GetNativeNotificationVm()
+        {
+            try
+            {
+                if (!_nativeHandleResolved || _nativeCurrentProp == null)
+                {
+                    _nativeHandleResolved = true;
+                    Type t = Type.GetType(
+                        "TaleWorlds.MountAndBlade.GauntletUI.GauntletGameNotification, TaleWorlds.MountAndBlade.GauntletUI");
+                    if (t != null)
+                    {
+                        _nativeCurrentProp = t.GetProperty("Current",
+                            BindingFlags.Static | BindingFlags.NonPublic);
+                        _nativeDataSourceField = t.GetField("_dataSource",
+                            BindingFlags.Instance | BindingFlags.NonPublic);
+                    }
+                }
+                if (_nativeCurrentProp == null || _nativeDataSourceField == null) return null;
+
+                object layer = _nativeCurrentProp.GetValue(null, null);
+                if (layer == null) return null;
+                return _nativeDataSourceField.GetValue(layer) as GameNotificationVM;
+            }
+            catch { return null; }
         }
     }
 }
