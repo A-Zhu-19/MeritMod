@@ -49,6 +49,40 @@ namespace MeritMod.Core
         private const int MaxFamiliesPerTick = 60;
 
         /// <summary>
+        /// 读档 / 开局时打一条**永久级**就绪日志（`LogPermanent` 双写 rgl），唯一目的是让人一眼看出
+        /// 「探针在不在」。
+        ///
+        /// ⚠️ 为什么必须要它（2026-10-23 实测踩到）：`DailyTick` 只在**战役日推进**时才跑。
+        ///   维护者那一局 17:48:59 读档 → 18:00:47 卸载，12 分钟里全在读档与战斗，`CampaignEvents.DailyTickEvent`
+        ///   一次都没触发 ⇒ 日志里一条 `[AI附属现况]` 都没有。而**没有这条就绪行，我无法区分**
+        ///   「还没过一天」和「探针根本没编进去 / 被门控吃掉」——这正是"失败路径必须留可见证据"要防的事。
+        /// </summary>
+        public static void LogReady()
+        {
+            try
+            {
+                if (!MeritDebug.MasterEnabled) return;
+                if (Clan.PlayerClan == null) return;
+
+                int fam = 0, mem = 0;
+                foreach (Clan c in Clan.All)
+                {
+                    if (c == null || c.IsEliminated) continue;
+                    if (!MeritAiVassalService.IsAiVassalClan(c)) continue;
+                    fam++;
+                    try { if (c.Heroes != null) mem += c.Heroes.Count; } catch { }
+                }
+                MeritDebug.LogPermanent(LogTag, string.Format(
+                    "探针已就绪：本档 AI 附属家族 {0} 家 / 成员 {1} 人 —— 快照在每日 tick 打（状态变了才打，0 家也会报一行）",
+                    fam, mem));
+            }
+            catch (Exception ex)
+            {
+                MeritDebug.Log(LogTag, "LogReady 异常: " + ex.Message);
+            }
+        }
+
+        /// <summary>
         /// 每天拍一次快照。由 `MeritCampaignBehavior.OnDailyTick()` 调，
         /// **紧跟 `MeritAiVassalService.DailyTick()` 之后**（先让生成/锚定/清理跑完，再拍）。
         /// </summary>
@@ -61,7 +95,7 @@ namespace MeritMod.Core
             {
                 if (Clan.PlayerClan == null) return;
 
-                int scanned = 0;
+                int scanned = 0, totalMembers = 0, withParty = 0;
                 List<string> seen = new List<string>();
 
                 foreach (Clan c in Clan.All)
@@ -79,11 +113,24 @@ namespace MeritMod.Core
 
                     scanned++;
                     seen.Add(c.StringId);
-                    try { ProbeOne(c); }
+                    int famMembers = 0, famWithParty = 0;
+                    try { ProbeOne(c, out famMembers, out famWithParty); }
                     catch (Exception ex)
                     {
                         MeritDebug.Log(LogTag, string.Format("家族「{0}」巡检异常: {1}", SafeName(c), ex.Message));
                     }
+                    totalMembers += famMembers;
+                    withParty += famWithParty;
+                }
+
+                // ⭐ 总览行：**0 家也要打**（首次或变化时）。
+                //   没有它，"今天跑过了但没有家族"和"今天根本没跑"在日志里长得一模一样。
+                string overview = string.Format(
+                    "本日巡检：AI 附属家族 {0} 家 / 成员 {1} 人（其中有队伍 {2} 人）", scanned, totalMembers, withParty);
+                if (!_lastSig.TryGetValue("__overview__", out string lastOverview) || lastOverview != overview)
+                {
+                    _lastSig["__overview__"] = overview;
+                    MeritDebug.Log(LogTag, overview);
                 }
 
                 // 记录里已不存在 / 已不再算 AI 附属的族：清掉它的签名，
@@ -93,6 +140,9 @@ namespace MeritMod.Core
                     List<string> stale = new List<string>();
                     foreach (KeyValuePair<string, string> kv in _lastSig)
                     {
+                        // ⚠️ `__overview__` 是总览行的键，不对应任何家族 ⇒ 必须排除，
+                        //    否则每天都会被当成"已不在册"清掉，总览行就变成天天刷。
+                        if (kv.Key == "__overview__") continue;
                         if (!seen.Contains(kv.Key)) stale.Add(kv.Key);
                     }
                     for (int i = 0; i < stale.Count; i++) _lastSig.Remove(stale[i]);
@@ -117,9 +167,9 @@ namespace MeritMod.Core
 
         // ══════════════════════ 单族 ══════════════════════
 
-        private static void ProbeOne(Clan c)
+        private static void ProbeOne(Clan c, out int members, out int withParty)
         {
-            string block = BuildFamilyBlock(c, out string sig);
+            string block = BuildFamilyBlock(c, out string sig, out members, out withParty);
 
             if (_lastSig.TryGetValue(c.StringId, out string last) && last == sig) return;
             _lastSig[c.StringId] = sig;
@@ -140,17 +190,17 @@ namespace MeritMod.Core
         ///       `米占 活·率队[兵42] 行为=GoToSettlement`
         ///       `某某 活·在XX村`
         /// </summary>
-        private static string BuildFamilyBlock(Clan c, out string sig)
+        private static string BuildFamilyBlock(Clan c, out string sig, out int members, out int withParty)
         {
             StringBuilder sb = new StringBuilder(512);
 
-            int total = 0, alive = 0, dead = 0, leading = 0, prisoner = 0;
+            int total = 0, alive = 0, dead = 0, leading = 0, prisoner = 0, hasParty = 0;
 
             List<Hero> heroes = new List<Hero>();
             try { if (c.Heroes != null) heroes.AddRange(c.Heroes); }
             catch { }
 
-            StringBuilder members = new StringBuilder(384);
+            StringBuilder members2 = new StringBuilder(384);
             for (int i = 0; i < heroes.Count; i++)
             {
                 Hero h = heroes[i];
@@ -174,13 +224,20 @@ namespace MeritMod.Core
                     try
                     {
                         MobileParty p = h.PartyBelongedTo;
-                        if (p != null && p.LeaderHero == h) leading++;
+                        if (p != null)
+                        {
+                            hasParty++;
+                            if (p.LeaderHero == h) leading++;
+                        }
                     }
                     catch { }
                 }
 
-                members.Append('\n').Append("    ").Append(DescribeHero(h));
+                members2.Append('\n').Append("    ").Append(DescribeHero(h));
             }
+
+            members = total;
+            withParty = hasParty;
 
             // 宗主名：记录里只有 SuzerainClanId，必须用 VassalClanManager.ResolveClan 换回原生 Clan
             // （⚠️ FindByClanId 收的是**家族自己的** clanId 并返回 Record，不是 Clan —— 两者别混）
@@ -204,7 +261,7 @@ namespace MeritMod.Core
                 "家族「{0}」宗主={1} 等级={2} 财富={3} 成员={4}(活{5}/死{6} 率队{7} 被俘{8})",
                 SafeName(c), suzerain, tier < 0 ? "?" : tier.ToString(), gold < 0 ? "?" : gold.ToString(),
                 total, alive, dead, leading, prisoner));
-            sb.Append(members);
+            sb.Append(members2);
 
             sig = sb.ToString();
             return sig;

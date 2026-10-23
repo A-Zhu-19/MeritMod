@@ -1042,6 +1042,7 @@ namespace MeritMod.Core
                 MeritHallVillageOutputCopyBehavior.Clear();      // 村庄产出汇总（键含旧档村 id）
                 SquirePartyBrain.ClearRuntimeState();            // 侍从AI：以 MobileParty 为 key 的避敌滞回 + 各冷却/节流字典
                 MeritAiVassalProbe.ClearRuntimeState();          // AI附属现况探针：每族的"上次签名"（不清则新档第一天不出快照）
+                MeritAiVassalProbe.LogReady();                   // 新档也留一条就绪行（此时必然是 0 家，那是正确读数）
                 MeritTroopTreeService.Invalidate();              // 兵种树索引（CharacterObject 每次开档都会重建）
 
                 // 【世界领主】2026-10-17 需求 1：开局给全世界领主建档（新档领主此时已全部生成）
@@ -1077,6 +1078,11 @@ namespace MeritMod.Core
                 //   为什么查人：原生 KillCharacterAction:137 ⇒ DestroyClanAction.ApplyByClanLeaderDeath
                 //   会在领袖死亡时销毁整族（**完全不看有没有王国**），只查「家族在不在」区分不出这一支。
                 VassalClanManager.AuditAfterLoad();
+                // ⭐ 2026-10-23：AI 附属家族探针的**就绪行**（永久级，双写 rgl）。
+                //   `DailyTick` 只在战役日推进时才跑，一局全是战斗时它会完全静默
+                //   ⇒ 没有这条就分不清「还没过一天」和「探针没编进去 / 被门控吃掉」。
+                //   位置必须在 `AuditAfterLoad()` 之后：那时 `Clan.All` 才装完整。
+                MeritAiVassalProbe.LogReady();
                 // ⭐ 2026-10-21：档案来源体检 —— 现有多少条「途中收编」（维护者报的升级老 bug 的痕迹，用清单直接判案）
                 MeritDataManager.AuditFallbackOrigins();
                 // 旧档自愈：清掉第一版模块H 在村庄上建的 GarrisonPartyComponent 部队。
