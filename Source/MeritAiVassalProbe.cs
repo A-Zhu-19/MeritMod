@@ -302,10 +302,16 @@ namespace MeritMod.Core
             try { tier = c.Tier; } catch { }
             try { gold = c.Gold; } catch { }
 
+            // ⭐ 2026-10-23 诊断：`clan.WarPartyComponents`（家族有几支队伍组件）与"成员身上有没有队伍"
+            //   **不是一回事** —— 实测出现过 `率队0` 而补队逻辑认为"栏位已满"。
+            //   把组件数一起打出来，两个数并排就能定性。
+            int warParties = -1;
+            try { warParties = c.WarPartyComponents != null ? c.WarPartyComponents.Count : 0; } catch { }
+
             sb.Append(string.Format(
-                "家族「{0}」宗主={1} 等级={2} 财富={3} 成员={4}(活{5}/死{6} 率队{7} 被俘{8})",
+                "家族「{0}」宗主={1} 等级={2} 财富={3} 成员={4}(活{5}/死{6} 率队{7} 被俘{8})｜队组件={9}",
                 SafeName(c), suzerain, tier < 0 ? "?" : tier.ToString(), gold < 0 ? "?" : gold.ToString(),
-                total, alive, dead, leading, prisoner));
+                total, alive, dead, leading, prisoner, warParties.ToString()));
             sb.Append(members2);
 
             sig = sb.ToString();

@@ -197,6 +197,7 @@ namespace MeritMod.Core
             try
             {
                 int healed = 0, gained = 0, noHome = 0, failed = 0;
+                int full = 0;   // had>=want 而静默跳过的家数（诊断用）
                 List<VassalClanRecord> snapshot = VassalClanManager.Vassals;
                 if (snapshot == null) return;
 
@@ -226,7 +227,21 @@ namespace MeritMod.Core
                     int have = 0;
                     try { have = clan.WarPartyComponents != null ? clan.WarPartyComponents.Count : 0; } catch { }
                     int want = MarriageSpouseService.GetPartySlotCount(clan, rec);
-                    if (have >= want) continue;   // 栏位够 ⇒ 静默（这类家族占绝大多数，不能刷屏）
+                    if (have >= want)
+                    {
+                        // ⚠️ 2026-10-23 诊断：这条路会**静默跳过**，而探针数的是"英雄身上有没有队伍"。
+                        //   实测出现过 `率队0` 但这里 have>=want ⇒ 说明 `clan.WarPartyComponents` 与
+                        //   `hero.PartyBelongedTo` **不是一回事**（家族有队伍组件、但没人挂在上面）。
+                        //   ⇒ 只打"have>0 却仍率队0"的可疑家（have=0 的正常情况不刷屏）。
+                        if (have > 0)
+                        {
+                            full++;
+                            MeritDebug.Log(LogTag, string.Format(
+                                "[AI附属] ★可疑★ {0}：WarPartyComponents={1} 已达栏位 {2}，但成员可能仍无队伍（探针率为 0）",
+                                rec.ClanNameSnapshot ?? rec.ClanId, have, want));
+                        }
+                        continue;
+                    }
 
                     string note;
                     int made = MarriageSpouseService.EnsureAiClanParties(clan, rec, out note);
@@ -244,8 +259,8 @@ namespace MeritMod.Core
                 if (healed > 0 || noHome > 0 || failed > 0)
                 {
                     MeritModSubModule.LogInfo(string.Format(
-                        "[AI附属] 补队巡检：新建成 {0} 家 / 共 {1} 支队｜无家园 {2} 家｜失败 {3} 家（各家栏位已满的不计）",
-                        healed, gained, noHome, failed));
+                        "[AI附属] 补队巡检：新建成 {0} 家 / 共 {1} 支队｜无家园 {2} 家｜失败 {3} 家｜组件已满 {4} 家（组件已满≠成员有队，见 ★可疑★）",
+                        healed, gained, noHome, failed, full));
                 }
             }
             catch (Exception ex)
