@@ -82,11 +82,21 @@ namespace MeritMod.Core
         /// </summary>
         private const int SavedPerBattle = 5;
 
+        /// <summary>
+        /// 「陷阵」横幅**独立的**每场上限（2026-10-23 维护者实测「120击杀之后就没有播报了，你是不是设立了上限？」）。
+        /// ⚠️ 为什么它不能跟斩将 / 夺旗共用那 12 条：陷阵从 2026-10-23 起改成**每跨 10 人一条**，
+        ///   日志实证那一场玩家一个人杀到 **380+** ⇒ 光玩家就 38 条；12 条名额在第 13 条（130 人）
+        ///   就把后面全丢了（`│超上限跳过│` 26 条）。而且共用名额还会把斩将 / 夺旗一起饿死。
+        /// ⚠️ 40 的取法：按大规模战斗常见上限给，够玩家杀到 400 人；再多就真的刷屏了。
+        /// </summary>
+        private const int BreakFormationPerBattle = 40;
+
         /// <summary>音效：留空 = 用游戏默认；原生关系变化提示用的是 `event:/ui/notification/relation`，这里不抢那个音</summary>
         private const string SoundPath = "";
 
         private static int _shownThisBattle;
         private static int _savedShownThisBattle;   // 【救回】本场已弹条数（与战功名额分开算）
+        private static int _bfShownThisBattle;      // 【陷阵】本场已弹条数（每 10 人一档 ⇒ 独立名额，见 BreakFormationPerBattle）
         private static int _playerKillCount;        // 【玩家本人】本场击杀数（玩家没有 VeteranRecord，单独计数判陷阵）
         private static int _skippedDuplicate;
         private static int _skippedOverLimit;
@@ -123,6 +133,7 @@ namespace MeritMod.Core
         {
             _shownThisBattle = 0;
             _savedShownThisBattle = 0;
+            _bfShownThisBattle = 0;
             _playerKillCount = 0;
             _skippedDuplicate = 0;
             _skippedOverLimit = 0;
@@ -140,11 +151,12 @@ namespace MeritMod.Core
         {
             try
             {
-                if (_shownThisBattle <= 0 && _savedShownThisBattle <= 0 && _skippedDuplicate <= 0
+                if (_shownThisBattle <= 0 && _savedShownThisBattle <= 0 && _bfShownThisBattle <= 0
+                    && _skippedDuplicate <= 0
                     && _skippedOverLimit <= 0 && _skippedByPriority <= 0 && _preemptedCount <= 0) return;
                 MeritDebug.Log("战功横幅", string.Format(
-                    "本场四大战功横幅：弹出 {0} 条｜救回 {1} 条｜同文案跳过 {2} 条（原生按文本去重）｜超上限跳过 {3} 条｜抢占 {4} 次｜让位 {5} 条（落盘点={6}）",
-                    _shownThisBattle, _savedShownThisBattle, _skippedDuplicate, _skippedOverLimit,
+                    "本场战功横幅：斩将/夺旗/先登 弹出 {0} 条｜陷阵 {1} 条｜救回 {2} 条｜同文案跳过 {3} 条（原生按文本去重）｜超上限跳过 {4} 条｜抢占 {5} 次｜让位 {6} 条（落盘点={7}）",
+                    _shownThisBattle, _bfShownThisBattle, _savedShownThisBattle, _skippedDuplicate, _skippedOverLimit,
                     _preemptedCount, _skippedByPriority, from));
             }
             catch { }
@@ -339,9 +351,12 @@ namespace MeritMod.Core
             {
                 if (string.IsNullOrEmpty(body)) return;
 
-                // 救回横幅走独立名额（见 SavedPerBattle 注释），不与四大战功抢 12 条上限
-                int shown = isSaveNotice ? _savedShownThisBattle : _shownThisBattle;
-                int limit = isSaveNotice ? SavedPerBattle : MaxPerBattle;
+                // 名额分三档（2026-10-23）：救回（被动事件，几十次）/ 陷阵（每 10 人一档，玩家能杀到 300+）/
+                // 其余四大战功（斩将 / 夺旗 / 先登）。共用 12 条会让陷阵把斩将一起饿死。
+                bool isBf = !isSaveNotice
+                    && string.Equals(tag, MeritBannerLibrary.TagBreakFormation, StringComparison.Ordinal);
+                int shown = isSaveNotice ? _savedShownThisBattle : (isBf ? _bfShownThisBattle : _shownThisBattle);
+                int limit = isSaveNotice ? SavedPerBattle : (isBf ? BreakFormationPerBattle : MaxPerBattle);
                 if (shown >= limit)
                 {
                     _skippedOverLimit++;
@@ -376,7 +391,9 @@ namespace MeritMod.Core
                 _lastPushedText = body;
                 _lastPushedPriority = priority;
 
-                if (isSaveNotice) _savedShownThisBattle++; else _shownThisBattle++;
+                if (isSaveNotice) _savedShownThisBattle++;
+                else if (isBf) _bfShownThisBattle++;
+                else _shownThisBattle++;
                 MeritDebug.Log("战功横幅", string.Format("弹出【{0}】{1}（头像={2}）",
                     tag, body, co != null ? "有" : "无"));
             }
