@@ -47,10 +47,16 @@ namespace MeritMod.UI
                     return;
                 }
 
-                string currentName = record.CustomName ?? "";
+                // ⭐ 2026-10-23 维护者指出并定：**预填必须是全名**。
+                //   ⚠️ 原来用 `record.CustomName` 预填是错的 —— 那是"前缀 / 称谓"（例：米占），不是全名。
+                //   两个后果，第二个是硬 bug：
+                //     ① 玩家看到输入框里只有「米占」，会以为那就是他的全名；
+                //     ② **不改动直接点确定**，`fullName` 就成了「米占」⇒ 把「米占 巴旦尼亚」写成「米占」，姓氏被抹掉。
+                //   ⇒ 有绑定英雄时一律取 `Hero.Name`（游戏里真正的显示名）；没有英雄（纯士兵）才退回档案名。
+                string currentName = ResolveCurrentInput(record);
                 var inquiryData = new TextInquiryData(
                     titleText: "赐名",
-                    text: string.Format("{0}\n输入他的名字（改名会同时改到游戏里的显示名；留空 = 不改）",
+                    text: string.Format("{0}\n输入他的全名（例：米占 巴旦尼亚 —— 第一个空格前作前名，其余作姓氏；留空 = 不改）",
                         MeritCombatRoleService.DescribeVeteran(record)),
                     isAffirmativeOptionShown: true,
                     isNegativeOptionShown: true,
@@ -97,37 +103,44 @@ namespace MeritMod.UI
                     return;
                 }
 
-                string oldName = record.CustomName;
-                if (string.Equals(oldName, trimmed, StringComparison.Ordinal))
+                // ③ 前名 = 第一个空格前那段（与弹窗文案里承诺的拆分口径一致）
+                string fullName = trimmed;
+                string firstName = trimmed;
+                int sp = trimmed.IndexOf(' ');
+                if (sp > 0)
                 {
-                    MeritModSubModule.LogInfo(string.Format("[赐名] {0} 名字没变 ⇒ 跳过",
-                        MeritCombatRoleService.DescribeVeteran(record)));
+                    string head = trimmed.Substring(0, sp).Trim();
+                    if (!string.IsNullOrEmpty(head)) firstName = head;
+                }
+
+                // ④ 与"游戏里现在的名字"比（有英雄就是 Hero.Name，没有才比档案名）
+                Hero hero = FindBoundHero(record);
+                string oldShown = hero != null && hero.Name != null ? hero.Name.ToString() : record.CustomName;
+                oldShown = oldShown != null ? oldShown.Trim() : null;
+                string oldRecord = record.CustomName;
+
+                if (string.Equals(oldShown, fullName, StringComparison.Ordinal))
+                {
+                    MeritModSubModule.LogInfo(string.Format("[赐名] {0} 名字没变 ⇒ 跳过（当前显示名「{1}」）",
+                        MeritCombatRoleService.DescribeVeteran(record), fullName));
                     return;
                 }
 
-                // ③ 档案侧（权威源：英灵殿称号 / 家族界面服役记录页 / 酒馆面板）
-                record.CustomName = trimmed;
+                // ⑤ 档案侧（权威源：英灵殿称号 / 家族界面服役记录页 / 酒馆面板）
+                //   ⚠️ 口径（2026-10-23 定）：`CustomName` 存**全名**（它显示在列表里，应当就是玩家看到的名字）；
+                //      `CustomPrefix` 存**前名**（名字叫 Prefix，且 `MeritHallMaidService` 的注释写明它
+                //      "同时是 Hero 的 first name"）。在此之前两者都写同一个串，正是"前缀被当成全名"的根源。
+                record.CustomName = fullName;
                 record.IsNamed = true;
-                SquireManager.SyncCustomPrefix(record, trimmed);
+                SquireManager.SyncCustomPrefix(record, firstName);
 
-                // ④ 英雄真名（2026-10-23 新增）
-                Hero hero = null;
-                try
-                {
-                    if (!string.IsNullOrEmpty(record.BoundHeroStringId))
-                        hero = MeritDataManager.FindBoundHero(record.BoundHeroStringId);
-                }
-                catch (Exception hex)
-                {
-                    MeritDebug.Log("赐名", "找绑定英雄异常: " + hex.Message);
-                }
-
-                bool renamed = hero != null && ApplyHeroName(hero, trimmed);
+                // ⑥ 英雄真名
+                bool renamed = hero != null && ApplyHeroName(hero, fullName, firstName);
 
                 MeritModSubModule.LogInfo(string.Format(
-                    "[赐名] {0} ⇒ 「{1}」（原「{2}」）｜档案=已写 英雄真名={3}",
-                    MeritCombatRoleService.DescribeVeteran(record), trimmed,
-                    string.IsNullOrEmpty(oldName) ? "无" : oldName,
+                    "[赐名] {0} ⇒ 「{1}」（前名「{2}」｜原档案「{3}」）｜档案=已写 英雄真名={4}",
+                    MeritCombatRoleService.DescribeVeteran(record), fullName, firstName,
+                    string.IsNullOrEmpty(oldRecord) ? "无" : oldRecord,
                     hero == null ? "无绑定英雄(纯士兵)" : (renamed ? "已改" : "★改失败★")));
 
                 if (onChanged != null) onChanged();
@@ -139,27 +152,58 @@ namespace MeritMod.UI
         }
 
         /// <summary>
+        /// 弹窗里的**预填内容**：有绑定英雄时取 `Hero.Name`（游戏里真正的显示名 = 全名），
+        /// 没有英雄（纯士兵）才退回档案里的 `CustomName`。
+        ///
+        /// ⚠️ 这是 2026-10-23 维护者点出的 bug：原来用 `record.CustomName` 预填 —— 那是**前缀/称谓**
+        ///   （例：米占），不是全名。除了让人误以为那就是他的名字，更硬的问题是：
+        ///   **不改动直接点确定**会把「米占 巴旦尼亚」写成「米占」，姓氏当场被抹掉。
+        /// </summary>
+        private static string ResolveCurrentInput(VeteranRecord record)
+        {
+            try
+            {
+                Hero hero = FindBoundHero(record);
+                if (hero != null && hero.Name != null)
+                {
+                    string full = hero.Name.ToString();
+                    if (!string.IsNullOrEmpty(full)) return full.Trim();
+                }
+            }
+            catch { }
+            return record != null && !string.IsNullOrEmpty(record.CustomName) ? record.CustomName : "";
+        }
+
+        /// <summary>档案 → 绑定英雄（没有就返回 null，纯士兵属于正常情况）</summary>
+        private static Hero FindBoundHero(VeteranRecord record)
+        {
+            try
+            {
+                if (record == null || string.IsNullOrEmpty(record.BoundHeroStringId)) return null;
+                return MeritDataManager.FindBoundHero(record.BoundHeroStringId);
+            }
+            catch (Exception ex)
+            {
+                MeritDebug.Log("赐名", "找绑定英雄异常: " + ex.Message);
+                return null;
+            }
+        }
+
+        /// <summary>
         /// 照原生 `ClanLordItemVM.OnNamingHeroOver` 改英雄真名。
         ///
         /// ⚠️ 与原生**唯一的差别**：原生把全名与名字**都塞同一个输入值**
         ///    （`CHARACTER_NAME` 和 `CHARACTER_FIRSTNAME` 都 = suggestedName），所以给「米占 巴旦尼亚」
-        ///    改一次名，FirstName 会变成整串、姓氏被算进名字里。这里取**第一个空格前**那段作前名，
-        ///    整串作全名 ⇒ 有姓氏的英雄不会被抹掉。这正合维护者说的"把两个前后名放一起让玩家改"。
+        ///    改一次名，FirstName 会变成整串、姓氏被算进名字里。
+        ///    ⇒ 这里由**调用方**（`OnDone`）先拆好：整串作全名、第一个空格前那段作前名，
+        ///      有姓氏的英雄不会被抹掉。这也正是维护者说的"把两个前后名放一起"。
         /// </summary>
-        private static bool ApplyHeroName(Hero hero, string newName)
+        private static bool ApplyHeroName(Hero hero, string fullName, string firstName)
         {
             try
             {
-                if (hero == null) return false;
-
-                string fullName = newName;
-                string firstName = newName;
-                int sp = newName.IndexOf(' ');
-                if (sp > 0)
-                {
-                    string head = newName.Substring(0, sp).Trim();
-                    if (!string.IsNullOrEmpty(head)) firstName = head;
-                }
+                if (hero == null || string.IsNullOrEmpty(fullName)) return false;
+                if (string.IsNullOrEmpty(firstName)) firstName = fullName;
 
                 int gender = hero.IsFemale ? 1 : 0;
 

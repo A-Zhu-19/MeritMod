@@ -123,9 +123,20 @@ namespace MeritMod.Core
                 if (string.Equals(rec.CustomName, nameNow, StringComparison.Ordinal)) return;
 
                 string oldName = rec.CustomName;
+
+                // 口径与 `MeritTitleNameUI` 一致：`CustomName` 存全名（列表显示用），
+                // `CustomPrefix` 存前名（它的名字就叫 Prefix，且注释写明"同时是 Hero 的 first name"）。
+                string firstName = nameNow;
+                int sp = nameNow.IndexOf(' ');
+                if (sp > 0)
+                {
+                    string head = nameNow.Substring(0, sp).Trim();
+                    if (!string.IsNullOrEmpty(head)) firstName = head;
+                }
+
                 rec.CustomName = nameNow;
                 rec.IsNamed = true;
-                try { SquireManager.SyncCustomPrefix(rec, nameNow); } catch { }
+                try { SquireManager.SyncCustomPrefix(rec, firstName); } catch { }
 
                 MeritDebug.Log(LogTag, string.Format(
                     "[赐名·外部] 原生家族界面改名 ⇒ 档案已同步：{0}（原「{1}」→ 现「{2}」）",
