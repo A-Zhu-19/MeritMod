@@ -188,7 +188,11 @@ namespace MeritMod.Core
 
                 int threshold = MeritWeights.BreakFormationThreshold;
                 if (threshold <= 0 || n < threshold) return;
-                if (n != threshold) return;   // 只在跨过阈值那一次弹
+                // ⭐ 2026-10-23 维护者：「陷阵那个报数，可以每杀10人进行一次，这样更有氛围而且没多多少」
+                //   ⇒ 从"只在正好跨过阈值那一次弹"改成**每跨过一整档都弹**（10 / 20 / 30…）。
+                //   ⚠️ 文案里的 `{kills}` 就是当前总数 ⇒ 10/20/30 各不相同，不会被 `_shownTexts` 去重掉。
+                //   ⚠️ 战功**结算**不受影响：结算侧仍是 `row.Kills >= 阈值` 记 1 次陷阵，这里只加氛围。
+                if (n % threshold != 0) return;
                 {
                     string tag = isRanged ? MeritBannerLibrary.TagBreakFormationRanged : MeritBannerLibrary.TagBreakFormationMelee;
                     bool isRiding = killerAgent != null && killerAgent.HasMount;
@@ -274,7 +278,8 @@ namespace MeritMod.Core
                 _playerKillCount++;
                 int threshold = MeritWeights.BreakFormationThreshold;
                 if (threshold <= 0 || _playerKillCount < threshold) return;
-                if (_playerKillCount != threshold) return;   // 只在跨过阈值那一次弹
+                // ⭐ 2026-10-23：同 `CountKillForBreakFormation` —— 每跨过一整档都弹（10 / 20 / 30…）
+                if (_playerKillCount % threshold != 0) return;
                 string tag = isRanged ? MeritBannerLibrary.TagBreakFormationRanged : MeritBannerLibrary.TagBreakFormationMelee;
                 bool isRiding = killerAgent != null && killerAgent.HasMount;
                 Fire(killerAgent,
