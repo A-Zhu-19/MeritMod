@@ -495,6 +495,39 @@ namespace MeritMod.Core
                     float score = h.GetSkillValue(DefaultSkills.Leadership) + h.GetSkillValue(DefaultSkills.Tactics);
                     if (score > best) { best = score; pick = h; }
                 }
+
+                // ⭐ 2026-10-23 诊断（实测：pool 现数 4 人、但补队仍 0 家成功、且无「建立家族部队」正面日志
+                //   ⇒ 说明这里返回了 null）。逐人打印**被哪一道闸挡住** —— 这是唯一还没被证实的环节。
+                if (pick == null)
+                {
+                    try
+                    {
+                        var why = new System.Text.StringBuilder();
+                        foreach (Hero dh in pool)
+                        {
+                            if (dh == null) { why.Append("｜null"); continue; }
+                            string r = "OK";
+                            try
+                            {
+                                if (!dh.IsAlive) r = "死";
+                                else if (!dh.IsActive) r = "非激活";
+                                else if (dh.IsHumanPlayerCharacter) r = "玩家";
+                                else if (dh.PartyBelongedTo != null) r = "已有队";
+                                else if (dh.PartyBelongedToAsPrisoner != null) r = "被俘";
+                                else if (dh.GovernorOf != null) r = "当总督";
+                                else if (dh.CharacterObject == null) r = "无CharacterObject";
+                                else if (dh.CharacterObject.Occupation != Occupation.Lord) r = "Occ=" + dh.CharacterObject.Occupation;
+                                else if (!dh.CanLeadParty()) r = "CanLeadParty=false";
+                                else if (dh.Age < Campaign.Current.Models.AgeModel.HeroComesOfAge) r = "未成年(" + dh.Age.ToString("F0") + ")";
+                            }
+                            catch (Exception iex) { r = "判断异常:" + iex.Message; }
+                            why.Append("｜").Append(dh.Name).Append('=').Append(r);
+                        }
+                        MeritDebug.Log("附庸带兵", string.Format("★找不到指挥官★ 家族 {0}｜pool={1} 人{2}",
+                            clan.StringId, pool.Count, why.ToString()));
+                    }
+                    catch { }
+                }
                 return pick;
             }
             catch { return null; }
