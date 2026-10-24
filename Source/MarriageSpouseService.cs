@@ -376,6 +376,13 @@ namespace MeritMod.Core
             {
                 if (clan == null || estate == null) return;
 
+                // ⭐ 2026-10-24 修「领主部队卡在原地不动」的**存量**部分：
+                //   旧建队代码把 spawnSettlement 传成了队伍所在的那座城 ⇒ DefaultBehavior 被钉死成 GoToSettlement
+                //   且 TargetSettlement == 自己所在的城 ⇒ 队伍在城里"前往这座城"；MobilePartyAi.GetBehaviors:572
+                //   那段在 CurrentSettlement == TargetSettlement 时只走 GetInSettlementBehavior（只管交战、
+                //   不改 DefaultBehavior）⇒ **永远不动**。这里把这种自相矛盾的状态改回 Hold，交还原生 AI。
+                RescuePinnedParties(clan);
+
                 int slots = GetPartySlotCount(clan, rec);
                 int have = clan.WarPartyComponents != null ? clan.WarPartyComponents.Count : 0;
                 if (have >= slots) return;   // 栏位已满 ⇒ 空着/已够
@@ -390,8 +397,27 @@ namespace MeritMod.Core
                     MobileParty party = null;
                     try
                     {
+                        // ⭐⭐ 2026-10-24 修「领主部队卡在原地不动」—— 逐条对照原生 MobilePartyHelper.SpawnLordParty(hero, position, radius)（MobilePartyHelper.cs:22-30）：
+                        //   ① 出生点必须用 **GatePosition（城门外，必在可通行面上）**。传 estate.Position（城中心）时，
+                        //      InitializeMobilePartyAroundPosition 会先调 NavigationHelper.FindReachablePointAroundPosition
+                        //      (城中心, Default, 3f, 0f) 找可达点，而那个函数 **250 次都找不到就原样返回中心**
+                        //      （NavigationHelper.cs:193 `CampaignVec2 result = center;`）⇒ 队伍会被生成在城的不可通行网格上
+                        //      ⇒ 一辈子挪不动。
+                        //   ② spawnSettlement 必须传 **null**。非 null 时 LordPartyComponent.InitializationArgs
+                        //      .InitializeLordPartyProperties（LordPartyComponent.cs:42-46）会立刻
+                        //      SetMoveGoToSettlement(那座城, …) ⇒ DefaultBehavior 被钉死成 GoToSettlement、
+                        //      目标点就是自己脚下 ⇒ MobilePartyAi.GetBehaviors:572 那段只走 GetInSettlementBehavior
+                        //      （它只管交战，**不改 DefaultBehavior**）⇒ 队伍既不进城也不离城。原生三参重载传的就是 null。
+                        //   ③ 出生半径照抄原生：两座最近城的平均距离 / 2（原来写死 3f，等于贴脸生成）。
+                        float spawnRadius = 3f;
+                        try
+                        {
+                            spawnRadius = Campaign.Current.GetAverageDistanceBetweenClosestTwoTownsWithNavigationType(
+                                MobileParty.NavigationType.Default) / 2f;
+                        }
+                        catch { }
                         party = LordPartyComponent.CreateLordParty(
-                            commander.CharacterObject.StringId, commander, estate.Position, 3f, estate, commander);
+                            commander.CharacterObject.StringId, commander, estate.GatePosition, spawnRadius, null, commander);
                     }
                     catch (Exception cex)
                     {
@@ -432,6 +458,97 @@ namespace MeritMod.Core
             catch (Exception ex)
             {
                 MeritModSubModule.LogError("MarriageSpouseService.EnsureClanPartySlots异常", ex);
+            }
+        }
+
+        /// <summary>
+        /// **读档后调用**：把我们自己的附庸 / AI 附属家族里"被 GoToSettlement 钉死在家"的部队全部放回 Hold。
+        ///
+        /// ⚠️ 为什么读档就要跑：`RescuePinnedParties` 平时只在每日 tick 的补队流程里被调，
+        ///   而维护者读档后往往几分钟就退出游戏 —— 等不到那一天，看到的就是"领主部队还卡在原地"。
+        /// ⚠️ 只处理已在城里的（条件见 `RescuePinnedParties`），正在回家路上的队伍一律不动。
+        /// </summary>
+        public static void RescueAllPinnedParties()
+        {
+            try
+            {
+                List<VassalClanRecord> all = VassalClanManager.Vassals;
+                if (all == null || all.Count == 0) return;
+                int checkedClans = 0;
+                foreach (VassalClanRecord rec in new List<VassalClanRecord>(all))
+                {
+                    if (rec == null || !rec.IsActive) continue;
+                    Clan c = null;
+                    try { c = VassalClanManager.ResolveClan(rec.ClanId); } catch { }
+                    if (c == null) continue;
+                    RescuePinnedParties(c);
+                    checkedClans++;
+                }
+                if (checkedClans > 0)
+                {
+                    MeritDebug.Log("附庸带兵", string.Format(
+                        "读档脱离钉死：已检查 {0} 个附庸/附属家族的全部家族部队（只有\"在城里却仍指向同一座城\"的会被改回 Hold）",
+                        checkedClans));
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("附庸带兵：读档脱离钉死异常", ex);
+            }
+        }
+
+        /// <summary>
+        /// 把"已经在城里、DefaultBehavior 却仍要求前往**同一座城**"的家族部队改回 Hold。
+        ///
+        /// ⚠️ 这正是 2026-10-24 之前那版建队代码留下的状态（CreateLordParty 的 spawnSettlement 传了队伍
+        ///   所在的那座城）：DefaultBehavior 被钉死成 GoToSettlement 且目标点 = 自己脚下，
+        ///   MobilePartyAi.GetBehaviors 里 `case AiBehavior.GoToSettlement` 在
+        ///   `CurrentSettlement == TargetSettlement` 时只调 GetInSettlementBehavior（只处理交战，
+        ///   **不改 DefaultBehavior**）⇒ 队伍既不进城也不出城，玩家看到的就是"领主部队卡在原地"。
+        ///
+        /// ⚠️ 只碰**我们的附庸 / 附属家族**的部队（调用点已按家族限定），且只碰上面这种自相矛盾的状态；
+        ///   正常"正在回家"（人不在城里）一律不动。改回 Hold 后由原生 AI 重新决策（主动性评分仍然生效）。
+        /// </summary>
+        private static void RescuePinnedParties(Clan clan)
+        {
+            if (clan == null || clan.WarPartyComponents == null) return;
+            try
+            {
+                for (int i = 0; i < clan.WarPartyComponents.Count; i++)
+                {
+                    MobileParty mp = null;
+                    try
+                    {
+                        WarPartyComponent wpc = clan.WarPartyComponents[i];
+                        mp = wpc != null ? wpc.MobileParty : null;
+                    }
+                    catch { }
+                    if (mp == null) continue;
+
+                    Settlement where;
+                    Settlement target;
+                    AiBehavior def;
+                    try
+                    {
+                        where = mp.CurrentSettlement;
+                        target = mp.TargetSettlement;
+                        def = mp.DefaultBehavior;
+                    }
+                    catch { continue; }
+
+                    if (where == null || target == null) continue;
+                    if (def != AiBehavior.GoToSettlement) continue;
+                    if (target != where) continue;
+
+                    try { mp.SetMoveModeHold(); } catch { continue; }
+                    MeritModSubModule.LogInfo(string.Format(
+                        "[附庸带兵] 脱离钉死：{0}（家族 {1}）已在 {2}，却仍被 GoToSettlement 指向同一座城 ⇒ 行为改回 Hold，交还原生 AI",
+                        Name(mp.LeaderHero), ClanName(clan), SettlementName(where)));
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("附庸带兵：脱离钉死异常", ex);
             }
         }
 

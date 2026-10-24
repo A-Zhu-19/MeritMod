@@ -196,6 +196,11 @@ namespace MeritMod.Core
         {
             try
             {
+                // ⭐ 2026-10-24：进补队前先做一次「全家 Occupation 自愈」——
+                //   读档后 clan.Heroes 只重建 Occupation==Lord 的成员（原生 Hero.PreAfterLoad:1546），
+                //   孩子若留在 Soldier 就永远进不了家族成员表（百科 / 家族界面 / 体检全看不到）。
+                HealAllAiMemberOccupation();
+
                 int healed = 0, gained = 0, noHome = 0, failed = 0;
                 int full = 0;   // had>=want 而静默跳过的家数（诊断用）
                 List<VassalClanRecord> snapshot = VassalClanManager.Vassals;
@@ -679,6 +684,128 @@ namespace MeritMod.Core
             }
         }
 
+        // ══════════════════════ ⭐ 全家 Occupation 自愈（2026-10-24）══════════════════════
+
+        /// <summary>
+        /// **读档后自愈入口**（2026-10-24）：给 AI 附属家族里 `Occupation` 还不是 `Lord` 的成员（主要是孩子）
+        /// 补成 Lord，并反射调原生 `Clan.OnLordAdded` 把他们**加回 `clan.Heroes` 缓存**。
+        ///
+        /// ⚠️ 为什么读档就必须跑：原生重建 `Clan._heroesCache` 只在 `Hero.PreAfterLoad`（Hero.cs:1546）
+        ///   里按 `Occupation == Lord` 过滤**那一次**，读档结束之后不会再补 ⇒ 不在这里修，
+        ///   孩子要等到"下一次读档"甚至"下一个每日 tick"才可能回百科/家族界面。
+        /// ⚠️ 只在 `OnGameLoaded` 调一次（`Clan.All` 那时已完整）；每日 tick 走 `EnsureAllAiClanParties` 里的同一份自愈。
+        /// </summary>
+        public static void HealAfterLoad()
+        {
+            HealAllAiMemberOccupation();
+            // 顺手把"被 GoToSettlement 钉死在家"的家族部队放回 Hold ——
+            // 否则要等到下一个每日 tick 才救，维护者读档后几分钟就退游戏，根本看不到变化。
+            MarriageSpouseService.RescueAllPinnedParties();
+        }
+
+        /// <summary>
+        /// 把**我们 AI 附属家族全体成员**的 `Occupation` 补成 `Lord`（幂等：已经是 Lord 的直接跳过）。
+        ///
+        /// ⚠️ 为什么必须是"全家"而不是只看领袖与配偶（旧写法只修这两人）：孩子出生时 `HeroCreator.CreateChild`
+        ///   不设 Occupation ⇒ `Hero.Occupation` = `CharacterObject.GetDefaultOccupation()` = 兵种模板值（Soldier）。
+        ///   而读档重建 `Clan._heroesCache` 的唯一入口是原生 `Hero.PreAfterLoad`（Hero.cs:1546）里的
+        ///   `Occupation == Occupation.Lord ⇒ _clan.OnLordAdded(this)` ⇒ 孩子在读档后**不在 `clan.Heroes` 里**
+        ///   ⇒ 百科家族页（EncyclopediaClanPageVM.cs:596）、家族界面、成员体检、英雄功勋建档全都看不到孩子。
+        ///   ⚠️ 生成当次是看得见的（`CreateChild(..., clan, ...)` 内部 `hero.Clan = clan` 会进缓存）
+        ///   ⇒ 表现成"**读档后才消失**"。这正是维护者 2026-10-24 报的现象。
+        ///
+        /// ⚠️ 改完 Occupation 还要**手动把它加回 `_heroesCache`**（`TryAttachToClanCache` 反射调原生
+        ///   `Clan.OnLordAdded`）—— 只改属性不会让当前会话的缓存自己补上，那要等下一次读档。
+        /// </summary>
+        private static void HealAllAiMemberOccupation()
+        {
+            try
+            {
+                List<VassalClanRecord> snapshot = VassalClanManager.Vassals;
+                if (snapshot == null || snapshot.Count == 0) return;
+
+                // 先把"我们的 AI 附属家族"收成 id 集（避免每个英雄都翻一遍记录表）
+                HashSet<string> aiClanIds = new HashSet<string>();
+                for (int i = 0; i < snapshot.Count; i++)
+                {
+                    VassalClanRecord rec = snapshot[i];
+                    if (rec == null || !rec.IsActive) continue;
+                    if (VassalClanManager.IsPlayerSuzerain(rec)) continue;      // 玩家附庸走另一套
+                    if (!string.IsNullOrEmpty(rec.ClanId)) aiClanIds.Add(rec.ClanId);
+                }
+                if (aiClanIds.Count == 0) return;
+
+                int healed = 0, reattached = 0;
+                foreach (Hero h in Hero.AllAliveHeroes)
+                {
+                    if (h == null) continue;
+                    Clan c = null;
+                    try { c = h.Clan; } catch { }
+                    if (c == null || !aiClanIds.Contains(c.StringId)) continue;
+                    if (h.Occupation == Occupation.Lord) continue;
+
+                    if (TrySetLordOccupation(h))
+                    {
+                        healed++;
+                        if (TryAttachToClanCache(c, h)) reattached++;
+                    }
+                }
+
+                if (healed > 0 || reattached > 0)
+                {
+                    MeritModSubModule.LogInfo(string.Format(
+                        "[AI附属] 家庭成员 Occupation 自愈：{0} 人补成 Lord（其中 {1} 人已反射重建 clan.Heroes 缓存）—— 读档后家族缓存只重建 Lord，见原生 Hero.PreAfterLoad:1546",
+                        healed, reattached));
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritDebug.Log(LogTag, "[AI附属] 家庭成员 Occupation 自愈异常: " + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// 反射调原生 `Clan.OnLordAdded(Hero)`（它是 `internal`）把英雄**补回 `clan.Heroes` 缓存**。
+        ///
+        /// ⚠️ **不改 `Hero.Clan`**：那会派发 `OnHeroChangedClan`、并且把 `_homeSettlement` 清空（原生
+        ///   `Hero.Clan` setter 的副作用），副作用太大；这里关系本来就是对的，缺的只是那份缓存。
+        /// 失败**不静默**：打 `★家族缓存补不上★` 并说明"要等下一次读档才恢复"。
+        /// </summary>
+        private static bool TryAttachToClanCache(Clan clan, Hero hero)
+        {
+            if (clan == null || hero == null) return false;
+            try
+            {
+                try { if (clan.Heroes != null && clan.Heroes.Contains(hero)) return true; } catch { }
+
+                System.Reflection.MethodInfo mi = typeof(Clan).GetMethod(
+                    "OnLordAdded",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                if (mi == null)
+                {
+                    MeritDebug.LogPermanent(LogTag, string.Format(
+                        "★家族缓存补不上★ 反射找不到 Clan.OnLordAdded（{0} 眼下不在成员表里，要等下一次读档才会恢复）",
+                        SafeName(hero)));
+                    return false;
+                }
+                mi.Invoke(clan, new object[] { hero });
+
+                bool ok = false;
+                try { ok = clan.Heroes != null && clan.Heroes.Contains(hero); } catch { }
+                int count = -1;
+                try { count = clan.Heroes != null ? clan.Heroes.Count : -1; } catch { }
+                MeritDebug.Log(LogTag, string.Format(
+                    "[AI附属] 反射重建家族成员缓存：{0} ⇒ 家族「{1}」成员 {2} 人（成功={3}）",
+                    SafeName(hero), SafeName(clan), count, ok));
+                return ok;
+            }
+            catch (Exception ex)
+            {
+                MeritDebug.LogPermanent(LogTag, "★家族缓存补不上★ " + ex.Message);
+                return false;
+            }
+        }
+
         // ══════════════════════ 贵族兵种模板 ══════════════════════
 
         /// <summary>
@@ -825,6 +952,17 @@ namespace MeritMod.Core
                         child.Father = founder;
                         if (wife != null) child.Mother = wife;
                         TryActivateHero(child);   // 孩子也要激活（未成年由 CanLeadParty/Age 自己挡，不必额外判）
+                        // ⭐⭐ 2026-10-24 修（维护者：再次读档后孩子在百科看不见了）：
+                        //   孩子必须像原生 DeliverOffSpring（HeroCreator.cs:267）那样继承父/母的 Occupation（=Lord）。
+                        //   原生源码逐行：CreateChild 走 HeroInitializationArgs(isOffspring:false) 且从不 SetOccupation
+                        //   ⇒ Hero.Occupation = CharacterObject.GetDefaultOccupation() = 兵种模板的 _occupation = Soldier。
+                        //   而读档重建 Clan._heroesCache 的唯一入口是 Hero.PreAfterLoad（Hero.cs:1546）里的
+                        //   Occupation == Occupation.Lord ⇒ _clan.OnLordAdded(this)
+                        //   ⇒ Occupation 不是 Lord 的成员读档后不在 clan.Heroes 里 ⇒ 百科家族页
+                        //   （EncyclopediaClanPageVM.cs:596 用 _faction.Heroes.Union(Companions)）、家族界面、
+                        //   成员体检、英雄功勋建档全都看不到孩子。
+                        //   生成当次看得见（CreateChild 内部 hero.Clan = clan 会进缓存）⇒ 表现成读档后才消失。
+                        TrySetLordOccupation(child);
                         RenameByGender(child, culture);
                     }
                     catch (Exception ex) { MeritDebug.Log(LogTag, "[AI附属] 生成孩子失败（跳过）: " + ex.Message); }

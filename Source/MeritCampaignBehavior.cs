@@ -1077,6 +1077,10 @@ namespace MeritMod.Core
                 //   = 老的「家族/村庄不存在 ⇒ 记录作废」+ 新的「逐家人数体检」（领袖是否活着 / 成员几个 / 是否已灭 / 王国是谁）。
                 //   为什么查人：原生 KillCharacterAction:137 ⇒ DestroyClanAction.ApplyByClanLeaderDeath
                 //   会在领袖死亡时销毁整族（**完全不看有没有王国**），只查「家族在不在」区分不出这一支。
+                // ⭐ 2026-10-24：读档**当场**给 AI 附属家族补 Occupation + 重建 clan.Heroes 缓存。
+                //   必须在 AuditAfterLoad 之前：原生重建缓存只在 `Hero.PreAfterLoad` 里按 `Occupation == Lord`
+                //   过滤一次，读档结束就不会再补 ⇒ 不在这里做，孩子要等下一次读档才能回百科。
+                MeritAiVassalService.HealAfterLoad();
                 VassalClanManager.AuditAfterLoad();
                 // ⭐ 2026-10-23：AI 附属家族探针的**就绪行**（永久级，双写 rgl）。
                 //   `DailyTick` 只在战役日推进时才跑，一局全是战斗时它会完全静默

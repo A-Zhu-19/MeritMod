@@ -533,23 +533,31 @@ namespace MeritMod.Core
                     //   ⇒ 这时改用 `Hero.All` 按 `hero.Clan` **现数一遍**，取较大者。
                     //   ⚠️ 只在**读档体检**这一次用（`Hero.All` 是 O(全部英雄)，几千人一次可接受）；
                     //      热路径（每日 / 战斗）仍用 `clan.Heroes` —— 那时缓存早就稳了，没必要付这个代价。
+                    // ⭐⭐ 2026-10-24 **第二次修**（第一次只兜"缓存为 0"，不够）：真正的问题是**缓存只重建了一半** ——
+                    //   原生 `Hero.PreAfterLoad`（Hero.cs:1546）只在 `Occupation == Occupation.Lord` 时调
+                    //   `_clan.OnLordAdded(this)` 重建 `Clan._heroesCache` ⇒ 孩子（Occupation 还是兵种模板的 Soldier）
+                    //   读档后**不进成员表**，于是"2 个大人"这种**非 0 但不完整**的读数把旧的 `heroes <= 0` 兜底整条绕开。
+                    //   ⇒ 现在**每次读档都现数**，并把两个读数并排打出来（`clan.Heroes=` vs `现数=`）。
                     int heroesCounted = heroes;
-                    if (heroes <= 0)
+                    try
                     {
-                        try
+                        int live = 0;
+                        // ⚠️ 用 `Hero.AllAliveHeroes`（项目里 `HeroMeritArchiveService:250` 已在用的静态属性），
+                        //    ⛔ 不是 `Hero.All`（不存在）。
+                        foreach (Hero h in Hero.AllAliveHeroes)
                         {
-                            int live = 0;
-                            // ⚠️ 用 `Hero.AllAliveHeroes`（项目里 `HeroMeritArchiveService:250` 已在用的静态属性），
-                            //    ⛔ 不是 `Hero.All`（不存在）。
-                            foreach (Hero h in Hero.AllAliveHeroes)
-                            {
-                                if (h != null && h.Clan == clan) live++;
-                            }
-                            if (live > heroesCounted) heroesCounted = live;
-                            clanDiag += "｜HeroAll现数=" + live;
+                            if (h != null && h.Clan == clan) live++;
                         }
-                        catch (Exception aex) { clanDiag += "｜HeroAll异常=" + aex.Message; }
+                        heroesCounted = live;
+                        clanDiag += "｜clan.Heroes=" + heroes + "｜现数=" + live;
+                        if (live > heroes)
+                        {
+                            MeritDebug.LogPermanent(LogTag, string.Format(
+                                "★成员缓存不完整★ {0}：clan.Heroes={1} 而按 Hero.Clan 现数有 {2} 人 ⇒ 少掉的人（多为孩子）Occupation 不是 Lord，读档后原生不会把他们加回家族成员表（百科 / 家族界面看不到）",
+                                v.ClanNameSnapshot ?? v.ClanId, heroes, live));
+                        }
                     }
+                    catch (Exception aex) { clanDiag += "｜现数异常=" + aex.Message; }
 
                     string line = string.Format(
                         "{0}（{1}）｜已灭={2}｜王国={3}｜领袖={4}(活={5})｜成员{6}人｜封地{7}块{8}{9}",

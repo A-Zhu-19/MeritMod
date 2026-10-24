@@ -64,29 +64,22 @@ namespace MeritMod.Core
                 if (!MeritDebug.MasterEnabled) return;
                 if (Clan.PlayerClan == null) return;
 
+                Dictionary<string, List<Hero>> byClan = BuildHeroMapByClan();
                 int fam = 0, mem = 0;
                 foreach (Clan c in Clan.All)
                 {
                     if (c == null || c.IsEliminated) continue;
                     if (!MeritAiVassalService.IsAiVassalClan(c)) continue;
                     fam++;
+                    // ⭐ 2026-10-24：与家族块同一口径 —— **一律按 hero.Clan 现数**，不再信 `clan.Heroes` 缓存。
+                    //   （缓存读档时只重建 Occupation==Lord 的人，孩子会被漏掉；详见 MeritAiVassalService.HealAllAiMemberOccupation。）
                     int n = 0;
-                    try { if (c.Heroes != null) n = c.Heroes.Count; } catch { }
-
-                    // ⚠️ 2026-10-23 实测补漏：**就绪行原来也走 `c.Heroes`**，于是同一份日志里出现
-                    //   `就绪行：7 家 / 成员 0 人` 而紧接着的 `家族块：成员=4` —— 自相矛盾。
-                    //   ⇒ 与家族块同一修法：缓存为 0 时按 `hero.Clan` 现数。
-                    if (n == 0)
+                    try
                     {
-                        try
-                        {
-                            foreach (Hero h in Hero.AllAliveHeroes)
-                            {
-                                if (h != null && h.Clan == c) n++;
-                            }
-                        }
-                        catch { }
+                        List<Hero> list;
+                        if (byClan.TryGetValue(c.StringId, out list) && list != null) n = list.Count;
                     }
+                    catch { }
                     mem += n;
                 }
                 MeritDebug.LogPermanent(LogTag, string.Format(
@@ -121,6 +114,12 @@ namespace MeritMod.Core
                 int scanned = 0, totalMembers = 0, withParty = 0;
                 List<string> seen = new List<string>();
 
+                // ⭐ 2026-10-24：探针改成**按 hero.Clan 现数**（不再信 `clan.Heroes`）。
+                //   理由同 `VassalClanManager.AuditAfterLoad`：读档后 `Clan._heroesCache` 只重建
+                //   Occupation==Lord 的成员，孩子会被漏掉 ⇒ 只读缓存会"永远看不到孩子"。
+                //   ⚠️ 一次遍历建好 map，避免每族都扫一遍全体英雄。
+                Dictionary<string, List<Hero>> byClan = BuildHeroMapByClan();
+
                 foreach (Clan c in Clan.All)
                 {
                     if (c == null || c.IsEliminated) continue;
@@ -137,7 +136,7 @@ namespace MeritMod.Core
                     scanned++;
                     seen.Add(c.StringId);
                     int famMembers = 0, famWithParty = 0;
-                    try { ProbeOne(c, out famMembers, out famWithParty); }
+                    try { ProbeOne(c, byClan, out famMembers, out famWithParty); }
                     catch (Exception ex)
                     {
                         MeritDebug.Log(LogTag, string.Format("家族「{0}」巡检异常: {1}", SafeName(c), ex.Message));
@@ -190,11 +189,43 @@ namespace MeritMod.Core
             try { _lastSig.Clear(); } catch { }
         }
 
+        /// <summary>
+        /// 一次遍历 `Hero.AllAliveHeroes`，按 `Clan.StringId` 归堆（现数，不信缓存）。
+        ///
+        /// ⚠️ 为什么不信 `clan.Heroes`：那是 `Clan._heroesCache`，**读档时只由原生 `Hero.PreAfterLoad`
+        ///   （Hero.cs:1546，`Occupation == Occupation.Lord` 才 `OnLordAdded`）重建** ⇒ 孩子会被漏掉。
+        ///   只读缓存的话，探针会永远看不见孩子（2026-10-24 维护者报「孩子在百科看不见」即此）。
+        /// ⚠️ 一天只调一次（每日 tick 或读档），O(全部英雄) 可以接受；**别放进热路径**。
+        /// </summary>
+        private static Dictionary<string, List<Hero>> BuildHeroMapByClan()
+        {
+            Dictionary<string, List<Hero>> map = new Dictionary<string, List<Hero>>();
+            try
+            {
+                foreach (Hero h in Hero.AllAliveHeroes)
+                {
+                    if (h == null) continue;
+                    Clan hc = null;
+                    try { hc = h.Clan; } catch { }
+                    if (hc == null || string.IsNullOrEmpty(hc.StringId)) continue;
+                    List<Hero> list;
+                    if (!map.TryGetValue(hc.StringId, out list))
+                    {
+                        list = new List<Hero>();
+                        map[hc.StringId] = list;
+                    }
+                    list.Add(h);
+                }
+            }
+            catch (Exception ex) { MeritDebug.Log(LogTag, "BuildHeroMapByClan 异常: " + ex.Message); }
+            return map;
+        }
+
         // ══════════════════════ 单族 ══════════════════════
 
-        private static void ProbeOne(Clan c, out int members, out int withParty)
+        private static void ProbeOne(Clan c, Dictionary<string, List<Hero>> byClan, out int members, out int withParty)
         {
-            string block = BuildFamilyBlock(c, out string sig, out members, out withParty);
+            string block = BuildFamilyBlock(c, byClan, out string sig, out members, out withParty);
 
             if (_lastSig.TryGetValue(c.StringId, out string last) && last == sig) return;
             _lastSig[c.StringId] = sig;
@@ -215,35 +246,26 @@ namespace MeritMod.Core
         ///       `米占 活·率队[兵42] 行为=GoToSettlement`
         ///       `某某 活·在XX村`
         /// </summary>
-        private static string BuildFamilyBlock(Clan c, out string sig, out int members, out int withParty)
+        private static string BuildFamilyBlock(Clan c, Dictionary<string, List<Hero>> byClan, out string sig, out int members, out int withParty)
         {
             StringBuilder sb = new StringBuilder(512);
 
             int total = 0, alive = 0, dead = 0, leading = 0, prisoner = 0, hasParty = 0;
 
+            // ⭐ 2026-10-24：把 `clan.Heroes` 缓存读数留下来做诊断，成员一律**按 hero.Clan 现数**。
+            int cached = -1;
+            try { cached = c.Heroes != null ? c.Heroes.Count : -1; } catch { }
+
             List<Hero> heroes = new List<Hero>();
-            try { if (c.Heroes != null) heroes.AddRange(c.Heroes); }
+            try
+            {
+                List<Hero> fromMap;
+                if (byClan != null && byClan.TryGetValue(c.StringId, out fromMap) && fromMap != null) heroes.AddRange(fromMap);
+            }
             catch { }
 
-            // ⭐ 2026-10-23 实测（同一类坑，和 `VassalClanManager.AuditAfterLoad` 同一修法）：
-            //   读档来的家族，`clan.Heroes` 这个**缓存字段**在早期还没重建 ⇒ 读出来是 0，
-            //   而实际上人是挂在族里的（`Hero.Clan` 关系正常）。
-            //   日志铁证（19:53:35 同一时刻两处读数）：
-            //     `[成员体检] … 成员4人 … ｜HeroAll现数=4`    ← 按 hero.Clan 现数 = 4
-            //     `[AI附属现况] 家族「戴·科尔坦的侍从家」… 成员=0(活0/死0)` ← 走 c.Heroes = 0
-            //   对照：同一局 19:54:52 **新生成**的「贡达罗夫」家族成员 4 人完全正常（新建的缓存是好的）。
-            //   ⇒ 为 0 时按 `hero.Clan` 现数一遍。只在缓存为空时才付这个 O(全部英雄) 的代价。
-            if (heroes.Count == 0)
-            {
-                try
-                {
-                    foreach (Hero h in Hero.AllAliveHeroes)
-                    {
-                        if (h != null && h.Clan == c) heroes.Add(h);
-                    }
-                }
-                catch { }
-            }
+            // ⭐ 2026-10-24 起：成员一律来自 `byClan`（按 `hero.Clan` 现数的 map，见 `BuildHeroMapByClan`）。
+            //   旧的"缓存为 0 才现数"兜底已删 —— 它只能兜"整族丢光"，兜不住"只丢孩子"这种半残读数。
 
             StringBuilder members2 = new StringBuilder(384);
             for (int i = 0; i < heroes.Count; i++)
@@ -309,9 +331,9 @@ namespace MeritMod.Core
             try { warParties = c.WarPartyComponents != null ? c.WarPartyComponents.Count : 0; } catch { }
 
             sb.Append(string.Format(
-                "家族「{0}」宗主={1} 等级={2} 财富={3} 成员={4}(活{5}/死{6} 率队{7} 被俘{8})｜队组件={9}",
+                "家族「{0}」宗主={1} 等级={2} 财富={3} 成员={4}(活{5}/死{6} 率队{7} 被俘{8})｜队组件={9}｜clan.Heroes缓存={10}",
                 SafeName(c), suzerain, tier < 0 ? "?" : tier.ToString(), gold < 0 ? "?" : gold.ToString(),
-                total, alive, dead, leading, prisoner, warParties.ToString()));
+                total, alive, dead, leading, prisoner, warParties.ToString(), cached.ToString()));
             sb.Append(members2);
 
             sig = sb.ToString();
