@@ -1047,6 +1047,7 @@ namespace MeritMod.Core
                 MeritHallManager.Clear();                        // 荣军院（本次问题根因）
                 VassalClanManager.Clear();                       // 附庸家族 / 骑士领（静态列表，键含旧档家族/村 id）
                 VillageAllegianceManager.Clear();                // 村庄归附（静态列表，键含旧档村 id）
+                VillageDomainManager.Rebuild();                  // 村庄主权判据表（新档必然为空；Arm 保持原状）
                 MeritHallLoyaltyService.Clear();                 // 忠诚度修正缓存（键是镇 id，同样会串档）
                 SquirePromotionService.ClearPendingThanks();     // 晋升感谢对话队列（静态，键是 Hero）
                 MeritClanFinanceModel.ClearLogCache();           // 财务模型日志去重表（静态，键是村 id）
@@ -1058,6 +1059,7 @@ namespace MeritMod.Core
                 MeritAiVassalProbe.ClearRuntimeState();          // AI附属现况探针：每族的"上次签名"（不清则新档第一天不出快照）
                 MeritAiVassalProbe.LogReady();                   // 新档也留一条就绪行（此时必然是 0 家，那是正确读数）
                 MeritTroopTreeService.Invalidate();              // 兵种树索引（CharacterObject 每次开档都会重建）
+                VillageDomainManager.Arm();                      // 村庄主权判据层（新战役也要生效，否则要等读一次档）
 
                 // 【世界领主】2026-10-17 需求 1：开局给全世界领主建档（新档领主此时已全部生成）
                 try { HeroMeritArchiveService.EnsureWorldLords(); }
@@ -1097,6 +1099,12 @@ namespace MeritMod.Core
                 MeritAiVassalService.HealAfterLoad();
                 VassalClanManager.AuditAfterLoad();
                 VillageAllegianceManager.AuditAfterLoad();
+                // ⭐ 2026-10-24 晚：**村庄主权判据层**在这里才正式生效（V1）。
+                //   ⚠️ 必须在读档末尾（`Clan.All` / 记录 / 骑士领都装完）才 Arm：
+                //     载入期间原生会 `Town.PreAfterLoad → Clan.OnFortificationAdded → _villagesCache.Add`，
+                //     那一刻若判据层已生效，村会被塞进玩家家族缓存而原家族那份不会移除 ⇒ 同一村双份登记。
+                //   ⇒ 载入全程 `_armed=false`（补丁放行原生），这里 Arm 后进村/村民队/归属才按我方判定。
+                VillageDomainManager.Arm();
                 // ⭐ 2026-10-23：AI 附属家族探针的**就绪行**（永久级，双写 rgl）。
                 //   `DailyTick` 只在战役日推进时才跑，一局全是战斗时它会完全静默
                 //   ⇒ 没有这条就分不清「还没过一天」和「探针没编进去 / 被门控吃掉」。

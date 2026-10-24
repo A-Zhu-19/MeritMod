@@ -274,6 +274,7 @@ namespace MeritMod.Core
             {
                 VillageAllegianceRecord rec = BuildRecord(s, ModePeaceful, GetLeadingNotable(s));
                 Records.Add(rec);
+                VillageDomainManager.Dirty();                // ⭐ 主权判据表要跟着重建（V1 判据层）
                 SyncAllegianceBanner(s, true, "要求归附");   // ⭐ 挂玩家的旗（名字牌 / 村民队一起变）
                 detail = string.Format("「{0}」已归附你（抽成 {1:P0}）",
                     rec.VillageNameSnapshot, rec.TaxShareRatio);
@@ -326,6 +327,7 @@ namespace MeritMod.Core
             {
                 rec = BuildRecord(s, ModeForced, GetLeadingNotable(s));
                 Records.Add(rec);
+                VillageDomainManager.Dirty();                // ⭐ 同上（注意：宣战读的是原生城镇阵营，见 DeclareWarOnVillageFaction）
                 SyncAllegianceBanner(s, true, "武力接管");   // ⭐ 同上
             }
             catch (Exception ex)
@@ -386,7 +388,17 @@ namespace MeritMod.Core
 
             IFaction mine = null, theirs = null;
             try { mine = Hero.MainHero != null ? Hero.MainHero.MapFaction : null; } catch { }
-            try { theirs = s.MapFaction; } catch { }
+
+            // ⚠️⚠️ **必须读原生城镇阵营，不能读 `s.MapFaction`**（2026-10-24 晚，主权判据层上线后发现的坑）：
+            //   `TryForceTake` 是**先登记记录、再宣战**，而主权补丁一生效，这座村的 `s.MapFaction`
+            //   就会返回**我方阵营** ⇒ 那一刻会把对方判成"同阵营"从而**跳过宣战**（点了却不宣战）。
+            //   村庄的原生阵营永远来自它所属城镇（`Village.MapFaction => Bound.MapFaction`，Village.cs:124）。
+            try
+            {
+                Settlement bound = (s.Village != null) ? s.Village.Bound : null;
+                theirs = (bound != null) ? bound.MapFaction : s.MapFaction;
+            }
+            catch { try { theirs = s.MapFaction; } catch { } }
 
             if (mine == null)
             {
@@ -522,6 +534,7 @@ namespace MeritMod.Core
                 }
                 catch { }
                 Records.Remove(rec);
+                VillageDomainManager.Dirty();                 // ⭐ 判据表重建（解除后立刻恢复原生表现）
                 SyncAllegianceBanner(s, false, "解除归附");   // ⭐ 必须摘掉，否则村不归你还挂你的旗
                 detail = string.Format("已解除对「{0}」的归附（原生归属从未改变）", rec.VillageNameSnapshot);
                 MeritDebug.LogPermanent(LogTag, "[归附村] ★解除归附★ " + detail);
@@ -640,6 +653,7 @@ namespace MeritMod.Core
         public static void Clear()
         {
             try { Records = new List<VillageAllegianceRecord>(); } catch { }
+            VillageDomainManager.Dirty();     // ⭐ 判据表跟着清（新游戏 / 换档）
         }
 
         public static List<string> SaveToStrings()
@@ -680,6 +694,7 @@ namespace MeritMod.Core
                     catch { bad++; }
                 }
                 MeritDebug.Log(LogTag, string.Format("[归附村] 内嵌加载：{0} 座村（坏条跳过 {1}）", Records.Count, bad));
+                VillageDomainManager.Dirty();     // ⭐ 读档后判据表要重建（真正生效在 OnGameLoaded 的 Arm）
             }
             catch (Exception ex) { MeritModSubModule.LogError("归附村读档异常", ex); }
         }

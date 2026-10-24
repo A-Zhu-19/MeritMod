@@ -446,6 +446,8 @@
     <Compile Include="..\Source\MeritHideoutHotkeyBehavior.cs" />
     <Compile Include="..\Source\VillageAllegiance.cs" />
     <Compile Include="..\Source\VillageAllegianceMenuBehavior.cs" />
+    <Compile Include="..\Source\VillageDomain.cs" />
+    <Compile Include="..\Source\VillageSovereigntyPatch.cs" />
     <Compile Include="..\Source\MeritHideoutHotkeyPatch.cs" />
     <Compile Include="..\Source\SquireFollowTickPatch.cs" />
     <Compile Include="..\Source\MeritHallTroopTraining.cs" />

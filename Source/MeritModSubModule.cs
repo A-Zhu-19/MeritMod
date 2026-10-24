@@ -137,6 +137,10 @@ namespace MeritMod
                 // which takes down the whole Gauntlet screen. Guard only MeritMod.* view models; native VMs untouched.
                 try { MeritViewModelGuard.Install(HarmonyInstance); }
                 catch (Exception exVmGuard) { LogError("MeritViewModelGuard.Install failed (UI getters unguarded)", exVmGuard); }
+                // 2026-10-24 晚：村庄主权补丁（Village.get_MapFaction / Settlement.get_OwnerClan）**挂载自检**。
+                //   只在真挂上时才打"已挂"；没挂上打 ★未挂上★（否则进村仍敌对时日志会误导排查）。
+                try { VillageSovereigntyPatchProbe.VerifyMounted(); }
+                catch (Exception exSov) { LogError("村庄主权补丁挂载自检失败", exSov); }
                 // 调试：列出所有被补丁的方法，确认速度补丁是否挂载
                 try
                 {

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
@@ -147,8 +147,9 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// 可受封村庄 = **玩家家族拥有的城镇/城堡**下属的村庄，且该村**还没有骑士领**、**也不是荣军院**。
-        /// ⚠️ 用结构化字段判归属（`Village.Bound.OwnerClan`），**不解析任何文本**（同"不解析 OriginText"的纪律）。
+        /// 可受封村庄 = **你的地**（原生归玩家家族的村 **或** 已归附的村）里，还没有骑士领、也不是荣军院的那些。
+        /// ⚠️ 2026-10-24 晚：归属口径从 `Village.Bound.OwnerClan` 换成 **唯一出口 `IsPlayerControlledVillage`**
+        ///   （村庄扩展定调：村庄是领地最小单元 ⇒ 归附村也能封；否则 V3 断链）。
         /// ⚠️ 逐村判据统一走 `CanEnfeoffVillage`（**唯一出口**）—— 别在这里另写一份（同一概念两处判据 = 口径分裂）。
         /// </summary>
         public static List<Settlement> GetAvailableVillages()
@@ -218,17 +219,16 @@ namespace MeritMod.Core
                     return false;
                 }
 
-                // ③ 村庄所属城镇必须属于玩家家族（⭐ 2026-10-03：**判据从 `GetAvailableVillages` 收进这里**）
-                //    ⚠️ 原来这条写在列表的循环里（且调试开关明确**不放宽**归属）⇒ 属于同一概念两处判据：
-                //      列表排掉了，但 `TryEnfeoff` 的兜底没查 ⇒ 「绕过列表直接调用」会漏。
-                //      现在列表与兜底共用本方法 ⇒ 一次改齐。
-                //    ⚠️ 用结构化字段（`Village.Bound.OwnerClan`），**不解析任何文本**。
+                // ③ 这座村必须**是我的地** —— ⭐ 2026-10-24 晚（维护者 D3 定案）：判据从
+                //    「你城镇下属的村」放宽到**唯一归属出口** `IsPlayerControlledVillage`
+                //    （= 归附村 **或** 原生归玩家家族）。
+                //    ⚠️ 为什么必须放宽：村庄扩展的定调是「村庄为领地最小单元」，
+                //      卡在 `Bound.OwnerClan` 就等于"归附来的村永远进不了封赏体系"（V3 断链）。
+                //    ⛔ 别再写 `bound.OwnerClan == pc`：那是"必须有自己的城"的老口径，且与荣军院 4 处归属门不一致。
                 Clan pc = Clan.PlayerClan;
-                Village v = village.Village;
-                Settlement bound = (v != null) ? v.Bound : null;
-                if (pc == null || bound == null || bound.OwnerClan != pc)
+                if (pc == null || !VillageAllegianceManager.IsPlayerControlledVillage(village))
                 {
-                    reason = string.Format("「{0}」不在你的领地内（只能把你自己城镇/城堡下属的村庄封出去）", villageName);
+                    reason = string.Format("「{0}」不在你的领地内（只能封你自己的村，含归附村）", villageName);
                     return false;
                 }
 
