@@ -152,6 +152,27 @@ namespace MeritMod.Core
         }
 
         /// <summary>
+        /// 归附村数量上限 = **玩家家族 Tier × 2**（与 `VassalClanService.MaxVassals` 同一口径）。
+        ///
+        /// ⚠️ 为什么必须有上限（2026-10-24 补 —— 第一版漏了这条）：
+        ///   ① **产品**：没有上限就能把全图村庄一个个买下来，附庸家族（骑士领）那套"按功勋换封地"会被直接绕过；
+        ///   ② **性能**：`MeritClanFinanceModel` 是**每帧**被家族面板 / Alt 明细调用的，它要遍历全部记录
+        ///      ⇒ 记录数必须有界（Tier 6 = 12 座，每帧 12 次字典查找，可以接受；不设限则可能是几百次）。
+        /// </summary>
+        public static int MaxAllegiances()
+        {
+            try
+            {
+                Clan pc = Clan.PlayerClan;
+                if (pc == null) return 0;
+                int tier = pc.Tier;
+                if (tier < 1) tier = 1;
+                return Math.Max(1, tier * 2);
+            }
+            catch { return 1; }
+        }
+
+        /// <summary>
         /// ⭐ **"这座村是不是玩家可控的"唯一出口**（2026-10-24）。
         /// 覆盖两种：① 原生归玩家家族（`OwnerClan == PlayerClan`）② 已归附（本模块）。
         /// ⚠️ 荣军院的 4 处归属门、以及将来任何"玩家领地"判断，都必须调用它 ——
@@ -203,6 +224,15 @@ namespace MeritMod.Core
             if (s == null) { reason = "无效据点"; return false; }
             if (!s.IsVillage) { reason = "只有村庄可以要求归附"; return false; }
             if (IsAllegiance(s)) { reason = "这座村庄已经归附你了"; return false; }
+
+            int maxAlly = MaxAllegiances();
+            if (CountActive() >= maxAlly)
+            {
+                int tierNow = 1;
+                try { tierNow = Clan.PlayerClan != null ? Clan.PlayerClan.Tier : 1; } catch { }
+                reason = string.Format("归附村已达上限（家族 {0} 级最多 {1} 座）", tierNow, maxAlly);
+                return false;
+            }
 
             // 战争状态 ⇒ 只能武力接管（和平要求在一个正在打你的村里没有意义）
             bool atWar = false;
@@ -264,6 +294,15 @@ namespace MeritMod.Core
             if (s == null) { reason = "无效据点"; return false; }
             if (!s.IsVillage) { reason = "只有村庄可以武力接管"; return false; }
             if (IsAllegiance(s)) { reason = "这座村庄已经归附你了"; return false; }
+
+            int maxAlly = MaxAllegiances();
+            if (CountActive() >= maxAlly)
+            {
+                int tierNow = 1;
+                try { tierNow = Clan.PlayerClan != null ? Clan.PlayerClan.Tier : 1; } catch { }
+                reason = string.Format("归附村已达上限（家族 {0} 级最多 {1} 座）", tierNow, maxAlly);
+                return false;
+            }
 
             bool atWar = false;
             try { atWar = s.MapFaction != null && Hero.MainHero != null && s.MapFaction.IsAtWarWith(Hero.MainHero.MapFaction); } catch { }
