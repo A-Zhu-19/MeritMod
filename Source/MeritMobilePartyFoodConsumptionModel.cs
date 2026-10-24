@@ -7,21 +7,29 @@ using TaleWorlds.CampaignSystem.Settlements;
 namespace MeritMod.Core
 {
     /// <summary>
-    /// 荣军院驻军**不参与原生的「背包食物消耗」**。
+    /// **我方「非玩家直接控制」的部队一律不消耗粮食**（2026-10-24 晚·八 维护者定案）。
     ///
-    /// ⚠️ 为什么必须拦（2026-09-15 实测"驻军会饿伤"的根因）：
+    /// 【维护者原话】「我们侍从体系下面的所有部队取消饿晕这个东西，侍从部队也是，
+    ///   就是说**非玩家直接控制的部队都不消耗粮食**，来避免原生的笨蛋 ai 导致的打架全饿晕的情况」。
+    ///
+    /// 【为什么必须拦】（2026-09-15 实测"驻军会饿伤"的根因，本轮扩大到我方全部部队）
     ///   `DefaultMobilePartyFoodConsumptionModel.DoesPartyConsumeFood` 的排除名单是
-    ///   **garrison / caravan / bandit / militia / patrol —— 没有 `IsCustomParty`**
-    ///   ⇒ 第二版驻军（`CustomPartyComponent`）被当成普通部队，每天从**自己的背包**扣食物
-    ///   （`NumberOfMenOnMapToEatOneFood = 20`，即每 20 人每天 1 份），背包空着就
+    ///   **garrison / caravan / bandit / militia / patrol —— 没有 `IsCustomParty`，也没有我们任何一支部队**
+    ///   ⇒ 我们自己造的部队被当普通部队，每天从**自己背包**扣食物
+    ///   （`NumberOfMenOnMapToEatOneFood = 20`，每 20 人每天 1 份）；背包空着就
     ///   `PartyBase.IsStarving => _remainingFoodPercentage < 0` 成立 ⇒ **每天受伤 / 减员**。
-    ///   （第一版用 garrison 没这毛病，恰恰因为它在那份排除名单里。）
+    ///   侍从独立部队更惨：它们长途跑来跑去，按原生吃粮必然半路饿到掉速/减员，
+    ///   而 AI（尤其我们没完全接管的分支）不会主动回城补粮 ⇒ 就是维护者说的"打架全饿晕"。
     ///
-    /// 荣军院的粮草口径是**从荣军院贮藏处（`Settlement.Stash`）统一扣**
-    /// （`MeritHallGarrisonService.UpkeepDaily`），而不是部队背包 ⇒ 这里直接让原生别管这支部队的饭。
+    /// 【豁免名单（每一支都有自己的判据，⛔ 别用"只要是自定义部队就免"糊过去）】
+    ///   · 侍从独立带队部队（`SquirePartyBrain.IsSquireParty`）
+    ///   · 侍从专属募兵队（`SquireRecruitPartyService.HasRecruitPartyMark`）
+    ///   · 荣军院车队（`MeritConvoyService.HasConvoyMark`）
+    ///   · AI 侍从附属家族的部队（`MeritAiVassalService.IsAiVassalClan`）
+    ///   · 驻守类：老家是荣军院村（驻军/押运队/巡逻队）或骑士领村（驻军）
     ///
-    /// ✅ 好处：粮草不足时**只告警、绝不饿伤减员**，与维护者拍板的方案 A 完全一致。
-    /// ⚠️ 判定条件与 `MeritHallGarrisonService.IsHallGarrison` 同源：custom party + 老家是荣军院村庄。
+    /// ⚠️ **玩家自己带的队伍（`MobileParty.MainParty`）一律照常吃粮** —— 维护者要的是"非玩家直接控制"那部分。
+    /// ⚠️ `DoesPartyConsumeFood` 是**每日**热路径：便宜的类型/标记判断在前，贵的村庄查表在后。
     /// </summary>
     public class MeritMobilePartyFoodConsumptionModel : DefaultMobilePartyFoodConsumptionModel
     {
@@ -29,18 +37,15 @@ namespace MeritMod.Core
         {
             try
             {
-                if (mobileParty != null && mobileParty.IsCustomParty)
+                if (mobileParty != null)
                 {
-                    // 【专属募兵队】粮草豁免：它要围着十几个定居点跑，按原生吃背包粮必然半路饿到掉速/减员，
-                    // 结果就是「永远招不满」。理由与下面的荣军院驻军完全一致。
-                    // ⚠️ 判定必须放在驻军那一段**之前**：募兵队的老家可能是任意定居点（野外时为 null），
-                    //    两者本来不重叠，但先判标记更省一次 MeritHallManager 查询。
-                    if (SquireRecruitPartyService.HasRecruitPartyMark(mobileParty))
-                        return false;
+                    // 玩家本人的队伍：永远照常消耗（口径 = "非玩家直接控制"）
+                    if (MobileParty.MainParty != null && ReferenceEquals(mobileParty, MobileParty.MainParty))
+                    {
+                        return base.DoesPartyConsumeFood(mobileParty);
+                    }
 
-                    Settlement home = mobileParty.HomeSettlement;
-                    if (home != null && home.Village != null && MeritHallManager.FindHall(home) != null)
-                        return false;   // 荣军院驻军：粮草由荣军院贮藏处统一扣，不走原生背包消耗
+                    if (ShouldExempt(mobileParty)) return false;
                 }
             }
             catch (Exception ex)
@@ -48,6 +53,45 @@ namespace MeritMod.Core
                 MeritModSubModule.LogError("MeritMobilePartyFoodConsumptionModel异常", ex);
             }
             return base.DoesPartyConsumeFood(mobileParty);
+        }
+
+        /// <summary>本 mod 管理/生成的部队是否免粮（**唯一判据出口**：加新部队类型只改这里）。</summary>
+        public static bool ShouldExempt(MobileParty mp)
+        {
+            if (mp == null) return false;
+            try
+            {
+                // ① 侍从独立带队部队（最便宜：先判标记前缀）
+                if (SquirePartyBrain.IsSquireParty(mp)) return true;
+
+                // ② 侍从专属募兵队
+                if (SquireRecruitPartyService.HasRecruitPartyMark(mp)) return true;
+
+                // ③ 荣军院车队
+                if (MeritConvoyService.HasConvoyMark(mp)) return true;
+
+                // ④ AI 侍从附属家族的部队（按家族判，不做村庄查表）
+                try
+                {
+                    Clan actual = mp.ActualClan;
+                    if (actual != null && MeritAiVassalService.IsAiVassalClan(actual)) return true;
+                }
+                catch { }
+
+                // ⑤ 驻守类：老家是荣军院村 或 骑士领村（村庄查表，放最后）
+                Settlement home = null;
+                try { home = mp.HomeSettlement; } catch { }
+                if (home != null && home.IsVillage)
+                {
+                    try { if (MeritHallManager.FindHall(home) != null) return true; } catch { }
+                    try { if (VassalClanManager.FindEstateByVillage(home.StringId) != null) return true; } catch { }
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritMobilePartyFoodConsumptionModel.ShouldExempt异常", ex);
+            }
+            return false;
         }
     }
 }
