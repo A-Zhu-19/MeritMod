@@ -477,7 +477,25 @@ namespace MeritMod
         [SettingPropertyGroup("基础功能/界面显示")]
         public bool ClanRecordsTabsEnabled { get; set; } = false;
 
+        /// <summary>
+        /// 战功横幅通知总开关（2026-10-24 晚·九 维护者要求加）。
+        /// 关闭后：斩将 / 夺旗 / 先登 / 陷阵 / 救回 / 战场喊话 **一律不再弹横幅**（它们共用同一条原生队列 `Fire`）。
+        /// ⚠️ **只是不弹**：战功记账、履历、面板数字照常（与"超上限跳过"同一语义）。
+        /// </summary>
+        [SettingPropertyBool(
+            "战功横幅通知",
+            RequireRestart = false,
+            HintText = "关闭后战斗中不再弹出战功横幅（斩将/夺旗/先登/陷阵/救回/战场喊话全部静默）。战功与履历照常记账，只是不弹窗。默认开启。")]
+        [SettingPropertyGroup("基础功能/界面显示")]
+        public bool BattleBannerEnabled { get; set; } = true;
+
         // ═══════ 功能总开关的**统一读取口**（设置对象取不到时一律按「开启」处理）═══════
+
+        /// <summary>战功横幅通知开关（关闭 = 不弹横幅，记账照常）。取不到设置时按**开启**处理。</summary>
+        public static bool BattleBannerOn
+        {
+            get { MeritModSettings s = Instance; return s == null || s.BattleBannerEnabled; }
+        }
 
         /// <summary>
         /// 家族界面「服役记录四页」开关。**取不到设置对象时按关闭处理（保守）** ——

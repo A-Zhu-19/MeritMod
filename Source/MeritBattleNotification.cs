@@ -114,6 +114,7 @@ namespace MeritMod.Core
 
         // ── 抢占（2026-10-23，见类注释「抢占」段）──
         private static int _skippedByPriority;      // 因优先级让位：当前显示战功横幅时，喊话直接丢
+        private static int _skippedByToggle;       // 因「战功横幅通知」总开关关闭而静默（2026-10-24 晚·九）
         private static int _preemptedCount;         // 抢占次数：真的把上一条掐掉了
         private static string _lastPushedText;      // 最后一条成功推上去的文本（判"当前槽里是不是我们的"）
         private static int _lastPushedPriority;     // 最后一条的优先级（见 Priority* 常量）
@@ -151,6 +152,7 @@ namespace MeritMod.Core
             _killsByRec.Clear();
             // 抢占计数也要清（不然跨场累加，"让位 N 条"会一场比一场多）
             _skippedByPriority = 0;
+            _skippedByToggle = 0;
             _preemptedCount = 0;
             _lastPushedText = null;
             _lastPushedPriority = PriorityBattle;
@@ -360,6 +362,14 @@ namespace MeritMod.Core
             try
             {
                 if (string.IsNullOrEmpty(body)) return;
+
+                // ⭐ 2026-10-24 晚·九：**战功横幅通知**总开关（MCM「基础功能/界面显示」）。
+                //   关掉只影响"弹不弹"：战功记账 / 履历 / 面板数字一律照常（与"超上限跳过"同一语义）。
+                if (!MeritModSettings.BattleBannerOn)
+                {
+                    _skippedByToggle++;
+                    return;
+                }
 
                 // 名额分三档（2026-10-23）：救回（被动事件，几十次）/ 陷阵（每 10 人一档，玩家能杀到 300+）/
                 // 其余四大战功（斩将 / 夺旗 / 先登）。共用 12 条会让陷阵把斩将一起饿死。
