@@ -231,6 +231,13 @@ namespace MeritMod.Core
                 int estateCap = VassalEstateGarrisonService.GetGarrisonPartySizeLimit(party.MobileParty);
                 if (estateCap > 0) return new ExplainedNumber(estateCap);
 
+                // ⭐ 2026-10-24 晚·十四：**普通玩家村驻军**（同样是 CustomPartyComponent、同样没有队长）
+                //   ⇒ 不登记的话它会吃到原生 20 人上限，而 `VillageGarrisonService` 又硬补到 50
+                //   ⇒ 「管理界面显示上限 20、实际站着 50 人」的矛盾。上限 = 50（`PlainVillageGarrisonLimit`）。
+                //   与荣军院/骑士领那两支互斥（`ShouldHavePlainGarrison` 排除了它们），所以放这里不会抢口径。
+                int plainVillageCap = VillageGarrisonService.GetPlainGarrisonPartySizeLimit(party.MobileParty);
+                if (plainVillageCap > 0) return new ExplainedNumber(plainVillageCap);
+
                 // 【专属募兵队】同样是 CustomPartyComponent（普通部队上限只有 20 上下，装不下 100）。
                 // ⚠️ 顺序要紧：必须在下面 `LeaderHero` 判定**之前** —— 它没有队长，一旦掉到下面
                 //    就会直接被 return result（原生 20 人上限），永远招不满。

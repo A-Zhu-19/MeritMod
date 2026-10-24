@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Helpers;                       // `PartyScreenHelper` 在 Helpers 下（与荣军院驻军同款入口）
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.Party;
@@ -43,8 +44,45 @@ namespace MeritMod.Core
         /// <summary>日志标签（搜 `[村庄驻军]`）</summary>
         public const string LogTag = "村庄驻军";
 
-        /// <summary>普通玩家村的驻军编制（维护者 2026-10-24 定：**50**）</summary>
-        public const int PlainVillageGarrisonLimit = 50;
+        /// <summary>普通玩家村驻军的**基础编制**（家族 1 级 = 20）</summary>
+        public const int PlainVillageGarrisonBaseLimit = 20;
+
+        /// <summary>普通玩家村驻军的**封顶人数**（家族 5 级及以上 = 100）</summary>
+        public const int PlainVillageGarrisonMaxLimit = 100;
+
+        /// <summary>每级家族等级的加成（维护者 2026-10-24 晚·十四：「最高为20，也按家族等级来，封顶100」）</summary>
+        private const int PlainVillageGarrisonPerTier = 20;
+
+        /// <summary>
+        /// 普通玩家村驻军的**当前编制上限**（维护者 2026-10-24 晚·十四 改的数值）：
+        ///
+        /// | 家族等级 | 编制 | | 家族等级 | 编制 |
+        /// |---|---|---|---|---|
+        /// | 0 / 1 级 | **20** | | 4 级 | 80 |
+        /// | 2 级 | 40 | | **5 级及以上** | **100（封顶）** |
+        /// | 3 级 | 60 | | | |
+        ///
+        /// ⚠️ 用**玩家家族**的 `Clan.Tier`（驻军是我们放的，不是原村主的家族）。
+        /// ⭐ 这是 O(1) 的**实时读数**：家族一升级，第二天的每日维护就会把驻军补到新上限，不需要额外状态。
+        /// ⚠️ 家族等级**下降**时不主动砍兵 —— 砍兵 = 删兵，风险大；只限制"能不能再加"。
+        ///   真正会裁兵的只有一种情况：`DailyTick` 里发现人数**已经超过**当前上限（见 `TrimToLimit`，
+        ///   那条路径会在永久日志里留证据）。
+        /// ⛔ 这个数是**唯一出口**，别在别处再写一个 20/100 的字面量。
+        /// </summary>
+        public static int GetPlainGarrisonLimit()
+        {
+            try
+            {
+                Clan pc = Clan.PlayerClan;
+                int tier = pc != null ? pc.Tier : 1;
+                if (tier < 1) tier = 1;
+                int limit = tier * PlainVillageGarrisonPerTier;
+                if (limit < PlainVillageGarrisonBaseLimit) limit = PlainVillageGarrisonBaseLimit;
+                if (limit > PlainVillageGarrisonMaxLimit) limit = PlainVillageGarrisonMaxLimit;
+                return limit;
+            }
+            catch { return PlainVillageGarrisonBaseLimit; }
+        }
 
         /// <summary>驻军部队显示名（玩家可见）</summary>
         private const string GarrisonDisplayName = "村庄驻军";
@@ -105,6 +143,59 @@ namespace MeritMod.Core
             try { return mp != null ? mp.MemberRoster.TotalManCount : 0; } catch { return 0; }
         }
 
+        /// <summary>
+        /// **供 `MeritPartySizeLimitModel` 用**：是普通村驻军 ⇒ 返回它的上限（&gt;0）；否则返回 0（= 不归我管）。
+        /// ⚠️ 「返回 0 = 不是我」的约定与荣军院 `GetGarrisonPartySizeLimit` / 骑士领那支**完全一致**，别改成返回负数。
+        /// ⚠️ **热路径**（游戏里每支自定义部队都可能被问到）⇒ 只做 O(1) 判定，⛔ 不许遍历 `MobileParty.All`
+        ///   （所以这里用 `mp.HomeSettlement` 直接查表，而不是 `GetGarrison`）。
+        /// ⚠️ **2026-10-24 晚·十四 补的**：在此之前本类**没登记上限** ⇒ 这支 50 人的部队在原生眼里
+        ///   上限只有 20 上下（`MeritPartySizeLimitModel` 一路 `return result`），等于"硬补到 50、上限却写 20"。
+        ///   维护者点名「为什么没有管理的菜单栏位」时一起修的 —— 光开入口不够，上限不登记就等于是假的。
+        /// </summary>
+        public static int GetPlainGarrisonPartySizeLimit(MobileParty mp)
+        {
+            if (mp == null) return 0;
+            try
+            {
+                if (!mp.IsActive || !mp.IsCustomParty) return 0;
+                Settlement home = mp.HomeSettlement;
+                if (home == null || home.Village == null) return 0;
+                return ShouldHavePlainGarrison(home) ? GetPlainGarrisonLimit() : 0;
+            }
+            catch { return 0; }
+        }
+
+        /// <summary>
+        /// 打开**原生部队管理界面**（与荣军院 / 骑士领驻军同一套入口：`PartyScreenHelper.OpenScreenAsManageTroops`）。
+        /// 首次进入会顺手把驻军建起来，之后再来就是纯管理。
+        /// ⭐ 人数上限由 `MeritPartySizeLimitModel` → `GetPlainGarrisonPartySizeLimit` 提供 = **50**
+        ///   ⇒ 玩家能换兵种、能取兵，但**怎么放都不超过 50**（维护者 2026-10-24 定：封顶 50，不引入无限养兵）。
+        /// ⚠️ 每日维护仍会把人数补到 50（`DailyTick`）：你取走的兵，第二天村里会自己补回来 —— 这是
+        ///   「村里自筹守备」的语义，⛔ 不是 bug；若要改成"取走后不再自动补"，得先定一个状态存哪里。
+        /// </summary>
+        public static bool OpenManageScreen(Settlement s)
+        {
+            try
+            {
+                MobileParty party = EnsureGarrison(s);
+                if (party == null)
+                {
+                    InformationManager.DisplayMessage(new InformationMessage("村庄驻军建立失败，详见运行日志。"));
+                    return false;
+                }
+                MeritDebug.Log(LogTag, string.Format("[村庄驻军] 打开管理界面：{0}（{1} 人 / 上限 {2}）",
+                    party.StringId, party.MemberRoster != null ? party.MemberRoster.TotalManCount : 0,
+                    GetPlainGarrisonLimit()));
+                PartyScreenHelper.OpenScreenAsManageTroops(party);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("村庄驻军：打开管理界面异常（" + SafeName(s) + "）", ex);
+                return false;
+            }
+        }
+
         // ══════════════════════ 建立 / 撤销 ══════════════════════
 
         /// <summary>确保这座村有驻军部队（幂等）。返回部队（失败为 null）。</summary>
@@ -150,7 +241,7 @@ namespace MeritMod.Core
 
                 MeritDebug.LogPermanent(LogTag, string.Format(
                     "[村庄驻军] 已建立：{0}｜编制上限 {1}｜部队 {2}",
-                    SafeName(s), PlainVillageGarrisonLimit, party.StringId));
+                    SafeName(s), GetPlainGarrisonLimit(), party.StringId));
                 return party;
             }
             catch (Exception ex)
@@ -189,7 +280,7 @@ namespace MeritMod.Core
         {
             try
             {
-                int ensured = 0, filled = 0, removed = 0;
+                int ensured = 0, filled = 0, removed = 0, trimmed = 0;
 
                 for (int i = 0; i < Settlement.All.Count; i++)
                 {
@@ -218,13 +309,19 @@ namespace MeritMod.Core
 
                     int add = FillToLimit(mp);
                     if (add > 0) filled++;
+
+                    // ⭐ 2026-10-24 晚·十四：编制上限改成"按家族等级"以后，可能出现"人数已超上限"
+                    //   （数值下调 / 家族等级下降）⇒ 这里裁到上限，走永久日志留证据。
+                    int cut = TrimToLimit(mp);
+                    if (cut > 0) trimmed++;
                 }
 
-                if (ensured > 0 || filled > 0 || removed > 0)
+                if (ensured > 0 || filled > 0 || removed > 0 || trimmed > 0)
                 {
                     MeritDebug.Log(LogTag, string.Format(
-                        "[村庄驻军] 每日维护：新建 {0} 支｜补员 {1} 支｜撤销 {2} 支｜编制 {3}",
-                        ensured, filled, removed, PlainVillageGarrisonLimit));
+                        "[村庄驻军] 每日维护：新建 {0} 支｜补员 {1} 支｜撤销 {2} 支｜超编裁减 {3} 支｜当前编制上限 {4}（家族 {5} 级）",
+                        ensured, filled, removed, trimmed, GetPlainGarrisonLimit(),
+                        Clan.PlayerClan != null ? Clan.PlayerClan.Tier : -1));
                 }
             }
             catch (Exception ex)
@@ -242,7 +339,7 @@ namespace MeritMod.Core
                 if (home == null) return 0;
 
                 int have = mp.MemberRoster.TotalManCount;
-                int need = PlainVillageGarrisonLimit - have;
+                int need = GetPlainGarrisonLimit() - have;
                 if (need <= 0) return 0;
 
                 CharacterObject troop = null;
@@ -261,6 +358,81 @@ namespace MeritMod.Core
             catch (Exception ex)
             {
                 MeritModSubModule.LogError("村庄驻军：补员异常", ex);
+                return 0;
+            }
+        }
+
+        /// <summary>
+        /// 人数**超过**当前编制上限时裁到上限（2026-10-24 晚·十四：上限从固定 50 改成"按家族等级"之后加的）。
+        /// ⚠️ 裁的顺序 = **从最低等级的兵开始裁**，保住玩家手动放进去的强兵。
+        /// ⚠️ **只裁健康兵**（`Number - WoundedNumber`）：伤员不能裁成负数，等他们归队后下一次维护再裁。
+        /// ⚠️ 只有"人数真的超上限"才会发生（数值下调 / 家族等级下降）⇒ 所以走**永久级**日志留证据。
+        /// ⛔ 不因为超限就整队解散；⛔ 不碰英雄（`IsHero`）。
+        /// </summary>
+        private static int TrimToLimit(MobileParty mp)
+        {
+            try
+            {
+                if (mp == null || mp.MemberRoster == null) return 0;
+                int limit = GetPlainGarrisonLimit();
+                int have = mp.MemberRoster.TotalManCount;
+                if (have <= limit) return 0;
+
+                int toCut = have - limit;
+                int cut = 0;
+
+                var picks = new System.Collections.Generic.List<TaleWorlds.CampaignSystem.Roster.TroopRosterElement>();
+                try
+                {
+                    var elements = mp.MemberRoster.GetTroopRoster();
+                    for (int i = 0; i < elements.Count; i++)
+                    {
+                        TaleWorlds.CampaignSystem.Roster.TroopRosterElement el = elements[i];
+                        if (el.Character == null || el.Character.IsHero) continue;
+                        if (el.Number <= 0) continue;
+                        picks.Add(el);
+                    }
+                }
+                catch { return 0; }
+
+                // 等级升序：先裁最弱的（保住玩家手动放进去的强兵）
+                picks.Sort(delegate (TaleWorlds.CampaignSystem.Roster.TroopRosterElement a,
+                                     TaleWorlds.CampaignSystem.Roster.TroopRosterElement b)
+                {
+                    int ta = 0, tb = 0;
+                    try { ta = a.Character.Tier; } catch { }
+                    try { tb = b.Character.Tier; } catch { }
+                    return ta.CompareTo(tb);
+                });
+
+                for (int i = 0; i < picks.Count && toCut > 0; i++)
+                {
+                    TaleWorlds.CampaignSystem.Roster.TroopRosterElement el = picks[i];
+                    int healthy = el.Number - el.WoundedNumber;
+                    if (healthy <= 0) continue;
+                    int take = healthy < toCut ? healthy : toCut;
+                    try
+                    {
+                        mp.MemberRoster.AddToCounts(el.Character, -take);
+                        cut += take;
+                        toCut -= take;
+                    }
+                    catch { }
+                }
+
+                if (cut > 0)
+                {
+                    MeritDebug.LogPermanent(LogTag, string.Format(
+                        "[村庄驻军] 超编裁减：{0}｜{1} → {2} 人（当前编制上限 {3}｜家族 {4} 级）{5}",
+                        SafeName(mp.HomeSettlement), have, have - cut, limit,
+                        Clan.PlayerClan != null ? Clan.PlayerClan.Tier : -1,
+                        toCut > 0 ? "｜⚠️ 还有 " + toCut + " 人裁不掉（都是伤员，等归队后下次维护再裁）" : ""));
+                }
+                return cut;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("村庄驻军：超编裁减异常", ex);
                 return 0;
             }
         }
