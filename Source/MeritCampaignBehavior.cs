@@ -1047,6 +1047,7 @@ namespace MeritMod.Core
                 MeritHallManager.Clear();                        // 荣军院（本次问题根因）
                 VassalClanManager.Clear();                       // 附庸家族 / 骑士领（静态列表，键含旧档家族/村 id）
                 VillageAllegianceManager.Clear();                // 村庄归附（静态列表，键含旧档村 id）
+                VillageAllegianceManager.ClearPendingCaptures();   // 接管"待完成"登记（内存态，跨档必须清）
                 VillageDomainManager.Rebuild();                  // 村庄主权判据表（新档必然为空；Arm 保持原状）
                 MeritHallLoyaltyService.Clear();                 // 忠诚度修正缓存（键是镇 id，同样会串档）
                 SquirePromotionService.ClearPendingThanks();     // 晋升感谢对话队列（静态，键是 Hero）

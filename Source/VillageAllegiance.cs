@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Newtonsoft.Json;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
+using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Library;
@@ -33,13 +34,13 @@ namespace MeritMod.Core
     ///     （不是从原生税收里扣，见 `VassalEstateIncomeService` 的既有注释）。
     ///   · 村庄被劫掠/围攻（`VillageState != Normal`）⇒ 当日归零，与骑士领口径一致。
     ///
-    /// 【2026-10-24 晚 · 维护者定案改两条入口的代价】
-    ///   · 「要求归附」：**不再花钱**（原 3000 第纳尔），判据只剩「不是你的村 + 没跟你打 + 家族没到上限」。
-    ///   · 「武力接管」：**取消全部前置**（不再要求已开战、不再要求站在村口、不再受数量上限约束），
-    ///     代价改成**点了就宣战** —— 走一次原版敌对行动的宣战函数
-    ///     `DeclareWarAction.ApplyByPlayerHostility`（⇒ `DeclareWarOnVillageFaction`），
-    ///     直接与这个村所属的派系进入敌对关系。
-    /// </summary>
+    /// 【2026-10-24 晚·六 · 维护者定案：只留一条路，而且必须真打】
+    ///   · ⛔「要求归附（和平谈判）」这条路**整个取消**（菜单项已撤；`Mode = 0` 只留给旧档只读展示）。
+    ///   · ✅「武力接管」= **走原版敌对行动那条路**：`BeHostileAction.ApplyEncounterHostileAction`（原生那个"敌对函数"，
+    ///     内部含宣战与关系/犯罪后果）⇒ `PlayerEncounter.ForceRaid = true` ⇒ `GameMenu.SwitchToMenu("encounter")`
+    ///     ⇒ **打架与劫掠全由原生跑**。村子**不在点击时登记**，而是等 `VillageStateChanged → Looted` 才落账
+    ///     （`VillageCaptureBehavior`）—— 这就是"要有打架的过程"。
+    ///   · ⚠️ 只认我们自己发起的那次（`NotePendingCapture` / `HasPendingCapture`，3 天过期、不存档）。
     [Serializable]
     public class VillageAllegianceRecord
     {
@@ -102,19 +103,14 @@ namespace MeritMod.Core
         public const float DefaultShareRatio = 0.2f;
 
         /// <summary>
-        /// 「要求归附」需要的**村长好感**（村里 Power 最高的那位名流）。
-        /// ⚠️ 2026-10-24 当天从 **10 改成 0**：新档/旧档里玩家和村里名流的好感默认是 0，
-        ///   门槛 10 会让菜单第一项**一上手就是灰的**，验收时会被误判成"功能坏了"。
-        /// ⚠️ 2026-10-24 晚：**花钱归附已取消**（原 `AllyCostGold = 3000` 已删除）⇒
-        ///   这一项现在的判据只剩「不是你的村 + 没跟你打 + 家族没到上限」；
-        ///   想要关系门槛把这个数调大即可（判据逻辑不用动）。
+        /// 归附方式常量。
+        /// ⚠️ **`ModePeaceful`（0）已不再产生新值**：2026-10-24 晚·六 维护者定案取消「要求归附」这条路
+        ///   （菜单项整个撤掉），但**旧档里可能还有 `Mode = 0` 的记录** ⇒ 常量保留、按旧记录只读展示用。
+        /// ⛔ 别再写新的 0。
         /// </summary>
-        public const int MinRelationToAlly = 0;
-
-        /// <summary>归附方式：和平要求</summary>
         public const int ModePeaceful = 0;
 
-        /// <summary>归附方式：武力接管</summary>
+        /// <summary>归附方式：武力接管（现在唯一产生新值的方式）</summary>
         public const int ModeForced = 1;
 
         // ══════════════════════ 查询 ══════════════════════
@@ -152,30 +148,6 @@ namespace MeritMod.Core
         public static int CountActive()
         {
             return Records != null ? Records.Count : 0;
-        }
-
-        /// <summary>
-        /// 归附村数量上限 = **玩家家族 Tier × 2**（与 `VassalClanService.MaxVassals` 同一口径）。
-        ///
-        /// ⚠️ 为什么必须有上限（2026-10-24 补 —— 第一版漏了这条）：
-        ///   ① **产品**：没有上限就能把全图村庄一个个谈下来，附庸家族（骑士领）那套"按功勋换封地"会被直接绕过；
-        ///   ② **性能**：`MeritClanFinanceModel` 是**每帧**被家族面板 / Alt 明细调用的，它要遍历全部记录
-        ///      ⇒ 记录数必须有界（Tier 6 = 12 座，每帧 12 次字典查找，可以接受；不设限则可能是几百次）。
-        ///
-        /// ⭐ 2026-10-24 晚【维护者定案】：这条上限**只约束「要求归附」（免费、和平）**；
-        ///   「武力接管」**不受它约束**（每点一次都要主动与一个国家结仇，战争本身就是代价）。
-        /// </summary>
-        public static int MaxAllegiances()
-        {
-            try
-            {
-                Clan pc = Clan.PlayerClan;
-                if (pc == null) return 0;
-                int tier = pc.Tier;
-                if (tier < 1) tier = 1;
-                return Math.Max(1, tier * 2);
-            }
-            catch { return 1; }
         }
 
         /// <summary>
@@ -221,100 +193,61 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// 能不能**要求归附**（和平）。
-        /// ⭐ 2026-10-24 晚：**不再花钱** ⇒ 「金币够不够」那条判据已删（`AllyCostGold` 常量一并删除）。
-        /// ⚠️ 只读、无副作用（菜单条件里会被频繁调）。
-        /// </summary>
-        public static bool CanRequireAllegiance(Settlement s, out string reason)
-        {
-            reason = null;
-            if (s == null) { reason = "无效据点"; return false; }
-            if (!s.IsVillage) { reason = "只有村庄可以要求归附"; return false; }
-            if (IsAllegiance(s)) { reason = "这座村庄已经归附你了"; return false; }
-
-            int maxAlly = MaxAllegiances();
-            if (CountActive() >= maxAlly)
-            {
-                int tierNow = 1;
-                try { tierNow = Clan.PlayerClan != null ? Clan.PlayerClan.Tier : 1; } catch { }
-                reason = string.Format("归附村已达上限（家族 {0} 级最多 {1} 座）", tierNow, maxAlly);
-                return false;
-            }
-
-            // 战争状态 ⇒ 只能武力接管（和平谈在一个正在打你的村里没有意义）
-            bool atWar = false;
-            try { atWar = s.MapFaction != null && Hero.MainHero != null && s.MapFaction.IsAtWarWith(Hero.MainHero.MapFaction); } catch { }
-            if (atWar) { reason = "这座村所属的派系正与你作战 ⇒ 只能「武力接管」"; return false; }
-
-            Hero notable = GetLeadingNotable(s);
-            if (notable == null) { reason = "村里没有可以谈的人（不认识的村庄）"; return false; }
-            int rel = 0;
-            try { rel = Hero.MainHero.GetRelation(notable); } catch { }
-            if (rel < MinRelationToAlly)
-            {
-                reason = string.Format("村里没人信你（{0} 的好感 {1}，需要 {2}）", notable.Name, rel, MinRelationToAlly);
-                return false;
-            }
-
-            if (Clan.PlayerClan == null) { reason = "玩家家族无效"; return false; }
-            return true;
-        }
-
-        /// <summary>
-        /// 执行「要求归附」（**免费** + 登记 + 日志）。
-        /// ⭐ 2026-10-24 晚：扣钱与退款整套删除 —— 没有支出就没有可退的钱，
-        ///   ⛔ 别再留一段永远走不到的"退款"代码（那比没写更毒：读代码的人会以为还要花钱）。
-        /// </summary>
-        public static bool TryRequireAllegiance(Settlement s, out string detail)
-        {
-            detail = null;
-            string reason;
-            if (!CanRequireAllegiance(s, out reason)) { detail = reason; return false; }
-            try
-            {
-                VillageAllegianceRecord rec = BuildRecord(s, ModePeaceful, GetLeadingNotable(s));
-                Records.Add(rec);
-                VillageDomainManager.Dirty();                // ⭐ 主权判据表要跟着重建（V1 判据层）
-                SyncAllegianceBanner(s, true, "要求归附");   // ⭐ 挂玩家的旗（名字牌 / 村民队一起变）
-                detail = string.Format("「{0}」已归附你（抽成 {1:P0}）",
-                    rec.VillageNameSnapshot, rec.TaxShareRatio);
-                MeritDebug.LogPermanent(LogTag, "[归附村] ★新归附★ " + detail
-                    + string.Format("｜户数={0}｜日分成≈{1}", rec.VillageNameSnapshot, EstimateDailyIncome(s, rec)));
-                return true;
-            }
-            catch (Exception ex)
-            {
-                MeritModSubModule.LogError("归附村：要求归附失败", ex);
-                detail = "归附过程出错（详见日志）";
-                return false;
-            }
-        }
-
-        /// <summary>
         /// 能不能**武力接管**。
         ///
-        /// ⭐ 2026-10-24 晚【维护者定案】把限制**全部取消** —— 以下三条判据已删，别再按老文档加回来：
-        ///   · ⛔ 已删除「必须与该村所属派系处于战争状态」—— 现在**点一下就是宣战**（见 `TryForceTake`）；
-        ///   · ⛔ 已删除「距村口 ≤ `ForceTakeRadius`」—— 常量一并删除，人在哪里都能点；
-        ///   · ⛔ 已删除「归附村已达上限 `MaxAllegiances()`」—— 上限只留给了免费的「要求归附」。
-        /// ⇒ 留下的只有"它得是个村""还不能已经是你的""玩家家族要有效"这三条。
-        /// ⚠️ 只读、无副作用（菜单条件里会被频繁调）；**宣战不在这里做**（判据里不许有副作用）。
+        /// ⭐ 2026-10-24 晚·六【维护者点破「菜单的要求归附没有取消」「武力接管没有打架的过程」】后的新口径：
+        ///   · 「要求归附」这条路**整个取消**（菜单项已撤，和平谈判不再存在）；
+        ///   · 「武力接管」= **走原版敌对行动那条路**（宣战 + 强制劫掠），打架与劫掠全由原生跑，
+        ///     **打完之后**才记到我名下（落账在 `VillageCaptureBehavior`）。
+        /// ⇒ 判据只剩"能不能动手"，不再有"能不能谈"：
+        ///   ① 是村庄、还不是我的、玩家家族有效；
+        ///   ② **不能是你方阵营的村**（原生同一判据：同阵营就没有敌对行动可做）；
+        ///   ③ 村子必须 `VillageState == Normal`（正在被劫掠 / 已被劫掠的村，原生 raid 入口本身就不给开）；
+        ///   ④ **必须身处村中**（原生敌对行动只能在村庄菜单里发起，`PlayerEncounter.Current != null`）。
+        /// ⚠️ 只读、无副作用（菜单条件里会被频繁调）。
         /// </summary>
         public static bool CanForceTake(Settlement s, out string reason)
         {
             reason = null;
             if (s == null) { reason = "无效据点"; return false; }
-            if (!s.IsVillage) { reason = "只有村庄可以武力接管"; return false; }
-            if (IsAllegiance(s)) { reason = "这座村庄已经归附你了"; return false; }
+            if (!s.IsVillage || s.Village == null) { reason = "只有村庄可以武力接管"; return false; }
+            if (IsAllegiance(s)) { reason = "这座村庄已经在你的名下了"; return false; }
             if (Clan.PlayerClan == null) { reason = "玩家家族无效"; return false; }
+
+            // ② 同阵营的村不用打（与原生 `village_hostile_action_raid_village_on_condition` 同一口径）
+            bool sameFaction = false;
+            try
+            {
+                sameFaction = s.MapFaction != null && Hero.MainHero != null
+                    && ReferenceEquals(s.MapFaction, Hero.MainHero.MapFaction);
+            }
+            catch { }
+            if (sameFaction) { reason = "这座村属于你方阵营，不需要动武"; return false; }
+
+            // ③ 村子得是正常状态（被劫掠/正在被劫掠时原生不允许再动手）
+            bool normal = true;
+            try { normal = s.Village.VillageState == Village.VillageStates.Normal; } catch { }
+            if (!normal) { reason = "这座村已经被劫掠（或正在被劫掠），等它恢复正常再来"; return false; }
+
+            // ④ 得站在村里（原生「采取敌对行动」只在村庄菜单里出现）
+            if (TaleWorlds.CampaignSystem.Encounters.PlayerEncounter.Current == null)
+            {
+                reason = "必须身处村中才能动手";
+                return false;
+            }
             return true;
         }
 
         /// <summary>
-        /// 执行「武力接管」（免费 + 登记 + **与村所属派系宣战** + 日志）。
+        /// 执行「武力接管」—— **不是登记，是开打**（2026-10-24 晚·六 维护者定案）。
         ///
-        /// ⭐ 2026-10-24 晚【维护者定案】：「取消武力接管的限制，点击后调用一次原版的敌对行动里面的敌对函数，
-        ///   直接和国家进入敌对关系」—— 落地成 `DeclareWarOnVillageFaction`。
+        /// 落地顺序**照抄原生** `VillageHostileActionCampaignBehavior.StartHostileAction`（`:738-755`）：
+        ///   ① `BeHostileAction.ApplyEncounterHostileAction(PartyBase.MainParty, 村.Party)` —— **原生那个"敌对函数"**
+        ///      （内部就含 `DeclareWarAction.ApplyByPlayerHostility` + 关系/犯罪/荣誉后果）；
+        ///   ② `PlayerEncounter.Current.ForceRaid = true` —— 让 encounter 走劫掠（打架）这条路；
+        ///   ③ 记下"这次接管由我发起"（`NotePendingCapture`）；
+        ///   ④ `GameMenu.SwitchToMenu("encounter")` —— 把接下来的**战斗与劫掠全交给原生**。
+        /// ⇒ 村子**不会**在这里登记；登记在 `VillageCaptureBehavior`（劫掠完成那一刻）。
         /// </summary>
         public static bool TryForceTake(Settlement s, out string detail)
         {
@@ -322,135 +255,138 @@ namespace MeritMod.Core
             string reason;
             if (!CanForceTake(s, out reason)) { detail = reason; return false; }
 
-            VillageAllegianceRecord rec;
             try
             {
-                rec = BuildRecord(s, ModeForced, GetLeadingNotable(s));
-                Records.Add(rec);
-                VillageDomainManager.Dirty();                // ⭐ 同上（注意：宣战读的是原生城镇阵营，见 DeclareWarOnVillageFaction）
-                SyncAllegianceBanner(s, true, "武力接管");   // ⭐ 同上
+                // ① 原生敌对函数（与原生「Raid the village」那一行完全同一个调用）
+                BeHostileAction.ApplyEncounterHostileAction(PartyBase.MainParty, s.Party);
+
+                // 判结果、不判过程：到底有没有跟这村所属派系打成敌对
+                IFaction mine = null, theirs = null;
+                try { mine = Hero.MainHero != null ? Hero.MainHero.MapFaction : null; } catch { }
+                try { theirs = NativeFactionOf(s); } catch { }
+                bool atWar = false;
+                try { atWar = FactionManager.IsAtWarAgainstFaction(mine, theirs); } catch { }
+
+                // ② 让 encounter 走劫掠
+                if (TaleWorlds.CampaignSystem.Encounters.PlayerEncounter.Current == null)
+                {
+                    detail = "必须身处村中才能动手";
+                    return false;
+                }
+                TaleWorlds.CampaignSystem.Encounters.PlayerEncounter.Current.ForceRaid = true;
+
+                // ③ 记一笔：这场劫掠是我们发起的接管
+                NotePendingCapture(s);
+
+                // ④ 交给原生：村内战斗 → 劫掠 → 劫掠完成时登记（VillageCaptureBehavior）
+                GameMenu.SwitchToMenu("encounter");
+
+                detail = string.Format("已对「{0}」动手{1}：打退守军并完成劫掠后，这座村归你",
+                    SafeName(s),
+                    atWar ? "（已与「" + SafeFactionName(theirs) + "」进入敌对关系）" : "（本来就在交战）");
+                MeritDebug.LogPermanent(LogTag, string.Format(
+                    "[归附村] ★开始接管★ {0}｜我方「{1}」↔ 对方「{2}」｜敌方阵营={3}｜劫掠待完成（打完后由 VillageCaptureBehavior 落账）",
+                    SafeName(s), SafeFactionName(mine), SafeFactionName(theirs), atWar ? "已交战" : "仍和平★"));
+                return true;
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("归附村：武力接管失败", ex);
-                detail = "接管过程出错（详见日志）";
+                MeritModSubModule.LogError("归附村：发起武力接管异常", ex);
+                detail = "发起接管出错（详见日志）";
                 return false;
             }
+        }
 
-            // ⭐⭐ **顺序铁律**（2026-10-24 晚）：**登记在前，宣战在后**。
-            //   宣战**不可撤销**（整个国家会来打你），登记是纯数据、几乎不会失败 ⇒
-            //   把不可撤销的那一步放在最后，失败面最小。
-            //   ⛔ 反过来（先宣战再登记）一旦登记炸掉，玩家就会"已经和一国开战、村却没记上"。
-            string warDetail;
-            bool warOk = DeclareWarOnVillageFaction(s, out warDetail);
-
-            detail = string.Format("「{0}」已被你武力接管（抽成 {1:P0}）{2}",
-                rec.VillageNameSnapshot, rec.TaxShareRatio,
-                string.IsNullOrEmpty(warDetail) ? "" : "；" + warDetail);
-
-            // ⚠️ 宣战没成也必须显式打永久日志（⛔ 不许把"记录建好了"当成"已经开战"）
-            string tail = string.Format("｜户数={0}｜日分成≈{1}", rec.VillageNameSnapshot, EstimateDailyIncome(s, rec));
-            if (warOk)
+        /// <summary>
+        /// 这座村的**原生阵营**（= 它所属城镇的阵营，`Village.MapFaction => Bound.MapFaction`，`Village.cs:124`）。
+        /// ⚠️ 不能读 `s.MapFaction`：主权判据层生效后，已经在名下的村会返回我方 ⇒ 判"同阵营"跳过宣战（点了却不宣战）。
+        /// </summary>
+        public static IFaction NativeFactionOf(Settlement s)
+        {
+            if (s == null) return null;
+            try
             {
-                MeritDebug.LogPermanent(LogTag, "[归附村] ★武力接管★ " + detail + tail);
+                Settlement bound = (s.Village != null) ? s.Village.Bound : null;
+                if (bound != null) return bound.MapFaction;
             }
-            else
+            catch { }
+            try { return s.MapFaction; } catch { return null; }
+        }
+
+        // ══════════════════════ 接管"待完成"登记（内存态）══════════════════════
+
+        /// <summary>
+        /// 「我已对该村动手」的内存登记：村 id → 发起日。
+        /// ⚠️ **不存档**（只活在本局内存里）：读档/重开就是没发起过 ⇒ 玩家再点一次即可。
+        ///   这样做的理由：落账必须由"这次劫掠完成"驱动，不能靠存档里的历史标记
+        ///   （否则"很久以前点过一次"会让以后随便劫掠别的村也归我）。
+        /// </summary>
+        private static readonly Dictionary<string, int> _pendingCapture = new Dictionary<string, int>();
+
+        /// <summary>过了这么多游戏日还没打完 ⇒ 这次接管失效（玩家可重新点）。</summary>
+        public const int PendingCaptureExpireDays = 3;
+
+        public static void NotePendingCapture(Settlement s)
+        {
+            if (s == null) return;
+            try { _pendingCapture[s.StringId] = (int)CampaignTime.Now.ToDays; } catch { }
+        }
+
+        public static bool HasPendingCapture(Settlement s)
+        {
+            if (s == null) return false;
+            int day;
+            if (!_pendingCapture.TryGetValue(s.StringId, out day)) return false;
+            int now = (int)CampaignTime.Now.ToDays;
+            if (now - day > PendingCaptureExpireDays)
             {
-                MeritDebug.LogPermanent(LogTag, "[归附村] ★武力接管·宣战未完成★ " + detail + tail);
+                _pendingCapture.Remove(s.StringId);
+                MeritDebug.Log(LogTag, string.Format("[归附村] 接管登记过期（超过 {0} 天没打完）⇒ 作废：{1}",
+                    PendingCaptureExpireDays, SafeName(s)));
+                return false;
             }
             return true;
         }
 
+        public static void ClearPendingCapture(Settlement s)
+        {
+            if (s != null) _pendingCapture.Remove(s.StringId);
+        }
+
+        public static void ClearPendingCaptures()
+        {
+            _pendingCapture.Clear();
+        }
+
         /// <summary>
-        /// ⭐ **原版「敌对行动」那条路：与村所属派系直接进入敌对关系**（2026-10-24 维护者定案）。
-        ///
-        /// 调的是 `DeclareWarAction.ApplyByPlayerHostility(我方阵营, 村所属阵营)` ——
-        /// **与原生玩家敌对行为宣战完全同一条路**（原生三处调用点：
-        ///   `BeHostileAction.cs:195`（玩家对部队动手/触发敌对行动时）、
-        ///   `LordConversationsCampaignBehavior.cs:3311`、`LordWantsRivalCapturedIssueBehavior.cs:742`）。
-        /// 它内部依次做：`FactionManager.DeclareWar` → 双方 `PoliticalStagnation` 结算 →
-        ///   把对方地图上所有可见定居点/部队 `SetVisualAsDirty()` →
-        ///   `CampaignEventDispatcher.OnWarDeclared(..., DeclareWarDetail.CausedByPlayerHostility)`。
-        ///
-        /// ⛔ **不要改成 `BeHostileAction.ApplyMajorCoercionHostileAction`**：那条路对**定居点**
-        ///   只改关系/犯罪值（`BeHostileAction.cs:33-47`：`if (!settlement.IsVillage || flag) return;`
-        ///   之后只走 `ApplyGeneralConsequencesOnPeace`），**从不宣战** ⇒ 用做不到"直接进入敌对关系"。
-        ///   想把"抢村还掉好感 / 涨犯罪值 / 掉荣誉"一起要，再在这里补一行 `BeHostileAction`（本轮维护者没要）。
-        ///
-        /// ⚠️ **幂等**：同阵营 / 本来就在打 / 任一方阵营为空 ⇒ 一律跳过，不重复派发 `OnWarDeclared`。
-        /// ⚠️ **判结果不判过程**：调用后再查一次 `FactionManager.IsAtWarAgainstFaction`，
-        ///   查出来还是和平就返回 false 并写 `★宣战调用没生效★`，⛔ 不允许"函数走完了就当宣战成功"。
+        /// ⭐ **落账**：打完了（劫掠完成）⇒ 这座村记到我名下。
+        /// 由 `VillageCaptureBehavior` 在 `VillageStateChanged → Looted` 时调用。
         /// </summary>
-        public static bool DeclareWarOnVillageFaction(Settlement s, out string detail)
+        public static bool CompleteForcedCapture(Settlement s, string reason, out string detail)
         {
             detail = null;
             if (s == null) { detail = "无效据点"; return false; }
-
-            IFaction mine = null, theirs = null;
-            try { mine = Hero.MainHero != null ? Hero.MainHero.MapFaction : null; } catch { }
-
-            // ⚠️⚠️ **必须读原生城镇阵营，不能读 `s.MapFaction`**（2026-10-24 晚，主权判据层上线后发现的坑）：
-            //   `TryForceTake` 是**先登记记录、再宣战**，而主权补丁一生效，这座村的 `s.MapFaction`
-            //   就会返回**我方阵营** ⇒ 那一刻会把对方判成"同阵营"从而**跳过宣战**（点了却不宣战）。
-            //   村庄的原生阵营永远来自它所属城镇（`Village.MapFaction => Bound.MapFaction`，Village.cs:124）。
+            if (IsAllegiance(s)) { ClearPendingCapture(s); detail = "这座村庄已经在你的名下了"; return false; }
             try
             {
-                Settlement bound = (s.Village != null) ? s.Village.Bound : null;
-                theirs = (bound != null) ? bound.MapFaction : s.MapFaction;
-            }
-            catch { try { theirs = s.MapFaction; } catch { } }
+                VillageAllegianceRecord rec = BuildRecord(s, ModeForced, GetLeadingNotable(s));
+                Records.Add(rec);
+                VillageDomainManager.Dirty();                 // ⭐ 主权判据表重建（V1）
+                SyncAllegianceBanner(s, true, "武力接管完成"); // ⭐ 挂玩家的旗
+                ClearPendingCapture(s);
 
-            if (mine == null)
-            {
-                detail = "玩家阵营无效（没有可宣战的一方）";
-                MeritDebug.Log(LogTag, "[归附村] 宣战跳过：" + detail);
-                return false;
-            }
-            if (theirs == null)
-            {
-                detail = "这座村没有所属派系";
-                MeritDebug.Log(LogTag, "[归附村] 宣战跳过：" + detail);
-                return false;
-            }
-            if (ReferenceEquals(mine, theirs))
-            {
-                detail = string.Format("「{0}」本来就属你的阵营，无需宣战", SafeName(s));
-                MeritDebug.Log(LogTag, "[归附村] 宣战跳过：" + detail);
-                return false;
-            }
-
-            bool atWar = false;
-            try { atWar = FactionManager.IsAtWarAgainstFaction(mine, theirs); } catch { }
-            if (atWar)
-            {
-                detail = string.Format("本来就在与「{0}」作战", SafeFactionName(theirs));
-                MeritDebug.Log(LogTag, "[归附村] 宣战跳过（已在交战）：" + detail);
-                return false;
-            }
-
-            try
-            {
-                DeclareWarAction.ApplyByPlayerHostility(mine, theirs);
+                detail = string.Format("「{0}」已归你（抽成 {1:P0}）", rec.VillageNameSnapshot, rec.TaxShareRatio);
+                MeritDebug.LogPermanent(LogTag, string.Format(
+                    "[归附村] ★武力接管★ {0}｜触发={1}｜户数={2}｜日分成≈{3}",
+                    detail, reason ?? "?", rec.VillageNameSnapshot, EstimateDailyIncome(s, rec)));
+                return true;
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("归附村：宣战调用异常（" + SafeFactionName(theirs) + "）", ex);
-                detail = string.Format("★宣战调用抛出异常★ 没能与「{0}」进入敌对关系（详见日志）", SafeFactionName(theirs));
+                MeritModSubModule.LogError("归附村：接管落账失败", ex);
+                detail = "接管落账出错（详见日志）";
                 return false;
             }
-
-            bool nowAtWar = false;
-            try { nowAtWar = FactionManager.IsAtWarAgainstFaction(mine, theirs); } catch { }
-
-            detail = nowAtWar
-                ? string.Format("已与「{0}」进入敌对关系", SafeFactionName(theirs))
-                : string.Format("★宣战调用没生效★ 原版宣战函数跑完了，但双方仍是和平（「{0}」）", SafeFactionName(theirs));
-
-            MeritDebug.LogPermanent(LogTag, string.Format(
-                "[归附村] ★宣战★ 我方「{0}」↔ 对方「{1}」｜调用前=和平｜调用后={2}｜入口={3}",
-                SafeFactionName(mine), SafeFactionName(theirs), nowAtWar ? "敌对" : "仍和平",
-                "DeclareWarAction.ApplyByPlayerHostility"));
-            return nowAtWar;
         }
 
         /// <summary>
