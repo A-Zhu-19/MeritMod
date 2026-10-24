@@ -10,8 +10,12 @@ using TaleWorlds.Library;
 namespace MeritMod
 {
     /// <summary>
-    /// 大地图王国边界与小定居点悬停区域：王国边界使用双线，
-    /// 鼠标悬停地面时高亮最近定居点的 Voronoi 区域。
+    /// 大地图**王国区域划分**：王国边界使用双线 + Voronoi 纯色填色（MCM「大地图显示区域划分」总开关）。
+    ///
+    /// ⚠️ **2026-10-25（维护者授权）删除**：原来还有一层「鼠标悬停地面 ⇒ 高亮最近定居点的 Voronoi 区域」，
+    ///   自 2026-10-14 起**在游戏里根本没显示出来**、一直是无调用者的死代码。
+    ///   已整块搬进 `内部归档`（逐字留档，含恢复步骤），
+    ///   本类现在**只剩边界与填色**。
     /// </summary>
     public sealed class SettlementPatrolRangeMapView : MapView
     {
@@ -36,7 +40,6 @@ namespace MeritMod
         }
 
         private readonly List<GameEntity> _boundaryEntities = new List<GameEntity>();
-        private readonly List<GameEntity> _highlightEntities = new List<GameEntity>();
         private readonly List<GameEntity> _fillEntities = new List<GameEntity>();
         private readonly List<BoundarySegment> _boundarySegments = new List<BoundarySegment>();
 
@@ -53,7 +56,6 @@ namespace MeritMod
         private List<Site> _sites;
         private Vec2 _mapMin;
         private Vec2 _mapMax;
-        private Settlement _hoveredSettlement;
         private bool _built;
         private bool _loggedFailure;
         private float _ownershipCheckElapsed;
@@ -110,7 +112,6 @@ namespace MeritMod
             {
                 if (entity != null) entity.SetAlpha(0f);
             }
-            ClearHighlight();
             _lastMapAlpha = 0f;
             _lastFillAlpha = 0f;
         }
@@ -139,9 +140,7 @@ namespace MeritMod
                     _ownershipSnapshot = snapshot;
                     ClearBoundaries();
                     ClearFills();
-                    ClearHighlight();
                     _boundarySegments.Clear();
-                    _hoveredSettlement = null;
                     _built = false;
                     _loggedFailure = false;
                     _lastMapAlpha = -1f;
@@ -215,102 +214,6 @@ namespace MeritMod
                     MeritModSubModule.LogError("[地图范围] 王国边界绘制失败", ex);
                 }
             }
-        }
-
-        private void UpdateHover()
-        {
-            try
-            {
-                MapScreen screen = MapScreen;
-                if (screen == null || !screen.IsReady || screen.SceneLayer == null ||
-                    screen.MapCameraView == null || screen.MapCameraView.Camera == null ||
-                    screen.MapScene == null || _sites == null)
-                    return;
-
-                Vec2 mousePixel = screen.Input.GetMousePositionPixel();
-                Vec2 viewport = screen.SceneLayer.ScreenPointToViewportPoint(mousePixel);
-                Vec3 near = Vec3.Zero;
-                Vec3 far = Vec3.Zero;
-                screen.MapCameraView.Camera.ViewportPointToWorldRay(ref near, ref far, viewport);
-
-                PathFaceRecord face = PathFaceRecord.NullFaceRecord;
-                float distanceSquared;
-                Vec3 hit;
-                bool isOnLand;
-                screen.GetCursorIntersectionPoint(ref near, ref far, out distanceSquared, out hit,
-                    ref face, out isOnLand);
-                if (distanceSquared >= 100000000000f || !isOnLand)
-                {
-                    SetHoveredSettlement(null);
-                    return;
-                }
-
-                Vec2 position = hit.AsVec2;
-                Site nearest = FindNearestSite(position);
-                SetHoveredSettlement(nearest == null ? null : nearest.Settlement);
-            }
-            catch (Exception ex)
-            {
-                if (!_loggedFailure)
-                {
-                    _loggedFailure = true;
-                    MeritModSubModule.LogError("[地图范围] 悬停区域检测失败", ex);
-                }
-            }
-        }
-
-        private Site FindNearestSite(Vec2 position)
-        {
-            Site nearest = null;
-            float best = float.MaxValue;
-            foreach (Site site in _sites)
-            {
-                float d = DistanceSquared(position, site.Position);
-                if (d < best)
-                {
-                    best = d;
-                    nearest = site;
-                }
-            }
-            return nearest;
-        }
-
-        private void SetHoveredSettlement(Settlement settlement)
-        {
-            if (_hoveredSettlement == settlement)
-                return;
-            _hoveredSettlement = settlement;
-            ClearHighlight();
-            if (settlement == null)
-                return;
-
-            MapScene mapScene = Campaign.Current.MapSceneWrapper as MapScene;
-            if (mapScene == null || mapScene.Scene == null)
-                return;
-            Site site = null;
-            foreach (Site candidate in _sites)
-            {
-                if (candidate.Settlement == settlement) { site = candidate; break; }
-            }
-            if (site == null)
-                return;
-
-            List<Vec2> cell = BuildCell(site, _sites, _mapMin, _mapMax);
-            if (cell.Count < 3)
-                return;
-            float fillHeight = FillHeight;
-            GameEntity fill = CreatePolygonEntity(mapScene, cell, WithAlpha(site.Color, 0xFF), fillHeight);
-            if (fill != null)
-                _highlightEntities.Add(fill);
-            for (int i = 0; i < cell.Count; i++)
-            {
-                GameEntity edge = CreateLineEntity(mapScene, cell[i], cell[(i + 1) % cell.Count], 0.45f,
-                    WithAlpha(site.Color, 0xE0));
-                if (edge != null)
-                    _highlightEntities.Add(edge);
-            }
-            MeritModSubModule.LogInfo(string.Format("[地图范围] 悬停高亮定居点区域：{0}，顶点 {1}",
-                settlement.StringId, cell.Count));
         }
 
         private static List<Site> BuildSites()
@@ -625,16 +528,6 @@ namespace MeritMod
             float height = 0f;
             mapScene.GetHeightAtPoint(in point, ref height);
             return new Vec3(position.x, position.y, height + heightOffset);
-        }
-
-        private void ClearHighlight()
-        {
-            foreach (GameEntity entity in _highlightEntities)
-            {
-                try { if (entity != null) entity.Remove(0); }
-                catch (Exception ex) { MeritModSubModule.LogError("[地图范围] 清理悬停高亮失败", ex); }
-            }
-            _highlightEntities.Clear();
         }
 
         private void ClearFills()
