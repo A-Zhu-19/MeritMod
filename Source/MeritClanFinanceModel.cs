@@ -42,6 +42,10 @@ namespace MeritMod.Core
         private static readonly System.Collections.Generic.Dictionary<string, int> _lastTavernLogged =
             new System.Collections.Generic.Dictionary<string, int>();
 
+        /// <summary>**归附村分成日志去重表**（同上，2026-10-24 加）</summary>
+        private static readonly System.Collections.Generic.Dictionary<string, int> _lastAllegianceLogged =
+            new System.Collections.Generic.Dictionary<string, int>();
+
         /// <summary>**附庸纳贡日志去重表**（同上，2026-10-03 加）</summary>
         private static readonly System.Collections.Generic.Dictionary<string, int> _lastTributeLogged =
             new System.Collections.Generic.Dictionary<string, int>();
@@ -51,6 +55,7 @@ namespace MeritMod.Core
         {
             try { _lastTavernLogged.Clear(); } catch { }
             try { _lastTributeLogged.Clear(); } catch { }
+            try { _lastAllegianceLogged.Clear(); } catch { }
         }
 
         /// <summary>值变了才返回 true（并记下新值）</summary>
@@ -72,6 +77,7 @@ namespace MeritMod.Core
             ExplainedNumber result = base.CalculateClanIncome(clan, includeDescriptions, applyWithdrawals, includeDetails);
             AddTavernIncome(clan, result);
             AddVassalTribute(clan, result);
+            AddVillageAllegianceIncome(clan, result);
             return result;
         }
 
@@ -92,7 +98,59 @@ namespace MeritMod.Core
             ExplainedNumber result = base.CalculateClanGoldChange(clan, includeDescriptions, applyWithdrawals, includeDetails);
             AddTavernIncome(clan, result);
             AddVassalTribute(clan, result);
+            AddVillageAllegianceIncome(clan, result);
             return result;
+        }
+
+        /// <summary>
+        /// **归附村分成**接进家族财务（2026-10-24）。
+        ///
+        /// ⚠️ 为什么加进财务模型而不是自己发钱：原生**每日**会调
+        ///   `ClanFinanceModel.CalculateClanGoldChange(clan, applyWithdrawals: true)` 并
+        ///   `GiveGoldAction.ApplyBetweenCharacters(null, clan.Leader, num, true)`
+        ///   （`ClanVariablesCampaignBehavior.cs:413-414`）⇒ **这里加一项 = 原生替我们发钱**，
+        ///   而且家族面板 / Alt 大地图明细里能看到「XX（归附村）分成」这一行。
+        /// ⇒ ⛔ **别在 `VillageAllegianceManager.DailyTick` 里再 `GiveGoldAction`**，会双发。
+        ///
+        /// ⚠️ 本模型被 UI **每帧**调用 ⇒ 日志只在数值变化时打（照 `AddTavernIncome` 的去重写法）。
+        /// </summary>
+        private void AddVillageAllegianceIncome(Clan clan, ExplainedNumber result)
+        {
+            try
+            {
+                if (clan == null || clan != Clan.PlayerClan) return;
+
+                var recs = VillageAllegianceManager.Records;
+                if (recs == null || recs.Count == 0) return;
+
+                for (int i = 0; i < recs.Count; i++)
+                {
+                    VillageAllegianceRecord rec = recs[i];
+                    if (rec == null || string.IsNullOrEmpty(rec.VillageId)) continue;
+
+                    Settlement s = VillageAllegianceManager.ResolveVillage(rec.VillageId);
+                    if (s == null || !s.IsVillage) continue;
+
+                    int hearths;
+                    int income = VillageAllegianceManager.GetDailyIncome(s, rec, out hearths);
+                    if (income <= 0) continue;
+
+                    string name = s.Name != null ? s.Name.ToString() : s.StringId;
+                    result.Add(income, new TextObject(string.Format("{0}（归附村）分成", name)));
+
+                    if (ShouldLog(_lastAllegianceLogged, s.StringId, income))
+                    {
+                        MeritDebug.Log(VillageAllegianceManager.LogTag, string.Format(
+                            "[归附村] 财务明细：{0} 日分成 {1}（户数 {2} × {3} × 抽成 {4:P0}）| 计入后家族收支合计={5}",
+                            s.StringId, income, hearths, VillageAllegianceManager.TaxBasePerHearth,
+                            rec.TaxShareRatio, result.ResultNumber));
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritClanFinanceModel 归附村分成计算异常", ex);
+            }
         }
 
         /// <summary>把各荣军院酒馆收入逐村加进财务结果（纯计算，绝不产生副作用）</summary>

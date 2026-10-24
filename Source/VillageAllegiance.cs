@@ -413,15 +413,11 @@ namespace MeritMod.Core
                     int income = GetDailyIncome(s, rec, out hearths);
                     if (income <= 0) { zeroed++; rec.LastSettleDay = day; continue; }
 
-                    try
-                    {
-                        GiveGoldAction.ApplyBetweenCharacters(null, Hero.MainHero, income, true);
-                    }
-                    catch (Exception gex)
-                    {
-                        MeritDebug.Log(LogTag, "[归附村] 发放失败（" + SafeName(s) + "）：" + gex.Message);
-                        continue;
-                    }
+                    // ⚠️ 2026-10-24 改口径：**钱不在这里发**。
+                    //   已接进 `MeritClanFinanceModel.CalculateClanGoldChange` ⇒ 原生每日结算会真的
+                    //   `GiveGoldAction.ApplyBetweenCharacters(null, clan.Leader, num, true)`
+                    //   （`ClanVariablesCampaignBehavior.cs:413-414`）。
+                    //   ⛔ 这里再给一次就是**双发**。本方法只做统计 + 日志。
 
                     rec.LastSettleDay = day;
                     rec.TotalIncome += income;
@@ -432,7 +428,7 @@ namespace MeritMod.Core
                 if (paidCount > 0 || missing > 0 || zeroed > 0)
                 {
                     MeritDebug.Log(LogTag, string.Format(
-                        "[归附村] 每日结算：发钱 {0} 座 / 合计 {1} 第纳尔（被劫掠或零户 {2} 座；村已不存在 {3} 座）",
+                        "[归附村] 每日对账：{0} 座在册 / 本日应得合计 {1} 第纳尔（由原生家族结算入账；被劫掠或零户 {2} 座；村已不存在 {3} 座）",
                         paidCount, total, zeroed, missing));
                 }
             }
