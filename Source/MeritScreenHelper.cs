@@ -374,8 +374,25 @@ namespace MeritMod.Core
         /// </summary>
         private static bool _suppressNextOverlay = false;
 
-        /// <summary>兜底时限（秒）：标志最多存活这么久，防止"很久之后的那次激活"被误拦。</summary>
-        private const double SuppressDeadlineSeconds = 60;
+        /// <summary>
+        /// 兜底时限（秒）：标志最多存活这么久，防止"很久之后的那次激活"被误拦。
+        ///
+        /// ⚠️⚠️ **2026-10-24 晚·十五 从 60 秒缩到 3 秒**（维护者：「我刚刚遇到了不该关闭部队界面却关闭的问题」）。
+        ///   实测日志（pid=30664）：
+        ///   ```
+        ///   23:35:54.079 [界面] 已标记：我方对话结束 ⇒ 下一次「家族/部队界面」被激活时当场拦掉（兜底 60 秒）
+        ///   23:36:27.465 [调试][部队界面] 打开: 模式=Normal …        ← 33 秒后，玩家自己按开部队界面
+        ///   23:36:27.751 [界面] ⭐ 拦下界面恢复：PartyState …        ← 被我们的标记弹掉
+        ///   ```
+        ///   根因：这个标记**分不清「引擎把界面恢复出来」和「玩家自己打开」** ——
+        ///   两种情形下 `PartyState` 都成为栈顶（`GameStateManager.ActiveState => _gameStates[^1]`），
+        ///   所以"看栈位置"这条路走不通。而真正的自动恢复紧跟对话结束（10-05 实测链：
+        ///   `12.966 标记 → 12.970 界面打开 → 13.065 被拦`，**毫秒级**）⇒ 3 秒足够覆盖它。
+        ///   ⚠️ 当年记的"实测隔 48 秒"那次，现在无法判断是"自动恢复"还是"玩家自己开的"——
+        ///   而 33 秒这次是**确定误伤**（玩家主动），所以按"宁可少拦"收窄。
+        /// ⚠️ 过期后的激活会打一条调试日志（`标记已过期 ⇒ 放行`），不再静默。
+        /// </summary>
+        private const double SuppressDeadlineSeconds = 3;
 
         /// <summary>兜底时限的截止时刻（⚠️ **真实时间** —— 游戏时间在场景里可能停）。</summary>
         private static DateTime _suppressDeadlineUtc = DateTime.MinValue;
@@ -463,7 +480,19 @@ namespace MeritMod.Core
             try
             {
                 if (activated == null) return;
-                if (!IsSuppressArmed()) return;
+                if (!IsSuppressArmed())
+                {
+                    // ⚠️ 纪律：静默让位也要留证据。标记还在但已过期 ⇒ 这条激活是"很久之后"的
+                    //   （多半是玩家自己打开的）⇒ 放行，并且把标志清掉，别留着误伤下一次。
+                    if (_suppressNextOverlay)
+                    {
+                        _suppressNextOverlay = false;
+                        MeritDebug.Log("界面", string.Format(
+                            "[界面] 「拦界面恢复」标记已过期（>{0} 秒）⇒ 放行 {1}（多半是玩家自己打开的）",
+                            SuppressDeadlineSeconds, activated.GetType().Name));
+                    }
+                    return;
+                }
 
                 string n = activated.GetType().Name;
                 bool isClan = n.IndexOf("ClanState", StringComparison.OrdinalIgnoreCase) >= 0;

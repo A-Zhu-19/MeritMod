@@ -685,6 +685,21 @@ namespace MeritMod.Core
         }
     }
 
+    /// <summary>
+    /// 【自动遭遇：我方侍从部队追着主队时不打扰玩家】
+    ///
+    /// ⚠️⚠️ **2026-10-24 晚·十五 修一个真 bug（维护者：「敌对 ai 附属侍从部队不会和我进入战斗」）**
+    ///   原来这里对**一切**「领队是侍从」的部队无条件拦掉自动遭遇 —— 而 `SquireManager.IsSquire`
+    ///   对"**别人**的侍从"同样为真（`MeritAiVassalService` 给 AI 领主建的 `XX的侍从家`，领主 id 就是 `squire_`）
+    ///   ⇒ **敌对的侍从家部队也一起被拦** ⇒ 玩家永远打不到他们。
+    ///   日志证据（pid=30664）：`[附庸带兵] 兀儿浑乃特的侍从家（3 级）为 阿真·绰罗斯 建立家族部队 …`
+    ///   而 `[AI附属现况] … 活·率队[兵23] 交战中` ⇒ 他们在交战，却进不了战斗。
+    ///
+    /// 【修法】拦之前先看**是不是真的敌对**：
+    ///   交战中（任一方阵营 `IsAtWarAgainstFaction`）⇒ **一律放行**（敌对就打，这条优先级最高）。
+    /// ⚠️ 本项目纪律：静默让位不许留白 —— 拦下与放行**都打日志**（这条原来一行都不打，
+    ///   所以出问题时日志里查不到任何痕迹）。
+    /// </summary>
     [HarmonyPatch(typeof(EncounterManager), "HandleEncounterForMobileParty")]
     public static class SquireAutoEncounterBlockPatch
     {
@@ -695,10 +710,40 @@ namespace MeritMod.Core
             if (main == null || mobileParty == main) return true;
             Hero leader = mobileParty.LeaderHero;
             if (leader == null || !SquireManager.IsSquire(leader)) return true;
+
+            // ⭐ 敌对优先放行：交战中就让他打（否则"敌对侍从部队不可攻击"）
+            bool atWar = false;
+            try
+            {
+                IFaction theirs = mobileParty.MapFaction;
+                IFaction mine = main.MapFaction;
+                atWar = theirs != null && mine != null
+                        && FactionManager.IsAtWarAgainstFaction(theirs, mine);
+            }
+            catch { atWar = false; }
+
+            if (atWar)
+            {
+                MeritDebug.LogPermanent("侍从队",
+                    string.Format("[侍从队] 敌对侍从部队放行遭遇（允许进入战斗）：{0}｜领队={1}｜阵营={2}",
+                        mobileParty.Name != null ? mobileParty.Name.ToString() : mobileParty.StringId,
+                        leader.Name != null ? leader.Name.ToString() : leader.StringId,
+                        mobileParty.MapFaction != null && mobileParty.MapFaction.Name != null
+                            ? mobileParty.MapFaction.Name.ToString() : "?"));
+                return true;
+            }
+
             if (mobileParty.Ai != null
                 && mobileParty.Ai.AiBehaviorInteractable is PartyBase pb
                 && pb == PartyBase.MainParty)
+            {
+                // 友方侍从追着主队 ⇒ 不打扰玩家（这是原本的意图，保留）
+                MeritDebug.Log("侍从队",
+                    string.Format("[侍从队] 拦下友方侍从部队的自动遭遇（避免反复弹遭遇）：{0}｜领队={1}",
+                        mobileParty.Name != null ? mobileParty.Name.ToString() : mobileParty.StringId,
+                        leader.Name != null ? leader.Name.ToString() : leader.StringId));
                 return false;
+            }
             return true;
         }
     }
