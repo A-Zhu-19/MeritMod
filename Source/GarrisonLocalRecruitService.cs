@@ -42,6 +42,38 @@ namespace MeritMod.Core
         /// <summary>练兵经验：每天每支驻军获得多少（与荣军院贵族头人口径一致）</summary>
         public const int DrillXpPerDay = 500;
 
+        /// <summary>
+        /// ⭐ 2026-10-25（驻军成长改造 G-②）**普通村驻军**：每名**原生头人**（`Settlement.Notables`）
+        /// 每天带来多少驻军。维护者原话：「每天增长数量 = 村里头人（原生 notable）的数量」⇒ **1 人 / 头人 / 天**。
+        ///
+        /// ⚠️ 这里的「头人」= **原生 notable**（`Hero.VolunteerTypes` 的那种），
+        ///    ⛔ 不是荣军院的驻留侍从头人（那两个概念在 `村庄驻军.md` §9 有对照表，别混）。
+        /// </summary>
+        public const int RecruitPerNotableDaily = 1;
+
+        /// <summary>
+        /// ⭐ 2026-10-25（驻军成长改造 G-⑤）**荣军院 / 骑士领驻军**：每名**驻留侍从头人**
+        /// 每天额外带来多少人。
+        ///
+        /// 【为什么加这一条】维护者原话：「让你荣军院每天加兵时别忘了头人给的增益，
+        ///   导致荣军院的口径完全固定，我们加的侍从头人没有作用了」
+        ///   ⇒ 改之前速度**只吃户数**（每 `HearthPerRecruit` 户 1 人），侍从头人对
+        ///     「每天来几个人」零影响（只影响兵种与练兵经验）。
+        ///
+        /// ⚠️ 这里的「头人」= 荣军院里**占头人栏位**的驻留侍从（`GetStationedHeadmen`
+        ///    判据 `HasHeadmanSlot`）⇒ 只当岗位的侍女**不算**（她们走酒馆 +10% 那条线）。
+        /// </summary>
+        public const int RecruitPerHeadmanDaily = 1;
+
+        /// <summary>已经报过「一个原生头人都没有 ⇒ 不长兵」的村（每村每会话只报一次，防每日刷屏）</summary>
+        private static readonly HashSet<string> _plainNoNotableLogged = new HashSet<string>();
+
+        /// <summary>已经报过 `★兵源兜底★` 的村（每村每会话只报一次）</summary>
+        private static readonly HashSet<string> _plainFallbackLogged = new HashSet<string>();
+
+        /// <summary>已经报过骑士领 `★兵源兜底★` 的领（每领每会话只报一次）</summary>
+        private static readonly HashSet<string> _estateFallbackLogged = new HashSet<string>();
+
         // ══════════════════ 每日入口 ══════════════════
 
         /// <summary>荣军院驻军补员（由 `MeritCampaignBehavior` 的荣军院日流程调用）</summary>
@@ -70,7 +102,7 @@ namespace MeritMod.Core
                         if (garrison == null) continue;
 
                         int limit = MeritHallGarrisonService.GetGarrisonPartySizeLimit(garrison);
-                        RecruitIntoGarrison(village, garrison, limit, "荣军院", rec);
+                        RecruitIntoGarrison(village, garrison, limit, "荣军院", rec, null);
                     }
                     catch (Exception ex) { MeritDebug.Log(LogTag, "荣军院补员单院异常: " + ex.Message); }
                 }
@@ -98,8 +130,20 @@ namespace MeritMod.Core
                         MobileParty garrison = VassalEstateGarrisonService.GetGarrison(village);
                         if (garrison == null) continue;
 
+                        // ⭐ 2026-10-25（G 批）：**兵源 = 始祖那条线**（`村庄驻军.md` §9 对照表第 4 行）。
+                        //   🔴 修掉的洞：此前这里传 `rec = null`，而 `PickTroopBySource` 对 `rec == null`
+                        //      **直接 return null**（那是 2026-10-15「驻军只认被选中的驻留头人」改口径时留下的闸）
+                        //      ⇒ **骑士领驻军从来补不进兵**，训练却有经验、日志也照打，等于天天空转。
+                        Hero founder = null;
+                        try
+                        {
+                            VassalClanRecord vassal = VassalClanManager.FindByClanId(estate.VassalClanId);
+                            if (vassal != null) founder = VassalClanManager.ResolveHero(vassal.FounderHeroId);
+                        }
+                        catch (Exception fex) { MeritDebug.Log(LogTag, "骑士领解析始祖异常: " + fex.Message); }
+
                         int limit = VassalEstateGarrisonService.GetGarrisonPartySizeLimit(garrison);
-                        RecruitIntoGarrison(village, garrison, limit, "骑士领", null);
+                        RecruitIntoGarrison(village, garrison, limit, "骑士领", null, founder);
 
                         // ⭐ 练兵：始祖（附庸领主）给自己的驻军带经验 ⇒ 补进来的 1 级兵会自己练上去
                         //   ⚠️ 复用荣军院那套的唯一出口（加经验 + 按 UpgradeTargets 升级 + 档案跟着走）
@@ -120,11 +164,16 @@ namespace MeritMod.Core
         // ══════════════════ 核心：按户数补 1~n 人 ══════════════════
 
         /// <summary>
-        /// 按「每 <see cref="HearthPerRecruit"/> 户每天 1 人」给驻军补兵；余数按概率再补 1 个。
+        /// 按「每 <see cref="HearthPerRecruit"/> 户每天 1 人」**+ 每名驻留侍从头人每天 <see cref="RecruitPerHeadmanDaily"/> 人**
+        /// 给驻军补兵；余数按概率再补 1 个。
         /// ⚠️ **绝不碰头人志愿兵池**（兵源是本地自然增长）⇒ 玩家自己招兵完全不受影响。
-        /// ⚠️ 只在**未满**时补；兵种取该村文化的基础兵，取不到就按兜底链降级。
+        /// ⚠️ 只在**未满**时补。
+        /// ⚠️ 兵种：荣军院走 `PickTroopBySource`（被选中的驻留头人）；骑士领走 `PickEstateTroop`（**始祖那条线**）。
         /// </summary>
-        private static void RecruitIntoGarrison(Settlement village, MobileParty garrison, int limit, string who, MeritHallRecord rec)
+        /// <param name="rec">荣军院记录（骑士领传 null）</param>
+        /// <param name="estateFounder">骑士领始祖（荣军院传 null）—— 2026-10-25 加，见方法里 G 批注释</param>
+        private static void RecruitIntoGarrison(Settlement village, MobileParty garrison, int limit, string who,
+                                                MeritHallRecord rec, Hero estateFounder)
         {
             try
             {
@@ -139,28 +188,171 @@ namespace MeritMod.Core
                 int room = limit - current;
                 if (room <= 0) return;                       // 已满 ⇒ 不补（也不打日志）
 
-                // 数量：整数部分 + 余数按概率
-                int n = hearths / HearthPerRecruit;
+                // ── ① 基底：户数（整数部分 + 余数按概率）──
+                int baseN = hearths / HearthPerRecruit;
                 int rest = hearths % HearthPerRecruit;
-                if (rest > 0 && MBRandom.RandomFloat < (rest / (float)HearthPerRecruit)) n++;
+                if (rest > 0 && MBRandom.RandomFloat < (rest / (float)HearthPerRecruit)) baseN++;
+
+                // ── ② ⭐ 2026-10-25（G-⑤）头人增益：**驻留侍从头人**每人每天 +1 ──
+                //   ⚠️ 判据走 `GetStationedHeadmenSafe`（= `HasHeadmanSlot` 占栏位）⇒ 只当岗位的侍女不算。
+                //   ⚠️ 户数基底与头人增益**相加**，不是相乘 —— 维护者的抱怨是"头人对每天来几个人没作用"，
+                //     所以要让头人**看得见地**改变这个数；乘法在户数 1 人时几乎看不出来（1×1.1 还是 1）。
+                int headmen = 0;
+                try { headmen = GetStationedHeadmenSafe(village).Count; } catch { }
+                int bonus = headmen * RecruitPerHeadmanDaily;
+
+                int n = baseN + bonus;
                 if (n <= 0) return;
                 if (n > room) n = room;                      // 不超上限
 
-                // ⚠️ 2026-10-15 维护者改口径：驻军**不再本地自然增长** ⇒ 兵种只从**被选中的驻留头人**处取。
-                //   一个头人都没选 ⇒ 本方法直接返回（驻军不补员，这是刻意行为，不是漏补）。
-                CharacterObject troop = PickTroopBySource(rec, village, false);
+                // ── ③ 兵种 ──
+                CharacterObject troop = (rec != null)
+                    ? PickTroopBySource(rec, village, false)
+                    : PickEstateTroop(estateFounder, village);
                 if (troop == null) return;
 
                 garrison.MemberRoster.AddToCounts(troop, n);
                 MeritDebug.Log(LogTag, string.Format(
-                    "[驻军补员] {0}（{1}）：户数 {2} ⇒ 补 {3} 人（{4}）｜驻军 {5}/{6}",
-                    village.Name, who, hearths, n, troop.Name, current + n, limit));
+                    "[驻军补员] {0}（{1}）：户数 {2} ⇒ 基底 {3} 人 + 驻留头人 {4} 人×{5} = 共 {6} 人（{7}）｜驻军 {8}/{9}",
+                    village.Name, who, hearths, baseN, headmen, RecruitPerHeadmanDaily, n, troop.Name,
+                    current + n, limit));
             }
             catch (Exception ex)
             {
                 MeritDebug.Log(LogTag, "补员异常: " + ex.Message);
             }
         }
+
+        /// <summary>
+        /// ⭐ 2026-10-25（G 批新增）**骑士领驻军的兵源 = 始祖那条线的一级兵**
+        /// （`村庄驻军.md` §9 对照表：兵种来源「✅ 同左（始祖那条）」）。
+        ///
+        /// ⚠️ 取不到（始祖已阵亡且档案丢失 / 换过身份没同步 / 那条线没有 `is_basic_troop`）
+        ///   ⇒ `★兵源兜底★` 退回该村文化基础兵，**打永久日志**（每领每会话一次），绝不静默不补员。
+        /// </summary>
+        public static CharacterObject PickEstateTroop(Hero founder, Settlement village)
+        {
+            try
+            {
+                if (founder != null)
+                {
+                    CharacterObject t = MeritTroopTreeService.ResolveHeadmanEntryTroop(founder);
+                    if (t != null && !t.IsHero) return t;
+                }
+            }
+            catch (Exception ex) { MeritDebug.Log(LogTag, "骑士领兵源解析异常: " + ex.Message); }
+
+            CharacterObject fallback = PickLocalBasicTroop(village);
+            if (fallback != null && village != null && _estateFallbackLogged.Add(village.StringId))
+            {
+                MeritDebug.LogPermanent(LogTag, string.Format(
+                    "[驻军补员] ★兵源兜底★ 骑士领 {0}：始祖取不到一级兵（{1}）⇒ 退回该村文化基础兵 {2}",
+                    village.StringId, founder == null ? "始祖解析为空" : founder.StringId, fallback.Name));
+            }
+            return fallback;
+        }
+
+        // ══════════════════ ⭐ 2026-10-25（G 批新增）：普通村驻军成长 ══════════════════
+
+        /// <summary>
+        /// 该村的**原生头人**（`Settlement.Notables`，判据 `Hero.IsNotable`）实际列表。
+        /// ⚠️ 这就是待办 G-②③ 里的「村里头人」—— ⛔ 不是荣军院的驻留侍从头人。
+        /// ⚠️ 空列表是**合法状态**（村子刚被占领 / 头人全灭）⇒ 调用方要能接受"今天不长兵"。
+        /// </summary>
+        public static List<Hero> GetVillageNotables(Settlement village)
+        {
+            var list = new List<Hero>();
+            try
+            {
+                if (village == null) return list;
+                var notables = village.Notables;
+                if (notables == null) return list;
+                for (int i = 0; i < notables.Count; i++)
+                {
+                    Hero h = notables[i];
+                    if (h == null) continue;
+                    list.Add(h);
+                }
+            }
+            catch (Exception ex) { MeritDebug.Log(LogTag, "读村庄头人异常: " + ex.Message); }
+            return list;
+        }
+
+        /// <summary>
+        /// 原生头人 → 他这条线的**一级兵**（⛔ 只发初级兵，靠练兵慢慢升 —— 待办 G-④）。
+        ///
+        /// 取法（顺序有意义，别调换）：
+        ///   ① `hero.VolunteerTypes`（原生志愿兵池，**只读**，⛔ 不消费 ⇒ 玩家自己招兵不受影响）；
+        ///   ② ① 全空/取不到 ⇒ 顺着头人自己的兵种树找一级兵（`ResolveHeadmanEntryTroop`）。
+        /// </summary>
+        public static CharacterObject PickNotableEntryTroop(Hero notable)
+        {
+            if (notable == null) return null;
+
+            try
+            {
+                CharacterObject[] vs = null;
+                try { vs = notable.VolunteerTypes; } catch { }
+                if (vs != null)
+                {
+                    for (int i = 0; i < vs.Length; i++)
+                    {
+                        CharacterObject t = vs[i];
+                        if (t == null || t.IsHero) continue;
+                        // ⭐ 志愿兵池里通常是 T1~T3 混杂 ⇒ 一律回到**这条线的一级兵**
+                        CharacterObject root = MeritTroopTreeService.ResolveLineRoot(t);
+                        if (root != null && !root.IsHero) return root;
+                    }
+                }
+            }
+            catch (Exception ex) { MeritDebug.Log(LogTag, "读头人志愿兵异常: " + ex.Message); }
+
+            try
+            {
+                CharacterObject r = MeritTroopTreeService.ResolveHeadmanEntryTroop(notable);
+                if (r != null && !r.IsHero) return r;
+            }
+            catch { }
+
+            return null;
+        }
+
+        /// <summary>
+        /// 普通村驻军的**兵源**：在原生头人之间轮流取一条线（按天数取模，⛔ 不存状态 —— 存状态就要进存档）。
+        /// 全都取不到 ⇒ `★兵源兜底★` 该村文化基础兵（永久日志，每村每会话一次）。
+        ///
+        /// ⚠️ 「轮流」是刻意的：一个村有两三个头人，各自带不同兵种线；
+        ///   天天只取第一个会让驻军变成单一兵种（且玩家看不出头人"有用"）。
+        /// </summary>
+        public static CharacterObject PickPlainVillageTroop(Settlement village, List<Hero> notables)
+        {
+            try
+            {
+                if (notables != null && notables.Count > 0)
+                {
+                    int start = 0;
+                    try { start = (int)CampaignTime.Now.ToDays; } catch { }
+                    if (start < 0) start = 0;
+                    for (int k = 0; k < notables.Count; k++)
+                    {
+                        Hero h = notables[(start + k) % notables.Count];
+                        CharacterObject t = PickNotableEntryTroop(h);
+                        if (t != null) return t;
+                    }
+                }
+            }
+            catch (Exception ex) { MeritDebug.Log(LogTag, "普通村兵源异常: " + ex.Message); }
+
+            CharacterObject fallback = PickLocalBasicTroop(village);
+            if (fallback != null && village != null && _plainFallbackLogged.Add(village.StringId))
+            {
+                MeritDebug.LogPermanent(LogTag, string.Format(
+                    "[驻军补员] ★兵源兜底★ 普通村 {0}：头人都取不到一级兵 ⇒ 退回该村文化基础兵 {1}（每村只报一次）",
+                    village.StringId, fallback.Name));
+            }
+            return fallback;
+        }
+
 
         // ══════════════════ 2026-10-15 新增：押运队自动招募（与驻军**分开调控**）══════════════════
 

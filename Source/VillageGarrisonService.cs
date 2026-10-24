@@ -87,6 +87,9 @@ namespace MeritMod.Core
         /// <summary>驻军部队显示名（玩家可见）</summary>
         private const string GarrisonDisplayName = "村庄驻军";
 
+        /// <summary>已经报过「一个原生头人都没有 ⇒ 驻军不长兵」的村（每村每会话一次，防每日刷屏）</summary>
+        private static readonly HashSet<string> _noNotableLogged = new HashSet<string>();
+
         // ══════════════════════ 判据 ══════════════════════
 
         /// <summary>这座村**该有**普通驻军吗（= 我的村 + 不是荣军院 + 不是骑士领）。</summary>
@@ -273,10 +276,27 @@ namespace MeritMod.Core
         // ══════════════════════ 每日维护 ══════════════════════
 
         /// <summary>
-        /// 每天一次：给该有的村补驻军、把人数补到 50；不该有的村撤掉。日志只在**数量变化/建撤**时打。
-        /// 由 `MeritCampaignBehavior.OnDailyTick` 调。
+        /// 每天一次：给该有的村补驻军、**按原生头人数量增长**、按头人练兵；不该有的村撤掉。
+        /// 日志只在**数量变化/建撤**时打。由 `MeritCampaignBehavior.OnDailyTick` 调。
         /// </summary>
         public static void DailyTick()
+        {
+            RunDaily(true);
+        }
+
+        /// <summary>
+        /// **读档入口**（⭐ 2026-10-25 驻军成长改造时新加）：只做「建 / 撤 / 超编裁减」，⛔ **不增长、不练兵**。
+        ///
+        /// 【为什么必须分成两条路】原实现是"补到上限"（幂等），读档跑几遍结果一样；
+        ///   改成**每天增长**以后"跑一遍就长一批" ⇒ 玩家反复读档等于刷兵。
+        ///   ⇒ 读档路径只做幂等动作，增长与练兵只走每日 tick。
+        /// </summary>
+        public static void DailyTickOnLoad()
+        {
+            RunDaily(false);
+        }
+
+        private static void RunDaily(bool grow)
         {
             try
             {
@@ -307,8 +327,14 @@ namespace MeritMod.Core
                     if (mp == null) continue;
                     if (CountGarrison(s) <= 0) ensured++;
 
-                    int add = FillToLimit(mp);
-                    if (add > 0) filled++;
+                    // ⭐ 2026-10-25（驻军成长改造 G 批）：不再"一次刷满"，改成
+                    //   **每天按原生头人数量增长 + 头人练兵**（见 `GrowAndDrillDaily`）。
+                    //   ⚠️ `grow == false`（读档路径）⇒ 整块跳过，只留下面的超编裁减。
+                    if (grow)
+                    {
+                        int add = GrowAndDrillDaily(s, mp);
+                        if (add > 0) filled++;
+                    }
 
                     // ⭐ 2026-10-24 晚·十四：编制上限改成"按家族等级"以后，可能出现"人数已超上限"
                     //   （数值下调 / 家族等级下降）⇒ 这里裁到上限，走永久日志留证据。
@@ -330,34 +356,82 @@ namespace MeritMod.Core
             }
         }
 
-        /// <summary>把驻军补到编制上限（本地文化基础兵）。返回补了多少人（0 = 没补）。</summary>
-        private static int FillToLimit(MobileParty mp)
+        /// <summary>
+        /// ⭐ 2026-10-25（驻军成长改造 G）把 `FillToLimit`（一次刷满）换成**每日增长 + 练兵**。
+        /// 待办口径（`内部资料` §3.4 / `村庄驻军.md` §9 那六条）：
+        ///
+        /// | 条 | 口径 |
+        /// |---|---|
+        /// | G-① | 不再一次刷满 ⇒ 每天只涨一点；上限仍是 `GetPlainGarrisonLimit()`（⛔ 编制规则不跟荣军院/骑士领统一） |
+        /// | G-② | 每天增长人数 = **该村原生头人数 × `RecruitPerNotableDaily`**；**没有头人就一个兵都不涨**（刻意） |
+        /// | G-③ | 兵种 = **头人 `VolunteerTypes` 那条线的一级兵**（⛔ 不再用文化基础兵，只有兜底时才退） |
+        /// | G-④ | 只发初级兵，靠 `MeritHallTroopTraining.TrainParty`（每人 500 经验/天）自己练上去 |
+        ///
+        /// 返回本次增长了多少人（0 = 没长）。
+        /// ⚠️ **只允许每日 tick 调用**；读档路径传 `grow=false` ⇒ 不进来（否则反复读档 = 刷兵）。
+        /// </summary>
+        private static int GrowAndDrillDaily(Settlement s, MobileParty mp)
         {
             try
             {
-                Settlement home = mp != null ? mp.HomeSettlement : null;
-                if (home == null) return 0;
+                if (s == null || mp == null || mp.MemberRoster == null) return 0;
 
-                int have = mp.MemberRoster.TotalManCount;
-                int need = GetPlainGarrisonLimit() - have;
-                if (need <= 0) return 0;
+                List<Hero> notables = GarrisonLocalRecruitService.GetVillageNotables(s);
 
-                CharacterObject troop = null;
-                try { troop = home.Culture != null ? home.Culture.BasicTroop : null; } catch { }
+                // ── ① 练兵：头人每天带经验（与荣军院贵族头人**同一条出口**、同 500 经验/人）──
+                //    ⚠️ 刻意排在增长**之前**：先让现有的兵涨经验，再把新兵补进来
+                //      ⇒ 当天补进来的新兵当天没有经验，"初级兵慢慢升"这句话才成立。
+                if (notables.Count > 0)
+                {
+                    int pool = notables.Count * MeritHallTroopTraining.XpPerNobleDaily;
+                    int upgraded = MeritHallTroopTraining.TrainParty(mp, s.StringId, pool, s);
+                    if (upgraded > 0)
+                    {
+                        MeritDebug.Log("练兵", string.Format(
+                            "[练兵] {0}（普通村驻军）：头人 {1} 人 → {2} 经验｜升级 {3} 人",
+                            SafeName(s), notables.Count, pool, upgraded));
+                    }
+                }
+
+                // ── ② 增长：每天只来"头人数"这么几个 ──
+                int limit = GetPlainGarrisonLimit();
+                int have = 0;
+                try { have = mp.MemberRoster.TotalManCount; } catch { return 0; }
+                int room = limit - have;
+                if (room <= 0) return 0;                     // 已满 ⇒ 不涨（也不打日志）
+
+                int n = notables.Count * GarrisonLocalRecruitService.RecruitPerNotableDaily;
+                if (n <= 0)
+                {
+                    // ⚠️ 没有头人 ⇒ 驻军**不会自己长**。这是刻意的（兵源来自村里的头人），
+                    //    但要留永久日志，否则玩家只会觉得"驻军坏了"。每村每会话只报一次。
+                    if (_noNotableLogged.Add(s.StringId))
+                    {
+                        MeritDebug.LogPermanent(LogTag, string.Format(
+                            "[村庄驻军] {0} 一个原生头人都没有 ⇒ 驻军不会自己长兵（刻意的，不是漏补）",
+                            SafeName(s)));
+                    }
+                    return 0;
+                }
+                if (n > room) n = room;
+
+                CharacterObject troop = GarrisonLocalRecruitService.PickPlainVillageTroop(s, notables);
                 if (troop == null)
                 {
-                    MeritDebug.Log(LogTag, "补员跳过：取不到本地文化基础兵（" + SafeName(home) + "）");
+                    MeritDebug.Log(LogTag, "增长跳过：取不到兵源（" + SafeName(s) + "）");
                     return 0;
                 }
 
-                mp.MemberRoster.AddToCounts(troop, need);
-                MeritDebug.Log(LogTag, string.Format("[村庄驻军] {0} 补员 {1} 人（{2} → {3}）",
-                    SafeName(home), need, have, have + need));
-                return need;
+                mp.MemberRoster.AddToCounts(troop, n);
+                MeritDebug.Log(LogTag, string.Format(
+                    "[村庄驻军] {0} 今日增长 {1} 人（头人 {2} 人 × {3}｜{4}｜{5} → {6}/{7} 人）",
+                    SafeName(s), n, notables.Count, GarrisonLocalRecruitService.RecruitPerNotableDaily,
+                    troop.Name, have, have + n, limit));
+                return n;
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("村庄驻军：补员异常", ex);
+                MeritModSubModule.LogError("村庄驻军：每日增长/练兵异常", ex);
                 return 0;
             }
         }

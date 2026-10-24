@@ -1114,8 +1114,10 @@ namespace MeritMod.Core
                 //      的 Postfix 补刷；已经在图上的话当场刷（forceUpdate ⇒ 读档重挂的村庄旗也跟着更新）。
                 //   ⛔ 不调 `ChangeOwnerOfSettlementAction` 伪造事件（168 处监听，且对村无效）。
                 VillageNameplateRefresh.RefreshAll("读档完成");
-                // 村庄扩展 V4：读档后立刻补齐普通玩家村的 50 人驻军（不等过一天）
-                try { VillageGarrisonService.DailyTick(); } catch (Exception vgex) { MeritModSubModule.LogError("村庄驻军读档维护异常", vgex); }
+                // 村庄扩展 V4：读档后立刻补齐普通玩家村的驻军**部队**（不等过一天）
+                // ⚠️ 2026-10-25：这里**必须**走 `DailyTickOnLoad`（只建/撤/裁，不增长不练兵）——
+                //   驻军成长改成"每天按头人数量涨"以后，读档再走 `DailyTick` 就是**反复读档刷兵**。
+                try { VillageGarrisonService.DailyTickOnLoad(); } catch (Exception vgex) { MeritModSubModule.LogError("村庄驻军读档维护异常", vgex); }
                 // ⭐ 2026-10-23：AI 附属家族探针的**就绪行**（永久级，双写 rgl）。
                 //   `DailyTick` 只在战役日推进时才跑，一局全是战斗时它会完全静默
                 //   ⇒ 没有这条就分不清「还没过一天」和「探针没编进去 / 被门控吃掉」。
