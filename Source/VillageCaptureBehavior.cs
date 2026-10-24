@@ -125,7 +125,16 @@ namespace MeritMod.Core
             catch (Exception ex) { MeritModSubModule.LogError("村庄归附：战斗结束后接管异常", ex); }
         }
 
-        /// <summary>兜底：万一还是走到"劫掠完成"，也按占领处理（出现 `★兜底★` 就说明前两条钩子都没生效）。</summary>
+        /// <summary>
+        /// ⭐ **`Looted` 这一个落点上的两条完全不同的语义**（2026-10-24 晚·十三 拆开；原来只有支路 1）。
+        ///   · 支路 1（我方发起）：接管过程中村被劫掠完成 ⇒ 仍按**占领**处理（`★兜底★`，历史行为一字未改）。
+        ///   · 支路 2（🆕 别人烧的）：村子在归附表里、这次不是我方发起 ⇒ **村被夺走**（`TryLoseVillage`）。
+        ///
+        /// 两条都建立在同一个原生事实上：`VillageStateChanged` 自带 `raiderParty`
+        /// （`ChangeVillageStateAction.cs:14`），而维护者口中的"毁坏状态"就是 `VillageStates.Looted`（原生无 `Destroyed`）。
+        /// ⚠️ 「正在接管、还没登记的村」不在归附表里 ⇒ 支路 2 的 `IsAllegiance` 天然挡住，
+        ///   ⇒ 不会出现"敌人烧掉一座我正在抢的村"这种误伤。
+        /// </summary>
         private void OnVillageStateChanged(Village village, Village.VillageStates oldState,
             Village.VillageStates newState, MobileParty raiderParty)
         {
@@ -133,14 +142,64 @@ namespace MeritMod.Core
             {
                 if (village == null || newState != Village.VillageStates.Looted) return;
                 Settlement s = village.Settlement;
-                if (s == null || !VillageAllegianceManager.HasPendingCapture(s)) return;
-                if (raiderParty == null || MobileParty.MainParty == null || !ReferenceEquals(raiderParty, MobileParty.MainParty)) return;
+                if (s == null) return;
 
-                MeritDebug.LogPermanent(VillageAllegianceManager.LogTag,
-                    "[归附村] ★兜底★ 接管中的村庄在落账前就被劫掠完成（前两条钩子都没生效）⇒ 仍按占领处理：" + SafeName(s));
-                Capture(s, "劫掠完成兜底");
+                // 「我方发起」= raiderParty 就是主队；⚠️ 两边任一为 null 都不算（避免双双 null 被当成相等）
+                bool byMain = raiderParty != null && MobileParty.MainParty != null
+                              && ReferenceEquals(raiderParty, MobileParty.MainParty);
+
+                // ── 支路 1：我方接管的兜底占领（现有行为，判据未改）──
+                if (byMain)
+                {
+                    if (!VillageAllegianceManager.HasPendingCapture(s)) return;
+                    MeritDebug.LogPermanent(VillageAllegianceManager.LogTag,
+                        "[归附村] ★兜底★ 接管中的村庄在落账前就被劫掠完成（前两条钩子都没生效）⇒ 仍按占领处理：" + SafeName(s));
+                    Capture(s, "劫掠完成兜底");
+                    return;
+                }
+
+                // ── 支路 2：🆕 村子被**别人**烧成荒废 ⇒ 直接收走 ──
+                //   维护者口径：任何非我方势力烧的都算（土匪 / 佣兵 / 敌国正规军一视同仁）。
+                //   ⚠️ `raiderParty == null` 也按失去处理：村确实荒废了，还挂着我的旗反而更不自洽；
+                //      日志/局内消息会写"未知势力"，所以不会和"知道是谁烧的"混为一谈。
+                if (!VillageAllegianceManager.IsAllegiance(s)) return;   // 不是我的村 ⇒ 一个字都不插手
+
+                string who = DescribeRaider(raiderParty);
+                string detail;
+                if (VillageAllegianceManager.TryLoseVillage(s, who, out detail))
+                {
+                    MeritDebug.LogPermanent(VillageAllegianceManager.LogTag, string.Format(
+                        "[归附村] 失去村庄的判定：{0}｜掠夺者={1}｜状态 {2} ⇒ {3}",
+                        SafeName(s), who, oldState, newState));
+                }
             }
-            catch (Exception ex) { MeritModSubModule.LogError("村庄归附：劫掠完成兜底异常", ex); }
+            catch (Exception ex) { MeritModSubModule.LogError("村庄归附：劫掠完成处理异常", ex); }
+        }
+
+        /// <summary>掠夺者的可读名字：领主名 → 阵营名 → 部队名 → "未知势力"（宁可写"未知"也不编一个）。</summary>
+        private static string DescribeRaider(MobileParty raider)
+        {
+            try
+            {
+                if (raider == null) return "未知势力";
+                if (raider.LeaderHero != null && raider.LeaderHero.Name != null)
+                {
+                    string n = raider.LeaderHero.Name.ToString();
+                    if (!string.IsNullOrEmpty(n)) return n;
+                }
+                if (raider.MapFaction != null && raider.MapFaction.Name != null)
+                {
+                    string n = raider.MapFaction.Name.ToString();
+                    if (!string.IsNullOrEmpty(n)) return n;
+                }
+                if (raider.Name != null)
+                {
+                    string n = raider.Name.ToString();
+                    if (!string.IsNullOrEmpty(n)) return n;
+                }
+            }
+            catch { }
+            return "未知势力";
         }
 
         // ══════════════════════ 唯一落账出口 ══════════════════════

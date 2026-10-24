@@ -507,6 +507,92 @@ namespace MeritMod.Core
             }
         }
 
+        /// <summary>
+        /// ⭐ **玩家可见文案：村被别人烧掉时的那一条局内消息**（2026-10-24 晚·十三 · 待维护者从候选中选定）。
+        ///   · 候选 A（当前）：「你的村子「{0}」被{1}烧毁了，已经不再是你的。」
+        ///   · 候选 B（叙事）：「{1}把你的村子「{0}」烧成了废墟 —— 这块地方不再属于你。」
+        ///   · 候选 C（简短）：「失去村庄：{0}（被{1}烧毁）。」
+        /// ⚠️ {0} = 村名快照、{1} = 掠夺者（领主名 / 阵营名 / 部队名，取不到的写"未知势力"）。
+        /// ⚠️ 改这里只改这一行常量，别在方法体里另写一份。
+        /// </summary>
+        private const string LossNotifyFormat = "你的村子「{0}」被{1}烧毁了，已经不再是你的。";
+
+        /// <summary>
+        /// ⭐ **夺走出口（2026-10-24 晚·十三）**：村子被**别人**烧成荒废（`Looted`）⇒ 直接收走。
+        ///
+        /// 【维护者原话】「如果要自洽的话，我们缺少一个机制，怎么样算丢失这个村庄？挂载在敌方领主掠夺战之后吧，
+        ///   打完掠夺后变成毁坏状态就直接收走。」
+        /// 【维护者三条裁定】① 任何非我方势力烧的都算（含土匪/佣兵/敌国正规军）② 弹一条局内消息
+        ///   ③ 荒废期间不给抢（已是 `CanForceTake` 第 ③ 条现状，未改）④ 骑士领本轮不动。
+        ///
+        /// ⚠️ 原生**没有"毁坏"状态**，最接近的是 `VillageStates.Looted`（`Village.cs:22`，
+        ///   `IsDeserted => Looted`）；`VillageStateChanged` **自带 `raiderParty`**（`ChangeVillageStateAction.cs:14`）
+        ///   ⇒ 能分清是谁烧的，判据就建立在这上面。
+        ///
+        /// ⚠️ 与 `TryRelease`（解除归附）的区别：那是**玩家自己松手**（可逆、留一切）；
+        ///   这是**被打掉**（真正的失去）。动作相似但口径不同 ⇒ ⛔ 不许合并成一个函数。
+        /// ⚠️ 本方法**不撤销已宣的战**：战争是原生外交状态，跟归附是两回事。
+        /// </summary>
+        public static bool TryLoseVillage(Settlement s, string cause, out string detail)
+        {
+            detail = null;
+            if (s == null) { detail = "无效据点"; return false; }
+            try
+            {
+                VillageAllegianceRecord rec = FindByVillage(s);
+                if (rec == null) { detail = "这座村没有归附记录"; return false; }
+
+                string who = string.IsNullOrEmpty(cause) ? "未知势力" : cause;
+
+                // ① **先**撤驻军：`GetGarrison` 只认「自定义部队 + 老家=本村」，不依赖判据表，
+                //    但顺序仍放在删记录之前 —— 语义上"村还是我的时候先把我的兵撤掉"，不会踩空。
+                try { VillageGarrisonService.RemoveGarrison(s, "村子被夺走（" + who + "）"); }
+                catch (Exception gex) { MeritModSubModule.LogError("归附村：夺走后撤驻军异常", gex); }
+
+                // ② 删记录 ⇒ 判据表重建（进村/村民队/归属立刻回到原生口径）
+                Records.Remove(rec);
+                VillageDomainManager.Dirty();
+
+                // ③ 摘掉玩家的旗（村不再是你的，旗必须跟着摘）
+                SyncAllegianceBanner(s, false, "被夺走：" + who);
+
+                // ④ 大地图号牌当场刷回原生读数（红标回来）
+                VillageNameplateRefresh.Refresh(s, "被夺走");
+
+                // ⑤ 骑士领本轮**不动**（维护者 2026-10-24 明确"只收归附记录"）——
+                //    但要留可见痕迹，不能悄悄让附庸继续拿一份收入还查不到原因。
+                try
+                {
+                    if (VassalClanManager.FindEstateByVillage(s.StringId) != null)
+                    {
+                        MeritDebug.LogPermanent(LogTag, string.Format(
+                            "[归附村] ★骑士领仍在★ {0} 被 {1} 夺走了，但它同时是某个附庸家族的骑士领 —— " +
+                            "本轮按维护者裁定**不动封地**（附庸会继续拿到这一份收入），已登记为待办", SafeName(s), who));
+                    }
+                }
+                catch { }
+
+                // ⑥ 玩家可见：一条局内消息（文案常量见上，⛔ 别在别处再写一份）
+                try
+                {
+                    InformationManager.DisplayMessage(new InformationMessage(string.Format(
+                        LossNotifyFormat, rec.VillageNameSnapshot, who)));
+                }
+                catch (Exception mex) { MeritModSubModule.LogError("归附村：失去村庄的局内消息发送失败", mex); }
+
+                detail = string.Format("「{0}」被 {1} 烧毁夺走，已经不再是你的", rec.VillageNameSnapshot, who);
+                MeritDebug.LogPermanent(LogTag, "[归附村] ★失去村庄★ " + detail +
+                    "｜村子现在是荒废状态，等它恢复正常才能重新武力占领");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("归附村：失去村庄处理失败", ex);
+                detail = "失去村庄处理出错（详见日志）";
+                return false;
+            }
+        }
+
         private static VillageAllegianceRecord BuildRecord(Settlement s, int mode, Hero source)
         {
             var rec = new VillageAllegianceRecord
