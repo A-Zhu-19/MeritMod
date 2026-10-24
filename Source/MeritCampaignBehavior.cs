@@ -1063,6 +1063,7 @@ namespace MeritMod.Core
                 MeritAiVassalProbe.LogReady();                   // 新档也留一条就绪行（此时必然是 0 家，那是正确读数）
                 MeritTroopTreeService.Invalidate();              // 兵种树索引（CharacterObject 每次开档都会重建）
                 VillageDomainManager.Arm();                      // 村庄主权判据层（新战役也要生效，否则要等读一次档）
+                VillageNameplateRefresh.RefreshAll("新游戏");     // ⭐ 号牌同轮对齐（VM 未建则记为待刷）
 
                 // 【世界领主】2026-10-17 需求 1：开局给全世界领主建档（新档领主此时已全部生成）
                 try { HeroMeritArchiveService.EnsureWorldLords(); }
@@ -1108,6 +1109,11 @@ namespace MeritMod.Core
                 //     那一刻若判据层已生效，村会被塞进玩家家族缓存而原家族那份不会移除 ⇒ 同一村双份登记。
                 //   ⇒ 载入全程 `_armed=false`（补丁放行原生），这里 Arm 后进村/村民队/归属才按我方判定。
                 VillageDomainManager.Arm();
+                // ⭐ 2026-10-24 晚·十二：判据层生效之后，**全量重算一次大地图号牌**。
+                //   ⚠️ 读档时号牌视图常常还没创建 ⇒ 内部会记「待刷」，等 `SettlementNameplatesVM.Initialize`
+                //      的 Postfix 补刷；已经在图上的话当场刷（forceUpdate ⇒ 读档重挂的村庄旗也跟着更新）。
+                //   ⛔ 不调 `ChangeOwnerOfSettlementAction` 伪造事件（168 处监听，且对村无效）。
+                VillageNameplateRefresh.RefreshAll("读档完成");
                 // 村庄扩展 V4：读档后立刻补齐普通玩家村的 50 人驻军（不等过一天）
                 try { VillageGarrisonService.DailyTick(); } catch (Exception vgex) { MeritModSubModule.LogError("村庄驻军读档维护异常", vgex); }
                 // ⭐ 2026-10-23：AI 附属家族探针的**就绪行**（永久级，双写 rgl）。

@@ -391,6 +391,11 @@ namespace MeritMod.Core
                 VillageDomainManager.Dirty();                 // ⭐ 主权判据表重建（V1）
                 SyncAllegianceBanner(s, true, "武力接管完成"); // ⭐ 挂玩家的旗
                 ClearPendingCapture(s);
+                // ⭐ 2026-10-24 晚·十二：判据表已重建 ⇒ 让**大地图号牌**当场重算关系色。
+                //   ⛔ 不能靠原生事件：占领刻意不调 `ChangeOwnerOfSettlementAction`（对村无效且派假事件），
+                //      而 `SettlementNameplateVM._bindRelation` 只在事件里重算
+                //      ⇒ 不主动刷就会一直停在占领前那一帧的「敌对·红」。
+                VillageNameplateRefresh.Refresh(s, "武力占领完成");
 
                 detail = string.Format("「{0}」已归你（抽成 {1:P0}）", rec.VillageNameSnapshot, rec.TaxShareRatio);
                 MeritDebug.LogPermanent(LogTag, string.Format(
@@ -489,6 +494,7 @@ namespace MeritMod.Core
                 Records.Remove(rec);
                 VillageDomainManager.Dirty();                 // ⭐ 判据表重建（解除后立刻恢复原生表现）
                 SyncAllegianceBanner(s, false, "解除归附");   // ⭐ 必须摘掉，否则村不归你还挂你的旗
+                VillageNameplateRefresh.Refresh(s, "解除归附"); // ⭐ 号牌关系色/旗子当场回到原生读数
                 detail = string.Format("已解除对「{0}」的归附（原生归属从未改变）", rec.VillageNameSnapshot);
                 MeritDebug.LogPermanent(LogTag, "[归附村] ★解除归附★ " + detail);
                 return true;

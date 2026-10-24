@@ -141,6 +141,10 @@ namespace MeritMod
                 //   只在真挂上时才打"已挂"；没挂上打 ★未挂上★（否则进村仍敌对时日志会误导排查）。
                 try { VillageSovereigntyPatchProbe.VerifyMounted(); }
                 catch (Exception exSov) { LogError("村庄主权补丁挂载自检失败", exSov); }
+                // 2026-10-24 晚·十二：大地图号牌刷新补丁（SettlementNameplatesVM.Initialize/OnFinalize）
+                //   同样只在真挂上时才打"已挂"；没挂上打 ★未挂上★ 并说明后果（号牌停在红色，功能不受影响）。
+                try { VillageNameplateRefresh.VerifyMounted(); }
+                catch (Exception exNp) { LogError("号牌刷新补丁挂载自检失败", exNp); }
                 // 调试：列出所有被补丁的方法，确认速度补丁是否挂载
                 try
                 {
