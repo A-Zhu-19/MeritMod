@@ -496,6 +496,64 @@ namespace MeritMod.Core
         }
 
         /// <summary>
+        /// **家族旗的唯一出口**（2026-10-24 抽出）：玩家附庸与 AI 附属家族都从这儿取。
+        ///
+        /// ⚠️ 为什么必须有它：`Clan.CreateClan` 只 `new Clan()` + 注册，**不会建旗**（原生建旗在
+        ///   `Clan.Deserialize:891-898`：有 `banner_key` 就解，没有就 `Banner.CreateRandomClanBanner(hash)`）。
+        ///   而百科家族页的纹章就是 `new BannerImageIdentifierVM(_faction.Banner, …)`（`EncyclopediaClanPageVM.cs:608`），
+        ///   大地图部队的旗也读 `MapFaction.Banner` ⇒ **没有 `_banner` 就整块空白**。
+        ///
+        /// ⚠️ 图标 id **必须**从文化的 `PossibleClanBannerIconsIDs` 里取（原生 `CompanionRolesCampaignBehavior
+        ///   .AddBannerIdToUsedIcons` 同款）；取不到就传 **-1** 让引擎随机挑一个合法图标 ——
+        ///   ⛔ 别用 `MBRandom.RandomInt(1, 60)`：那多半给无效 id ⇒ 家族旗「**纯单色、没有任何图案**」（2026-10-03 维护者实测）。
+        ///
+        /// @param culture     图标候选来源（一般传家族文化）
+        /// @param colorSource 底色/图标色来源（一般传所属派系：村庄所属派系 / 宗主王国）
+        /// @param logTag      日志标签（玩家走 `附庸`、AI 走 `AI附属`）
+        /// </summary>
+        public static Banner BuildClanBanner(CultureObject culture, IFaction colorSource, string logTag)
+        {
+            string tag = string.IsNullOrEmpty(logTag) ? LogTag : logTag;
+            try
+            {
+                uint bgColor = 0u, iconColor = 0u;
+                try
+                {
+                    if (colorSource != null && colorSource.Banner != null)
+                    {
+                        bgColor = colorSource.Banner.GetPrimaryColor();
+                        iconColor = colorSource.Banner.GetFirstIconColor();
+                    }
+                }
+                catch { }
+
+                int iconCount = 0;
+                int iconMeshId = -1;        // -1 ⇒ 引擎随机挑合法图标
+                try
+                {
+                    var ids = culture != null ? culture.PossibleClanBannerIconsIDs : null;
+                    if (ids != null && ids.Count > 0)
+                    {
+                        iconCount = ids.Count;
+                        iconMeshId = ids.GetRandomElement();
+                    }
+                }
+                catch { }
+
+                Banner flag = Banner.CreateOneColoredBannerWithOneIcon(bgColor, iconColor, iconMeshId);
+                MeritDebug.Log(tag, string.Format(
+                    "[家族旗帜] 已生成：底色=0x{0:X8} 图标色=0x{1:X8} 图标 id={2}（文化 {3} 的 {4} 个候选）",
+                    bgColor, iconColor, iconMeshId, culture != null ? culture.StringId : "null", iconCount));
+                return flag;
+            }
+            catch (Exception ex)
+            {
+                MeritDebug.Log(tag, "[家族旗帜] ★生成失败★（退回引擎随机旗）: " + ex.Message);
+                try { return Banner.CreateRandomClanBanner(); } catch { return null; }
+            }
+        }
+
+        /// <summary>
         /// 建家族：**照 `Clan.CreateCompanionToLordClan` 的写法，但跳过 `ApplyByGift`**。
         /// ⚠️ `Clan.Tier` 是 private set ⇒ 反射写 `_tier`（自己钳制）。
         /// </summary>
@@ -519,20 +577,11 @@ namespace MeritMod.Core
                 if (founderCulture != null) clan.Culture = founderCulture;
                 MeritDebug.Log(LogTag, string.Format("[附庸] 家族文化 = {0}", founderCulture != null ? founderCulture.StringId : "null"));
 
-                // 旗帜：底色/图标色沿用该村所属派系，图标 id 自己随机（⚠️ Bootstrap.Banner 没有 GetFirstIconMeshId）
+                // 旗帜：**走唯一出口 `BuildClanBanner`**（2026-10-24 抽出来，AI 附属家族走同一套 —— 见 `MeritAiVassalService`）
                 try
                 {
-                    uint bgColor = village.MapFaction != null ? village.MapFaction.Banner.GetPrimaryColor() : 0u;
-                    uint iconColor = village.MapFaction != null ? village.MapFaction.Banner.GetFirstIconColor() : 0u;
-                    // ⚠️⚠️ 图标 id **必须**从该文化的 `PossibleClanBannerIconsIDs` 里取（原生 `CompanionRolesCampaignBehavior.AddBannerIdToUsedIcons` 同款）；
-                    //   旧写法 `MBRandom.RandomInt(1, 60)` 给的多半是无效 id ⇒ 家族旗「**纯单色、没有任何图案**」（维护者实测）
-                    var bannerIconIds = founderCulture != null ? founderCulture.PossibleClanBannerIconsIDs : null;
-                    int iconMeshId = (bannerIconIds != null && bannerIconIds.Count > 0)
-                        ? bannerIconIds.GetRandomElement() : 1;
-                    MeritDebug.Log(LogTag, string.Format("[附庸] 家族旗帜：图标 id={0}（从文化 {1} 的 {2} 个候选里取）",
-                        iconMeshId, founderCulture != null ? founderCulture.StringId : "null",
-                        bannerIconIds != null ? bannerIconIds.Count : 0));
-                    clan.Banner = Banner.CreateOneColoredBannerWithOneIcon(bgColor, iconColor, iconMeshId);
+                    Banner flag = BuildClanBanner(founderCulture, village != null ? village.MapFaction : null, LogTag);
+                    if (flag != null) clan.Banner = flag;
                 }
                 catch (Exception ex) { MeritDebug.Log(LogTag, "[附庸] 设旗帜失败（用默认，不影响分封）: " + ex.Message); }
 

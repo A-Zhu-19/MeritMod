@@ -183,6 +183,68 @@ namespace MeritMod.Core
         public static List<VassalClanRecord> Vassals { get; private set; } = new List<VassalClanRecord>();
 
         /// <summary>
+        /// **老档补家族旗**（2026-10-24）：遍历全部附庸 / AI 附属家族，凡 `_banner == null` 的就补一张。
+        ///
+        /// ⚠️ 为什么需要：2026-10-24 之前生成的 **AI 附属家族**都没建旗（`Clan.CreateClan` 不建），
+        ///   百科家族页的纹章、大地图部队的旗全是空白；玩家分封的附庸家族一直有旗，不受影响。
+        /// ⚠️ 判据用 `ClanOriginalBanner`（= `_banner`），⛔ 不用 `Banner` —— 后者对统治家族返回王国的旗。
+        /// ⚠️ 只读现有记录、**不改任何记录字段**，所以旧档读进来跑一遍是安全的（幂等）。
+        /// </summary>
+        public static int EnsureAllVassalBanners()
+        {
+            int fixedCount = 0;
+            try
+            {
+                List<VassalClanRecord> list = Vassals;
+                if (list == null || list.Count == 0) return 0;
+
+                foreach (VassalClanRecord rec in new List<VassalClanRecord>(list))
+                {
+                    try
+                    {
+                        if (rec == null || !rec.IsActive) continue;
+                        Clan clan = ResolveClan(rec.ClanId);
+                        if (clan == null || clan.IsEliminated) continue;
+                        if (clan.ClanOriginalBanner != null) continue;      // 已经有自己的旗
+
+                        IFaction colorSource = null;
+                        try { colorSource = clan.MapFaction ?? clan.Kingdom; } catch { }
+                        TaleWorlds.Core.Banner flag = VassalClanService.BuildClanBanner(clan.Culture, colorSource, LogTag);
+                        if (flag == null) continue;
+
+                        clan.Banner = flag;
+                        fixedCount++;
+                        MeritDebug.Log(LogTag, string.Format("[附庸] 老档补家族旗：{0}", rec.ClanNameSnapshot ?? rec.ClanId));
+
+                        try
+                        {
+                            foreach (var wpc in clan.WarPartyComponents)
+                            {
+                                if (wpc != null && wpc.Party != null) wpc.Party.SetVisualAsDirty();
+                            }
+                        }
+                        catch { }
+                    }
+                    catch (Exception iex)
+                    {
+                        MeritDebug.Log(LogTag, "[附庸] 老档补旗单家异常（跳过）: " + iex.Message);
+                    }
+                }
+
+                if (fixedCount > 0)
+                {
+                    MeritModSubModule.LogInfo(string.Format(
+                        "[附庸] 老档家族旗补齐：{0} 家在本次读档补上了自己的旗（之前百科 / 地图上是空白）", fixedCount));
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("VassalClanManager.EnsureAllVassalBanners异常", ex);
+            }
+            return fixedCount;
+        }
+
+        /// <summary>
         /// 该记录是否**归玩家派系管**（宗主 = 玩家家族）。
         /// ⚠️⚠️ **2026-10-18（T6）新增**：从这一版起 `Vassals` 里会同时装**AI 领主的附属家族**（规范 §七）
         ///   ⇒ 凡是"**按我的附庸结算/展示**"的地方（日结算 / 纳贡 / 维系费 / 家族界面 / 彩礼系数 / 家族财务）

@@ -701,6 +701,9 @@ namespace MeritMod.Core
             // 顺手把"被 GoToSettlement 钉死在家"的家族部队放回 Hold ——
             // 否则要等到下一个每日 tick 才救，维护者读档后几分钟就退游戏，根本看不到变化。
             MarriageSpouseService.RescueAllPinnedParties();
+            // 老档补家族旗：`Clan.CreateClan` 不建旗 ⇒ 2026-10-24 之前生成的 AI 附属家族都没有旗，
+            // 百科家族页纹章与大地图部队旗都是空白（玩家分封的附庸家族一直有旗，不会被重复处理）。
+            VassalClanManager.EnsureAllVassalBanners();
         }
 
         /// <summary>
@@ -924,6 +927,36 @@ namespace MeritMod.Core
                 catch { }
                 if (culture != null) clan.Culture = culture;
                 try { clan.IsNoble = true; } catch { }
+
+                // ⭐ 2026-10-24 修「百科里看不见侍从家族的旗子」：
+                //   `Clan.CreateClan` 只 `new Clan()` + 注册，**不会建旗**（原生建旗在 `Clan.Deserialize:891-898`）。
+                //   百科家族页的纹章 = `new BannerImageIdentifierVM(_faction.Banner, …)`（`EncyclopediaClanPageVM.cs:608`），
+                //   大地图部队旗也读 `MapFaction.Banner` ⇒ 没有 `_banner` 就是**整块空白**。
+                //   ⚠️ 玩家分封的附庸家族一直有旗（`VassalClanService.CreateVassalClan` 设过），**AI 侧漏了这一步**。
+                //   ⚠️ 判断"有没有自己的旗"必须用 `ClanOriginalBanner`（= `_banner`）；⛔ 不能用 `Banner` ——
+                //      那个 getter 对统治家族会返回**王国**的旗，是个会骗人的读数。
+                try
+                {
+                    if (clan.ClanOriginalBanner == null)
+                    {
+                        Banner flag = VassalClanService.BuildClanBanner(culture, joiner, LogTag);
+                        if (flag != null)
+                        {
+                            clan.Banner = flag;
+                            // 地图上的部队旗要重画（`PartyBase.SetVisualAsDirty`，与原生
+                            // `Clan.UpdateBannerColorsAccordingToKingdom` 末尾同款）
+                            try
+                            {
+                                foreach (var wpc in clan.WarPartyComponents)
+                                {
+                                    if (wpc != null && wpc.Party != null) wpc.Party.SetVisualAsDirty();
+                                }
+                            }
+                            catch { }
+                        }
+                    }
+                }
+                catch (Exception bex) { MeritDebug.Log(LogTag, "[AI附属] 设家族旗失败（不影响其它）: " + bex.Message); }
 
                 founder.Clan = clan;
                 clan.SetLeader(founder);
