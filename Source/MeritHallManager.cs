@@ -854,9 +854,12 @@ namespace MeritMod.Core
             if (playerClan == null) { reason = "玩家家族无效"; return false; }
 
             // ⚠️ 必须比较【家族】而不是【派系】：MapFaction 是王国级，同王国的友方封臣也会相等。
-            if (s.OwnerClan == null || s.OwnerClan != playerClan)
+            // ⭐ 2026-10-24【村庄归附】：归属判据**统一走唯一出口**（原生归玩家家族 **或** 已归附玩家）。
+            //   ⚠️ 四处归属门必须一起调（CanConvert / MoveHall / SyncDisplayNames / PurgeOrphan），
+            //      少改一处就会出现"改造能点、读档又被自愈删掉"的半死状态。
+            if (!VillageAllegianceManager.IsPlayerControlledVillage(s))
             {
-                reason = "只能改造自己家族拥有的村庄";
+                reason = "只能改造自己家族拥有的村庄，或已归附你的村庄";
                 return false;
             }
 
@@ -1143,7 +1146,8 @@ namespace MeritMod.Core
             MeritHallRecord old = FindHall(from);
             if (old == null) { reason = "源村庄不是荣军院"; return false; }
             if (!to.IsVillage) { reason = "只能迁入村庄"; return false; }
-            if (to.OwnerClan != Clan.PlayerClan) { reason = "只能迁入你自己的村庄"; return false; }
+            // ⭐ 2026-10-24：与 CanConvert 同一个出口（归附村也可以迁入）
+            if (!VillageAllegianceManager.IsPlayerControlledVillage(to)) { reason = "只能迁入你自己的村庄，或已归附你的村庄"; return false; }
             if (FindHall(to) != null) { reason = "目标已经是荣军院"; return false; }
 
             // ⭐ 2026-10-03 维护者：骑士领与荣军院互斥 ⇒ **搬迁目标村也不能是骑士领**
@@ -1502,10 +1506,12 @@ namespace MeritMod.Core
                     // ② 已易主（不再是玩家家族的村）⇒ 同样失效
                     try
                     {
-                        if (s.OwnerClan != Clan.PlayerClan)
+                        // ⭐ 2026-10-24：走唯一出口 —— 归附村也算"还属于玩家"，
+                        //   ⛔ 否则原生 owner 没变（归附不动原生归属）就会被这条自愈把记录删掉。
+                        if (!VillageAllegianceManager.IsPlayerControlledVillage(s))
                         {
                             MeritDebug.Log("荣军院", string.Format(
-                                "[名称对账] {0} 已不属于玩家家族，摘除记录并清名", r.SettlementId));
+                                "[名称对账] {0} 已不属于玩家家族（含归附判定），摘除记录并清名", r.SettlementId));
                             SetCustomName(s, null);
                             Halls.RemoveAt(i);
                             continue;
@@ -1556,7 +1562,8 @@ namespace MeritMod.Core
                 foreach (Settlement s in Settlement.All)
                 {
                     if (s == null || s.Party == null || !s.IsVillage) continue;
-                    try { if (s.OwnerClan != Clan.PlayerClan) continue; } catch { continue; }
+                    // ⭐ 2026-10-24：唯一出口（归附村的残留名也要能被清理）
+                    try { if (!VillageAllegianceManager.IsPlayerControlledVillage(s)) continue; } catch { continue; }
                     if (s.Party.CustomName == null) continue;      // 没名字 ⇒ 无需清理
                     if (IsMeritHall(s)) continue;                  // 有记录 ⇒ 是正常荣军院，不动
                     TextObject old = s.Party.CustomName;

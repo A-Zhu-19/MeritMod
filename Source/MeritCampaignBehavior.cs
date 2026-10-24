@@ -280,6 +280,11 @@ namespace MeritMod.Core
             List<string> knightEstates = VassalClanManager.SaveEstatesToStrings();
             ds.SyncData(VassalClanManager.SaveKeyEstates, ref knightEstates);
 
+            // 村庄归附（2026-10-24）：同样走**独立键 + 逐条 JSON**（原生单个字符串上限 32767 字节）。
+            // 旧档没有这个键 ⇒ SyncData 回填 null ⇒ 读侧按空列表处理，天然向后兼容（不动 Merit_Ver）。
+            List<string> allegiances = VillageAllegianceManager.SaveToStrings();
+            ds.SyncData(VillageAllegianceManager.SaveKey, ref allegiances);
+
             // 英灵殿名录：内嵌这份是**纯备份**（全局档案才是唯一真源），同样走独立键
             List<string> valhallas = ValhallaManager.SaveToStrings();
             ds.SyncData(ValhallaManager.SaveKey, ref valhallas);
@@ -395,6 +400,11 @@ namespace MeritMod.Core
             List<string> knightEstates = null;
             ds.SyncData(VassalClanManager.SaveKeyEstates, ref knightEstates);
             VassalClanManager.LoadEstatesFromStrings(knightEstates);
+
+            // 村庄归附（独立键；旧档无此键 → null → 空列表，天然向后兼容）
+            List<string> allegiances = null;
+            ds.SyncData(VillageAllegianceManager.SaveKey, ref allegiances);
+            VillageAllegianceManager.LoadFromStrings(allegiances);
 
             // ⭐ 2026-10-21：**读档体检挪走了** —— 原来在这里直接 ValidateAndHeal()，而 SyncData 是
             //   在**读档过程当中**回调的（一边反序列化一边调）⇒ 那一刻 Clan.All 是否装完**没有保证**：
@@ -531,6 +541,9 @@ namespace MeritMod.Core
                 if (MeritModSettings.VassalSystemOn)
                 {
                     VassalEstateDailyService.DailyTick();
+                    // ⭐ 2026-10-24【村庄归附】每日分成（户数 × 系数 × 抽成）。
+                    //   ⚠️ 与骑士领同一个「凭空口径」，同一纪律：**只能在这里给钱**（别处会被 UI 反复调用 ⇒ 重复给钱）。
+                    VillageAllegianceManager.DailyTick();
                     // ⭐ 2026-10-18（计划书 T6）：AI 领主的侍从附属家族**随天数渐现**（一天最多 1 家、全世界有上限）。
                     //    ⚠️ 与玩家侧完全隔离：登记时 `SuzerainClanId = AI 家族` ⇒ 玩家结算全部走 `PlayerVassals` 过滤。
                     MeritAiVassalService.DailyTick();
@@ -1033,6 +1046,7 @@ namespace MeritMod.Core
                 // ⚠️ 这几个类的 `Clear()` 内部都各自 try-catch + 打日志，单个失败不影响其余。
                 MeritHallManager.Clear();                        // 荣军院（本次问题根因）
                 VassalClanManager.Clear();                       // 附庸家族 / 骑士领（静态列表，键含旧档家族/村 id）
+                VillageAllegianceManager.Clear();                // 村庄归附（静态列表，键含旧档村 id）
                 MeritHallLoyaltyService.Clear();                 // 忠诚度修正缓存（键是镇 id，同样会串档）
                 SquirePromotionService.ClearPendingThanks();     // 晋升感谢对话队列（静态，键是 Hero）
                 MeritClanFinanceModel.ClearLogCache();           // 财务模型日志去重表（静态，键是村 id）
@@ -1082,6 +1096,7 @@ namespace MeritMod.Core
                 //   过滤一次，读档结束就不会再补 ⇒ 不在这里做，孩子要等下一次读档才能回百科。
                 MeritAiVassalService.HealAfterLoad();
                 VassalClanManager.AuditAfterLoad();
+                VillageAllegianceManager.AuditAfterLoad();
                 // ⭐ 2026-10-23：AI 附属家族探针的**就绪行**（永久级，双写 rgl）。
                 //   `DailyTick` 只在战役日推进时才跑，一局全是战斗时它会完全静默
                 //   ⇒ 没有这条就分不清「还没过一天」和「探针没编进去 / 被门控吃掉」。

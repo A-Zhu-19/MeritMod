@@ -444,6 +444,8 @@
     <Compile Include="..\Source\MeritHallEscortDispatchBehavior.cs" />
     <Compile Include="..\Source\MeritHideoutManager.cs" />
     <Compile Include="..\Source\MeritHideoutHotkeyBehavior.cs" />
+    <Compile Include="..\Source\VillageAllegiance.cs" />
+    <Compile Include="..\Source\VillageAllegianceMenuBehavior.cs" />
     <Compile Include="..\Source\MeritHideoutHotkeyPatch.cs" />
     <Compile Include="..\Source\SquireFollowTickPatch.cs" />
     <Compile Include="..\Source\MeritHallTroopTraining.cs" />
