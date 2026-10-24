@@ -85,6 +85,9 @@ namespace MeritMod.Core
                 {
                     try { if (MeritHallManager.FindHall(home) != null) return true; } catch { }
                     try { if (VassalClanManager.FindEstateByVillage(home.StringId) != null) return true; } catch { }
+
+                    // ⑥ **普通玩家村的驻军**（2026-10-24 晚·九：普通村只有这 50 人驻军，同样免粮）
+                    try { if (VillageGarrisonService.IsPlainVillageGarrison(mp, home)) return true; } catch { }
                 }
             }
             catch (Exception ex)

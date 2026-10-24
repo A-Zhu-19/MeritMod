@@ -544,6 +544,8 @@ namespace MeritMod.Core
                     // ⭐ 2026-10-24【村庄归附】每日分成（户数 × 系数 × 抽成）。
                     //   ⚠️ 与骑士领同一个「凭空口径」，同一纪律：**只能在这里给钱**（别处会被 UI 反复调用 ⇒ 重复给钱）。
                     VillageAllegianceManager.DailyTick();
+                try { VillageGarrisonService.DailyTick(); }          // 村庄扩展 V4：普通玩家村的 50 人驻军（2026-10-24 晚·九）
+                catch (Exception vgex) { MeritModSubModule.LogError("村庄驻军每日维护异常", vgex); }
                     // ⭐ 2026-10-18（计划书 T6）：AI 领主的侍从附属家族**随天数渐现**（一天最多 1 家、全世界有上限）。
                     //    ⚠️ 与玩家侧完全隔离：登记时 `SuzerainClanId = AI 家族` ⇒ 玩家结算全部走 `PlayerVassals` 过滤。
                     MeritAiVassalService.DailyTick();
@@ -1106,6 +1108,8 @@ namespace MeritMod.Core
                 //     那一刻若判据层已生效，村会被塞进玩家家族缓存而原家族那份不会移除 ⇒ 同一村双份登记。
                 //   ⇒ 载入全程 `_armed=false`（补丁放行原生），这里 Arm 后进村/村民队/归属才按我方判定。
                 VillageDomainManager.Arm();
+                // 村庄扩展 V4：读档后立刻补齐普通玩家村的 50 人驻军（不等过一天）
+                try { VillageGarrisonService.DailyTick(); } catch (Exception vgex) { MeritModSubModule.LogError("村庄驻军读档维护异常", vgex); }
                 // ⭐ 2026-10-23：AI 附属家族探针的**就绪行**（永久级，双写 rgl）。
                 //   `DailyTick` 只在战役日推进时才跑，一局全是战斗时它会完全静默
                 //   ⇒ 没有这条就分不清「还没过一天」和「探针没编进去 / 被门控吃掉」。

@@ -449,6 +449,7 @@
     <Compile Include="..\Source\VillageDomain.cs" />
     <Compile Include="..\Source\VillageSovereigntyPatch.cs" />
     <Compile Include="..\Source\VillageCaptureBehavior.cs" />
+    <Compile Include="..\Source\VillageGarrisonService.cs" />
     <Compile Include="..\Source\MeritHideoutHotkeyPatch.cs" />
     <Compile Include="..\Source\SquireFollowTickPatch.cs" />
     <Compile Include="..\Source\MeritHallTroopTraining.cs" />
