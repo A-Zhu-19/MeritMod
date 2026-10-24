@@ -136,9 +136,16 @@ namespace MeritMod.Core
                 int n = vm.AllNameplates.Count;
                 vm.RefreshRelationsOfNameplates();
                 vm.RefreshDynamicPropertiesOfNameplates(true);
-                for (int i = 0; i < n; i++) vm.AllNameplates[i].RefreshBindValues();
+                // ⚠️ 全量路径**故意不调** `RefreshBindValues()`：
+                //   它会把 `_bindPosition` 写进 `Position` 绑定，而这个缓存要等原生
+                //   `UpdateNameplateMT → RefreshPosition` 才算出来 —— 本方法会在
+                //   `Initialize` 的 Postfix（号牌刚建、位置还没算）里被调用 ⇒
+                //   强刷会让**所有号牌闪一帧到 (0,0)**。原生下一帧 `Update()` 本来就会写绑定，
+                //   ⇒ 这里只需保证 `_bindRelation` 已重算，不抢它的活。
+                //   （精确路径 `Refresh` 不在此限：那一个号牌早就跑过 `UpdateNameplateMT`，位置缓存是好的）
                 MeritDebug.Log(VillageAllegianceManager.LogTag, string.Format(
-                    "[归附村] 号牌全量重算：{0} 个号牌（原因={1}）", n, reason ?? "?"));
+                    "[归附村] 号牌关系已全量重算：{0} 个号牌（原因={1}；绑定值由原生下一帧 Update 写入）",
+                    n, reason ?? "?"));
             }
             catch (Exception ex)
             {
