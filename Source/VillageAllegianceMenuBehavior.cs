@@ -9,24 +9,27 @@ using TaleWorlds.Localization;
 namespace MeritMod.Core
 {
     /// <summary>
-    /// 【村庄扩展 V1 · 村庄菜单】（2026-10-24）
+    /// 【村庄扩展 V1 · 村庄菜单】（2026-10-24 晚·十 维护者纠正后的接入点）
     ///
-    /// 挂在**原生村庄菜单** `"village"` 上（与荣军院、分封给骑士同一个菜单面）。
+    /// 【维护者原话】「原生应该是选择敌对行动，劫掠-强迫募兵-强征给养，我们相当于加一个**武力占领**。
+    ///   上述三个原生都有战斗和不战斗的流程，意味着我们的接入点应该是在这个战斗或者不战斗的函数前后。」
+    ///   ⇒ 所以「武力占领」**不再挂在村庄主菜单**，而是挂进原生子菜单 `village_hostile_action`，
+    ///     与「Raid the village / Force notables to give you recruits / Force peasants to give you goods」并列，
+    ///     成为**敌对行动的第四个成员**（⛔ 不修改那三个的任何行为）。
+    ///   「解除对这座村的归附」仍需常显 ⇒ 留在村庄主菜单 `village`。
     ///
-    /// ⭐ 2026-10-24 晚·六 维护者定案后**只剩两项**：
-    ///   · 「武力接管这座村庄」 —— **走原版敌对行动那条路**（宣战 + 打架 + 劫掠），打完之后才是你的
-    ///   · 「解除对这座村的归附」 —— **可逆出口**（⚠️ 不撤销已宣的战）
-    /// ⛔ 「要求归附（并入我的领地）」**已整个取消**（和平谈判这条路不存在了）——
-    ///   撤除记录 ⇒ `内部归档`。
-    ///
-    /// ⚠️ 门控挂在 `MeritModSettings.VassalSystemOn`（附庸家族/领地总开关）——
-    ///   归附村与骑士领同属"领地"体系，**不新增 MCM 键**（避免动玩家的配置面）。
-    /// ⚠️ 判据**一律转调 Manager**，本文件一行判定逻辑都不写（唯一出口纪律）。
+    /// ⚠️ `CampaignGameStarter.AddGameMenuOption` 用 `GetPresumedGameMenu`（菜单不存在会新建），
+    ///   所以即使注册次序早于原生，也不会抛异常；若真出问题会打 `★降级★` 并回落到主菜单。
+    /// ⚠️ 门控仍挂 `MeritModSettings.VassalSystemOn`（不新增 MCM 键）。
+    /// ⚠️ 判据**一律转调 Manager**，本文件不写判定逻辑（唯一出口纪律）。
     /// </summary>
     internal class VillageAllegianceMenuBehavior : CampaignBehaviorBase
     {
-        /// <summary>原生村庄菜单 id（`PlayerTownVisitCampaignBehavior.cs:153`）</summary>
+        /// <summary>原生村庄主菜单（`PlayerTownVisitCampaignBehavior.cs:153`）</summary>
         private const string MenuId = "village";
+
+        /// <summary>原生「敌对行动」子菜单（`VillageHostileActionCampaignBehavior.cs:94`）—— 武力占领要挂这里</summary>
+        private const string HostileMenuId = "village_hostile_action";
 
         public override void RegisterEvents()
         {
@@ -39,7 +42,6 @@ namespace MeritMod.Core
         {
             try
             {
-                // 总开关：关掉时不注册任何入口（与荣军院同一套做法）
                 if (!MeritModSettings.VassalSystemOn)
                 {
                     MeritDebug.Log(VillageAllegianceManager.LogTag,
@@ -47,13 +49,30 @@ namespace MeritMod.Core
                     return;
                 }
 
-                starter.AddGameMenuOption(MenuId, "merit_village_force", "武力接管这座村庄",
-                    ForceCondition, ForceConsequence);
+                // ① 解除归附（可逆出口）—— 必须常显 ⇒ 留在村庄主菜单
                 starter.AddGameMenuOption(MenuId, "merit_village_release", "解除对这座村的归附",
                     ReleaseCondition, ReleaseConsequence);
 
-                MeritDebug.Log(VillageAllegianceManager.LogTag,
-                    "[归附村] 菜单入口已注册（village）：武力接管（走原版敌对行动：宣战 + 打架 + 劫掠，打完才算你的）｜解除归附（不撤销已宣的战）");
+                // ② 武力占领 —— 挂进原生「敌对行动」子菜单，与三个原生敌对行动并列（index=3，排在它们之后、Forget it 之前）
+                bool onHostileMenu = false;
+                try
+                {
+                    starter.AddGameMenuOption(HostileMenuId, "merit_village_occupy", "武力占领这座村庄",
+                        ForceCondition, ForceConsequence, isLeave: false, index: 3);
+                    onHostileMenu = true;
+                }
+                catch (Exception hex)
+                {
+                    MeritModSubModule.LogError("归附村：注册到敌对行动子菜单失败（降级到村庄主菜单）", hex);
+                    starter.AddGameMenuOption(MenuId, "merit_village_occupy", "武力占领这座村庄",
+                        ForceCondition, ForceConsequence);
+                }
+
+                MeritDebug.Log(VillageAllegianceManager.LogTag, string.Format(
+                    "[归附村] 菜单入口已注册：武力占领 → {0}{1}｜解除归附 → {2}｜（占领 = 敌对行动第四项：不打/打两条分支都会落成占领）",
+                    onHostileMenu ? HostileMenuId : MenuId,
+                    onHostileMenu ? "" : "（★降级★）",
+                    MenuId));
             }
             catch (Exception ex)
             {
@@ -61,14 +80,14 @@ namespace MeritMod.Core
             }
         }
 
-        // ══════════════════════ ① 武力接管（原生敌对行动 · 打完才算）══════════════════════
+        // ══════════════════════ ① 武力占领（敌对行动第四项）══════════════════════
 
         private bool ForceCondition(MenuCallbackArgs args)
         {
             try
             {
                 Settlement s = Settlement.CurrentSettlement;
-                if (VillageAllegianceManager.IsAllegiance(s)) return false;
+                if (VillageAllegianceManager.IsAllegiance(s)) return false;   // 已经在名下了
 
                 string reason;
                 bool ok = VillageAllegianceManager.CanForceTake(s, out reason);
@@ -81,7 +100,7 @@ namespace MeritMod.Core
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("归附村：武力接管条件异常", ex);
+                MeritModSubModule.LogError("归附村：武力占领条件异常", ex);
                 return false;
             }
         }
@@ -94,17 +113,16 @@ namespace MeritMod.Core
                 string detail;
                 if (VillageAllegianceManager.TryForceTake(s, out detail))
                 {
-                    // detail 会说明"已动手 + 已与谁进入敌对 + 打完之后归你"；
-                    // 随后原生 encounter/raid 菜单接管（打架与劫掠都在原生那边跑）。
+                    // detail 说明"已动手 + 是否已开战 + 打不打得起来都不影响结果：最后都归你"
                     InformationManager.DisplayMessage(new InformationMessage(detail));
                 }
                 else
                 {
                     InformationManager.DisplayMessage(new InformationMessage(
-                        "无法动手：" + (string.IsNullOrEmpty(detail) ? "原因未知" : detail)));
+                        "无法占领：" + (string.IsNullOrEmpty(detail) ? "原因未知" : detail)));
                 }
             }
-            catch (Exception ex) { MeritModSubModule.LogError("归附村：武力接管执行异常", ex); }
+            catch (Exception ex) { MeritModSubModule.LogError("归附村：武力占领执行异常", ex); }
         }
 
         // ══════════════════════ ② 解除归附（可逆出口）══════════════════════

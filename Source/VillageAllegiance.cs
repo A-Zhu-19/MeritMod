@@ -298,11 +298,11 @@ namespace MeritMod.Core
                 // ⑤ 交给原生：村内战斗 → 战斗结束即落账 + 结束遭遇（不劫掠）
                 GameMenu.SwitchToMenu("encounter");
 
-                detail = string.Format("已对「{0}」动手{1}：打退守军后这座村归你",
+                detail = string.Format("已对「{0}」动手{1}：这一战打完（或守军不接战）后，这座村归你",
                     SafeName(s),
                     atWar ? "（已与「" + SafeFactionName(theirs) + "」进入敌对关系）" : "（本来就在交战）");
                 MeritDebug.LogPermanent(LogTag, string.Format(
-                    "[归附村] ★开始接管★ {0}｜我方「{1}」↔ 对方「{2}」｜敌方阵营={3}｜守军={4:0} ⇒ 进入村内战斗（打赢即占领，不劫掠）",
+                    "[归附村] ★开始占领★ {0}｜我方「{1}」↔ 对方「{2}」｜敌方阵营={3}｜守军={4:0} ⇒ 走原生敌对行动（打/不打两条分支都落成占领，不劫掠）",
                     SafeName(s), SafeFactionName(mine), SafeFactionName(theirs), atWar ? "已交战" : "仍和平", militia));
                 return true;
             }

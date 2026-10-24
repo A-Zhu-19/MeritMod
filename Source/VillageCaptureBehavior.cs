@@ -2,6 +2,7 @@ using System;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.Encounters;
+using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
@@ -11,28 +12,34 @@ using TaleWorlds.Library;
 namespace MeritMod.Core
 {
     /// <summary>
-    /// 【村庄归附 · 武力接管的"落账"】（2026-10-24 晚·七/九 维护者定调：**是占领，不是掠夺**；**打完架就没事了**）
+    /// 【村庄归附 · 武力占领的落账】（2026-10-24 晚·十 维护者纠正后的架构）
     ///
-    /// 口径：点「武力接管」→ 原生敌对行动（宣战）→ 原生遭遇 ⇒ **村内战斗**（有守军才打）
-    ///   → **打赢就落账**，随后立刻结束这次遭遇（`ForceRaid=false` + `PlayerEncounter.Finish()`）⇒ ⛔ 不进入劫掠。
+    /// 【维护者原话】「原生应该是选择敌对行动，劫掠-强迫募兵-强征给养，我们相当于加一个**武力占领**。
+    ///   上述三个原生都有**战斗和不战斗**的流程，意味着我们的接入点应该是在这个**战斗或者不战斗的函数前后**，
+    ///   目前直接触发的劫掠像是你修改了劫掠的逻辑一样。」
+    ///   ⇒ 本类定位：**我们是敌对行动家族的第四个成员**（不修改劫掠/募兵/给养任何一个），
+    ///     只在原生"打 / 不打"两条分支的**落点**上把结果改成"占领"：
+    ///       · **不打**（守军不接战 ⇒ 原生直接进 `raiding_village` 等待菜单）⇒ `BeforeGameMenuOpened` 拦下来 ⇒ 占领；
+    ///       · **打**（守军接战 ⇒ raid 战斗 MapEvent）⇒ `MapEventEnded` 打赢 ⇒ 占领；打输 ⇒ 不占领（3 天内可重来）。
+    ///     ⚠️ 两种情况最后都 `ForceRaid=false` + `PlayerEncounter.Finish()`（＝原生 End Raiding 那两行），
+    ///        ⇒ **不进入劫掠、村子不会变 Looted**。
     ///
-    /// 【2026-10-24 晚·九 为什么又改一次】
-    ///   真机日志显示：点了「武力接管」之后只剩一行 `★开始接管★ …守军=53 ⇒ 进入村内战斗`，**此后没有任何我方日志**
-    ///   （既没有"没打赢"、也没有 `★兜底★`），而玩家看到的是**劫掠**。
-    ///   ⇒ 说明 `MapEventEnded` 那条链在打日志之前就静默返回了（最可能是 `defender.LeaderParty.Settlement` 为 null，
-    ///     或 `IsPlayerMapEvent`/`BattleState` 与预期不符）。
-    ///   ⇒ 本次改成：① **结算点优先读 `mapEvent.MapEventSettlement`**（不再依赖防守方 leader 是不是定居点部队）；
-    ///     ② 新增 `MapEventStarted` **快照日志**（战斗一开始就把双方部队与人数打出来）；
-    ///     ③ 任何一次 raid MapEvent 结束、只要跟我方有关，都打一行**全字段诊断**（⛔ 不许再静默返回）。
-    ///   依据 `_tools\元认知\README.md` §十四 的排障纪律：不许拿"可能是因为…"推进，先打全字段快照。
+    /// 【为什么必须拦 `raiding_village` 这个菜单】
+    ///   实力悬殊时守军不接战（2026-10-24 晚·十 维护者指出）⇒ **根本没有战斗事件**，原生直接进劫掠等待菜单。
+    ///   只挂 `MapEventEnded` 的那一版永远等不到 ⇒ 玩家看到的就是"掠夺"。
+    ///   `raiding_village` 正是原生"不战斗分支"的落点 ⇒ 在这里改判，才是维护者说的"分岔之后"。
     ///
-    /// ⚠️ 没有守军的村（`Militia <= 0`）在 `TryForceTake` 里就**直接占领**，根本不会走到这里。
     /// ⚠️ 只认**我们自己发起的那次**（`HasPendingCapture`，只存内存、3 天过期）。
+    /// ⚠️ 结束遭遇用 `MeritDeferredAction`（下一帧）：在菜单打开 / 战斗结束的回调里直接 `Finish` 容易跟原生菜单栈打架。
     /// </summary>
     internal class VillageCaptureBehavior : CampaignBehaviorBase
     {
+        /// <summary>原生"不战斗分支"的落点菜单（`VillageHostileActionCampaignBehavior.cs:99`）</summary>
+        private const string RaidingMenuId = "raiding_village";
+
         public override void RegisterEvents()
         {
+            CampaignEvents.BeforeGameMenuOpenedEvent.AddNonSerializedListener(this, OnBeforeGameMenuOpened);
             CampaignEvents.MapEventStarted.AddNonSerializedListener(this, OnMapEventStarted);
             CampaignEvents.MapEventEnded.AddNonSerializedListener(this, OnMapEventEnded);
             CampaignEvents.VillageStateChanged.AddNonSerializedListener(this, OnVillageStateChanged);
@@ -40,7 +47,35 @@ namespace MeritMod.Core
 
         public override void SyncData(IDataStore dataStore) { }
 
-        /// <summary>**诊断**：接管中的那场战斗一开始就把全字段打出来（谁打谁、多少人、我方是不是攻方）。</summary>
+        // ══════════════════════ 分支 A：不战斗（守军不接战）══════════════════════
+
+        /// <summary>
+        /// ⭐ **"不战斗"分支的落点**：原生准备进 `raiding_village`（劫掠等待）时，如果这次是我们发起的占领，
+        ///   就不许它进劫掠 —— 直接占领 + 结束遭遇。
+        /// </summary>
+        private void OnBeforeGameMenuOpened(MenuCallbackArgs args)
+        {
+            try
+            {
+                string menuId = SafeMenuId(args);
+                if (!string.Equals(menuId, RaidingMenuId, StringComparison.Ordinal)) return;
+
+                Settlement s = PlayerEncounter.EncounterSettlement;
+                if (s == null) { try { s = Settlement.CurrentSettlement; } catch { } }
+                if (s == null || !VillageAllegianceManager.HasPendingCapture(s)) return;
+
+                MeritDebug.Log(VillageAllegianceManager.LogTag, string.Format(
+                    "[归附村] 不战斗分支（守军不接战 ⇒ 原生要进 {0}）⇒ 拦下来改判占领：{1}｜村状态={2}",
+                    RaidingMenuId, SafeName(s), SafeVillageState(s)));
+
+                Capture(s, "无战斗（守军不接战）");
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("村庄归附：不战斗分支拦截异常", ex); }
+        }
+
+        // ══════════════════════ 分支 B：战斗 ══════════════════════
+
+        /// <summary>诊断：接管中的战斗一开始就把全字段打出来。</summary>
         private void OnMapEventStarted(MapEvent mapEvent, PartyBase attackerParty, PartyBase defenderParty)
         {
             try
@@ -59,7 +94,7 @@ namespace MeritMod.Core
             catch (Exception ex) { MeritModSubModule.LogError("村庄归附：接管战斗开始诊断异常", ex); }
         }
 
-        /// <summary>⭐ 主路径：接管中的那场村内战斗结束 ⇒ 赢了就落账 + 立刻结束这次遭遇（不掠夺）。</summary>
+        /// <summary>⭐ 战斗分支的落点：赢了 ⇒ 占领；输了 ⇒ 不占领（可重来）。</summary>
         private void OnMapEventEnded(MapEvent mapEvent)
         {
             try
@@ -68,11 +103,9 @@ namespace MeritMod.Core
 
                 Settlement s = ResolveSettlement(mapEvent);
                 bool pending = s != null && VillageAllegianceManager.HasPendingCapture(s);
-                bool ours = IsPlayerAttacker(mapEvent) || pending;
-                if (!ours) return;   // 既不关我们的事、也没接管登记 ⇒ 放行（⛔ 其余情况一律打日志）
+                if (!IsPlayerAttacker(mapEvent) && !pending) return;   // 既不关我们的事、也没接管登记
 
                 bool won = IsAttackerWin(mapEvent);
-
                 MeritDebug.Log(VillageAllegianceManager.LogTag, string.Format(
                     "[归附村] 接管战斗结束：{0}｜IsPlayerMapEvent={1}｜我方攻={2}｜BattleState={3}｜WinningSide={4}｜我方胜={5}｜接管中={6}｜村状态={7}",
                     SafeName(s), mapEvent.IsPlayerMapEvent, IsPlayerAttacker(mapEvent),
@@ -87,27 +120,12 @@ namespace MeritMod.Core
                     return;
                 }
 
-                string detail;
-                bool captured = VillageAllegianceManager.CompleteForcedCapture(s, "战斗胜利", out detail);
-                if (captured)
-                {
-                    try
-                    {
-                        InformationManager.DisplayMessage(new InformationMessage(
-                            string.IsNullOrEmpty(detail) ? "这座村庄已归你所有" : detail));
-                    }
-                    catch { }
-                }
-
-                EndRaidEncounter(s);
+                Capture(s, "战斗胜利");
             }
             catch (Exception ex) { MeritModSubModule.LogError("村庄归附：战斗结束后接管异常", ex); }
         }
 
-        /// <summary>
-        /// **兜底**：万一走到"劫掠完成"（理论上不该发生 —— 打赢就 `Finish` 了）也比丢掉村庄好。
-        /// ⚠️ 日志带 `★兜底★`，真机出现就说明 `EndRaidEncounter` 没生效。
-        /// </summary>
+        /// <summary>兜底：万一还是走到"劫掠完成"，也按占领处理（出现 `★兜底★` 就说明前两条钩子都没生效）。</summary>
         private void OnVillageStateChanged(Village village, Village.VillageStates oldState,
             Village.VillageStates newState, MobileParty raiderParty)
         {
@@ -119,61 +137,66 @@ namespace MeritMod.Core
                 if (raiderParty == null || MobileParty.MainParty == null || !ReferenceEquals(raiderParty, MobileParty.MainParty)) return;
 
                 MeritDebug.LogPermanent(VillageAllegianceManager.LogTag,
-                    "[归附村] ★兜底★ 接管中的村庄在落账前就被劫掠完成（EndRaidEncounter 没生效）⇒ 仍按占领处理：" + SafeName(s));
-
-                string detail;
-                if (VillageAllegianceManager.CompleteForcedCapture(s, "劫掠完成兜底", out detail))
-                {
-                    try
-                    {
-                        InformationManager.DisplayMessage(new InformationMessage(
-                            string.IsNullOrEmpty(detail) ? "这座村庄已归你所有" : detail));
-                    }
-                    catch { }
-                }
+                    "[归附村] ★兜底★ 接管中的村庄在落账前就被劫掠完成（前两条钩子都没生效）⇒ 仍按占领处理：" + SafeName(s));
+                Capture(s, "劫掠完成兜底");
             }
             catch (Exception ex) { MeritModSubModule.LogError("村庄归附：劫掠完成兜底异常", ex); }
         }
 
-        /// <summary>
-        /// 结束这次"接管遭遇"：不继续劫掠、不掠夺。照抄原生 End Raiding（`VillageHostileActionCampaignBehavior.cs:381-385`）。
-        /// ⚠️ 必须在**落账之后**调用：先记下村子，再撤场。
-        /// </summary>
-        private static void EndRaidEncounter(Settlement s)
+        // ══════════════════════ 唯一落账出口 ══════════════════════
+
+        /// <summary>落账 + 结束这次遭遇（⛔ 不劫掠）。两条分支都走它 ⇒ 口径只有一个。</summary>
+        private static void Capture(Settlement s, string reason)
+        {
+            string detail;
+            if (!VillageAllegianceManager.CompleteForcedCapture(s, reason, out detail)) return;
+
+            try
+            {
+                InformationManager.DisplayMessage(new InformationMessage(
+                    string.IsNullOrEmpty(detail) ? "这座村庄已归你所有" : detail));
+            }
+            catch { }
+
+            // 结束遭遇：⛔ 不在回调里直接 Finish（会跟原生菜单栈打架）⇒ 排到下一帧
+            MeritDeferredAction.Enqueue(() =>
+            {
+                try
+                {
+                    PlayerEncounter enc = PlayerEncounter.Current;
+                    if (enc != null) enc.ForceRaid = false;
+                    PlayerEncounter.Finish();
+                    MeritDebug.Log(VillageAllegianceManager.LogTag, string.Format(
+                        "[归附村] 接管完成（{0}）⇒ 已结束这次遭遇（不劫掠、不掠夺）：{1}", reason ?? "?", SafeName(s)));
+                }
+                catch (Exception ex) { MeritModSubModule.LogError("村庄归附：结束接管遭遇异常", ex); }
+
+                try
+                {
+                    if (s != null && s.Village != null && s.Village.VillageState == Village.VillageStates.BeingRaided)
+                    {
+                        ChangeVillageStateAction.ApplyBySettingToNormal(s);
+                        MeritDebug.Log(VillageAllegianceManager.LogTag,
+                            "[归附村] 村庄状态 BeingRaided ⇒ 已恢复 Normal（接管不是劫掠）：" + SafeName(s));
+                    }
+                }
+                catch (Exception ex) { MeritModSubModule.LogError("村庄归附：恢复村庄状态异常", ex); }
+            });
+        }
+
+        // ══════════════════════ 小工具 ══════════════════════
+
+        private static string SafeMenuId(MenuCallbackArgs args)
         {
             try
             {
-                PlayerEncounter enc = PlayerEncounter.Current;
-                if (enc != null) enc.ForceRaid = false;
-                PlayerEncounter.Finish();
-                MeritDebug.Log(VillageAllegianceManager.LogTag, string.Format(
-                    "[归附村] 接管完成 ⇒ 已结束这次遭遇（不劫掠、不掠夺）：{0}", SafeName(s)));
+                return (args != null && args.MenuContext != null && args.MenuContext.GameMenu != null)
+                    ? args.MenuContext.GameMenu.StringId : null;
             }
-            catch (Exception ex)
-            {
-                MeritModSubModule.LogError("村庄归附：结束接管遭遇异常（村子已记录，但劫掠可能还在继续）", ex);
-            }
-
-            // 保一手状态：只把 BeingRaided 拉回 Normal（⛔ 不动 Looted —— 那是真被劫掠了）
-            try
-            {
-                if (s != null && s.Village != null && s.Village.VillageState == Village.VillageStates.BeingRaided)
-                {
-                    ChangeVillageStateAction.ApplyBySettingToNormal(s);
-                    MeritDebug.Log(VillageAllegianceManager.LogTag,
-                        "[归附村] 村庄状态 BeingRaided ⇒ 已恢复 Normal（接管不是劫掠）：" + SafeName(s));
-                }
-            }
-            catch (Exception ex) { MeritModSubModule.LogError("村庄归附：恢复村庄状态异常", ex); }
+            catch { return null; }
         }
 
-        // ══════════════════════ 小工具（全部带空值保护）══════════════════════
-
-        /// <summary>
-        /// 这场 MapEvent 打的是哪座定居点。
-        /// ⚠️ **优先 `MapEventSettlement`**（原生专门为此留的属性）；只有它为空才退回"防守方 leader 的定居点"。
-        ///   2026-10-24 晚·九 的静默返回就死在这里 —— 村庄 raid 的防守方 leader 不一定是定居点部队。
-        /// </summary>
+        /// <summary>这场 MapEvent 打的是哪座定居点：**优先 `MapEventSettlement`**（原生专门为此留的属性）。</summary>
         private static Settlement ResolveSettlement(MapEvent mapEvent)
         {
             if (mapEvent == null) return null;
@@ -187,7 +210,6 @@ namespace MeritMod.Core
             return null;
         }
 
-        /// <summary>玩家是不是这场战斗的攻方（含"玩家是军团领袖"）。</summary>
         private static bool IsPlayerAttacker(MapEvent mapEvent)
         {
             try
@@ -209,7 +231,7 @@ namespace MeritMod.Core
             return false;
         }
 
-        /// <summary>我方是否赢了（多种表达都算：`AttackerVictory` / `WinningSide == Attacker` / 守方撤退）。</summary>
+        /// <summary>我方是否赢了（`AttackerVictory` / `WinningSide == Attacker` / 守方后撤 都算）。</summary>
         private static bool IsAttackerWin(MapEvent mapEvent)
         {
             try
@@ -238,10 +260,10 @@ namespace MeritMod.Core
             {
                 if (p == null) return "null";
                 if (p.MobileParty != null)
-                    return "队:" + (p.MobileParty.Name != null ? p.MobileParty.Name.ToString() : p.MobileParty.StringId);
+                    return "队:" + (p.MobileParty.Name != null ? p.MobileParty.Name.ToString() : "?");
                 if (p.Settlement != null)
-                    return "地:" + (p.Settlement.Name != null ? p.Settlement.Name.ToString() : p.Settlement.StringId);
-                return "unknown";
+                    return "地:" + (p.Settlement.Name != null ? p.Settlement.Name.ToString() : "?");
+                return "?";
             }
             catch { return "?"; }
         }
