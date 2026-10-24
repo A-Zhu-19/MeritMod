@@ -275,6 +275,7 @@ namespace MeritMod.Core
                 paid = true;
                 VillageAllegianceRecord rec = BuildRecord(s, ModePeaceful, GetLeadingNotable(s));
                 Records.Add(rec);
+                SyncAllegianceBanner(s, true, "要求归附");   // ⭐ 挂玩家的旗（名字牌 / 村民队一起变）
                 detail = string.Format("「{0}」已归附你（花费 {1} 第纳尔，抽成 {2:P0}）",
                     rec.VillageNameSnapshot, AllyCostGold, rec.TaxShareRatio);
                 MeritDebug.LogPermanent(LogTag, "[归附村] ★新归附★ " + detail
@@ -355,6 +356,7 @@ namespace MeritMod.Core
             {
                 VillageAllegianceRecord rec = BuildRecord(s, ModeForced, GetLeadingNotable(s));
                 Records.Add(rec);
+                SyncAllegianceBanner(s, true, "武力接管");   // ⭐ 同上
                 detail = string.Format("「{0}」已被你武力接管（抽成 {1:P0}）", rec.VillageNameSnapshot, rec.TaxShareRatio);
                 MeritDebug.LogPermanent(LogTag, "[归附村] ★武力接管★ " + detail
                     + string.Format("｜户数={0}｜日分成≈{1}", rec.VillageNameSnapshot, EstimateDailyIncome(s, rec)));
@@ -364,6 +366,63 @@ namespace MeritMod.Core
             {
                 MeritModSubModule.LogError("归附村：武力接管失败", ex);
                 detail = "接管过程出错（详见日志）";
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// ⭐ **归附村挂 / 摘玩家家族的旗**（2026-10-24 旗帜机制调研后的落地，唯一出口）。
+        ///
+        /// 【为什么是 `Party.CustomBanner` 而不是去 patch 显示层】
+        ///   `Settlement.Banner`（`Settlement.cs:112-128`）的三个来源里 **第①优先级就是 `Party.CustomBanner`**；
+        ///   而 `PartyBase.CustomBanner`（`PartyBase.cs:273-274`）带 **`[SaveableProperty(215)]`** ⇒ 会进存档。
+        ///   ⇒ 零 patch 写这一个字段，就让下面这些**一起**变成玩家家族的旗：
+        ///     · 地图上**定居点名字牌**的旗（`SettlementNameplateVM.cs:474` 读的正是 `Settlement.Banner`）
+        ///     · 该村的**村民队**（`VillagerPartyComponent.cs:91` 读 `HomeSettlement.Banner`）、民兵、驻军、巡逻队
+        ///   ⭐ 而且存的是 **`Banner` 对象引用** ⇒ 玩家之后用 BannerForgeMod 改自己家族旗，村庄旗**自动跟着变**。
+        ///
+        /// ⚠️ `Clan.PlayerClan.Banner` 在「玩家是王国统治家族」时返回 `Kingdom.Banner`（`Clan.cs:282-296`）——
+        ///   那也是玩家国家的旗，语义正确。
+        /// ⚠️ `CustomBanner` 是 `private set` ⇒ 只能反射写；写失败必须打 `★CustomBanner 写不进★`，不许静默。
+        /// ⚠️ **解除归附必须摘掉**（否则村子不归你还挂着你的旗）。
+        /// ⚠️ 路线 B（patch `Settlement.Banner` getter）已评估为备选：影响所有读取方（含 AI 判断），不如本路线干净。
+        /// </summary>
+        public static bool SyncAllegianceBanner(Settlement s, bool on, string reason)
+        {
+            if (s == null || s.Party == null) return false;
+            try
+            {
+                TaleWorlds.Core.Banner want = null;
+                if (on)
+                {
+                    Clan pc = Clan.PlayerClan;
+                    if (pc == null) { MeritDebug.Log(LogTag, "[归附村] 旗帜同步跳过：玩家家族为空"); return false; }
+                    want = pc.Banner;
+                    if (want == null) { MeritDebug.Log(LogTag, "[归附村] 旗帜同步跳过：玩家家族旗为空"); return false; }
+                }
+
+                System.Reflection.PropertyInfo pi = typeof(PartyBase).GetProperty(
+                    "CustomBanner",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public
+                    | System.Reflection.BindingFlags.NonPublic);
+                if (pi == null || !pi.CanWrite)
+                {
+                    MeritDebug.LogPermanent(LogTag,
+                        "[归附村] ★CustomBanner 写不进★（反射找不到可写属性）⇒ 村庄旗不会跟着变，但归附本身仍然有效");
+                    return false;
+                }
+
+                pi.SetValue(s.Party, want, null);
+                bool ok = on
+                    ? ReferenceEquals(s.Party.CustomBanner, want)
+                    : (s.Party.CustomBanner == null);
+                MeritDebug.Log(LogTag, string.Format("[归附村] 旗帜同步：{0} → {1}（原因：{2}｜成功={3}）",
+                    SafeName(s), on ? "玩家家族旗" : "摘掉（还原原主）", reason ?? "?", ok));
+                return ok;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("归附村：旗帜同步异常（" + SafeName(s) + "）", ex);
                 return false;
             }
         }
@@ -390,6 +449,7 @@ namespace MeritMod.Core
                 }
                 catch { }
                 Records.Remove(rec);
+                SyncAllegianceBanner(s, false, "解除归附");   // ⭐ 必须摘掉，否则村不归你还挂你的旗
                 detail = string.Format("已解除对「{0}」的归附（原生归属从未改变）", rec.VillageNameSnapshot);
                 MeritDebug.LogPermanent(LogTag, "[归附村] ★解除归附★ " + detail);
                 return true;
@@ -560,7 +620,7 @@ namespace MeritMod.Core
             try
             {
                 if (Records == null || Records.Count == 0) return;
-                int ok = 0, lost = 0, notVillage = 0;
+                int ok = 0, lost = 0, notVillage = 0, bannerFixed = 0;
                 for (int i = 0; i < Records.Count; i++)
                 {
                     VillageAllegianceRecord r = Records[i];
@@ -569,10 +629,25 @@ namespace MeritMod.Core
                     if (s == null) { lost++; continue; }
                     if (!s.IsVillage) { notVillage++; continue; }
                     ok++;
+
+                    // ⭐ 2026-10-24 旗帜校正（幂等）：`Party.CustomBanner` 存的是 `Banner` **对象引用**，
+                    //   读档后可能变成副本或丢失 ⇒ 每次读档把"归附村应当挂玩家家族旗"这件事重新对齐一次。
+                    //   ⚠️ 已对齐就不动（`ReferenceEquals` 判），不会每读一次档就改一次存档。
+                    try
+                    {
+                        Clan pc = Clan.PlayerClan;
+                        TaleWorlds.Core.Banner want = pc != null ? pc.Banner : null;
+                        TaleWorlds.Core.Banner have = s.Party != null ? s.Party.CustomBanner : null;
+                        if (want != null && !ReferenceEquals(have, want))
+                        {
+                            if (SyncAllegianceBanner(s, true, "读档校正")) bannerFixed++;
+                        }
+                    }
+                    catch { }
                 }
                 MeritModSubModule.LogInfo(string.Format(
-                    "[读档体检] 归附村 {0} 座：正常 {1}｜村已不存在 {2}｜已不是村庄 {3}（记录一律保留，不自动删）",
-                    Records.Count, ok, lost, notVillage));
+                    "[读档体检] 归附村 {0} 座：正常 {1}｜村已不存在 {2}｜已不是村庄 {3}｜旗帜重挂 {4}（记录一律保留，不自动删）",
+                    Records.Count, ok, lost, notVillage, bannerFixed));
                 if (lost > 0 || notVillage > 0)
                 {
                     MeritDebug.LogPermanent(LogTag, string.Format(
