@@ -268,9 +268,11 @@ namespace MeritMod.Core
             detail = null;
             string reason;
             if (!CanRequireAllegiance(s, out reason)) { detail = reason; return false; }
+            bool paid = false;      // ⭐ 2026-10-24 补：扣钱与建记录之间任何一步炸掉 ⇒ 必须退钱
             try
             {
                 GiveGoldAction.ApplyBetweenCharacters(Hero.MainHero, null, AllyCostGold, true);
+                paid = true;
                 VillageAllegianceRecord rec = BuildRecord(s, ModePeaceful, GetLeadingNotable(s));
                 Records.Add(rec);
                 detail = string.Format("「{0}」已归附你（花费 {1} 第纳尔，抽成 {2:P0}）",
@@ -281,6 +283,24 @@ namespace MeritMod.Core
             }
             catch (Exception ex)
             {
+                // ⭐ 失败退款（项目纪律：`VassalClanService` 那套「失败必须退还已付的钱」，
+                //   我第一版漏了 —— 扣了 3000 却因为建记录炸掉而不退，玩家会白丢一笔钱且没有任何提示）。
+                if (paid)
+                {
+                    try
+                    {
+                        GiveGoldAction.ApplyBetweenCharacters(null, Hero.MainHero, AllyCostGold, true);
+                        MeritDebug.LogPermanent(LogTag, string.Format(
+                            "★已退款★ 要求「{0}」归附失败，已把 {1} 第纳尔退回（原因：{2}）",
+                            SafeName(s), AllyCostGold, ex.Message));
+                    }
+                    catch (Exception rex)
+                    {
+                        MeritDebug.LogPermanent(LogTag, string.Format(
+                            "★退款失败★ 「{0}」归附失败且 {1} 第纳尔没能退回：{2}",
+                            SafeName(s), AllyCostGold, rex.Message));
+                    }
+                }
                 MeritModSubModule.LogError("归附村：要求归附失败", ex);
                 detail = "归附过程出错（详见日志）";
                 return false;
