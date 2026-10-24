@@ -65,8 +65,9 @@ namespace MeritMod.Core
         /// </summary>
         public const int RecruitPerHeadmanDaily = 1;
 
-        /// <summary>已经报过「一个原生头人都没有 ⇒ 不长兵」的村（每村每会话只报一次，防每日刷屏）</summary>
-        private static readonly HashSet<string> _plainNoNotableLogged = new HashSet<string>();
+        // ⚠️ 2026-10-25：这里**不要**再加"没有头人 ⇒ 不长兵"的去重集合 ——
+        //   那个判定与它的日志都在 `VillageGarrisonService.GrowAndDrillDaily`（它才是决定"今天长不长"的地方），
+        //   本类只负责"取头人 / 取兵种"。同一件事两处各留一份 = 两套口径（本批刚治过的病）。
 
         /// <summary>已经报过 `★兵源兜底★` 的村（每村每会话只报一次）</summary>
         private static readonly HashSet<string> _plainFallbackLogged = new HashSet<string>();
