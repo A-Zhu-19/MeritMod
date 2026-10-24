@@ -94,8 +94,13 @@ namespace MeritMod.Core
         /// <summary>默认抽成比例</summary>
         public const float DefaultShareRatio = 0.2f;
 
-        /// <summary>「要求归附」需要的**村长好感**（村里影响力最高的那位名流）</summary>
-        public const int MinRelationToAlly = 10;
+        /// <summary>
+        /// 「要求归附」需要的**村长好感**（村里 Power 最高的那位名流）。
+        /// ⚠️ 2026-10-24 当天从 **10 改成 0**：新档/旧档里玩家和村里名流的好感默认是 0，
+        ///   门槛 10 会让菜单第一项**一上手就是灰的**，验收时会被误判成"功能坏了"。
+        ///   现在的门槛 = **不敌对 + 3000 金**；想要关系门槛把这个数调回去即可（判据逻辑不用动）。
+        /// </summary>
+        public const int MinRelationToAlly = 0;
 
         /// <summary>「要求归附」的花费（第纳尔）</summary>
         public const int AllyCostGold = 3000;
