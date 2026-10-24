@@ -267,7 +267,24 @@ namespace MeritMod.Core
                 bool atWar = false;
                 try { atWar = FactionManager.IsAtWarAgainstFaction(mine, theirs); } catch { }
 
-                // ② 让 encounter 走劫掠
+                // ② **没有守军就没有架可打** ⇒ 直接占领（2026-10-24 晚·七 维护者口径："打完架就没事了"）
+                //    ⚠️ 这里不进入遭遇、不产生 Raid MapEvent ⇒ 也绝不会掠夺。
+                float militia = 0f;
+                try { militia = s.Militia; } catch { }
+                if (militia <= 0.01f)
+                {
+                    string capDetail;
+                    bool ok = CompleteForcedCapture(s, "无守军（直接占领）", out capDetail);
+                    detail = ok
+                        ? capDetail + "（村里没有守军，直接占领）"
+                        : "占领过程出错（详见日志）";
+                    MeritDebug.LogPermanent(LogTag, string.Format(
+                        "[归附村] ★开始接管★ {0}｜我方「{1}」↔ 对方「{2}」｜敌方阵营={3}｜守军=0 ⇒ 直接占领（无战斗、无劫掠）",
+                        SafeName(s), SafeFactionName(mine), SafeFactionName(theirs), atWar ? "已交战" : "仍和平"));
+                    return ok;
+                }
+
+                // ③ 有守军 ⇒ 让 encounter 走村内战斗（原生这条路就是 Raid 战斗；我们**打赢就撤场**，不掠夺）
                 if (TaleWorlds.CampaignSystem.Encounters.PlayerEncounter.Current == null)
                 {
                     detail = "必须身处村中才能动手";
@@ -275,18 +292,18 @@ namespace MeritMod.Core
                 }
                 TaleWorlds.CampaignSystem.Encounters.PlayerEncounter.Current.ForceRaid = true;
 
-                // ③ 记一笔：这场劫掠是我们发起的接管
+                // ④ 记一笔：这场战斗是我们发起的接管（打完由 VillageCaptureBehavior 落账）
                 NotePendingCapture(s);
 
-                // ④ 交给原生：村内战斗 → 劫掠 → 劫掠完成时登记（VillageCaptureBehavior）
+                // ⑤ 交给原生：村内战斗 → 战斗结束即落账 + 结束遭遇（不劫掠）
                 GameMenu.SwitchToMenu("encounter");
 
-                detail = string.Format("已对「{0}」动手{1}：打退守军并完成劫掠后，这座村归你",
+                detail = string.Format("已对「{0}」动手{1}：打退守军后这座村归你",
                     SafeName(s),
                     atWar ? "（已与「" + SafeFactionName(theirs) + "」进入敌对关系）" : "（本来就在交战）");
                 MeritDebug.LogPermanent(LogTag, string.Format(
-                    "[归附村] ★开始接管★ {0}｜我方「{1}」↔ 对方「{2}」｜敌方阵营={3}｜劫掠待完成（打完后由 VillageCaptureBehavior 落账）",
-                    SafeName(s), SafeFactionName(mine), SafeFactionName(theirs), atWar ? "已交战" : "仍和平★"));
+                    "[归附村] ★开始接管★ {0}｜我方「{1}」↔ 对方「{2}」｜敌方阵营={3}｜守军={4:0} ⇒ 进入村内战斗（打赢即占领，不劫掠）",
+                    SafeName(s), SafeFactionName(mine), SafeFactionName(theirs), atWar ? "已交战" : "仍和平", militia));
                 return true;
             }
             catch (Exception ex)

@@ -285,7 +285,7 @@ namespace MeritMod
             "分封调试：忽略条件（调试用）",
             RequireRestart = false,
             HintText = "开启后：骑士领分封不检查战功/关系/金币（⚠️ 领地归属照旧要求：只能选你自己家族的城镇/城堡下属的村庄；且该村不能已有骑士领、也不能是荣军院），用于快速验收。默认关闭，正式游玩请勿开启")]
-        [SettingPropertyGroup("基础功能/晋升设置/附庸家族/测试")]
+        [SettingPropertyGroup("村庄扩展/骑士领/测试")]
         public bool VassalEnfeoffDebug { get; set; } = false;
 
         // ⭐ 2026-10-03 新增：附庸家族 —— 骑士领 1 级实质与收入（MVP 第二步）
@@ -293,7 +293,7 @@ namespace MeritMod
             "附庸家族功能总开关",
             RequireRestart = false,
             HintText = "关闭后骑士领不再每日结算收入（酒馆与村庄税收分成都不入账），已有的家族与骑士领记录照旧保留。默认开启")]
-        [SettingPropertyGroup("基础功能/晋升设置/附庸家族")]
+        [SettingPropertyGroup("村庄扩展/骑士领")]
         public bool VassalSystemEnabled { get; set; } = true;
 
         // ⭐ 2026-10-20 维护者要求：给「AI 诞生附属家族」一个**独立开关**。
@@ -306,35 +306,35 @@ namespace MeritMod
             "AI 领主生成附属家族",
             RequireRestart = false,
             HintText = "开启后，家族等级 5/6 的 AI 领主会按各自名额、每天最多 1 家地自然长出侍从附属家族。关闭后不再生成新的，已经生成的家族与成员保留。默认开启")]
-        [SettingPropertyGroup("基础功能/晋升设置/附庸家族")]
+        [SettingPropertyGroup("村庄扩展/骑士领")]
         public bool AiVassalSpawnEnabled { get; set; } = true;
 
         [SettingPropertyButton(
             "测试：杀死当前国王（触发选王）",
             RequireRestart = false,
             HintText = "把玩家所在王国的国王直接处死（走原生 ApplyByOldAge），用于验收「附庸家族不占选王候选」。结果同时打在屏幕与运行日志上；你自己是国王时不会执行")]
-        [SettingPropertyGroup("基础功能/晋升设置/附庸家族/测试")]
+        [SettingPropertyGroup("村庄扩展/骑士领/测试")]
         public Action KillCurrentKingForTest { get; set; }
 
         [SettingPropertyFloatingInteger(
             "骑士领酒馆收入系数", 0f, 2f, "0.00",
             RequireRestart = false,
             HintText = "骑士领小酒馆日收入 = 该村户数 × 此系数（0.50 = 荣军院酒馆的一半）。默认0.50；设为0则没有酒馆收入")]
-        [SettingPropertyGroup("基础功能/晋升设置/附庸家族")]
+        [SettingPropertyGroup("村庄扩展/骑士领")]
         public float VassalTavernIncomeRatio { get; set; } = 0.5f;
 
         [SettingPropertyInteger(
             "村庄税收估算基数（第纳尔/户）", 0, 10, "0",
             RequireRestart = false,
             HintText = "用于估算该村一天的税收总量：户数 × 此基数。附庸再按下一项的比例分走一部分。默认2；设为0则没有税收分成")]
-        [SettingPropertyGroup("基础功能/晋升设置/附庸家族")]
+        [SettingPropertyGroup("村庄扩展/骑士领")]
         public int VassalTaxBasePerHearth { get; set; } = 2;
 
         [SettingPropertyFloatingInteger(
             "村庄税收分成比例", 0f, 1f, "0.00",
             RequireRestart = false,
             HintText = "附庸从估算出的村庄税收里分走的比例，默认0.20（即20%）。设为0则没有税收分成")]
-        [SettingPropertyGroup("基础功能/晋升设置/附庸家族")]
+        [SettingPropertyGroup("村庄扩展/骑士领")]
         public float VassalTaxShareRatio { get; set; } = 0.2f;
 
         // ⭐ 2026-10-03 维护者要求：解除两处战功门槛（带队 1000 / 受封 10000）
@@ -342,7 +342,7 @@ namespace MeritMod
             "解除战功限制",
             RequireRestart = false,
             HintText = "开启后：侍从战功不足 1000 也能带队；战功不足 10000 也能受封建骑士领。默认关闭")]
-        [SettingPropertyGroup("基础功能/晋升设置/附庸家族")]
+        [SettingPropertyGroup("村庄扩展/骑士领")]
         public bool VassalIgnoreMeritLimits { get; set; } = false;
 
         // ⭐⭐ 2026-10-18（计划书 T2 · 维护者授权「全删 4 个」）：**家族等级 4 个战功滑块已删除**。
@@ -653,21 +653,21 @@ namespace MeritMod
             RequireRestart = false,
             HintText = "关闭后荣军院的每日产出、驻军维护、练兵、押运队与菜单入口（含英灵殿）全部停用。默认开启")]
 
-        [SettingPropertyGroup("荣军院功能")]
+        [SettingPropertyGroup("村庄扩展/荣军院")]
         public bool MeritHallSystemEnabled { get; set; } = true;
 
         [SettingPropertyInteger(
             "巡逻队队形", 0, 1, "0",
             RequireRestart = false,
             HintText = "0 = 2×2 尾随（队长排头，4 人两排两列跟在后头）；1 = 两前两后（2 人护在队长前侧、2 人在后侧）")]
-        [SettingPropertyGroup("荣军院功能/巡逻队")]
+        [SettingPropertyGroup("村庄扩展/荣军院/巡逻队")]
         public int PatrolFormation { get; set; } = 0;
 
         [SettingPropertyFloatingInteger(
             "巡逻队整齐度", 0f, 1f, "0.00",
             RequireRestart = false,
             HintText = "0 = 完全一致（队形严丝合缝、步调统一）；1 = 默认差距（位置随机微抖 ±0.3m、各人速度差约 5%，看起来更自然）")]
-        [SettingPropertyGroup("荣军院功能/巡逻队")]
+        [SettingPropertyGroup("村庄扩展/荣军院/巡逻队")]
         public float PatrolTidiness { get; set; } = 1f;
 
         [SettingPropertyFloatingInteger(
@@ -754,7 +754,7 @@ namespace MeritMod
             100,
             RequireRestart = false,
             HintText = "每日荣军院产出按此比例投进村庄库房，由村民队拉到城里自行出售，卖得的钱按原生村庄税收计入家族收入（面板里显示为村名那一行）；其余进贮藏处。0 = 全部进贮藏处（默认）。贮藏处粮食低于驻军 3 天口粮时，食物类不会交给村民")]
-        [SettingPropertyGroup("荣军院功能")]
+        [SettingPropertyGroup("村庄扩展/荣军院")]
         public int MeritHallMarketSharePercent { get; set; } = 0;
 
         /// <summary>招募侍女时分配给「下三路」九项技能的总熟练度（2026-09-27 新增，默认 600）。</summary>
@@ -764,14 +764,14 @@ namespace MeritMod
             2000,
             RequireRestart = false,
             HintText = "荣军院酒馆「招募侍女」时，分配给下三路九项技能（魅力/统御/交易/侦察/战术/流氓/管理/医疗/工程）的总熟练度：九项洗牌后每三项一档、按强 50%/中 30%/弱 20% 随机分配，单项上限 300（默认 600）")]
-        [SettingPropertyGroup("荣军院功能")]
+        [SettingPropertyGroup("村庄扩展/荣军院")]
         public int MeritHallMaidProficiencyPool { get; set; } = 600;
 
         [SettingPropertyButton(
             "清理残留的荣军院名字（自愈）",
             RequireRestart = false,
             HintText = "只清理「有自己的名字、但查不到荣军院记录」的自家村庄：这类村通常是记录损坏/丢了之后留下的残留，靠菜单进不去、没有别的界面路径能救。只动村庄、只动自己家族的，其余一律不动；结果打在运行日志与屏幕消息上")]
-        [SettingPropertyGroup("荣军院功能/测试")]
+        [SettingPropertyGroup("村庄扩展/荣军院/测试")]
         public Action PurgeOrphanHallNames { get; set; }
 
         // ===== 开发者选项 =====
