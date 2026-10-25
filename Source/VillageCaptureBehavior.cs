@@ -229,6 +229,7 @@ namespace MeritMod.Core
             // （`CompleteForcedCapture` 已经把 pending 清掉了，只判 pending 会漏）。
             _recentCaptureSettlement = s;
             _recentCaptureTick = Environment.TickCount;
+            VillageAllegianceManager.BeginRelationWatch(15000);   // 落账后再延 15 秒，把收尾也盖住
 
             // ⭐ 关系量具第 ③ 拍：落账这一刻再拍一次 —— 与"② ApplyEncounterHostileAction 返回后"比，
             //   差值就是**战斗 + 那一小段劫掠**期间额外扣掉的关系（若一道都没少，说明重复扣不在这一层）。

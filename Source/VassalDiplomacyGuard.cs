@@ -71,6 +71,14 @@ namespace MeritMod.Core
                 //   **唯一建立入口**。「敌对的附属家族部队打不起来」卡在哪一层，靠这两行分档：
                 //     · `[遭遇建立]` 出现了 ⇒ 遭遇确实建起来了 ⇒ 问题在之后的战斗建立；
                 //     · 它**没出现**、而 `[动武入口]` 也没有 ⇒ 玩家点上去压根没建立遭遇（不可攻击 / 无反应）。
+                // ⭐ 探针：**关系变化的唯一入口**。只在 `VillageAllegianceManager.RelationWatchActive`
+                //   （占领流程那十几秒）里记录，其余时间立刻 return —— 全游戏高频方法，这里绝不能有开销。
+                //   有了它，"关系到底被扣了几次、每次多少、扣给谁"就不再靠猜。
+                hooked += PatchPrefix(harmony, typeof(ChangeRelationAction), "ApplyRelationChangeBetweenHeroes",
+                    new Type[] { typeof(Hero), typeof(Hero), typeof(int), typeof(bool) },
+                    nameof(ProbeRelationChangePrefix));
+
+
                 hooked += PatchPrefix(harmony, typeof(EncounterManager), "StartPartyEncounter",
                     new Type[] { typeof(PartyBase), typeof(PartyBase) },
                     nameof(ProbeStartPartyEncounterPrefix));
@@ -100,7 +108,7 @@ namespace MeritMod.Core
                 // ⚠️ 2026-10-04 订正：**注册结果必须永远可见** ⇒ 走 `LogInfo`（原先是 `MeritDebug.Log`，
                 //   而模块加载期调试门控还没打开 ⇒ 这行在日志里从来就没出现过，"守卫挂上没"无法自证）。
                 MeritModSubModule.LogInfo(string.Format(
-                    "[附庸外交] 附庸外交守卫已注册（{0} 处）：拦加入他国 3 / 拦玩家遭遇 1 / 拦家族销毁 2 / 拦英雄被搬走 1 / 拦原生建队 1", hooked));
+                    "[附庸外交] 附庸外交守卫已注册（{0} 处）：拦加入他国 3 / 拦玩家遭遇 1 / 拦家族销毁 2 / 拦英雄被搬走 1 / 拦原生建队 1 / ★探针 3★（关系变化 1 + 遭遇建立 1 + 动武入口 1；不足 3 说明有补丁没挂上，往上翻「挂 ... 失败」）", hooked));
             }
             catch (Exception ex) { MeritModSubModule.LogError("VassalDiplomacyGuard注册失败", ex); }
         }
@@ -212,6 +220,30 @@ namespace MeritMod.Core
         /// <summary>
         /// 探针（**只读、永不拦截**）：遭遇建立的唯一入口。只在任一方是玩家主队时打一行。
         /// </summary>
+        /// <summary>
+        /// 探针（**只读、永不拦截**）：关系变化的唯一入口。
+        /// 只在占领流程窗口内（`RelationWatchActive`）记录涉及主角的每一笔变化 ⇒ 直接得到"扣了几次、多少、给谁"。
+        /// ⚠️ 这是全游戏高频方法：窗口没开时第一行就 return，不拼任何字符串。
+        /// </summary>
+        private static bool ProbeRelationChangePrefix(Hero hero, Hero gainedRelationWith, int relationChange)
+        {
+            try
+            {
+                if (!MeritMod.Core.VillageAllegianceManager.RelationWatchActive) return true;
+                if (hero == null || gainedRelationWith == null) return true;
+                if (hero != Hero.MainHero && gainedRelationWith != Hero.MainHero) return true;
+
+                string a = "?", b = "?";
+                try { a = hero.Name != null ? hero.Name.ToString() : hero.StringId; } catch { }
+                try { b = gainedRelationWith.Name != null ? gainedRelationWith.Name.ToString() : gainedRelationWith.StringId; } catch { }
+                MeritDebug.Log(LogTag, string.Format(
+                    "[关系变化] {0} → {1}：{2}{3}",
+                    a, b, relationChange >= 0 ? "+" : "", relationChange));
+            }
+            catch { }
+            return true;   // ⛔ 永不拦截
+        }
+
         private static bool ProbeStartPartyEncounterPrefix(PartyBase attackerParty, PartyBase defenderParty)
         {
             try

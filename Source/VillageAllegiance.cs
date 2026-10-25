@@ -261,6 +261,7 @@ namespace MeritMod.Core
                 //   `BeHostileAction` 的账：和平状态下村长 −24、每个显贵 −24（value=6 时）；
                 //   雇佣兵另有"雇主 −12 + 强制解除雇佣合同"（原生 `ApplyGeneralConsequencesOnPeace` 写死）。
                 //   ⇒ 点下前 / 敌对函数返回后 / 落账后 各拍一次，一比对就知道有没有第二笔。
+                BeginRelationWatch(15000);   // 打开关系监听窗口（点下 → 落账 全程覆盖）
                 SnapshotRelations(s, "① 点下占领·调用前");
 
                 // ① 原生敌对函数（与原生「Raid the village」那一行完全同一个调用）
@@ -812,6 +813,23 @@ namespace MeritMod.Core
         /// ⚠️ 原生 `BeHostileAction.ApplyInternal` 只在**和平状态**下扣关系（村长/显贵各 −24，value=6）；
         ///   已交战直接 return 一点不扣 ⇒ 若前后两次快照差值只有一笔，那"重复扣"就不在它身上。
         /// </summary>
+        // ══════ 关系变化监听的开关（只读探针用）══════
+        //   占领流程只有几秒，就在这几秒里把**每一次**关系变化都记下来，
+        //   才能回答"到底扣了几次、每次多少、扣给谁" —— 其它时间一律不记录（避免全游戏刷屏）。
+        private static int _relationWatchUntilTick;
+
+        /// <summary>监听窗口是否打开（用 TickCount 差值判，自动处理 24.8 天回绕）。</summary>
+        public static bool RelationWatchActive
+        {
+            get { try { return unchecked(Environment.TickCount - _relationWatchUntilTick) < 0; } catch { return false; } }
+        }
+
+        /// <summary>打开/延长关系监听窗口（毫秒）。</summary>
+        public static void BeginRelationWatch(int ms)
+        {
+            try { _relationWatchUntilTick = unchecked(Environment.TickCount + ms); } catch { }
+        }
+
         public static void SnapshotRelations(Settlement s, string phase)
         {
             try
