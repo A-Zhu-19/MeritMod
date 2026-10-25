@@ -1154,7 +1154,7 @@ namespace MeritMod.Core
                 SquireRecruitPartyService.ActiveRecruitDestParty = (destParty != mp) ? destParty : null;
                 try
                 {
-                    recruited = RecruitFromSettlement(destParty, info, here, destMaxCount, recruitPrefs, destBuyer);
+                    recruited = RecruitFromSettlement(destParty, info, here, destMaxCount, null, destBuyer);   // ⚠️ 不传 prefs（见上）
                 }
                 finally
                 {
@@ -1202,7 +1202,7 @@ namespace MeritMod.Core
                 int after = mp.Party.NumberOfAllMembers;
                 if (after >= target) return false;
                 // 没招满 → 前往下一个最近的有兵员定居点（排除当前+冷却列表）
-                Settlement next = FindNearestRecruitableSettlement(mp, here, buyer ?? leader, recruitScope, recruitPrefs);
+                Settlement next = FindNearestRecruitableSettlement(mp, here, buyer ?? leader, recruitScope, null);   // ⚠️ 不传 prefs：比例只做编制，不做招募筛选
                 if (next == null) { LogNoRecruitTargetOnce(mp, recruitPrefs); return false; }
                 RecruitDiag(mp, "换村", "下一个=" + (next.Name != null ? next.Name.ToString() : next.StringId));
                 MoveToRecruitSettlement(mp, next);
@@ -1210,7 +1210,7 @@ namespace MeritMod.Core
             }
 
             // 不在定居点 → 找最近的有兵员定居点前往
-            Settlement targetSettlement = FindNearestRecruitableSettlement(mp, null, buyer ?? leader, recruitScope, recruitPrefs);
+            Settlement targetSettlement = FindNearestRecruitableSettlement(mp, null, buyer ?? leader, recruitScope, null);   // ⚠️ 同上
             if (targetSettlement == null) { LogNoRecruitTargetOnce(mp, recruitPrefs); return false; }
 
             // ⚠️⚠️ 【走到村口就要**显式进村**】这是「侍从一直待在村庄旁边、却一个兵都不招」的真正原因：
@@ -1985,8 +1985,10 @@ namespace MeritMod.Core
             // ⚠️ 维护者定案：**兵种比例只做「编制」、不做「招募筛选」**。
             //   以前 `prefs` 一设就"只招与偏好同树的兵"；实测只设 1 种兵（日志：`1 种/帝国精英具装骑兵 权重5`）
             //   时几乎招不到 —— 因为绝大多数村根本不产那种兵，白跑一趟还进冷却。
-            //   ⇒ 招募一律走「招所有兵种」（下面的原逻辑）；比例交给编制裁剪去处理「谁该被裁、还差哪种」。
-            bool byPref = false;   // 恒 false：保留变量与下面那段分支，只为少改代码
+            //   ⇒ **调用方现在一律传 `prefs = null`**（`TryAutoRecruit` 的三处调用），
+            //      `byPref` 因此恒为 false，下面那段"按树筛"的分支成了死路径（保留着，别再加调用）。
+            //   ⛔ 别指望只改本行 `= false` 就能关掉 —— 下面 `if (prefs != null ...) byPref = ...` 会把它改回去（踩过一次）。
+            bool byPref = false;
             Dictionary<string, PrefPick> prefIndex = null;
             Dictionary<string, int> heldByTree = null;
             List<string> keyTrees = null;
