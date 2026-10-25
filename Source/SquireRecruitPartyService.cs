@@ -1985,7 +1985,7 @@ namespace MeritMod.Core
                 _jobs.RemoveAt(index);
                 SquireInfo info = SquireManager.GetSquireByStringId(job.SquireHeroId);
                 SaveJobs(info);
-                // 任务结束 ⇒ 临时上限随之取消，**立刻**让上限缓存失效，队伍上限即时回落到 25/50/100
+                // 任务结束 ⇒ 临时上限随之取消，**立刻**让上限缓存失效，队伍上限即时回落到**原生 PartySizeLimit**
                 if (!job.IsLegacy) InvalidateSizeLimitCache(FindHero(job.SquireHeroId));
                 MeritDebug.Log("募兵", string.Format("[募兵] 募兵任务结束：{0}（{1}/{2}）",
                     reason ?? "-", job.Got, job.Need));

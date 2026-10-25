@@ -1104,9 +1104,12 @@ namespace MeritMod.Core
 
             float targetRatio = MeritModSettings.Instance?.SquireRecruitTargetRatio ?? 0.8f;
             int limit = mp.Party.PartySizeLimit;
-            // 双保险：募兵目标绝不超过该侍从等阶带队上限(25/50/100)，防止任何时刻取到原生容量而补超。
-            // ⚠️ 【募兵任务】期间必须**跳过这个压缩** —— 任务给的临时上限（`GetCapGrant`）本来就高于
-            //    `GetLeaderCap`，压回去侍从就永远招不满玩家要的数量。
+            // ⚠️ **下面这个「双保险」已失效，别再当成生效的闸**（2026-10-17 维护者取消侍从人数上限）：
+            //    `SquireRank.GetLeaderCap` 现**恒返回 -1** ⇒ `rankCap > 0` 永不成立，整段是死保护。
+            // ⛔ 也别把 25/50/100 当现行口径 —— 那是 `Rank1Cap/Rank2Cap/Rank3Cap` 的**历史常量**（已退役、仅为对旧日志），
+            //    侍从队的实际上限走**原生 `PartySizeLimitModel`**（20 + 0.25×管理技能 + perk + 家族/政策加成）。
+            // ⚠️ 【募兵任务】期间必须**跳过这个压缩** —— 任务给的临时上限（`GetCapGrant`）在
+            //    `MeritSquireGameModels.MeritPartySizeLimitModel` 那边**另行撑开**；在这里压回去会让侍从永远招不满。
             Hero recruitLeader = mp.LeaderHero;
             if (!jobDriven && recruitLeader != null && SquireManager.IsSquire(recruitLeader))
             {
