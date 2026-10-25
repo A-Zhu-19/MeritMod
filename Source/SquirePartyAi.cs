@@ -290,12 +290,12 @@ namespace MeritMod.Core
                         behaviorObject = cmd.Object;
                         // ⚠️ 指令层给的 Point 为 Zero 时**不要覆盖**：保留原生初值 `party.TargetPosition`。
                         //    （GoToSettlement 若把 BehaviorTarget 设成 (0,0)，原生会朝地图原点直线走 ——
-                        //     2026-10-25 真机拍到的"直线"根因。指令层内部已改成传真实据点，这里是双保险。）
+                        //     真机拍到的"直线"根因。指令层内部已改成传真实据点，这里是双保险。）
                         if (cmd.Point.IsNonZero()) bestTargetPoint = cmd.Point;
                         else if (cmd.Behavior == AiBehavior.GoToSettlement)
                         {
                             // ★永久自检★：GoToSettlement 却没给点 ⇒ 原生会把 BehaviorTarget 设成 (0,0)、
-                            //   部队朝地图原点直线走（2026-10-25 真机事故）。这里必须喊出来，别再靠翻日志找。
+                            //   部队朝地图原点直线走（真机事故）。这里必须喊出来，别再靠翻日志找。
                             MeritDebug.LogPermanent("侍从AI", string.Format(
                                 "★指令层零目标点★ {0} 给了 GoToSettlement 但 Point=(0,0) ⇒ 已改用原生 TargetPosition 兜底；请修指令层那一处",
                                 party.Name));

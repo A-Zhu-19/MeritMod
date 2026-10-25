@@ -1113,7 +1113,7 @@ namespace MeritMod.Core
                 }
             }
 
-            // 招募地盘：只限「指令目标据点 + 其附属村庄」，不跑出领地找兵（2026-10-25 扩到所有模式）
+            // 招募地盘：只限「指令目标据点 + 其附属村庄」，不跑出领地找兵（已扩到所有模式）
             HashSet<string> recruitScope = GetRecruitScope(info);   // 所有模式都限"玩家指定的地盘"
 
             // 目标容器：
@@ -1220,7 +1220,7 @@ namespace MeritMod.Core
             //    都用的是 `EnterSettlementAction.ApplyForParty`。这里照抄同一套路。
             if (mp.CurrentSettlement == null && IsAtSettlementGate(mp, targetSettlement))
             {
-                // ⚠️⚠️ 【进村重试上限】2026-10-25 真机实测：进村失败时这条分支**每帧都进**，
+                // ⚠️⚠️ 【进村重试上限】真机实测：进村失败时这条分支**每帧都进**，
                 //   日志 `已到 … 村口，显式进村准备招募` 连刷几十条（140ms/条）⇒ 侍从在村口
                 //   "进进出出"却永远招不到兵（维护者报的现象）。
                 //   原因是一部分据点（实测：荣军院村）拿不到 `EnterSettlementAction` 的落脚点，
@@ -1883,7 +1883,7 @@ namespace MeritMod.Core
         /// <summary>
         /// 【编制比例裁剪】按玩家设的兵种比例，把**超编的兵种树**从**最低阶**开始裁掉。
         ///
-        /// 2026-10-25 维护者定案（三条都定死）：
+        /// 维护者定案（三条都定死）：
         ///   · 比例**只做编制**，不做招募筛选（招募一律招所有兵种）；
         ///   · 裁掉的兵 **真消失（遣散）** —— 所以要销账留档，⛔ 不静默丢；
         ///   · 触发条件 = 维护者原话「**在有这样的兵员的情况下**」⇒ 只有**本次在这个据点招到了兵**
@@ -1982,7 +1982,7 @@ namespace MeritMod.Core
             Hero leader = buyer ?? (mp != null ? mp.LeaderHero : null);
             if (leader == null) return 0;
 
-            // ⚠️ 2026-10-25 维护者定案：**兵种比例只做「编制」、不做「招募筛选」**。
+            // ⚠️ 维护者定案：**兵种比例只做「编制」、不做「招募筛选」**。
             //   以前 `prefs` 一设就"只招与偏好同树的兵"；实测只设 1 种兵（日志：`1 种/帝国精英具装骑兵 权重5`）
             //   时几乎招不到 —— 因为绝大多数村根本不产那种兵，白跑一趟还进冷却。
             //   ⇒ 招募一律走「招所有兵种」（下面的原逻辑）；比例交给编制裁剪去处理「谁该被裁、还差哪种」。
@@ -2293,7 +2293,7 @@ namespace MeritMod.Core
         /// <summary>
         /// 【招募地盘】侍从**只在玩家指定的地盘内招募**。
         ///
-        /// 2026-10-25 维护者定案（真机问题：会跑好远去招）：
+        /// 维护者定案（真机问题：会跑好远去招）：
         ///   以前这里第一行是 `if (PartyMode != Patrol) return null` ⇒ **只有巡逻模式限范围**，
         ///   其余模式一律 `Settlement.All` 里按距离找最近的村 ⇒ 实测跑到很远的荣军院村去招。
         /// ⇒ 现在的口径：**任何模式**只要指令里有目标据点，就只在该据点 + 其附属村庄内招募；
@@ -2329,7 +2329,7 @@ namespace MeritMod.Core
 
         /// <summary>同一据点「显式进村」最多试几次（超了就记冷却换村）。
         /// ⚠️ 为什么需要：有些据点（实测荣军院村）`EnterSettlementAction` 调用后 `CurrentSettlement` 仍是 null，
-        ///   而这条分支每帧都会命中 ⇒ 无上限重试 = 在村口无限进出、永远招不到（2026-10-25 真机）。</summary>
+        ///   而这条分支每帧都会命中 ⇒ 无上限重试 = 在村口无限进出、永远招不到（真机）。</summary>
         private const int GateEnterRetryLimit = 5;
 
         /// <summary>「队伍@据点」→ 已经试过几次进村（进村成功后清除）。</summary>
@@ -2688,7 +2688,7 @@ namespace MeritMod.Core
         ///   `ShortTermBehavior == GoToSettlement`（且 `AiBehaviorPartyBase` 有效）走的是
         ///   `SetNavigationModePoint(BehaviorTarget)` —— **按"点"走，不是按"目标据点"走**。
         ///   传 Zero ⇒ `BehaviorTarget = (0,0)` ⇒ 部队朝**地图原点**直线走。
-        ///   2026-10-25 真机实测：日志 `[自建AI] …GoToSettlement｜目标点 0.0,0.0` ⇒ 维护者看到的"直线"。
+        ///   真机实测：日志 `[自建AI] …GoToSettlement｜目标点 0.0,0.0` ⇒ 维护者看到的"直线"。
         /// </summary>
         private static CampaignVec2 SettlementApproachPoint(MobileParty mp, Settlement s)
         {
