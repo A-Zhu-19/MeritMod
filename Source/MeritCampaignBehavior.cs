@@ -36,6 +36,9 @@ namespace MeritMod.Core
             CampaignEvents.MapEventEnded.AddNonSerializedListener(this, OnAnyMapEventEnded);
             // 部队被销毁（被歼/解散/队长战死）：封存家族带队部队的残留老兵档案
             CampaignEvents.MobilePartyDestroyed.AddNonSerializedListener(this, OnMobilePartyDestroyed);
+            // ⭐ 存档前快照（只读）：回答"存的那一刻我们自建的驻军部队还在不在"——
+            //   与读档瞬间快照对照，就能二分"存档没写进去"还是"读档没读回来"。
+            CampaignEvents.OnBeforeSaveEvent.AddNonSerializedListener(this, OnBeforeSaveProbe);
 
             // ── 部队变更事件（主数据捕获） ──
             // 招募士兵（从定居点/名流处）—— 已注释：村庄招募触发OnUnitRecruited而非OnTroopRecruited，
@@ -675,6 +678,13 @@ namespace MeritMod.Core
         }
 
         /// <summary>部队被销毁：若为玩家家族带队部队，把其位置下残留存活档案就地封存为阵亡（作纪念）</summary>
+        /// <summary>存档前快照（纯只读探针）。</summary>
+        private void OnBeforeSaveProbe()
+        {
+            try { VillageGarrisonService.SnapshotPartiesBeforeSave(); }
+            catch (Exception ex) { MeritModSubModule.LogError("村庄驻军：存档前快照异常", ex); }
+        }
+
         private void OnMobilePartyDestroyed(MobileParty mobileParty, PartyBase destroyerParty)
         {
             try

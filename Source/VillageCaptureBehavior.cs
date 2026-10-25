@@ -231,6 +231,23 @@ namespace MeritMod.Core
             _recentCaptureTick = Environment.TickCount;
             VillageAllegianceManager.BeginRelationWatch(15000);   // 落账后再延 15 秒，把收尾也盖住
 
+            // ⭐⭐ **立刻**把村子从 `BeingRaided` 拉回 `Normal`（不等下一帧）。
+            //   实测日志（pid 读取 12:42:07）：点下后 100ms 内村状态就已经是 `BeingRaided` ——
+            //   原生在我们的拦截之前就把劫掠启动了（进度条一闪而过就是这个）。
+            //   原来只在 deferred 里恢复 ⇒ 玩家会先看到那条劫掠进度条。
+            //   ⚠️ 与 `RaidEventComponent.OnBeforeFinalize` 不冲突：它按 `SettlementHitPoints`
+            //      决定 Looted/Normal，而我们刚占领时耐久几乎满 ⇒ 它也只会设 Normal。
+            try
+            {
+                if (s != null && s.Village != null && s.Village.VillageState == Village.VillageStates.BeingRaided)
+                {
+                    ChangeVillageStateAction.ApplyBySettingToNormal(s);
+                    MeritDebug.Log(VillageAllegianceManager.LogTag,
+                        "[归附村] 村子刚进 BeingRaided ⇒ **立刻**拉回 Normal（不等下一帧，避免闪出劫掠进度条）：" + SafeName(s));
+                }
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("村庄归附：立刻恢复村庄状态异常", ex); }
+
             // ⭐ 关系量具第 ③ 拍：落账这一刻再拍一次 —— 与"② ApplyEncounterHostileAction 返回后"比，
             //   差值就是**战斗 + 那一小段劫掠**期间额外扣掉的关系（若一道都没少，说明重复扣不在这一层）。
             VillageAllegianceManager.SnapshotRelations(s, "③ 落账完成（战斗/劫掠之后）");

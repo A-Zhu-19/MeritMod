@@ -537,7 +537,19 @@ namespace MeritMod.Core
         ///   · `quest_party_template_*` ≈ 0 且编号区间为空 ⇒ 老部队**根本没进游戏**（存档侧 / 读档侧）；
         ///   · 数量可观、编号跨大区间 ⇒ 老部队**在**，问题只在我们的识别口径。
         /// </summary>
+        /// <summary>**存档前快照**（`CampaignEvents.OnBeforeSaveEvent`）：回答"存的那一刻老部队还在不在"。</summary>
+        public static void SnapshotPartiesBeforeSave()
+        {
+            SnapshotParties("★存档前快照★（即将写入存档）", true);
+        }
+
         public static void SnapshotPartiesBeforeMaintain()
+        {
+            SnapshotParties("★读档瞬间快照★（维护之前）", true);
+        }
+
+        /// <summary>公共实现：数 `quest_party_template_*` 与自定义部队，判"老部队在不在"。</summary>
+        private static void SnapshotParties(string phase, bool verbose)
         {
             try
             {
@@ -575,7 +587,7 @@ namespace MeritMod.Core
                 }
 
                 MeritModSubModule.LogInfo(string.Format(
-                    "[村庄驻军] ★读档瞬间快照★（维护之前）：部队总数 {0}｜quest_party_template_* {1} 支（编号 {2} ~ {3}）｜IsCustomParty {4} 支｜HomeSettlement 非空 {5} / 为空 {6}",
+                    "[村庄驻军] " + phase + "：部队总数 {0}｜quest_party_template_* {1} 支（编号 {2} ~ {3}）｜IsCustomParty {4} 支｜HomeSettlement 非空 {5} / 为空 {6}",
                     total, quest,
                     quest > 0 ? min.ToString() : "-", quest > 0 ? max.ToString() : "-",
                     custom, homeOk, homeNull));

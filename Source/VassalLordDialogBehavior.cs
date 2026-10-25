@@ -215,6 +215,31 @@ namespace MeritMod.Core
             try
             {
                 Hero talkHero = FindVassalLeaderIn(characters);
+                // ⭐ 探针：把这次对话的参与者全打出来 —— 回答"是跟谁对话、为什么会走进附庸收尾"。
+                //   （`[遭遇建立]` 显示对方是 AI 附庸家族 `是我方附庸=False`，但这里仍然收尾了遭遇，
+                //    说明触发的是另一条路；没有这行就永远分不清是谁开的对话。）
+                try
+                {
+                    var names = new List<string>();
+                    if (characters != null)
+                    {
+                        foreach (CharacterObject co in characters)
+                        {
+                            Hero hh = (co != null) ? co.HeroObject : null;
+                            names.Add(hh != null
+                                ? (hh.Name != null ? hh.Name.ToString() : hh.StringId)
+                                  + (hh.Clan != null && hh.Clan.Name != null ? "（" + hh.Clan.Name.ToString() + "）" : "（无家族）")
+                                : (co != null ? co.StringId : "?"));
+                        }
+                    }
+                    MeritDebug.Log(LogTag, string.Format(
+                        "[对话收尾探针] 参与者 {0} 人：{1}｜主将={2}｜命中我方附庸={3}",
+                        names.Count, string.Join("、", names.ToArray()),
+                        talkHero != null ? (talkHero.Name != null ? talkHero.Name.ToString() : talkHero.StringId) : "null",
+                        ContainsOurVassalMember(characters)));
+                }
+                catch { }
+
                 if (talkHero == null && !ContainsOurVassalMember(characters)) return;
 
                 FinishEncounterIfNeeded();
