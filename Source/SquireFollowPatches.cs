@@ -333,8 +333,18 @@ namespace MeritMod.Core
                     + " dm=" + (enterInfo != null ? enterInfo.PartyMode.ToString() : "?")
                     + " IsFollow=" + SquireFollowBehavior.IsFollowingParty(mp));
             }
+            // ⭐【返航并入跟随】Returning / ReturnHome 也走"往玩家身边去"这一条（2026-10-25）：
+            //   强制避敌停用后（`内部归档`），返航的"回程"与跟随本质是同一条路 ——
+            //   都是朝玩家身边去；途中避不避由原生的 ShouldConsiderAvoiding + Flee 算法决定。
+            //   ⚠️ 别把返航排除在这里：排除就会掉到链尾，链尾的原生逻辑并不知道"该跟随玩家"。
+            bool returnMode = false;
+            if (mp != null && SquirePartyBrain.IsSquireParty(mp))
+            {
+                SquirePartyMode m0 = SquirePartyBrain.GetMode(mp.LeaderHero);
+                returnMode = m0 == SquirePartyMode.Returning || m0 == SquirePartyMode.ReturnHome;
+            }
             // 跟随：完全接管，直奔玩家正后方扇形编队点
-            if (SquireFollowBehavior.IsFollowingParty(mp))
+            if (SquireFollowBehavior.IsFollowingParty(mp) || returnMode)
             {
                 SquirePartyBrain.RecruitDiag(mp, "GB-跟随拦截", "被跟随分支拦截（募兵模式下不该发生）");
                 // 玩家在定居点内 → 侍从一并进城并**留在城里**。补回原生 GetFollowBehavior 自带的进城分支
@@ -401,9 +411,9 @@ namespace MeritMod.Core
             {
                 SquireInfo di = SquireManager.GetSquireByHero(mp.LeaderHero);
                 SquirePartyMode dm = di?.PartyMode ?? SquirePartyMode.Idle;
+                // ⚠️ ReturnHome / Returning **不在这里**：它们已在上面并入跟随分支（2026-10-25）
                 if (dm == SquirePartyMode.Harass || dm == SquirePartyMode.Assassinate
-                    || dm == SquirePartyMode.ReturnHome || dm == SquirePartyMode.Recruit
-                    || dm == SquirePartyMode.Returning)
+                    || dm == SquirePartyMode.Recruit)
                 {
                     SquirePartyBrain.AiDirective dir = SquirePartyBrain.DirectIndependentParty(mp, di);
                     SquirePartyBrain.TraceIfChanged(mp, dir);

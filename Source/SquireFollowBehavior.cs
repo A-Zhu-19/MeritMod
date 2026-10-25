@@ -202,7 +202,7 @@ namespace MeritMod.Core
 
                 // 清理点②：每小时按「模式是否仍在返航」+「部队是否还在 MobileParty.All」兜底清理避敌状态残留
                 //（覆盖：模式被别处改掉、部队已销毁、读档换存档 —— MobileParty 作 key 会阻止实例回收）
-                SquirePartyBrain.CleanupNotReturningFleeStates();
+                SquirePartyBrain.CleanupRecruitFleeStates();   // 返航避敌已停用（`内部归档`），这里只剩募兵避敌的清理
                 // ⭐ 2026-10-19 新增：**导航面体检**（只观察、不改行为）
                 //   背景：玩家那次原生 AV（CrashDoctor 栈 = `SnapNavigable → GetNearestFaceCenterForPositionWithPath`）
                 //   的触发前提是「侍从队当前位置算不出有效网格面」。本地一直复现不出来，就因为看不到这个状态。
@@ -478,7 +478,7 @@ namespace MeritMod.Core
         /// ⚠️ 不能复用 CheckLossReports —— 那里被 NeedLossReport 门控，而返航携带的是
         /// NeedRaidReport / NeedAssassinateReport，根本进不去。
         /// ⚠️ 到位优先于避敌：编队点本身就在玩家身边，已进参战半径却还继续"逃"是反直觉的，
-        /// 且会与 DirectReturning 的避敌一起造出"贴着玩家来回抽动、永远进不来"的僵局。
+        /// 且会与返航避敌（已停用 ⇒ `内部归档`）一起造出"贴着玩家来回抽动、永远进不来"的僵局。
         /// 转 Follow 的同时必须清掉该队的避敌滞回状态，否则下次返航会带着旧状态进来。</summary>
         private void CheckReturnHomeArrivals()
         {

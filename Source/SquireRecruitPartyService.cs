@@ -841,7 +841,7 @@ namespace MeritMod.Core
 
         /// <summary>
         /// 进入返航段。
-        /// · 新口径：让**侍从本人避敌返航**（`ReturnHome` + `DirectReturning` 逐帧避战，到位自动转 Follow），
+        /// · 新口径：让**侍从本人返航**（`ReturnHome`；逐帧回程由跟随分支接管，避敌交给原生，到位自动转 Follow），
         ///   他就是那支队，回来就等于兵回来了。
         /// · 旧口径：募兵队跟玩家主力；侍从本人由 `SquirePartyBrain` 的 Recruit 分支每帧带回
         ///   （`ShouldSquireReturnForDelivery`），因为汇报对话只能由他发起。

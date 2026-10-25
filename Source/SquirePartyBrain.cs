@@ -61,7 +61,7 @@ namespace MeritMod.Core
 
         /// <summary>
         /// 【新开战役必须清】把本类所有**跟战役绑定的静态运行时状态**清空。
-        /// ⚠️ 为什么必须清：`_raidFleeing` / `_raidFleeGoal` / `_avoiding` / `_returnFlee` 这四个字典
+        /// ⚠️ 为什么必须清：`_raidFleeing` / `_raidFleeGoal` / `_avoiding` / `_recruitFleeing` 这几个字典
         ///    是**以 `MobileParty` 实例为 key** 的 —— 换档后旧实例已失效，不清会同时造成
         ///    「残留避敌/逃离状态」和「旧实例无法回收」；其余按 `settlementId` 的状态字典
         ///    则会带着旧档的村 id 污染新档（无招募冷却、村庄轮转记录等）。
@@ -76,7 +76,7 @@ namespace MeritMod.Core
                 _raidFleeGoal.Clear();
                 _avoiding.Clear();
                 _recruitFleeing.Clear();
-                _returnFlee.Clear();
+
                 _wanderPoint.Clear();
                 _wanderLockDay.Clear();
                 _idleHome.Clear();
@@ -99,29 +99,9 @@ namespace MeritMod.Core
             catch (Exception ex) { MeritModSubModule.LogError("SquirePartyBrain.ClearRuntimeState异常", ex); }
         }
 
-        // —— 返航避敌滞回状态（直击"贴近玩家来回抽动"：每帧翻面、净位移≈0）——
-        // ⚠️ 2026-09-16 维护者调参：原为「12 格进 / 18 格出」，嫌警戒圈太远（队伍离玩家还老远就绕开），
-        //    改为「5 格进 / 10 格出」。
-        // ⚠️ 刻意**不再引用** `SquirePatrolEngageRadius`（那是"巡逻主动接敌"的口径）——
-        //    返航是"回家"、巡逻是"巡航"，语义不同；绑在一起以后调巡逻时会把返航一起改掉。
-        /// <summary>返航避敌的进入半径（格）</summary>
-        private const float ReturnFleeEnterRadius = 5f;
-        /// <summary>返航避敌的退出半径（格）：必须拉开到 10 格内也无敌才恢复回程（滞后环，消除边缘振荡）</summary>
-        private const float ReturnFleeExitRadius = 10f;
-        /// <summary>进入避敌后至少持续的真实毫秒数：防敌人擦边闪过造成的单帧抽动</summary>
-        private const int ReturnFleeMinHoldMs = 2500;
-
-        /// <summary>返航避敌状态：进入时刻(真实毫秒) + 最早可退出时刻(真实毫秒)。
-        /// ⚠️ 时刻一律用 Environment.TickCount（真实毫秒），绝不能用 tick 的 dt（那是游戏时间增量，尺度不同）。</summary>
-        private sealed class ReturnFleeState
-        {
-            public int EnterTick;
-            public int UntilTick;
-        }
-        /// <summary>处于"返航避敌"状态的部队（key 为部队实例）。
-        /// ⚠️ 清理点见 ResetRaidFleeState（切任务/解散/销毁）与 CleanupNotReturningFleeStates（每小时按模式与存活兜底）——
-        /// 漏清会同时泄漏内存与状态。</summary>
-        private static readonly Dictionary<MobileParty, ReturnFleeState> _returnFlee = new Dictionary<MobileParty, ReturnFleeState>();
+        // 【返航强制避敌已停用】原先这里有一套「5 格进 / 10 格出」的滞回状态、判定与字典。
+        // 停用理由、行为差异与恢复路径 ⇒ `内部归档`（原实现整份存档）。
+        // 现在：返航并入跟随分支，途中避不避交给原生（`ShouldConsiderAvoiding` + 抄来的 Flee 算法）。
 
         /// <summary>切换任务/部队销毁时清掉避战滞回状态</summary>
         public static void ResetRaidFleeState(MobileParty mp)
@@ -133,55 +113,14 @@ namespace MeritMod.Core
             // 【募兵避敌】一并清：`ApplyModeOrder` 每小时都会调本方法，
             // 清掉只是让滞回重新判定一次，无副作用；但**不清**会让换任务后沿用旧方向。
             _recruitFleeing.Remove(mp);
-            // 返航避敌滞回一并清（清理点①）：换任务 / 部队解散 / 部队销毁都走这里，旧状态必须作废，
-            // 否则下次返航会带着旧状态进来，且 MobileParty 作 key 会阻止部队实例被回收。
-            if (_returnFlee.Remove(mp))
-                MeritDebug.Log("侍从AI决策", string.Format("{0} 返航：清理避敌状态（切任务/部队解散/部队销毁）",
-                    mp.LeaderHero?.Name?.ToString() ?? "?"));
+            // 【返航强制避敌已停用】原先这里还要清 `_returnFlee` 的滞回状态；状态字典已随功能一起移除
+            //（`内部归档`）。恢复该功能时**必须**把这里的清理一并恢复 —— 以 MobileParty 为 key 的字典
+            // 不清既泄漏内存又阻止实例回收（本项目老教训）。
         }
 
-        /// <summary>清理"已不再返航"的残留状态：模式不是 Returning/ReturnHome 的、以及部队实例已不在 MobileParty.All 里的（读档/销毁残留）。
-        /// 由 SquireFollowBehavior 每小时调一次。返回清理条数。</summary>
-        public static int CleanupNotReturningFleeStates()
-        {
-            if (_returnFlee.Count == 0) return 0;
-            List<MobileParty> stale = null;
-            foreach (KeyValuePair<MobileParty, ReturnFleeState> kv in _returnFlee)
-            {
-                MobileParty p = kv.Key;
-                bool staleEntry;
-                if (p == null)
-                {
-                    staleEntry = true;   // null key 只会来自已死实例，直接清
-                }
-                else
-                {
-                    // 部队实例已不在 Campaign 活动列表里 ⇒ 已销毁/已换存档，实例也再无意义，必须移除（否则 MobileParty 作 key 会阻止回收）
-                    bool alive = false;
-                    foreach (MobileParty a in MobileParty.All)
-                    {
-                        if (a == p) { alive = true; break; }
-                    }
-                    if (!alive) staleEntry = true;
-                    else
-                    {
-                        SquireInfo si = GetInfo(p);
-                        SquirePartyMode m = si != null ? si.PartyMode : SquirePartyMode.Idle;
-                        staleEntry = !(m == SquirePartyMode.Returning || m == SquirePartyMode.ReturnHome);
-                    }
-                }
-                if (staleEntry)
-                {
-                    if (stale == null) stale = new List<MobileParty>();
-                    stale.Add(p);
-                }
-            }
-            if (stale == null) return 0;
-            for (int i = 0; i < stale.Count; i++) _returnFlee.Remove(stale[i]);
-            MeritDebug.Log("侍从AI决策", string.Format("返航：按模式/存活清理 {0} 条避敌残留状态", stale.Count));
-            CleanupRecruitFleeStates();     // 【募兵避敌】同一套清理（否则换模式后残留 + 实例无法回收）
-            return stale.Count;
-        }
+        // 【CleanupNotReturningFleeStates 已随返航强制避敌一起停用】见 `内部归档`。
+        // ⚠️ 它原来顺带调的募兵避敌清理**仍然需要**，已改为由 SquireFollowBehavior 每小时直接调
+        //   `CleanupRecruitFleeStates()`（下面那个方法，改成了 public）。
 
         /// <summary>
         /// 【募兵避敌】清理"已不再募兵"的残留状态：键为 null、部队已不在 `MobileParty.All`、
@@ -189,7 +128,7 @@ namespace MeritMod.Core
         /// ⚠️ 为什么必须有：`_recruitFleeing` 以 `MobileParty` 实例为 key ——
         ///    不清既会造成"换档后残留避敌状态"，也会让旧实例无法被回收（本项目的老教训）。
         /// </summary>
-        private static int CleanupRecruitFleeStates()
+        internal static int CleanupRecruitFleeStates()
         {
             if (_recruitFleeing.Count == 0) return 0;
             List<MobileParty> stale = null;
@@ -543,11 +482,11 @@ namespace MeritMod.Core
                         OrderFollowMove(mp);
                         break;
                     case SquirePartyMode.Returning:
-                        // 返航初始定向到玩家；逐帧避敌由 DirectIndependentParty->DirectReturning 接管
+                        // 返航初始定向到玩家；逐帧回程由 SquireFollowAiPatch 的跟随分支接管（避敌交给原生，见 `内部归档`）
                         OrderFollowMove(mp);
                         break;
                     case SquirePartyMode.ReturnHome:
-                        // 返航初始定向到玩家；逐帧避敌由 DirectIndependentParty->DirectReturning(Returning/ReturnHome 共用) 接管
+                        // 返航初始定向到玩家；逐帧回程由 SquireFollowAiPatch 的跟随分支接管（Returning/ReturnHome 共用）
                         OrderFollowMove(mp);
                         break;
                     case SquirePartyMode.Patrol:
@@ -2606,9 +2545,13 @@ namespace MeritMod.Core
                 return new AiDirective(AiBehavior.GoToSettlement, gtarget.Party, CampaignVec2.Zero);
             }
 
-            // 击溃重建后返航：优先级高于募兵/龟缩/卖俘，逢敌必避、点到点回玩家身边，绝不主动接战
+            // 击溃重建后返航 / 任务回撤：**不再自己避敌**（强制避敌已停用 ⇒ `内部归档`）。
+            //   理由：侍从部队已走自建链（链尾 = 原生决策循环），"避不避"原生侧已有更合理的判据
+            //   （`MeritMobilePartyAIModel.ShouldConsiderAvoiding`：明显更弱才避，1.5 倍阈值）。
+            //   ⇒ 这里只返回 null 让给链尾；"往玩家身边去"由 `SquireFollowAiPatch` 的跟随分支负责。
+            //   ⚠️ 行为差异（维护者已知情）：返航途中遇**弱**敌会先打掉再回家（旧版是无条件绕开）。
             if (mode == SquirePartyMode.Returning || mode == SquirePartyMode.ReturnHome)
-                return DirectReturning(mp);
+                return null;
 
             // ⚠️⚠️ **顺序铁律**：战损龟缩与募兵避敌**必须排在自动募兵接管之前**。
             //   以前 `TryAutoRecruit` 排在最前面，导致两条都轮不到：
@@ -2779,116 +2722,11 @@ namespace MeritMod.Core
             return new AiDirective(AiBehavior.GoToPoint, null, PickTerritoryWanderPoint(mp, info, roamHome, null));
         }
 
-        // —— 击溃重建后返航（Returning）：残队逢敌必避，无敌点到点回玩家身边 ——
-        /// <summary>返航逐帧决策：避敌带滞后环 —— 12 格内出现敌队即进入避敌(FleeToPoint)，此后必须
-        /// 拉开到 18 格内也无敌、且已持续满 2.5 秒，才恢复朝玩家 GoToPoint。
-        /// ⚠️ 原为无状态（每帧独立判定）：敌人恰在 12 格边缘时会逐帧翻面、净位移≈0，
-        /// 表现为"贴着玩家来回抽动且永远进不了参战半径"。滞后环是消除该振荡的唯一手段。
-        /// Returning 到玩家参战半径由 SquireFollowBehavior.CheckLossReports 开汇报对话并把模式切回 Follow；
-        /// ReturnHome（任务回撤返航）共用本方法，但【不带】汇报，到位收尾走 CheckReturnHomeArrivals。</summary>
-        private static AiDirective DirectReturning(MobileParty mp)
-        {
-            MobileParty main = MobileParty.MainParty;
-            Hero leader = mp.LeaderHero;
-            if (main == null || main == mp || leader == null)
-            {
-                // 异常兜底：无法返航则转空闲，避免卡在 Returning
-                _returnFlee.Remove(mp);
-                if (leader != null) SetMode(leader, SquirePartyMode.Idle);
-                return null;
-            }
-            int now = Environment.TickCount;   // 真实毫秒（禁用 tick 的 dt：那是游戏时间增量）
-            ReturnFleeState st;
-            bool wasFleeing = _returnFlee.TryGetValue(mp, out st) && st != null;
-            bool entering = false;
-            bool fleeing;
-            float nearest;
-            if (wasFleeing)
-            {
-                // 滞回退出：必须 18 格内也无敌，且最短持续 2.5 秒已满
-                bool clear = !HasAnyHostileInRadius(mp, ReturnFleeExitRadius);
-                bool held = unchecked(now - st.UntilTick) >= 0;   // int 回绕安全的"已到期"判定
-                fleeing = !(clear && held);
-                if (!fleeing)
-                {
-                    _returnFlee.Remove(mp);
-                    // 已持续多久：从进入时刻算的真实毫秒（回绕安全）
-                    float heldSec = unchecked(now - st.EnterTick) / 1000f;
-                    MeritDebug.Log("侍从AI决策", string.Format(
-                        "{0} 返航：恢复回程（18格内无敌且已持续 {1:F1} 秒）",
-                        leader.Name?.ToString() ?? "?", heldSec));
-                }
-            }
-            else
-            {
-                fleeing = HasAnyHostileInRadius(mp, ReturnFleeEnterRadius);
-                if (fleeing)
-                {
-                    st = new ReturnFleeState();
-                    st.EnterTick = now;
-                    st.UntilTick = unchecked(now + ReturnFleeMinHoldMs);
-                    _returnFlee[mp] = st;
-                    entering = true;
-                }
-            }
-            if (fleeing)
-            {
-                CampaignVec2? away = PointAwayFromNearestEnemy(mp);
-                if (away.HasValue)
-                {
-                    if (entering)
-                    {
-                        nearest = NearestHostileDistance(mp);
-                        MeritDebug.Log("侍从AI决策", string.Format(
-                            "{0} 返航：转避敌（{1:F0}格内有敌，最近 {2:F1} 格）",
-                            leader.Name?.ToString() ?? "?", ReturnFleeEnterRadius,
-                            nearest < 0f ? -1f : nearest));
-                    }
-                    SetAiTrace(mp, "返航避敌拉开");
-                    return new AiDirective(AiBehavior.FleeToPoint, null, away.Value);
-                }
-            }
-            SetAiTrace(mp, "返航朝玩家");
-            return new AiDirective(AiBehavior.GoToPoint, null, GetFollowTarget(mp));
-        }
+        // —— 击溃重建后返航（Returning）：**强制避敌已停用** ——
+        // 原实现（5 格进 / 10 格出的滞回避敌 + 两个地理辅助）整份存档 ⇒ `内部归档`。
+        // 现在返航并入 `SquireFollowAiPatch` 的跟随分支：回程目标就是玩家身边，
+        // 途中避不避交给原生（`MeritMobilePartyAIModel.ShouldConsiderAvoiding` + 抄来的 Flee 算法）。
 
-        /// <summary>返航避敌日志用：警戒圈内最近可交战敌队的距离（格）；圈内无敌返回 -1</summary>
-        private static float NearestHostileDistance(MobileParty mp)
-        {
-            if (mp?.MapFaction == null) return -1f;
-            float rSq = ReturnFleeEnterRadius * ReturnFleeEnterRadius;
-            Vec2 pos = mp.Position.ToVec2();
-            float bestSq = float.MaxValue;
-            foreach (MobileParty o in MobileParty.All)
-            {
-                if (o == null || o == mp || !o.IsActive || o.MapFaction == null) continue;
-                if (!mp.MapFaction.IsAtWarWith(o.MapFaction)) continue;
-                if (o.IsVillager || o.IsCaravan || o.IsMilitia) continue;
-                if (IsStationaryNonEngageable(o)) continue;
-                if (o.Party.NumberOfHealthyMembers <= 0) continue;
-                float dsq = pos.DistanceSquared(o.Position.ToVec2());
-                if (dsq <= rSq && dsq < bestSq) bestSq = dsq;
-            }
-            return bestSq == float.MaxValue ? -1f : (float)Math.Sqrt(bestSq);
-        }
-
-        /// <summary>半径内是否存在任一可交战敌对部队（村民/商队/民兵/藏深处驻守队不计，健康兵为0不计）</summary>
-        private static bool HasAnyHostileInRadius(MobileParty mp, float radius)
-        {
-            if (mp?.MapFaction == null) return false;
-            float rSq = radius * radius;
-            Vec2 pos = mp.Position.ToVec2();
-            foreach (MobileParty o in MobileParty.All)
-            {
-                if (o == null || o == mp || !o.IsActive || o.MapFaction == null) continue;
-                if (!mp.MapFaction.IsAtWarWith(o.MapFaction)) continue;
-                if (o.IsVillager || o.IsCaravan || o.IsMilitia) continue;
-                if (IsStationaryNonEngageable(o)) continue;
-                if (o.Party.NumberOfHealthyMembers <= 0) continue;
-                if (pos.DistanceSquared(o.Position.ToVec2()) <= rSq) return true;
-            }
-            return false;
-        }
 
         // —— 斩首行动 ——
         /// <summary>
@@ -3586,10 +3424,9 @@ namespace MeritMod.Core
                 bool raid = _raidFleeing.TryGetValue(party, out bool rf) && rf;
                 bool avoid = _avoiding.TryGetValue(party, out bool af) && af;
                 bool recruit = _recruitFleeing.TryGetValue(party, out bool cf) && cf;
-                bool returning = _returnFlee.ContainsKey(party);
+                // 返航强制避敌已停用（`内部归档`）⇒ 不再有"返航避敌"这个状态可报
                 string state = info.Retreating ? "战损撤退" : info.SellingPrisoners ? "运送俘虏" :
-                    raid ? "劫掠避敌" : avoid ? "巡逻/袭扰避敌" : recruit ? "募兵避敌" :
-                    returning ? "返航避敌" : "未记录避敌状态";
+                    raid ? "劫掠避敌" : avoid ? "巡逻/袭扰避敌" : recruit ? "募兵避敌" : "未记录避敌状态";
                 float radius = Campaign.Current.Models.EncounterModel.GetEncounterJoiningRadius * ThreatRadiusMul;
                 CountHostileInRadius(party, radius, out int strongest, out int total, out int count);
                 string position = party.CurrentSettlement != null ? party.CurrentSettlement.Name.ToString() : "野外";
