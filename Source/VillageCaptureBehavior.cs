@@ -37,6 +37,15 @@ namespace MeritMod.Core
         /// <summary>原生"不战斗分支"的落点菜单（`VillageHostileActionCampaignBehavior.cs:99`）</summary>
         private const string RaidingMenuId = "raiding_village";
 
+        // ⭐ **刚完成占领的村 + 时刻**：`Capture` 里会先 `ClearPendingCapture`，
+        //   而原生紧接着就可能准备进 `raiding_village`（劫掠等待菜单）——
+        //   只判 `HasPendingCapture` 的版本会在这一刻**拦不住**，玩家就看到"打完仗又冒出一小段劫掠"。
+        //   这里加一个短窗口把这一段也拦掉；窗口只有 8 秒，不会影响玩家之后真正想劫掠这座村。
+        // ⚠️ 用 `Environment.TickCount` 差值 + `unchecked` 处理回绕（约 24.8 天一轮）。
+        private static Settlement _recentCaptureSettlement;
+        private static int _recentCaptureTick;
+        private const int RecentCaptureWindowMs = 8000;
+
         public override void RegisterEvents()
         {
             CampaignEvents.BeforeGameMenuOpenedEvent.AddNonSerializedListener(this, OnBeforeGameMenuOpened);
@@ -62,7 +71,13 @@ namespace MeritMod.Core
 
                 Settlement s = PlayerEncounter.EncounterSettlement;
                 if (s == null) { try { s = Settlement.CurrentSettlement; } catch { } }
-                if (s == null || !VillageAllegianceManager.HasPendingCapture(s)) return;
+                if (s == null) return;
+                bool pending = VillageAllegianceManager.HasPendingCapture(s);
+                bool justCaptured = _recentCaptureSettlement != null
+                    && ReferenceEquals(_recentCaptureSettlement, s)
+                    && unchecked(Environment.TickCount - _recentCaptureTick) >= 0
+                    && unchecked(Environment.TickCount - _recentCaptureTick) < RecentCaptureWindowMs;
+                if (!pending && !justCaptured) return;
 
                 MeritDebug.Log(VillageAllegianceManager.LogTag, string.Format(
                     "[归附村] 不战斗分支（守军不接战 ⇒ 原生要进 {0}）⇒ 拦下来改判占领：{1}｜村状态={2}",
@@ -209,6 +224,11 @@ namespace MeritMod.Core
         {
             string detail;
             if (!VillageAllegianceManager.CompleteForcedCapture(s, reason, out detail)) return;
+
+            // 记下"刚占领"的村：紧接着原生可能还要进 `raiding_village`，靠这个短窗口拦住它
+            // （`CompleteForcedCapture` 已经把 pending 清掉了，只判 pending 会漏）。
+            _recentCaptureSettlement = s;
+            _recentCaptureTick = Environment.TickCount;
 
             // ⭐ 关系量具第 ③ 拍：落账这一刻再拍一次 —— 与"② ApplyEncounterHostileAction 返回后"比，
             //   差值就是**战斗 + 那一小段劫掠**期间额外扣掉的关系（若一道都没少，说明重复扣不在这一层）。
