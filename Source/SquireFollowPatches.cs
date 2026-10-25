@@ -333,7 +333,7 @@ namespace MeritMod.Core
                     + " dm=" + (enterInfo != null ? enterInfo.PartyMode.ToString() : "?")
                     + " IsFollow=" + SquireFollowBehavior.IsFollowingParty(mp));
             }
-            // ⭐【返航并入跟随】Returning / ReturnHome 也走"往玩家身边去"这一条（2026-10-25）：
+            // ⭐【返航并入跟随】Returning / ReturnHome 也走"往玩家身边去"这一条：
             //   强制避敌停用后（`内部归档`），返航的"回程"与跟随本质是同一条路 ——
             //   都是朝玩家身边去；途中避不避由原生的 ShouldConsiderAvoiding + Flee 算法决定。
             //   ⚠️ 别把返航排除在这里：排除就会掉到链尾，链尾的原生逻辑并不知道"该跟随玩家"。
@@ -411,7 +411,7 @@ namespace MeritMod.Core
             {
                 SquireInfo di = SquireManager.GetSquireByHero(mp.LeaderHero);
                 SquirePartyMode dm = di?.PartyMode ?? SquirePartyMode.Idle;
-                // ⚠️ ReturnHome / Returning **不在这里**：它们已在上面并入跟随分支（2026-10-25）
+                // ⚠️ ReturnHome / Returning **不在这里**：它们已在上面并入跟随分支
                 if (dm == SquirePartyMode.Harass || dm == SquirePartyMode.Assassinate
                     || dm == SquirePartyMode.Recruit)
                 {
