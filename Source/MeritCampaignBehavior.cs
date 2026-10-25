@@ -1117,6 +1117,9 @@ namespace MeritMod.Core
                 // 村庄扩展 V4：读档后立刻补齐普通玩家村的驻军**部队**（不等过一天）
                 // ⚠️ 2026-10-25：这里**必须**走 `DailyTickOnLoad`（只建/撤/裁，不增长不练兵）——
                 //   驻军成长改成"每天按头人数量涨"以后，读档再走 `DailyTick` 就是**反复读档刷兵**。
+                // ⭐ 关键顺序：先拍「读档瞬间」的部队快照，**再**做每日维护 —— 维护会新建驻军，
+                //   顺序反了新旧数字就混在一起，永远说不清"老部队到底在不在"。
+                try { VillageGarrisonService.SnapshotPartiesBeforeMaintain(); } catch (Exception vsp) { MeritModSubModule.LogError("村庄驻军读档瞬间快照异常", vsp); }
                 try { VillageGarrisonService.DailyTickOnLoad(); } catch (Exception vgex) { MeritModSubModule.LogError("村庄驻军读档维护异常", vgex); }
                 // ⭐ 2026-10-25：读档后把「老家是村的自定义部队」全量归类一次（**纯只读诊断**）——
                 //   回答维护者报的「读档会新建驻军、以前士兵被丢掉」：孤儿队（兵在、但没人认）会在这一行现形。

@@ -527,6 +527,62 @@ namespace MeritMod.Core
         ///
         /// ⛔ **纯只读**：不改状态、不建也不撤。⛔ 不进热路径（只在 `OnGameLoaded` 调一次）。
         /// </summary>
+        /// <summary>
+        /// **读档瞬间快照（维护之前）** —— 纯只读，回答「老部队到底有没有被读回来」这个唯一的问题。
+        ///
+        /// ⚠️ 为什么必须放在 `DailyTickOnLoad()` **之前**：`DiagnoseOnLoad` 跑在维护之后，
+        ///   那时本类当天新建的驻军已经进了 `MobileParty.All` ⇒ 新旧混在一起，数字永远说不清。
+        ///   这里数的是**引擎刚把存档装完、我们一行代码都还没动**的那一刻。
+        /// 判读：
+        ///   · `quest_party_template_*` ≈ 0 且编号区间为空 ⇒ 老部队**根本没进游戏**（存档侧 / 读档侧）；
+        ///   · 数量可观、编号跨大区间 ⇒ 老部队**在**，问题只在我们的识别口径。
+        /// </summary>
+        public static void SnapshotPartiesBeforeMaintain()
+        {
+            try
+            {
+                int total = 0, quest = 0, custom = 0, homeOk = 0, homeNull = 0;
+                long min = long.MaxValue, max = long.MinValue;
+                try { total = MobileParty.All.Count; } catch { }
+
+                for (int i = 0; i < total; i++)
+                {
+                    MobileParty mp = null;
+                    try { mp = MobileParty.All[i]; } catch { continue; }
+                    if (mp == null) continue;
+
+                    string id = null;
+                    try { id = mp.StringId; } catch { }
+                    if (!string.IsNullOrEmpty(id) && id.StartsWith("quest_party_template", StringComparison.Ordinal))
+                    {
+                        quest++;
+                        int us = id.LastIndexOf('_');
+                        long num;
+                        if (us > 0 && long.TryParse(id.Substring(us + 1), out num))
+                        {
+                            if (num < min) min = num;
+                            if (num > max) max = num;
+                        }
+                    }
+
+                    bool isCustom = false;
+                    try { isCustom = mp.IsCustomParty; } catch { }
+                    if (isCustom) custom++;
+
+                    Settlement h = null;
+                    try { h = mp.HomeSettlement; } catch { }
+                    if (h != null) homeOk++; else homeNull++;
+                }
+
+                MeritModSubModule.LogInfo(string.Format(
+                    "[村庄驻军] ★读档瞬间快照★（维护之前）：部队总数 {0}｜quest_party_template_* {1} 支（编号 {2} ~ {3}）｜IsCustomParty {4} 支｜HomeSettlement 非空 {5} / 为空 {6}",
+                    total, quest,
+                    quest > 0 ? min.ToString() : "-", quest > 0 ? max.ToString() : "-",
+                    custom, homeOk, homeNull));
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("村庄驻军：读档瞬间快照异常", ex); }
+        }
+
         public static void DiagnoseOnLoad()
         {
             // ⭐ 全字段快照版：上一版只统计「老家是村」的自定义部队（`home == null` 直接
