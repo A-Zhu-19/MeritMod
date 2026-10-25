@@ -1022,6 +1022,7 @@ namespace MeritMod.Core
         public static bool TryAutoRecruit(MobileParty mp, SquireInfo info, Hero buyer)
         {
             _recruitMoveGoal = null;   // 每次重新判定：本次没接管时绝不能把上一次的目标留给调用方
+            _recruitHoldGoal = null;   // 同上：只有本次真的进了村才要求留宿
             if (mp == null || info == null) return false;
             // 【专属募兵队】Recruit 模式是玩家在对话里**明确下达的任务**（还指定了兵种与数量），
             // 所以它不吃 MCM 的自动募兵开关；其余模式仍严格跟随该开关（与改动前逐行一致）。
@@ -1273,6 +1274,12 @@ namespace MeritMod.Core
                     //   把三条留宿判据（ShortTermBehavior / Ai.IsDisabled / ShortTermTargetSettlement）一起打出来。
                     LogEnterSnapshot(mp, targetSettlement, tried);
                     if (mp.CurrentSettlement != null) _lastEnteredSettlement[mp.StringId] = targetSettlement.StringId ?? "?";
+                    // ⭐【进村留宿】进村成功还不够，必须**本帧明确输出 Hold**，否则下一帧就被踢出去。
+                    //   原因：`MobilePartyAi.SetAiBehavior` 会用 `GetBehaviors` 的输出覆盖 `ShortTermBehavior`
+                    //   ⇒ 直接调 `SetMoveModeHold()` 会被同一帧盖掉，只有「我们输出 Hold」才算数。
+                    //   不放行的理由：原生接管后见到附近敌人就设 `EngageParty`，
+                    //   而留宿三条条件要的正是 `ShortTermBehavior == Hold` —— 于是每帧进、每帧被踢。
+                    _recruitHoldGoal = targetSettlement;
                     return true;   // 本帧不动移动；下一帧就会走「村内招募」分支
                 }
             }
@@ -1296,6 +1303,13 @@ namespace MeritMod.Core
         /// `CurrentSettlement` 永远为 null ⇒ 招募分支永远进不去）。
         /// </summary>
         private static Settlement _recruitMoveGoal;
+
+        /// <summary>本帧要不要「进村留宿」：非 null ⇒ 调用方必须输出 `AiBehavior.Hold` 的 directive。
+        /// 【为什么需要】只把 `CurrentSettlement` 设上留不住：原生 `CampaignTickCacheDataStore.Tick`
+        /// 每帧把「不留宿」的队伍踢出定居点（`MobileParty.CheckExitingSettlementParallel`），
+        /// 留宿条件只有 `ShortTermBehavior == Hold` / `Ai.IsDisabled` / `ShortTermTargetSettlement == 当前村`。
+        /// 放行原生 ⇒ 原生见到附近敌人就设 `EngageParty` ⇒ 三条全不满足 ⇒ 立刻被踢（真机 `★进村被踢★`）。</summary>
+        private static Settlement _recruitHoldGoal;
 
         /// <summary>节流：队伍 StringId → 最后一次下达的募兵目标定居点 StringId</summary>
         private static readonly Dictionary<string, string> _recruitMoveTarget =
@@ -2903,6 +2917,14 @@ namespace MeritMod.Core
             //    所以必须像 Harass/Assassinate 那样**本帧强制返回 directive**。
             if (TryAutoRecruit(mp, info))
             {
+                // ⭐【进村留宿】刚显式进村成功 ⇒ 本帧必须出 Hold（见 `_recruitHoldGoal` 的说明）。
+                Settlement holdHere = _recruitHoldGoal;
+                if (holdHere != null)
+                {
+                    SetAiTrace(mp, "进村留宿 -> " + (holdHere.Name?.ToString() ?? "?"));
+                    result = new AiDirective(AiBehavior.Hold, null, mp.Position);
+                    return true;
+                }
                 Settlement goal = _recruitMoveGoal;
                 if (goal == null)
                 {
