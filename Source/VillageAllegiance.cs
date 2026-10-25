@@ -257,8 +257,16 @@ namespace MeritMod.Core
 
             try
             {
+                // ⭐ 关系量具（只读）：回答"关系到底被扣了几次、扣在谁身上"。
+                //   `BeHostileAction` 的账：和平状态下村长 −24、每个显贵 −24（value=6 时）；
+                //   雇佣兵另有"雇主 −12 + 强制解除雇佣合同"（原生 `ApplyGeneralConsequencesOnPeace` 写死）。
+                //   ⇒ 点下前 / 敌对函数返回后 / 落账后 各拍一次，一比对就知道有没有第二笔。
+                SnapshotRelations(s, "① 点下占领·调用前");
+
                 // ① 原生敌对函数（与原生「Raid the village」那一行完全同一个调用）
                 BeHostileAction.ApplyEncounterHostileAction(PartyBase.MainParty, s.Party);
+
+                SnapshotRelations(s, "② ApplyEncounterHostileAction 返回后");
 
                 // 判结果、不判过程：到底有没有跟这村所属派系打成敌对
                 IFaction mine = null, theirs = null;
@@ -789,6 +797,75 @@ namespace MeritMod.Core
                 }
             }
             catch (Exception ex) { MeritModSubModule.LogError("VillageAllegianceManager.AuditAfterLoad异常", ex); }
+        }
+
+        /// <summary>英雄名（量具用，只读）。</summary>
+        private static string SafeHeroName(Hero h)
+        {
+            try { if (h != null && h.Name != null) return h.Name.ToString(); } catch { }
+            return "（无名）";
+        }
+
+        /// <summary>
+        /// **关系快照量具（纯只读，不改任何状态）** —— 用来回答"关系是不是被扣了两次"。
+        /// 拍的对象：村 owner 家族领袖（村长）、前 5 个显贵、我方势力领袖、对方势力领袖。
+        /// ⚠️ 原生 `BeHostileAction.ApplyInternal` 只在**和平状态**下扣关系（村长/显贵各 −24，value=6）；
+        ///   已交战直接 return 一点不扣 ⇒ 若前后两次快照差值只有一笔，那"重复扣"就不在它身上。
+        /// </summary>
+        public static void SnapshotRelations(Settlement s, string phase)
+        {
+            try
+            {
+                Hero me = Hero.MainHero;
+                if (s == null || me == null) return;
+
+                var sb = new System.Text.StringBuilder();
+                try
+                {
+                    Hero owner = s.OwnerClan != null ? s.OwnerClan.Leader : null;
+                    if (owner != null) sb.AppendFormat("｜村长「{0}」={1}", SafeHeroName(owner), me.GetRelation(owner));
+                }
+                catch { }
+                try
+                {
+                    var notables = s.Notables;
+                    int shown = 0;
+                    if (notables != null)
+                    {
+                        for (int i = 0; i < notables.Count && shown < 5; i++)
+                        {
+                            Hero no = notables[i];
+                            if (no == null || !no.IsAlive) continue;
+                            sb.AppendFormat("｜显贵「{0}」={1}", SafeHeroName(no), me.GetRelation(no));
+                            shown++;
+                        }
+                    }
+                }
+                catch { }
+                try
+                {
+                    IFaction mine = me.MapFaction;
+                    Hero myLeader = mine != null ? mine.Leader : null;
+                    if (myLeader != null) sb.AppendFormat("｜我方领袖「{0}」={1}", SafeHeroName(myLeader), me.GetRelation(myLeader));
+                }
+                catch { }
+                try
+                {
+                    IFaction theirs = NativeFactionOf(s);
+                    Hero theirLeader = theirs != null ? theirs.Leader : null;
+                    if (theirLeader != null) sb.AppendFormat("｜对方领袖「{0}」={1}", SafeHeroName(theirLeader), me.GetRelation(theirLeader));
+                }
+                catch { }
+                try
+                {
+                    float militia = s.Militia;
+                    sb.AppendFormat("｜守军={0}", militia.ToString("F0"));
+                }
+                catch { }
+
+                MeritDebug.Log(LogTag, string.Format("[归附村] 关系快照【{0}】村={1}{2}", phase, SafeName(s), sb.ToString()));
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("村庄归附：关系快照异常", ex); }
         }
 
         private static string SafeName(Settlement s)

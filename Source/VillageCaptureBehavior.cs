@@ -210,6 +210,10 @@ namespace MeritMod.Core
             string detail;
             if (!VillageAllegianceManager.CompleteForcedCapture(s, reason, out detail)) return;
 
+            // ⭐ 关系量具第 ③ 拍：落账这一刻再拍一次 —— 与"② ApplyEncounterHostileAction 返回后"比，
+            //   差值就是**战斗 + 那一小段劫掠**期间额外扣掉的关系（若一道都没少，说明重复扣不在这一层）。
+            VillageAllegianceManager.SnapshotRelations(s, "③ 落账完成（战斗/劫掠之后）");
+
             try
             {
                 InformationManager.DisplayMessage(new InformationMessage(
