@@ -1113,8 +1113,8 @@ namespace MeritMod.Core
                 }
             }
 
-            // 巡逻模式：自动招募只限「当前大型定居点 + 其附属村庄」，不跑出领地找兵
-            HashSet<string> recruitScope = GetPatrolRecruitScope(info);
+            // 招募地盘：只限「指令目标据点 + 其附属村庄」，不跑出领地找兵（2026-10-25 扩到所有模式）
+            HashSet<string> recruitScope = GetRecruitScope(info);   // 所有模式都限"玩家指定的地盘"
 
             // 目标容器：
             // · **新口径** —— 就是侍从自己的队（兵直接进队，招满后玩家在交接界面里拿走）
@@ -1142,7 +1142,7 @@ namespace MeritMod.Core
             if (here != null && here.Notables != null)
             {
                 // 巡逻模式下若当前据点不在领地范围内，不招募（继续巡逻，不脱离路线）
-                if (recruitScope != null && !recruitScope.Contains(here.StringId)) return NoTakeover(mp, "当前定居点不在巡逻领地内");
+                if (recruitScope != null && !recruitScope.Contains(here.StringId)) return NoTakeover(mp, "当前定居点不在招募地盘内");
                 RecruitDiag(mp, "村内招募", string.Format("定居点={0} 还要招={1} 偏好={2} 种",
                     here.Name != null ? here.Name.ToString() : here.StringId, destMaxCount,
                     recruitPrefs != null ? recruitPrefs.Count : 0));
@@ -1170,6 +1170,16 @@ namespace MeritMod.Core
                     MeritDebug.Log("募兵", string.Format("{0} 在 {1} 招募{2}人{3}",
                         leader.Name?.ToString() ?? "?", here.Name?.ToString() ?? "?", recruited,
                         (destParty != mp) ? "（直接进募兵队）" : "（进本队）"));
+
+                    // ⭐【编制比例裁剪】刚在这个据点招到兵 ⇒ 证明这里有兵源（维护者原话「在这样的兵员的情况下」）
+                    //   ⇒ 按玩家设的比例，把超编的树从最低 Tier 裁掉，**上限 = 本次招到的数量**（净人数不变）。
+                    int trimmedNow = TrimToRatio(mp, info, recruitPrefs, recruited);
+                    if (trimmedNow > 0)
+                    {
+                        MeritDebug.Log("募兵", string.Format(
+                            "[编制裁剪] {0} 本轮招 {1} 人、裁 {2} 人 ⇒ 净人数不变（只做低级换高级）",
+                            leader.Name?.ToString() ?? "?", recruited, trimmedNow));
+                    }
                 }
                 else
                 {
@@ -1210,12 +1220,45 @@ namespace MeritMod.Core
             //    都用的是 `EnterSettlementAction.ApplyForParty`。这里照抄同一套路。
             if (mp.CurrentSettlement == null && IsAtSettlementGate(mp, targetSettlement))
             {
-                Hero rl = mp.LeaderHero;
-                MeritDebug.Log("募兵", string.Format("[募兵] {0} 已到 {1} 村口，显式进村准备招募",
-                    rl != null && rl.Name != null ? rl.Name.ToString() : mp.StringId,
-                    targetSettlement.Name != null ? targetSettlement.Name.ToString() : targetSettlement.StringId));
-                EnterSettlementAction.ApplyForParty(mp, targetSettlement);
-                return true;   // 本帧不动移动；下一帧就会走「村内招募」分支
+                // ⚠️⚠️ 【进村重试上限】2026-10-25 真机实测：进村失败时这条分支**每帧都进**，
+                //   日志 `已到 … 村口，显式进村准备招募` 连刷几十条（140ms/条）⇒ 侍从在村口
+                //   "进进出出"却永远招不到兵（维护者报的现象）。
+                //   原因是一部分据点（实测：荣军院村）拿不到 `EnterSettlementAction` 的落脚点，
+                //   调用返回但 `CurrentSettlement` 仍是 null ⇒ 下一帧又进来，无限循环、且不换村。
+                //   ⇒ 同一目标据点最多试 `GateEnterRetryLimit` 次；超了就记该村冷却、**换下一个村**。
+                string gateKey = RecruitVisitKey(mp, targetSettlement) ?? "?";
+                int tried;
+                _gateEnterTries.TryGetValue(gateKey, out tried);
+                tried++;
+                _gateEnterTries[gateKey] = tried;
+
+                if (tried > GateEnterRetryLimit)
+                {
+                    _gateEnterTries.Remove(gateKey);
+                    MarkNoRecruitCooldown(targetSettlement);
+                    _consecutiveEmptyCount++;
+                    MeritDebug.Log("募兵", string.Format(
+                        "[募兵] ★进村失败★ {0} 在 {1} 村口连试 {2} 次仍进不去 ⇒ 记冷却、换村（连空 {3}）",
+                        mp.LeaderHero != null ? mp.LeaderHero.Name?.ToString() ?? mp.StringId : mp.StringId,
+                        targetSettlement.Name != null ? targetSettlement.Name.ToString() : targetSettlement.StringId,
+                        GateEnterRetryLimit, _consecutiveEmptyCount));
+                    // 落到下面「找下一个村」
+                }
+                else
+                {
+                    Hero rl = mp.LeaderHero;
+                    MeritDebug.Log("募兵", string.Format("[募兵] {0} 已到 {1} 村口，显式进村准备招募（第 {2}/{3} 次）",
+                        rl != null && rl.Name != null ? rl.Name.ToString() : mp.StringId,
+                        targetSettlement.Name != null ? targetSettlement.Name.ToString() : targetSettlement.StringId,
+                        tried, GateEnterRetryLimit));
+                    EnterSettlementAction.ApplyForParty(mp, targetSettlement);
+                    return true;   // 本帧不动移动；下一帧就会走「村内招募」分支
+                }
+            }
+            else if (mp.CurrentSettlement != null)
+            {
+                // 已经进村了 ⇒ 清掉重试计数，下次换村从 0 开始
+                _gateEnterTries.Remove(RecruitVisitKey(mp, targetSettlement) ?? "?");
             }
 
             RecruitDiag(mp, "赶路", "目标=" + (targetSettlement.Name != null ? targetSettlement.Name.ToString() : targetSettlement.StringId));
@@ -1837,6 +1880,101 @@ namespace MeritMod.Core
         //   「募兵任务目标树 ∪ 玩家偏好面板兵种树」**里的兵从名册清退、档案记「非编制兵员清退」。
         //   维护者拍板：**募兵偏好权重只管招什么人，不再丢弃任何士兵** ⇒ 整块归档 ⇒ `内部归档`。
         //   ⚠️ 别再抄回来：想恢复先读那份归档的「若要重做，应走这条路」与「后果」两节。
+        /// <summary>
+        /// 【编制比例裁剪】按玩家设的兵种比例，把**超编的兵种树**从**最低阶**开始裁掉。
+        ///
+        /// 2026-10-25 维护者定案（三条都定死）：
+        ///   · 比例**只做编制**，不做招募筛选（招募一律招所有兵种）；
+        ///   · 裁掉的兵 **真消失（遣散）** —— 所以要销账留档，⛔ 不静默丢；
+        ///   · 触发条件 = 维护者原话「**在有这样的兵员的情况下**」⇒ 只有**本次在这个据点招到了兵**
+        ///     （证明这里有兵源）才裁；而且**上限 = 本次招到的数量** ⇒ 净人数不增不减，
+        ///     只做"低级换高级"，绝不净减少队伍。
+        ///
+        /// 算法：对每棵设了权重的树，`目标 = round(总人数 × 该树权重 / 总权重)`；
+        ///   实际人数超目标 ⇒ 从**Tier 最低**的一个个裁，直到达标或预算用完。
+        /// </summary>
+        private static int TrimToRatio(MobileParty mp, SquireInfo info, List<KeyValuePair<string, int>> prefs, int budget)
+        {
+            if (mp == null || info == null || prefs == null || prefs.Count == 0 || budget <= 0) return 0;
+            try
+            {
+                Dictionary<string, PrefPick> prefIndex;
+                if (!TryBuildPrefTreeIndex(prefs, out prefIndex) || prefIndex.Count == 0) return 0;
+
+                int totalWeight = 0;
+                foreach (KeyValuePair<string, PrefPick> kv in prefIndex) totalWeight += Math.Max(1, kv.Value.Weight);
+                if (totalWeight <= 0) return 0;
+
+                TroopRoster roster = mp.MemberRoster;
+                if (roster == null || roster.Count <= 0) return 0;
+                int totalMen = roster.TotalManCount;
+                if (totalMen <= 0) return 0;
+
+                // ① 按树汇总：人数 + 每人 Tier（只统计"设了权重"的树）
+                Dictionary<string, int> heldByTree = CountRosterByPrefTrees(mp, prefIndex, out _);
+
+                int trimmed = 0;
+                for (int guard = 0; guard < 256 && trimmed < budget; guard++)
+                {
+                    // ② 找一棵"超编最多"的树（每轮重算：裁一个就可能不再超编）
+                    string worstTree = null;
+                    int worstOver = 0;
+                    foreach (KeyValuePair<string, PrefPick> kv in prefIndex)
+                    {
+                        int held;
+                        if (!heldByTree.TryGetValue(kv.Key, out held)) continue;
+                        int targetCount = (int)Math.Round((double)totalMen * Math.Max(1, kv.Value.Weight) / totalWeight);
+                        int over = held - targetCount;
+                        if (over > worstOver) { worstOver = over; worstTree = kv.Key; }
+                    }
+                    if (worstTree == null || worstOver <= 0) break;
+
+                    // ③ 在这棵树里找**Tier 最低**的兵种，裁 1 个
+                    CharacterObject victim = null;
+                    int victimCount = 0;
+                    for (int i = 0; i < roster.Count; i++)
+                    {
+                        TroopRosterElement el = roster.GetElementCopyAtIndex(i);
+                        if (el.Character == null || el.Number <= 0) continue;
+                        string key;
+                        if (!TryResolvePrefTree(el.Character, prefIndex, out key)) continue;
+                        if (key != worstTree) continue;
+                        if (victim == null || el.Character.Tier < victim.Tier)
+                        {
+                            victim = el.Character;
+                            victimCount = el.Number;
+                        }
+                    }
+                    if (victim == null) break;
+
+                    // ④ 销账留档 + 从队里移除（⚠️ 走档案服务，别直接 roster 扣，否则履历里是"凭空消失"）
+                    try
+                    {
+                        MeritDataManager.RemoveTroopsFromBatches(
+                            victim.StringId, 1, null, includeVeterans: true,
+                            currentDay: MeritDataManager.GetCurrentDay(), dismissReason: "按编制比例遣散");
+                    }
+                    catch (Exception dex) { MeritModSubModule.LogError("编制裁剪销账异常", dex); }
+
+                    roster.AddToCounts(victim, -1);
+                    heldByTree[worstTree] = Math.Max(0, heldByTree[worstTree] - 1);
+                    totalMen = Math.Max(0, totalMen - 1);
+                    trimmed++;
+
+                    MeritDebug.Log("募兵", string.Format(
+                        "[编制裁剪] {0}：裁 {1}（Tier{2}，该树原 {3} 人）⇒ 本轮已裁 {4}/{5}",
+                        mp.LeaderHero != null ? mp.LeaderHero.Name?.ToString() ?? mp.StringId : mp.StringId,
+                        victim.Name != null ? victim.Name.ToString() : victim.StringId,
+                        victim.Tier, victimCount, trimmed, budget));
+                }
+                return trimmed;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("TrimToRatio异常", ex);
+                return 0;
+            }
+        }
         private static int RecruitFromSettlement(MobileParty mp, SquireInfo info, Settlement settlement, int maxCount,
             List<KeyValuePair<string, int>> prefs, Hero buyer = null)
         {
@@ -1844,7 +1982,11 @@ namespace MeritMod.Core
             Hero leader = buyer ?? (mp != null ? mp.LeaderHero : null);
             if (leader == null) return 0;
 
-            bool byPref = false;
+            // ⚠️ 2026-10-25 维护者定案：**兵种比例只做「编制」、不做「招募筛选」**。
+            //   以前 `prefs` 一设就"只招与偏好同树的兵"；实测只设 1 种兵（日志：`1 种/帝国精英具装骑兵 权重5`）
+            //   时几乎招不到 —— 因为绝大多数村根本不产那种兵，白跑一趟还进冷却。
+            //   ⇒ 招募一律走「招所有兵种」（下面的原逻辑）；比例交给编制裁剪去处理「谁该被裁、还差哪种」。
+            bool byPref = false;   // 恒 false：保留变量与下面那段分支，只为少改代码
             Dictionary<string, PrefPick> prefIndex = null;
             Dictionary<string, int> heldByTree = null;
             List<string> keyTrees = null;
@@ -2148,9 +2290,18 @@ namespace MeritMod.Core
         /// <summary>找最近的可募兵定居点（友方/中立、非被围非被劫、有兵员、不在冷却），可排除指定定居点</summary>
         /// <summary>巡逻模式的自动招募范围：当前大型定居点 + 其全部附属村庄。
         /// 非 Patrol 模式或无目标据点时返回 null（表示不限制，沿用原行为）。</summary>
-        private static HashSet<string> GetPatrolRecruitScope(SquireInfo info)
+        /// <summary>
+        /// 【招募地盘】侍从**只在玩家指定的地盘内招募**。
+        ///
+        /// 2026-10-25 维护者定案（真机问题：会跑好远去招）：
+        ///   以前这里第一行是 `if (PartyMode != Patrol) return null` ⇒ **只有巡逻模式限范围**，
+        ///   其余模式一律 `Settlement.All` 里按距离找最近的村 ⇒ 实测跑到很远的荣军院村去招。
+        /// ⇒ 现在的口径：**任何模式**只要指令里有目标据点，就只在该据点 + 其附属村庄内招募；
+        ///   没有目标据点（Follow / Idle 等）才返回 null（不限，按距离就近找）。
+        /// </summary>
+        private static HashSet<string> GetRecruitScope(SquireInfo info)
         {
-            if (info == null || info.PartyMode != SquirePartyMode.Patrol) return null;
+            if (info == null) return null;
             Settlement home = info.TargetSettlement;
             if (home == null) return null;
             var set = new HashSet<string>(StringComparer.Ordinal);
@@ -2174,6 +2325,15 @@ namespace MeritMod.Core
         /// 维护者 2026-09-17 要求：给村庄排队，招完就把优先级降下来，尽量跑遍所有目标村庄。
         /// </summary>
         private static readonly Dictionary<string, int> _recruitVisitDay =
+            new Dictionary<string, int>(StringComparer.Ordinal);
+
+        /// <summary>同一据点「显式进村」最多试几次（超了就记冷却换村）。
+        /// ⚠️ 为什么需要：有些据点（实测荣军院村）`EnterSettlementAction` 调用后 `CurrentSettlement` 仍是 null，
+        ///   而这条分支每帧都会命中 ⇒ 无上限重试 = 在村口无限进出、永远招不到（2026-10-25 真机）。</summary>
+        private const int GateEnterRetryLimit = 5;
+
+        /// <summary>「队伍@据点」→ 已经试过几次进村（进村成功后清除）。</summary>
+        private static readonly Dictionary<string, int> _gateEnterTries =
             new Dictionary<string, int>(StringComparer.Ordinal);
 
         private static string RecruitVisitKey(MobileParty mp, Settlement s)
