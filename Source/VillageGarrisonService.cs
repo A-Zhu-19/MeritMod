@@ -541,6 +541,8 @@ namespace MeritMod.Core
             {
                 int hall = 0, patrol = 0, estate = 0, plain = 0, convoy = 0, delivery = 0;
                 int orphan = 0, homeNull = 0, homeNotVillage = 0, custom = 0, totalParties = 0;
+                int questParties = 0;
+                long questMin = long.MaxValue, questMax = long.MinValue;
                 var detail = new List<string>();
                 var kindOf = new Dictionary<string, int>(StringComparer.Ordinal);
                 int shown = 0;
@@ -552,6 +554,25 @@ namespace MeritMod.Core
                     MobileParty mp = null;
                     try { mp = MobileParty.All[i]; } catch { continue; }
                     if (mp == null) continue;
+
+                    // ⭐ 决定性指标（不受 `HomeSettlement` 影响）：我们所有自建部队的 id 都以
+                    //   `quest_party_template_` 开头（原生 `CreateCustomPartyWithTroopRoster` 硬编码那个前缀 +
+                    //   `FindNextUniqueStringId` 加的唯一后缀）。⇒ 数它就能直接回答"老部队到底在不在"：
+                    //     · 读档后数量 ≈ 本次新建数 ⇒ 老部队**没被读回来**（存档侧问题）
+                    //     · 数量远超新建数、且编号跨很大区间 ⇒ 老部队**在**，只是我们认不出（识别口径问题）
+                    string pid = null;
+                    try { pid = mp.StringId; } catch { }
+                    if (!string.IsNullOrEmpty(pid) && pid.StartsWith("quest_party_template", StringComparison.Ordinal))
+                    {
+                        questParties++;
+                        int us = pid.LastIndexOf('_');
+                        long num;
+                        if (us > 0 && long.TryParse(pid.Substring(us + 1), out num))
+                        {
+                            if (num < questMin) questMin = num;
+                            if (num > questMax) questMax = num;
+                        }
+                    }
 
                     bool isCustom = false;
                     try { isCustom = mp.IsCustomParty; } catch { }
@@ -615,6 +636,11 @@ namespace MeritMod.Core
                 MeritModSubModule.LogInfo(string.Format(
                     "[村庄驻军] 读档诊断：自定义部队 {0} 支（荣军院 {1}｜巡逻队 {2}｜骑士领 {3}｜普通村 {4}｜押送 {5}｜送兵 {6}｜★未被认领 {7}★｜★老家为空 {8}★｜★老家不是村 {9}★）｜全会话部队总数 {10}",
                     custom, hall, patrol, estate, plain, convoy, delivery, orphan, homeNull, homeNotVillage, totalParties));
+                MeritModSubModule.LogInfo(string.Format(
+                    "[村庄驻军] ★决定性指标★ quest_party_template_* 部队 {0} 支（编号区间 {1} ~ {2}）—— 与本次新建数对照即可判定老部队在不在",
+                    questParties,
+                    questParties > 0 ? questMin.ToString() : "-",
+                    questParties > 0 ? questMax.ToString() : "-"));
 
                 if (detail.Count > 0)
                 {
