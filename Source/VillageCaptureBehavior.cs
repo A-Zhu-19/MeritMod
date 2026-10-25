@@ -38,6 +38,11 @@ namespace MeritMod.Core
         /// <summary>原生"不战斗分支"的落点菜单（`VillageHostileActionCampaignBehavior.cs:99`）</summary>
         private const string RaidingMenuId = "raiding_village";
 
+        // ⭐ 我们这条"占领线"照抄的是原生「强迫募兵」那条兄弟线 ⇒ 它的**结算菜单**是 `force_volunteers_village`
+        //   （`PlayerEncounter.cs:1798-1800`：不管打没打，收尾都会 `SwitchToMenu` 到它）。
+        //   ⇒ 只要在这一个菜单上拦截，结算就完全归我们，不必再挂 MapEventEnded 改判、也不必拦 Raid 的推进。
+        private const string ForceVolunteerMenuId = "force_volunteers_village";
+
         // ⭐ **刚完成占领的村 + 时刻**：`Capture` 里会先 `ClearPendingCapture`，
         //   而原生紧接着就可能准备进 `raiding_village`（劫掠等待菜单）——
         //   只判 `HasPendingCapture` 的版本会在这一刻**拦不住**，玩家就看到"打完仗又冒出一小段劫掠"。
@@ -127,7 +132,10 @@ namespace MeritMod.Core
             try
             {
                 string menuId = SafeMenuId(args);
-                if (!string.Equals(menuId, RaidingMenuId, StringComparison.Ordinal)) return;
+                bool isRaidMenu = string.Equals(menuId, RaidingMenuId, StringComparison.Ordinal);
+                bool isForceVolunteerMenu = string.Equals(menuId, ForceVolunteerMenuId, StringComparison.Ordinal);
+                // ⭐ 主路径 = `force_volunteers_village`（我们照抄募兵那条线）；`raiding_village` 只作旧档/兜底。
+                if (!isRaidMenu && !isForceVolunteerMenu) return;
 
                 Settlement s = PlayerEncounter.EncounterSettlement;
                 if (s == null) { try { s = Settlement.CurrentSettlement; } catch { } }
@@ -155,7 +163,7 @@ namespace MeritMod.Core
         {
             try
             {
-                if (mapEvent == null || !mapEvent.IsRaid) return;
+                if (mapEvent == null || (!mapEvent.IsRaid && !mapEvent.IsForcingVolunteers)) return;
                 Settlement s = ResolveSettlement(mapEvent);
                 if (s == null || !VillageAllegianceManager.HasPendingCapture(s)) return;
 
@@ -174,7 +182,9 @@ namespace MeritMod.Core
         {
             try
             {
-                if (mapEvent == null || !mapEvent.IsRaid) return;
+                // ⭐ 我们这条线照抄「强迫募兵」⇒ 战斗类型是 `IsForcingVolunteers`（不再是 `IsRaid`）。
+                //   两种都接受：前者是我们现在的路径，后者只留给旧档 / 兜底。
+                if (mapEvent == null || (!mapEvent.IsRaid && !mapEvent.IsForcingVolunteers)) return;
 
                 Settlement s = ResolveSettlement(mapEvent);
                 bool pending = s != null && VillageAllegianceManager.HasPendingCapture(s);

@@ -321,13 +321,20 @@ namespace MeritMod.Core
                     return ok;
                 }
 
-                // ③ 有守军 ⇒ 让 encounter 走村内战斗（原生这条路就是 Raid 战斗；我们**打赢就撤场**，不掠夺）
+                // ③ 有防守方 ⇒ 照抄原生「强迫募兵」那条兄弟线：**只拨 `ForceVolunteers`，不碰 `ForceRaid`**。
+                //   ⭐ 为什么换成它而不是 Raid（维护者定的架构）：
+                //     原生三条兄弟线共用同一场战斗判定，差别只在**触发时的关系后果**与**结算逻辑**。
+                //     我们要的就是"第四条线"：结算换成"占领"。而 Raid 那条线的 `RaidEventComponent`
+                //     有 `Update()` 每帧推进（扣户数/耐久、进 BeingRaided），`ForceVolunteers` 的组件**没有**；
+                //     而且战斗与不战斗最后**都汇聚到同一个结算菜单** `force_volunteers_village`
+                //     （`PlayerEncounter.cs:1783-1813`）⇒ 我们只要拦那一处，结算就完全归我们。
+                //   ⛔ 不要再借 `ForceRaid` —— 那会重新把劫掠推进带进来。
                 if (TaleWorlds.CampaignSystem.Encounters.PlayerEncounter.Current == null)
                 {
                     detail = "必须身处村中才能动手";
                     return false;
                 }
-                TaleWorlds.CampaignSystem.Encounters.PlayerEncounter.Current.ForceRaid = true;
+                TaleWorlds.CampaignSystem.Encounters.PlayerEncounter.Current.ForceVolunteers = true;   // 照抄「强迫募兵」那条兄弟线的开关
 
                 // ④ 记一笔：这场战斗是我们发起的接管（打完由 VillageCaptureBehavior 落账）
                 NotePendingCapture(s);
