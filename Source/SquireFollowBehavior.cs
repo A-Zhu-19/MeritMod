@@ -314,6 +314,7 @@ namespace MeritMod.Core
                     {
                         // 对话成功开启时立即清除标志，不依赖对话线consequence（主动开对话时序下consequence可能未执行）
                         info.NeedRaidReport = false;
+                        info.RaidReportIncomplete = false;
                     }
                 }
             }
@@ -378,6 +379,7 @@ namespace MeritMod.Core
                     info.PartyMode = SquirePartyMode.Idle;
                     info.RaidQueueIds?.Clear();
                     info.NeedRaidReport = false;
+                    info.RaidReportIncomplete = false;
                     info.TargetSettlementId = null;
                     info.TargetHeroId = null;
                     info.NeedAssassinateReport = false;
@@ -393,6 +395,7 @@ namespace MeritMod.Core
                 // 清一次性任务态；模式不在此定，重建时统一设为 Returning
                 info.RaidQueueIds?.Clear();
                 info.NeedRaidReport = false;
+                info.RaidReportIncomplete = false;
                 info.TargetHeroId = null;
                 info.NeedAssassinateReport = false;
                 MeritDebug.Log("侍从重建", string.Format("{0} 的部队被击溃，待重建(被俘={1})", leader.Name, info.CapturedAwaitRelease));

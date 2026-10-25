@@ -53,6 +53,17 @@ namespace MeritMod.Core
                 IsRaidReporting, ClearRaidReport);
             Traverse.Create(report).Property("Priority").SetValue(210);
 
+            // ①-2 劫掠「没烧完」的汇报（兵力不足提前回撤 / 剩余村被强敌驱赶放弃）
+            //     与上面那条**同优先级 210、条件互斥**（`RaidReportIncomplete` 二选一），
+            //     ⛔ 绝不共用「已尽数焚毁」那句 —— 共用过一次就出过假话：
+            //     侍从被打到可参战 8/30 被强令整方撤退 ⇒ `AbortRaid` 立了 `NeedRaidReport`，
+            //     对话却只播「村庄已尽数焚毁，我率部回来复命」。
+            var raidAbort = starter.AddDialogLine(
+                "squire_raid_abort_line", "start", "squire_root",
+                "{=!}回{PLAYER_TITLE}，{RAID_REPORT_TEXT}那边的村子我没烧完{RAID_LEFT_TEXT}，我只好先把弟兄们带回来。请{PLAYER_TITLE}责罚。",
+                IsRaidIncompleteReporting, ClearRaidReport);
+            Traverse.Create(raidAbort).Property("Priority").SetValue(210);
+
             // 击溃重建后的损失汇报（优先级最高，先复命再进主菜单）
             var loss = starter.AddDialogLine(
                 "squire_loss_report_line", "start", "squire_root",
@@ -385,15 +396,39 @@ namespace MeritMod.Core
             return true;
         }
 
-        /// <summary>Raid完成主动汇报：设置目标名变量，仅在NeedRaidReport时成立</summary>
+        /// <summary>Raid完成主动汇报：设置目标名变量，仅在NeedRaidReport且**确实烧完**时成立</summary>
         private bool IsRaidReporting()
         {
             Hero h = Hero.OneToOneConversationHero;
             if (h == null || !SquireManager.IsSquire(h)) return false;
             SquireInfo info = SquireManager.GetSquireByHero(h);
             if (info == null || !info.NeedRaidReport) return false;
+            if (info.RaidReportIncomplete) return false;   // 没烧完 ⇒ 交给下面那条说真话
             GameTexts.SetVariable("PLAYER_TITLE", GetSquireTitle(h));
             GameTexts.SetVariable("RAID_REPORT_TEXT", info.RaidReportFortName ?? "目标");
+            return true;
+        }
+
+        /// <summary>劫掠「没烧完」的汇报：兵力不足提前回撤，或剩余村被强敌驱赶放弃。
+        /// ⚠️ 残部人数是**对话那一刻的真实值**（现取部队可参战数）；取不到就把整段从句省掉，
+        ///    ⛔ 绝不写死 0 人 —— 否则会变成「只剩 0 人却站在这儿说话」。</summary>
+        private bool IsRaidIncompleteReporting()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            if (h == null || !SquireManager.IsSquire(h)) return false;
+            SquireInfo info = SquireManager.GetSquireByHero(h);
+            if (info == null || !info.NeedRaidReport || !info.RaidReportIncomplete) return false;
+            GameTexts.SetVariable("PLAYER_TITLE", GetSquireTitle(h));
+            GameTexts.SetVariable("RAID_REPORT_TEXT", info.RaidReportFortName ?? "目标");
+            string leftText = "";
+            try
+            {
+                MobileParty mp = SquireFollowBehavior.GetIndependentParty(info);
+                int left = mp?.Party?.NumberOfHealthyMembers ?? 0;
+                if (left > 0) leftText = "——能站着的只剩" + left + "人了";
+            }
+            catch { }
+            GameTexts.SetVariable("RAID_LEFT_TEXT", leftText);
             return true;
         }
 
@@ -401,7 +436,13 @@ namespace MeritMod.Core
         {
             Hero h = Hero.OneToOneConversationHero;
             SquireInfo info = (h != null) ? SquireManager.GetSquireByHero(h) : null;
-            if (info != null) { info.NeedRaidReport = false; }
+            if (info == null) return;
+            // 播了哪条口径必须留痕（永久级）：玩家只发 rgl 也能还原"他报的是完成还是没烧完"
+            MeritDebug.LogPermanent("侍从汇报", string.Format("{0} 播报{1}｜目标={2}",
+                h.Name?.ToString() ?? "?", info.RaidReportIncomplete ? "「劫掠没烧完」" : "「劫掠完成」",
+                info.RaidReportFortName ?? "?"));
+            info.NeedRaidReport = false;
+            info.RaidReportIncomplete = false;
         }
 
         private bool IsLossReporting()

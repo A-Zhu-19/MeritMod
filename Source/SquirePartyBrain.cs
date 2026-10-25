@@ -252,6 +252,7 @@ namespace MeritMod.Core
             // 并写入旧任务的 RaidReportFortName（见 SquirePartyBrain.cs 的 AbortRaid/FinishRaid），
             // 而本方法原先只清 RaidQueueIds，漏掉了这些汇报标记 → 重建后弹旧劫掠汇报。
             info.NeedRaidReport = false;
+            info.RaidReportIncomplete = false;
             info.RaidReportFortName = null;
             info.RaidAbortedTargets?.Clear();
             info.TargetHeroId = null;
@@ -623,6 +624,7 @@ namespace MeritMod.Core
             SquireInfo info = SquireManager.GetSquireByHero(leader);
             if (info == null || fortification == null) return;
             info.RaidAbortedTargets?.Clear();
+            info.RaidReportIncomplete = false;   // 新命令重开口径：上一轮有没有没烧完的村，不再影响本次汇报
             // 收集未被烧的附属村庄，按距离侍从当前位置由近到远排序
             var villages = new List<(string id, float distSq)>();
             Vec2 leaderPos = (leader.PartyBelongedTo?.Position ?? MobileParty.MainParty.Position).ToVec2();
@@ -777,11 +779,13 @@ namespace MeritMod.Core
         private static void AbortRaid(MobileParty mp, SquireInfo info, string reason)
         {
             string fortName = info.TargetSettlement?.Name?.ToString() ?? "目标";
-            MeritDebug.Log("侍从任务", string.Format("{0} 提前回撤（{1}），目标={2}",
-                mp.LeaderHero?.Name?.ToString() ?? "?", reason, fortName));
+            int unburned = info.RaidQueueIds?.Count ?? 0;   // 队列里还没烧的村数（必须清空前取）
+            MeritDebug.LogPermanent("侍从任务", string.Format("{0} 劫掠未完·提前回撤（{1}）｜目标={2}｜未烧村庄={3}个",
+                mp.LeaderHero?.Name?.ToString() ?? "?", reason, fortName, unburned));
             info.RaidQueueIds.Clear();
             info.RaidAbortedTargets?.Clear();
             info.NeedRaidReport = true;
+            info.RaidReportIncomplete = true;               // ⛔ 汇报口径 = 没烧完（对话不许再报「尽数焚毁」）
             info.RaidReportFortName = fortName;
             info.PartyMode = SquirePartyMode.ReturnHome;
             ResetRaidFleeState(mp);
@@ -795,15 +799,22 @@ namespace MeritMod.Core
         private static void FinishRaid(MobileParty mp, SquireInfo info)
         {
             string fortName = info.TargetSettlement?.Name?.ToString() ?? "目标";
-            MeritDebug.Log("侍从任务", string.Format("{0} 完成烧村任务（{1}），返回玩家身边", mp.LeaderHero?.Name?.ToString() ?? "?", fortName));
+            int skipped = info.RaidAbortedTargets?.Count ?? 0;   // 被强敌驱赶放弃的村（必须清空前取）
+            MeritDebug.LogPermanent("侍从任务", string.Format("{0} 劫掠队列耗尽（{1}）｜被驱赶放弃={2}个｜返回玩家身边",
+                mp.LeaderHero?.Name?.ToString() ?? "?", fortName, skipped));
             info.RaidQueueIds.Clear();
             info.RaidAbortedTargets?.Clear();
             info.NeedRaidReport = true;
+            info.RaidReportIncomplete = skipped > 0;   // 有村没烧 ⇒ 对话改播「没烧完」，⛔ 不报「尽数焚毁」
             info.RaidReportFortName = fortName;
             info.PartyMode = SquirePartyMode.ReturnHome;
             ApplyModeOrder(mp, SquirePartyMode.ReturnHome, info);
             InformationManager.DisplayMessage(new InformationMessage(
-                string.Format("{0}已完成对{1}周边的劫掠，正在返回您身边。", mp.LeaderHero?.Name?.ToString() ?? "侍从", fortName)));
+                skipped > 0
+                    ? string.Format("{0}已结束对{1}周边的劫掠（有 {2} 个村没能得手），正在返回您身边。",
+                        mp.LeaderHero?.Name?.ToString() ?? "侍从", fortName, skipped)
+                    : string.Format("{0}已完成对{1}周边的劫掠，正在返回您身边。",
+                        mp.LeaderHero?.Name?.ToString() ?? "侍从", fortName)));
         }
 
         private static Settlement FindSettlement(string id)

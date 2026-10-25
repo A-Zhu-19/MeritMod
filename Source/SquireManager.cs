@@ -215,6 +215,11 @@ namespace MeritMod.Core
         /// <summary>汇报时用的目标主城名</summary>
         public string RaidReportFortName { get; set; }
 
+        /// <summary>这次劫掠是「没烧完」收的尾（兵力不足提前回撤 / 剩余村被强敌驱赶放弃）。
+        /// 与 `NeedRaidReport` 同时成立时，对话改播「没烧完」那条汇报，⛔ 不能再报「已尽数焚毁」。
+        /// 整体 JSON 化进现有分片存档流 ⇒ 老档缺该字段读出来就是 false（等于沿用旧口径，行为与改动前一致）。</summary>
+        public bool RaidReportIncomplete { get; set; }
+
         /// <summary>独立部队被击溃（非玩家主动解散）后待重建：等英雄脱身/获释后在玩家参战半径内重建1人队</summary>
         public bool PendingRebuild { get; set; }
 
