@@ -2521,6 +2521,24 @@ namespace MeritMod.Core
             catch { return "?"; }
         }
 
+        /// <summary>
+        /// 去某座定居点该瞄哪个点：**海上走港口、陆上走城门**。
+        ///
+        /// ⚠️⚠️ **不许再传 `CampaignVec2.Zero`**：原生 `MobilePartyAi.UpdateBehavior()` 对
+        ///   `ShortTermBehavior == GoToSettlement`（且 `AiBehaviorPartyBase` 有效）走的是
+        ///   `SetNavigationModePoint(BehaviorTarget)` —— **按"点"走，不是按"目标据点"走**。
+        ///   传 Zero ⇒ `BehaviorTarget = (0,0)` ⇒ 部队朝**地图原点**直线走。
+        ///   2026-10-25 真机实测：日志 `[自建AI] …GoToSettlement｜目标点 0.0,0.0` ⇒ 维护者看到的"直线"。
+        /// </summary>
+        private static CampaignVec2 SettlementApproachPoint(MobileParty mp, Settlement s)
+        {
+            try
+            {
+                if (s == null) return mp != null ? mp.Position : CampaignVec2.Zero;
+                return (mp != null && mp.IsCurrentlyAtSea && s.HasPort) ? s.PortPosition : s.GatePosition;
+            }
+            catch { return mp != null ? mp.Position : CampaignVec2.Zero; }
+        }
         public static AiDirective DirectIndependentParty(MobileParty mp, SquireInfo info)
         {
             if (mp == null || info == null) return null;
@@ -2578,7 +2596,7 @@ namespace MeritMod.Core
                 if (gtarget == null) return true;
                 if (mp.CurrentSettlement == gtarget) { SetAiTrace(mp, "驻守中（城内）"); return true; }
                 SetAiTrace(mp, "回城驻守 -> " + (gtarget.Name?.ToString() ?? "?"));
-                result = new AiDirective(AiBehavior.GoToSettlement, gtarget.Party, CampaignVec2.Zero);
+                result = new AiDirective(AiBehavior.GoToSettlement, gtarget.Party, SettlementApproachPoint(mp, gtarget));
                 return true;
             }
 
@@ -2624,7 +2642,7 @@ namespace MeritMod.Core
                     {
                         info.RetreatSettlementId = fort.StringId;
                         SetAiTrace(mp, "战损龟缩->" + (fort.Name?.ToString() ?? "?"));
-                        result = new AiDirective(AiBehavior.GoToSettlement, fort.Party, CampaignVec2.Zero);
+                        result = new AiDirective(AiBehavior.GoToSettlement, fort.Party, SettlementApproachPoint(mp, fort));
                         return true;
                     }
                 }
@@ -2656,7 +2674,7 @@ namespace MeritMod.Core
                     return true;
                 }
                 SetAiTrace(mp, "自动募兵接管 -> " + (goal.Name?.ToString() ?? "?"));
-                result = new AiDirective(AiBehavior.GoToSettlement, goal.Party, CampaignVec2.Zero);
+                result = new AiDirective(AiBehavior.GoToSettlement, goal.Party, SettlementApproachPoint(mp, goal));
                 return true;
             }
 
@@ -2676,7 +2694,7 @@ namespace MeritMod.Core
                     if (fort != null)
                     {
                         SetAiTrace(mp, "上交俘虏前往" + (fort.Name?.ToString() ?? "?"));
-                        result = new AiDirective(AiBehavior.GoToSettlement, fort.Party, CampaignVec2.Zero);
+                        result = new AiDirective(AiBehavior.GoToSettlement, fort.Party, SettlementApproachPoint(mp, fort));
                         return true;
                     }
                     info.SellingPrisoners = false; // 找不到可去的城，放弃本轮
@@ -2806,7 +2824,7 @@ namespace MeritMod.Core
                 if (fort != null)
                 {
                     SetAiTrace(mp, "避战龟缩(锁定)->" + (fort.Name?.ToString() ?? "?"));
-                    return new AiDirective(AiBehavior.GoToSettlement, fort.Party, CampaignVec2.Zero);
+                    return new AiDirective(AiBehavior.GoToSettlement, fort.Party, SettlementApproachPoint(mp, fort));
                 }
             }
             if (intel.WeakTarget != null)
