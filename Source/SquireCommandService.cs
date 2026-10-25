@@ -69,9 +69,8 @@ namespace MeritMod.Core
 
         public static bool IsAllowed(string action)
         {
-            return action == Follow || action == Recall || action == Cancel || action == Patrol || action == Garrison ||
-                action == Raid || action == Harass || action == Assassinate || action == AutoRecruit || action == RecruitPrefs ||
-                action == Recruit || action == Create || action == Disband || action == Troops || action == Equipment;
+            // ⭐ 指令合流：唯一真源在 `SquireCommandTable`，本方法只转调。
+            return SquireCommandTable.IsKnown(action);
         }
 
         /// <summary>通用「这个侍从没有独立部队」提示（对话框与面板同一句话，避免两处文案分叉）</summary>
@@ -98,7 +97,10 @@ namespace MeritMod.Core
         {
             try
             {
-                if (!IsAllowed(action)) return "未知指令，本次未执行。";
+                // ⭐ 指令合流：规格集中在 `SquireCommandTable`（唯一真源）。本方法只按**固定顺序**查字段，
+                //   ⛔ 不要再往下写 `action == Xxx` 的串 —— 要加指令就加表里一行。
+                SquireCommandSpec spec = SquireCommandTable.Find(action);
+                if (spec == null) return "未知指令，本次未执行。";
                 if (!MeritModSettings.SquireSystemOn) return "侍从功能已关闭。";
                 if (hero == null) return "没有指定侍从。";
 
@@ -115,7 +117,7 @@ namespace MeritMod.Core
                 if (!hero.IsAlive) return "该侍从已阵亡。";
                 if (hero.IsPrisoner || hero.PartyBelongedToAsPrisoner != null || info.CapturedAwaitRelease)
                     return name + "眼下被俘未回，等他被放回来再差遣。";
-                if (info.PendingRebuild && action != Recall)
+                if (info.PendingRebuild && !spec.AllowWhenPendingRebuild)
                     return name + "的部队刚被击溃、正在重整，等他在您身边收拢好队伍再下令。";
 
                 // ── 驻留荣军院：没有独立部队，且人不在编制里 ──
@@ -126,26 +128,21 @@ namespace MeritMod.Core
                 bool onRecruitJob = SquireRecruitPartyService.HasActiveJob(hero);
                 if (onRecruitJob)
                 {
-                    if (action == Recruit || action == RecruitPrefs || action == AutoRecruit)
+                    if (spec.RecruitPolicy == RecruitJobPolicy.BlockAsJobAction)
                         return name + "手上的募兵任务还没结束，等他回来再说吧。";
-                    if (action != Cancel)
+                    if (spec.RecruitPolicy == RecruitJobPolicy.BlockAsOtherAction)
                         return name + "正在募兵途中，先「中止募兵」或等他回来，再给他别的差遣。";
                 }
 
                 // ── 带队类：必须有"他的"独立部队 ──
-                bool needsParty = action == Recall || action == Follow || action == Cancel
-                                  || action == Patrol || action == Garrison || action == Raid
-                                  || action == Harass || action == Assassinate
-                                  || action == AutoRecruit || action == RecruitPrefs || action == Recruit
-                                  || action == Disband || action == Troops || action == Equipment;
-                if (needsParty)
+                if (spec.NeedsParty)
                 {
                     MobileParty mp = SquireFollowBehavior.GetIndependentParty(info);
                     if (mp == null) return NoIndependentPartyReason;
                 }
 
                 // ── 组建：位阶 + 编制名额（与 `DoCreateOwnParty` 同判据、同阈值）──
-                if (action == Create)
+                if (spec.IsCreateParty)
                 {
                     if (hero.PartyBelongedTo != MobileParty.MainParty)
                         return name + "不在玩家主队，不能从这里组建部队。";
@@ -161,7 +158,7 @@ namespace MeritMod.Core
 
                 // ── 城内限制：**原样保留**（2026-09 对话侧定案：定居点内开原生分兵/装备界面会锁大地图键盘）──
                 //   ⚠️ 这只对"要自己开原生界面"的 action 生效，指令类（巡逻/劫掠…）在城内照旧可下。
-                if ((action == Create || action == Disband || action == Troops || action == Equipment) && MainInSettlement())
+                if (spec.BlockedInSettlement && MainInSettlement())
                     return "眼下在城里人多眼杂，点兵编伍、分发装备都施展不开，等出了城、回到大地图上再吩咐。";
 
                 return "";

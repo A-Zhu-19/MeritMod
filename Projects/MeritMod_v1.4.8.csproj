@@ -286,6 +286,7 @@
     <Compile Include="..\Source\MeritPaths.cs" />
     <Compile Include="..\Source\MeritPartyRegistry.cs" />
     <Compile Include="..\Source\VillageEscortMenuBehavior.cs" />
+    <Compile Include="..\Source\SquireCommandTable.cs" />
 
     <Compile Include="..\Source\MeritModCrashDiag.cs" />
     <Compile Include="..\Source\MeritModNativeCrashGuard.cs" />
