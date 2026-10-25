@@ -4,6 +4,7 @@ using HarmonyLib;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
+using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Library;
 
@@ -66,6 +67,14 @@ namespace MeritMod.Core
                 //     `VillagerCampaignBehavior:714/735`、`PatrolPartiesCampaignBehavior:185`…）；
                 //     它的本体还会顺手 `ChangeRelationAction`（−10）+ `DeclareWarAction.ApplyByPlayerHostility`（宣战）
                 //     ⇒ **拦在这里 = 既打不起来、也不会平白宣战掉关系**。
+                // ⭐ 探针（只加日志，**永不拦截**）：`EncounterManager.StartPartyEncounter` 是部队遭遇的
+                //   **唯一建立入口**。「敌对的附属家族部队打不起来」卡在哪一层，靠这两行分档：
+                //     · `[遭遇建立]` 出现了 ⇒ 遭遇确实建起来了 ⇒ 问题在之后的战斗建立；
+                //     · 它**没出现**、而 `[动武入口]` 也没有 ⇒ 玩家点上去压根没建立遭遇（不可攻击 / 无反应）。
+                hooked += PatchPrefix(harmony, typeof(EncounterManager), "StartPartyEncounter",
+                    new Type[] { typeof(PartyBase), typeof(PartyBase) },
+                    nameof(ProbeStartPartyEncounterPrefix));
+
                 hooked += PatchPrefix(harmony, typeof(BeHostileAction), "ApplyEncounterHostileAction",
                     new Type[] { typeof(PartyBase), typeof(PartyBase) },
                     nameof(BlockHostileActionPrefix));
@@ -200,6 +209,36 @@ namespace MeritMod.Core
         /// ⚠️ 只拦"一方是玩家主队、另一方家族是附庸"的组合，其它敌对行为一律放行。
         /// ⚠️ 失败绝不静默：拦下时必打日志 + 屏幕提示。
         /// </summary>
+        /// <summary>
+        /// 探针（**只读、永不拦截**）：遭遇建立的唯一入口。只在任一方是玩家主队时打一行。
+        /// </summary>
+        private static bool ProbeStartPartyEncounterPrefix(PartyBase attackerParty, PartyBase defenderParty)
+        {
+            try
+            {
+                bool mine = attackerParty == PartyBase.MainParty || defenderParty == PartyBase.MainParty;
+                if (mine)
+                {
+                    PartyBase other = attackerParty == PartyBase.MainParty ? defenderParty : attackerParty;
+                    string name = "?";
+                    try { name = other.Name != null ? other.Name.ToString() : "?"; } catch { }
+                    Clan c = null;
+                    try { c = ResolvePartyClan(other); } catch { }
+                    bool vassal = false;
+                    try { vassal = IsPlayerVassalClan(c); } catch { }
+                    bool atWar = false;
+                    try { atWar = FactionManager.IsAtWarAgainstFaction(Hero.MainHero.MapFaction, other.MapFaction); } catch { }
+                    bool isParty = false;
+                    try { isParty = other.MobileParty != null; } catch { }
+                    MeritDebug.Log(LogTag, string.Format(
+                        "[遭遇建立] 我方 ↔「{0}」｜对方家族={1}｜是我方附庸={2}｜已交战={3}｜对方是部队={4}",
+                        name, c != null && c.Name != null ? c.Name.ToString() : "null", vassal, atWar, isParty));
+                }
+            }
+            catch { }
+            return true;   // ⛔ 永不拦截：这是探针，不是守卫
+        }
+
         private static bool BlockHostileActionPrefix(PartyBase attackerParty, PartyBase defenderParty)
         {
             try
