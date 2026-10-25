@@ -9,7 +9,7 @@ namespace MeritMod.Core
     /// 【为什么必须存配方】玩家锻造武器的 StringId 是运行期生成的（形如 `crafted_item_874`），
     /// 物品本身是**那个存档里的对象**，不在任何 mod 的 XML 里 ⇒ 换一个档，`ObjectManager` 里
     /// 根本没有这个物品，`GetObject&lt;ItemObject&gt;` 必然返回 null。
-    /// 实测（2026-09-17）：锻造的杖入殿后换档召唤，那一槽恢复不出来、留着的是**兵种模板给的剑**。
+    /// 实测：锻造的杖入殿后换档召唤，那一槽恢复不出来、留着的是**兵种模板给的剑**。
     /// ⇒ 存下配方，换档时用 `Crafting.GenerateItem` **现场重造一把**：伤害/速度/长度/重量等
     /// 属性都由「配件 + 尺寸」决定，因此与原件完全一致。
     ///
@@ -179,7 +179,7 @@ namespace MeritMod.Core
         /// <summary>身份：Squire / Knight / Companion（SquireManager.PromoteIdentity 的整数值）</summary>
         public int IdentityRaw { get; set; }
 
-        // ───────── ⚠️「士兵模板影响」专项（2026-09-17） ─────────
+        // ───────── ⚠️「士兵模板影响」专项 ─────────
         // 【背景】英雄是 `HeroCreator` 按**兵种模板**建出来的，`Hero.SetInitialValuesFromCharacter`（Hero.cs:2238）
         //   与 `CharacterObject.CreateFrom` 会把一批字段**直接抄模板**。凡是快照没存的，召唤出来就是模板值
         //   ⇒ 玩家看到的"和保存时不一样"（性格 / 性别 / 血量 / 多出来的装备）全出自这里。

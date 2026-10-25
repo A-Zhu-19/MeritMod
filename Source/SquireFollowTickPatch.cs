@@ -5,7 +5,7 @@ using TaleWorlds.CampaignSystem;
 namespace MeritMod.Core
 {
     /// <summary>
-    /// `SquireFollowBehavior` 的**每帧驱动**（2026-09-19 新增）。
+    /// `SquireFollowBehavior` 的**每帧驱动**。
     ///
     /// 【为什么必须有这个补丁 —— 一次功能集体失效换来的】
     ///   `SquireFollowBehavior.OnTick` 原本只挂在 `CampaignEvents.TickEvent` 上，

@@ -6,7 +6,7 @@ using TaleWorlds.CampaignSystem.Settlements;
 namespace MeritMod.Core
 {
     /// <summary>
-    /// 荣军院忠诚度修正（2026-09-17 新增）：把荣军院的「驻军 + 护民队」总兵力折算成
+    /// 荣军院忠诚度修正：把荣军院的「驻军 + 护民队」总兵力折算成
     /// **所属大型定居点（城镇 / 城堡）的忠诚度每日修正**。
     ///
     /// 规则（维护者拍板）：

@@ -153,7 +153,7 @@ namespace MeritMod.Core
         public string BoundHeroStringId { get; set; }
 
         /// <summary>
-        /// 【英雄功勋档案】标记（2026-09-24）：本档案属于「玩家 / 家族成员 / 同伴」而不是侍从。
+        /// 【英雄功勋档案】标记：本档案属于「玩家 / 家族成员 / 同伴」而不是侍从。
         /// ⚠️ 与 `IsPromoted` 的分工：`IsPromoted` 让人**豁免全部士兵逻辑**（列表/对账/裁剪），
         ///   本标记再区分"侍从档案 vs 英雄档案" —— **等阶晋升只该作用在侍从身上**
         ///   （`CheckAllSquireRankUp` 会跳过本标记为 true 的档案，家族成员不会冒出"晋升为见习侍从"）。
@@ -421,7 +421,7 @@ namespace MeritMod.Core
             if (CaptureBannerCount < 0)
                 CaptureBannerCount = 0;
 
-            // ── 分级击杀（2026-09-24 新增）──
+            // ── 分级击杀──
             // ⚠️ 迁移判据**不是**"数组全 0"（那与"这兵真的没杀过人"不可区分，且 `EnsureDefaults` 每次读档都跑
             //   ⇒ 会重复补）⇒ 改成**比差值**：明细比总数少多少就补多少，天然幂等、绝不重复计入。
             if (ReconcileTierKills()) TierKillsVersion = 1;

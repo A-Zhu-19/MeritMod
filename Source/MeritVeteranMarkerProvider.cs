@@ -175,7 +175,7 @@ namespace MeritMod.Core
         /// ⚠️ 具体某一条要不要画，由 `CreateMarkers` 里**逐条**判（老兵标识 / 职位标识）。
         /// ⚠️ 指纹判据的**唯一出口**在 `MeritVeteranMarkerOverlay.ComputeDotMask()`（这里转调它，别再各写一份）。
         /// ⚠️ 开关被改动时的**重建**由 `MeritVeteranMarkerOverlay.Tick` 负责（它的变化探测里带了开关指纹）；
-        ///    本类的 `OnTick` 只探 `Version`/`Count`，**不负责**开关变化（2026-09-30 修）。
+        ///    本类的 `OnTick` 只探 `Version`/`Count`，**不负责**开关变化。
         /// </summary>
         private static bool IsMarkerVisible()
         {

@@ -337,7 +337,7 @@ namespace MeritMod.Core
         /// ⚠️ 为什么必须补：AI 附属家族按规范「AI 侧零逻辑」只负责**生成**，生成之后**从没被安置进世界**
         ///   （`CreateSpecialHero(template, born, null, null, age)` 的 clan / partyTemplate 都传 null，
         ///   此后也没有任何 `EnterSettlement` / `MobileParty` 创建）⇒ 领主悬空 ⇒ **原生不给他建队**。
-        ///   探针实测（2026-10-23）：12 家 × 4 人 = **全部「活·无队伍」**，100/100 条无队伍，金库天天涨但人不动。
+        ///   探针实测：12 家 × 4 人 = **全部「活·无队伍」**，100/100 条无队伍，金库天天涨但人不动。
         ///   同日已补 `clan.SetInitialHomeSettlement(宗主定居点)` —— **仍不够**：那只填家族「地址」字段，
         ///   英雄的 `CurrentSettlement` 依旧是 null，原生照样不管 ⇒ 只能由我们把队伍建出来。
         ///

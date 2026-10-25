@@ -147,7 +147,7 @@ namespace MeritMod.Core
                     int nb = 0, nc = 0;
                     try { foreach (Equipment e in co.BattleEquipments) nb++; } catch { }
                     try { foreach (Equipment e in co.CivilianEquipments) nc++; } catch { }
-                    // ⭐⭐ 量具乙′（2026-10-04）：**总套数**是关键 —— 实测发现 `bat_bat_template_heavy` 的 XML 有 **3 套**、
+                    // ⭐⭐ 量具乙′：**总套数**是关键 —— 实测发现 `bat_bat_template_heavy` 的 XML 有 **3 套**、
                     //   `bat_civ_template_default` 有 **2 套**，而运行时这里只数到 `军=1 民=1`
                     //   ⇒ 必须知道"总共还剩几套"（`AllEquipments` 是 protected ⇒ 反射读 `_equipments`）。
                     int nAll = -1;

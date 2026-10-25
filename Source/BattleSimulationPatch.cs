@@ -89,7 +89,7 @@ namespace MeritMod.Core
                 {
                     heroKills = meritObserver.GetSessionHeroKills();
                     meritObserver.ClearSession();
-                    // ⚠️ 这里**不** Remove —— 留到下面"条件还原"时还要拿它做比较，最后统一清（2026-10-09）
+                    // ⚠️ 这里**不** Remove —— 留到下面"条件还原"时还要拿它做比较，最后统一清
                 }
 
                 // 恢复当前实例的原observer

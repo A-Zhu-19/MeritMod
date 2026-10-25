@@ -289,7 +289,7 @@ namespace MeritMod.Core
                 MobileParty p = GetGarrison(s);
                 if (p == null)
                 {
-                    // 与 `RemoveEscort` 同一条纪律（2026-09-22）：不许静默 return ——
+                    // 与 `RemoveEscort` 同一条纪律：不许静默 return ——
                     // 撤院/搬迁时"拆不到驻军"本身是有意义的事件（也可能是标记判据失效的信号）
                     MeritDebug.Log("荣军院", string.Format(
                         "{0} 拆除驻军：找不到驻军部队（可能已被覆灭）⇒ 无需拆除（原因：{1}）",

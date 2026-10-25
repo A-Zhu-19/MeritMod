@@ -280,7 +280,7 @@ namespace MeritMod.Core
             List<string> knightEstates = VassalClanManager.SaveEstatesToStrings();
             ds.SyncData(VassalClanManager.SaveKeyEstates, ref knightEstates);
 
-            // 村庄归附（2026-10-24）：同样走**独立键 + 逐条 JSON**（原生单个字符串上限 32767 字节）。
+            // 村庄归附：同样走**独立键 + 逐条 JSON**（原生单个字符串上限 32767 字节）。
             // 旧档没有这个键 ⇒ SyncData 回填 null ⇒ 读侧按空列表处理，天然向后兼容（不动 Merit_Ver）。
             List<string> allegiances = VillageAllegianceManager.SaveToStrings();
             ds.SyncData(VillageAllegianceManager.SaveKey, ref allegiances);
@@ -578,7 +578,7 @@ namespace MeritMod.Core
             {
                 // 兜底：驻留头人的支持者必须是玩家家族（原生每日 tick 会因关系/误点解除而清空）
                 MeritHallStationService.EnsureStationedSupporters();
-                // 兜底（2026-10-05）：档案说「还在村里」、人却已被外部路径带回队伍的 ⇒ 就地补做召回收尾
+                // 兜底：档案说「还在村里」、人却已被外部路径带回队伍的 ⇒ 就地补做召回收尾
                 MeritHallStationService.SweepExternalRecalled();
                 // 模块B：荣军院田地的每日产出（进 Settlement.Stash，即荣军院自己的库房）
                 MeritHallManager.ProduceDaily();
@@ -1039,7 +1039,7 @@ namespace MeritMod.Core
             ValhallaSnapshotService.ClearRebuildCache();   // 按配方重建的锻造武器属于上一个战役，必须一起清
             SquirePartyDisbandService.Clear();             // 「解散部队」的待收尾登记也不该跨战役残留
 
-                // ── 其余「静态存档态」的统一清理（2026-09-17 补）──
+                // ── 其余「静态存档态」的统一清理──
                 // 【为什么必须补】「开新档」是在**同一个游戏进程**里做的（主菜单 → 新战役），
                 // **静态字段不会自动清**。上面四处只覆盖了士兵档案/侍从/英灵，漏掉的静态列表
                 // 会把旧档数据带进新档 —— 实测就是「旧档存档后开新档，新档凭空多出酒馆收入」：

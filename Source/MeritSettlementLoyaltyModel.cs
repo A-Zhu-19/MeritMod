@@ -7,7 +7,7 @@ using TaleWorlds.Localization;
 namespace MeritMod.Core
 {
     /// <summary>
-    /// 城市 / 城堡忠诚度模型接管（2026-09-17 新增）：在原生算出的「忠诚度每日变化量」上，
+    /// 城市 / 城堡忠诚度模型接管：在原生算出的「忠诚度每日变化量」上，
     /// 追加一行**荣军院贡献**。
     ///
     /// 【为什么走模型接管，而不是 Harmony 或自建 UI】

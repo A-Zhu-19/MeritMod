@@ -7,7 +7,7 @@ using TaleWorlds.Library;
 namespace MeritMod.Core
 {
     /// <summary>
-    /// 藏兵洞热键逻辑（2026-09-16）。
+    /// 藏兵洞热键逻辑。
     ///
     /// ⚠️ 每帧驱动来自 `MeritHideoutHotkeyPatch`（挂在**无条件每帧**的 `Campaign.Tick` 上），
     ///   它每帧调用下面的 `HotkeyTick()`。不能用 `CampaignEvents.TickEvent`（死事件），

@@ -73,7 +73,7 @@ namespace MeritMod.Core
                 snap.SavedDay = MeritDataManager.GetCurrentDay();
                 snap.SourceHeroStringId = hero.StringId;
                 //
-                // ⚠️⚠️ 【兵种 id 绝不能取 `hero.CharacterObject.StringId`】（2026-09-17 修）
+                // ⚠️⚠️ 【兵种 id 绝不能取 `hero.CharacterObject.StringId`】
                 //   晋升时会给英雄**新建一个独立 `CharacterObject` 副本**，那个副本的 `StringId`
                 //   就是**英雄自己的 id**（`squire_` / `knight_` / `companion_` + 12 位 GUID），
                 //   **不是兵种 id**。旧代码在 `srcRecord` 拿不到时直接用了它 ⇒ 快照里存进一个英雄 id
@@ -181,7 +181,7 @@ namespace MeritMod.Core
                         new InvalidOperationException("captured attributes & skills are all zero"));
                     return null;
                 }
-                // 特质：⚠️ **必须遍历 `TraitObject.All`，不能只存那 5 个人格特质**（2026-09-17 修）
+                // 特质：⚠️ **必须遍历 `TraitObject.All`，不能只存那 5 个人格特质**
                 //   原因：`Hero.SetInitialValuesFromCharacter` 里是
                 //   `foreach (TraitObject item in TraitObject.All) SetTraitLevel(item, characterObject.GetTraitLevel(item));`
                 //   —— 它对**每一个**特质都设模板值。而 `TraitObject.All`（= `Campaign.Current.AllTraits`）里
@@ -420,7 +420,7 @@ namespace MeritMod.Core
                 // ③ 用快照逐项覆盖
                 ApplySnapshot(hero, snap);
 
-                // ⭐ 坏快照告知（2026-09-25 新增）：属性/熟练度全 0 ⇒ `ApplySnapshot` 已跳过这两块，
+                // ⭐ 坏快照告知：属性/熟练度全 0 ⇒ `ApplySnapshot` 已跳过这两块，
                 //   这里必须**明确告诉玩家**（否则他会看到"召唤成功但数值没变"，又是一次静默）。
                 if (LastRestoreCorruptStats)
                 {
@@ -804,7 +804,7 @@ namespace MeritMod.Core
         private static bool _totalXpFieldResolved;
 
         // `HeroDeveloper.SetSkillXp(PropertyObject, float)` 是 **internal**（HeroDeveloper.cs:493）⇒ 反射调用。
-        //   ⚠️⚠️ 为什么必须用它、不能用公开的 `AddSkillXp`（2026-09-22 修）：
+        //   ⚠️⚠️ 为什么必须用它、不能用公开的 `AddSkillXp`：
         //   `AddSkillXp` 是**累加**语义 —— `num3 = GetSkillXp(skill) + rawXp`（HeroDeveloper.cs:211-216），
         //   而快照里 `Growth.SkillXps` 存的是**绝对经验值**（`CaptureGrowth` 直接读 `dev.GetSkillXp`）。
         //   累加 ⇒ 经验 = "当前值 + 快照值" ⇒ 随后 `GetSkillLevelChange` 判出正数，
@@ -842,7 +842,7 @@ namespace MeritMod.Core
         /// <summary>
         /// 【熟练度自校验】回读英雄实际熟练度，与快照期望值逐项比对并落日志（不一致升为错误级）。
         ///
-        /// ⚠️ 为什么需要（2026-09-22）：维护者报过「召唤出来的英灵熟练度是兵种模板值」，
+        /// ⚠️ 为什么需要：维护者报过「召唤出来的英灵熟练度是兵种模板值」，
         ///   而"还原技能"这一层原先**一行日志都没有** ⇒ 日志里看不出到底写没写。
         ///   有了这行 `熟练度校验：N/M 项一致`，下次实测就能一眼定性（内部诊断，零游戏性影响）。
         /// </summary>
@@ -852,7 +852,7 @@ namespace MeritMod.Core
             {
                 if (hero == null || snap == null || snap.Skills == null || snap.Skills.Count == 0) return;
 
-                // ⚠️ 坏快照保护时这两块本来就没写 ⇒ 比对必然"全不一致"，那行日志只会误导人（2026-09-25 补）
+                // ⚠️ 坏快照保护时这两块本来就没写 ⇒ 比对必然"全不一致"，那行日志只会误导人
                 if (LastRestoreCorruptStats)
                 {
                     MeritDebug.Log("英灵", "熟练度校验：**已跳过**（坏快照保护生效，本次未写入熟练度）");
@@ -1461,7 +1461,7 @@ namespace MeritMod.Core
             try { ApplyGrowth(hero, snap.Growth); }
             catch (Exception ex) { MeritDebug.Log("英灵", "还原成长层异常: " + ex.Message); }
 
-            // ⭐ 熟练度自校验（2026-09-22 新增）：回读英雄实际值 vs 快照期望值，逐项比对并落日志 ——
+            // ⭐ 熟练度自校验：回读英雄实际值 vs 快照期望值，逐项比对并落日志 ——
             //   这是"自带验收"：以后任何一次召唤，都能在日志里自证熟练度到底写没写对。
             VerifySkillValues(hero, snap);
 
@@ -1515,7 +1515,7 @@ namespace MeritMod.Core
             }
             catch (Exception ex) { MeritDebug.Log("英灵", "还原百科异常: " + ex.Message); }
 
-            // 【熟练度镜像】（2026-09-25 新增）把英雄**本人那份熟练度（真源）**镜像进
+            // 【熟练度镜像】把英雄**本人那份熟练度（真源）**镜像进
             // `CharacterObject.DefaultCharacterSkills` —— 界面读的是那一份（详见 `HeroSkillMirror` 的类注释：
             // 那份表与**兵种模板共用同一个实例**，必须克隆独立实例后反射换字段，绝不能就地写）。
             try
@@ -1696,20 +1696,20 @@ namespace MeritMod.Core
             }
         }
 
-        // ───────── 锻造武器跨存档重建（2026-09-17） ─────────
+        // ───────── 锻造武器跨存档重建 ─────────
 
         /// <summary>最近一次还原的装备统计（供召唤流程给玩家一条局内提示）。每次 `Restore` 开头清零。</summary>
         public static int LastEquipmentMissing { get; private set; }
         public static int LastEquipmentRebuilt { get; private set; }
 
         /// <summary>
-        /// 【采集被体检门拦下的原因】（2026-09-25 新增）。非 null = 这次采集被拒收（坏数据），
+        /// 【采集被体检门拦下的原因】。非 null = 这次采集被拒收（坏数据），
         /// 调用方据此给玩家一句**说清楚原因**的提示，而不是笼统的"捕获出错"。
         /// </summary>
         public static string LastCaptureReject { get; private set; }
 
         /// <summary>
-        /// 【还原时发现快照坏数据】（2026-09-25 新增）。true = 快照的属性与熟练度同时全 0，
+        /// 【还原时发现快照坏数据】。true = 快照的属性与熟练度同时全 0，
         /// 已**跳过这两块覆盖**（保留英雄现值），调用方据此提示玩家。
         /// </summary>
         public static bool LastRestoreCorruptStats { get; private set; }

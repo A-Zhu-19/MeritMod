@@ -169,7 +169,7 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// 【逐项删登记】只删某一个兵种的登记（2026-09-22 新增）。
+        /// 【逐项删登记】只删某一个兵种的登记。
         ///
         /// ⚠️⚠️ 为什么必须逐项删：原来 `Reclaim` / `ForceReclaimVillage` 处理完**无论如何**都调
         ///   `ClearLent(villageId)`（整村一次清）。于是只要中途有一位兵种处理失败
@@ -242,7 +242,7 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// ⛔⛔ **已停用（2026-10-15）** —— 不再向原生村民队伍拨兵，本方法**没有任何调用点**。
+        /// ⛔⛔ **已停用** —— 不再向原生村民队伍拨兵，本方法**没有任何调用点**。
         ///
         /// 保留原因：与项目对「荣军院贵族兵源服务（`MeritHallNobleVolunteerService`）」同一条处置惯例 ——
         ///   **停用保留、不删档**，便于回溯旧机制与将来评估。**不要重新接回调用点。**
@@ -448,7 +448,7 @@ namespace MeritMod.Core
                     try
                     {
                         // ⚠️ 顺序固定「**先加护民队、再扣村民队**」：反过来一旦第二步抛异常，
-                        //    这些兵就两边都不在 = 维护者报的「士兵消失」（2026-09-22 修）
+                        //    这些兵就两边都不在 = 维护者报的「士兵消失」
                         dst.AddToCounts(c, give);
                         villager.MemberRoster.AddToCounts(c, -give);
                         back += give;

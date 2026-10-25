@@ -9,7 +9,7 @@ using TaleWorlds.ScreenSystem;
 namespace MeritMod.UI
 {
     /// <summary>
-    /// 「安排亲事 · 人选」面板的 Layer 管理器（2026-10-04）。
+    /// 「安排亲事 · 人选」面板的 Layer 管理器。
     ///
     /// ⚠️⚠️ **必须用【全局层】（`ScreenManager.AddGlobalLayer`），不能用 Screen 层** ——
     ///   本面板是**在对话进行中**打开的（维护者明确要求"对话内、可关闭的面板"），

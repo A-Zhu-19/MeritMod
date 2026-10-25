@@ -6,7 +6,7 @@ using TaleWorlds.Core;
 namespace MeritMod.Core
 {
     /// <summary>
-    /// 「下一帧待办」的**每帧驱动**（2026-10-04）。
+    /// 「下一帧待办」的**每帧驱动**。
     ///
     /// ⚠️ 挂 `Campaign.Tick()`（`internal void Tick()`）而不是 `CampaignEvents.TickEvent`：
     ///   后者在 v1.4.8 上**实测从不派发**（`SquireFollowTickPatch` 的血泪史），

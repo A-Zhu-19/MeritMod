@@ -133,7 +133,7 @@ namespace MeritMod.Core
             {
                 if (_totalBoundThisBattle > 0)
                 {
-                    // ⚠️ 口径修正（2026-10-22）：以前这里打 `_bound.Count` 却写"本场认出过 N 人"⇒ 假话。
+                    // ⚠️ 口径修正：以前这里打 `_bound.Count` 却写"本场认出过 N 人"⇒ 假话。
                     //    现在：累计 = `_totalBoundThisBattle`；收尾仍绑着 = `_bound.Count`（阵亡者已被摘掉）。
                     MeritDebug.Log("职位", string.Format(
                         "[职位] 身份层已清空（本场累计绑定 {0} 人｜收尾仍绑着 {1} 人）", _totalBoundThisBattle, _bound.Count));
@@ -190,7 +190,7 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// 【单兵即时绑定】（2026-10-21 新增）：Agent 一生成就试着绑，别等 1 秒节流的下一次扫描。
+        /// 【单兵即时绑定】：Agent 一生成就试着绑，别等 1 秒节流的下一次扫描。
         /// 记账要"第一刀就认得人"；等扫描会把开场那几秒的战果全推到估算里。
         /// ⚠️ 英雄（侍从）不走这条 —— 他们要靠 `BoundHeroStringId` 在 `EnsureBuilt` 里认。
         /// </summary>

@@ -6,7 +6,7 @@ using TaleWorlds.Library;
 namespace MeritMod.Core
 {
     /// <summary>
-    /// 家族界面「附庸家族」**顶层标签页**的切页补丁（2026-10-03）。
+    /// 家族界面「附庸家族」**顶层标签页**的切页补丁。
     ///
     /// ⚠️ **为什么必须 Harmony**：原生只有四个子页，选中态是 `ClanManagementVM` 的私有字段，
     ///   切页逻辑硬编码在 `SetSelectedCategory(int)` 里（反编译 `ClanManagementVM.cs:1263`）：

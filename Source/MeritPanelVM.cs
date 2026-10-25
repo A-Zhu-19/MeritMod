@@ -214,7 +214,7 @@ namespace MeritMod.UI
 
                         // ⚠️ 村庄：没有驻军就不占下拉位（城镇保持原样，0 人也列出）。
                         //    这里**不能再 `continue`** —— 否则"没驻军但有巡逻队"的荣军院村庄，
-                        //    巡逻队条目会被一起跳过（2026-09-16 修）。
+                        //    巡逻队条目会被一起跳过。
                         if (garrisonParty != null || settlement.IsTown || settlement.IsCastle)
                         {
                             int garrisonCount = garrisonParty?.MemberRoster?.TotalManCount ?? 0;

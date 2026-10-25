@@ -87,7 +87,7 @@ namespace MeritMod
                 }
             };
 
-            // 荣军院残留名字自愈（2026-09-22）：只清「有 CustomName 却查不到荣军院记录」的自家村庄
+            // 荣军院残留名字自愈：只清「有 CustomName 却查不到荣军院记录」的自家村庄
             PurgeOrphanHallNames = () =>
             {
                 try
@@ -442,7 +442,7 @@ namespace MeritMod
         [SettingPropertyGroup("基础功能/战斗统计/战功权重")]
         public float MeritGlobalMultiplier { get; set; } = 1f;
 
-        // ── 作弊功能（2026-09-16）──
+        // ── 作弊功能──
 
         private bool _enableHideout = false;
 
@@ -462,7 +462,7 @@ namespace MeritMod
             }
         }
 
-        // ── 界面显示（2026-10-19）──
+        // ── 界面显示──
         //
         // ⭐ 维护者 2026-10-19 要求：「上次家族界面的 UI 修改给个 MCM 开关，默认关闭」。
         //   被开关控制的是**服役记录四页**（家族界面顶层第 6~9 个标签：士兵 / 侍从 / 骑士 / 封臣，

@@ -12,7 +12,7 @@ using TaleWorlds.Localization;
 namespace MeritMod.Core
 {
     /// <summary>
-    /// 荣军院**巡逻队**（2026-09-16）：一支专门用来「把兵拨给村民队伍」的驻军式部队。
+    /// 荣军院**巡逻队**：一支专门用来「把兵拨给村民队伍」的驻军式部队。
     ///
     /// 【它是什么】与荣军院驻军（`MeritHallGarrisonService`）**同款**的自定义部队
     ///   （`CustomPartyComponent` + 原生「管理部队」界面），驻扎在同一个荣军院村庄里。
@@ -334,7 +334,7 @@ namespace MeritMod.Core
                 MobileParty p = GetEscort(s);
                 if (p == null)
                 {
-                    // 不许静默 return（2026-09-22 修）：撤院/搬迁时"拆不到队"本身是有意义的事件
+                    // 不许静默 return：撤院/搬迁时"拆不到队"本身是有意义的事件
                     MeritDebug.Log("荣军院", string.Format(
                         "{0} 拆除巡逻队：找不到巡逻队（可能已被覆灭）⇒ 无需拆除（原因：{1}）",
                         s != null ? s.StringId : "?", reason ?? "-"));

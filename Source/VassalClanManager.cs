@@ -183,7 +183,7 @@ namespace MeritMod.Core
         public static List<VassalClanRecord> Vassals { get; private set; } = new List<VassalClanRecord>();
 
         /// <summary>
-        /// **老档补家族旗**（2026-10-24）：遍历全部附庸 / AI 附属家族，凡 `_banner == null` 的就补一张。
+        /// **老档补家族旗**：遍历全部附庸 / AI 附属家族，凡 `_banner == null` 的就补一张。
         ///
         /// ⚠️ 为什么需要：2026-10-24 之前生成的 **AI 附属家族**都没建旗（`Clan.CreateClan` 不建），
         ///   百科家族页的纹章、大地图部队的旗全是空白；玩家分封的附庸家族一直有旗，不受影响。

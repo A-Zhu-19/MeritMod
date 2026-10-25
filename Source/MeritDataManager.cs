@@ -32,7 +32,7 @@ namespace MeritMod.Core
         public const string ClanPartyLocPrefix = "clanparty:";
 
         /// <summary>
-        /// 荣军院**巡逻队**位置ID前缀，后接村庄 `Settlement.StringId`（2026-09-16）。
+        /// 荣军院**巡逻队**位置ID前缀，后接村庄 `Settlement.StringId`。
         ///
         /// ⚠️ 为什么必须给它**独立**位置ID：巡逻队与荣军院驻军驻扎在**同一座村庄**，
         ///   若共用"村庄id"位置池，功勋面板的部队下拉框只会显示一条「XX村（驻军N）」，
@@ -2096,7 +2096,7 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// 领兵结算·英雄重载（2026-09-24 新增）：不依赖 MobileParty，直接按领队英雄记账。
+        /// 领兵结算·英雄重载：不依赖 MobileParty，直接按领队英雄记账。
         /// ⚠️ 玩家本人**永远走不到** `IsPlayerClanLedParty`（那里显式排除 `Hero.MainHero`）⇒ 主队战果从来不进
         ///    领军维度，玩家的"领军击杀 / 领军战斗 / 领军伤亡"就一直是 0。这个重载专给"玩家亲率主队"用，
         ///    字段与履历格式跟侍从领军完全同一套（也是 `IsLeadBattle = true`）。

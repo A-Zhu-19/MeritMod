@@ -30,7 +30,7 @@ namespace MeritMod.Core
         /// <summary>本场担任过玩家方阵型队长的侍从 hero.StringId（不要求有击杀）</summary>
         public HashSet<string> CaptainBattles { get; private set; }
 
-        // ───────── 分级击杀 / 夺旗 / 先登（2026-09-24 新增）─────────
+        // ───────── 分级击杀 / 夺旗 / 先登─────────
 
         /// <summary>各兵种**击杀对象的等阶分布**：troopId -> int[6]（索引 0=T1 … 5=T6）</summary>
         public Dictionary<string, int[]> TroopKillsByTier { get; private set; }

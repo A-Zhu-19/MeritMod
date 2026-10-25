@@ -177,7 +177,7 @@ namespace MeritMod.Core
         /// <summary>本场担任过玩家方阵型队长的侍从 heroId（不要求有击杀）</summary>
         private readonly HashSet<string> _sessionCaptainBattles = new HashSet<string>();
 
-        // ───────── 分级击杀 / 夺旗 / 先登（2026-09-24 新增）─────────
+        // ───────── 分级击杀 / 夺旗 / 先登─────────
 
         /// <summary>本场各兵种**击杀对象的等阶分布**：troopId -> int[6]（索引 0=T1 … 5=T6）</summary>
         private readonly Dictionary<string, int[]> _sessionKillsByTier = new Dictionary<string, int[]>();
@@ -518,7 +518,7 @@ namespace MeritMod.Core
                 }
                 else
                 {
-                    // ⚠️ 失败路径绝不静默（2026-09-24）：结算已把 CurrentBattle 收走时，本场 session 会被 finally 丢掉。
+                    // ⚠️ 失败路径绝不静默：结算已把 CurrentBattle 收走时，本场 session 会被 finally 丢掉。
                     //    以前这里没有 else ⇒ 丢数据连一行日志都没有（"没做"与"做了没生效"同形）。
                     MeritModSubModule.LogInfo(string.Format(
                         "[实战Mission] {0}：CurrentBattle 为 null（结算已收走），本场 session 被丢弃 —— 击杀{1}人({2}种), 阵亡{3}人({4}种), 侍从击杀{5}人",
@@ -586,7 +586,7 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// 【队长身份·战斗中采样】（2026-09-24 新增）
+        /// 【队长身份·战斗中采样】
         /// ⚠️ 原来只在 `OnBattleEnded` 的 `FlushSession` 里读一次 `Formation.Captain`，而那一刻阵型/任务正在拆
         ///   ⇒ **历史上一次都没抓到队长身份**（全日志只有 2 条"未抓到队长身份"的结算）。
         ///   改成战斗进行中每 1 秒扫一次我方各阵型的队长（`Formation.Captain` 是 public 属性，
@@ -1118,7 +1118,7 @@ namespace MeritMod.Core
                    agent.Team == Mission.Current.PlayerAllyTeam;
         }
 
-        // ───────── 分级击杀 / 夺旗 / 先登 的小工具（2026-09-24）─────────
+        // ───────── 分级击杀 / 夺旗 / 先登 的小工具─────────
 
         /// <summary>先登扫描间隔（真实毫秒）</summary>
         private const int FirstOverWallScanIntervalMs = 250;

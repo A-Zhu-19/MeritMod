@@ -193,7 +193,7 @@ namespace MeritMod.UI
                 if (_selectedRow != null) _selectedRow.IsSelected = true;
 
                 HasSelected = _selectedRow != null;
-                // 名字与岗位**分行**（2026-09-16）：这里只放名字，岗位走只读属性 SelectedStatusText
+                // 名字与岗位**分行**：这里只放名字，岗位走只读属性 SelectedStatusText
                 SelectedNameText = _selectedRow != null ? _selectedRow.NameText : "（未选中）";
                 OnPropertyChangedWithValue(SelectedStatusText, "SelectedStatusText");
             }

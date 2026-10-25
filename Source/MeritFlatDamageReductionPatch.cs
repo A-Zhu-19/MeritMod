@@ -7,7 +7,7 @@ using TaleWorlds.MountAndBlade.ComponentInterfaces;
 namespace MeritMod.Core
 {
     /// <summary>
-    /// ⛔ **已停用（2026-09-26）**：护佑者（原「鼓舞」）已从"固定减伤"改成"**加血量上限**"（见 `MeritCombatRoleAuraBehavior.HealthAdd` +
+    /// ⛔ **已停用**：护佑者（原「鼓舞」）已从"固定减伤"改成"**加血量上限**"（见 `MeritCombatRoleAuraBehavior.HealthAdd` +
 ///    `MeritAgentStatPatches.ApplyHealthBonus`）⇒ **本类不再被挂载**，文件**保留不删**（静默归档，将来要用还能捡回来）。
 ///   ⚠️ 停用原因：固定减伤是"把伤害抹成 0"，战功一高就"打不死"（模拟过：3 万战功 ⇒ 减伤 31 ⇒ 25 伤攻击全归零）；
 ///   血量是有限资源，加多少都还能被打死。
@@ -120,7 +120,7 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// ⛔ **已停用（2026-09-26）**：原逻辑是 `__result = max(0, 伤害 − 固定减伤)`。
+        /// ⛔ **已停用**：原逻辑是 `__result = max(0, 伤害 − 固定减伤)`。
         /// 护佑者改成"加血量上限"后**不再有"固定减伤"这个概念** ⇒ 这里改成**永不放行修改**：
         /// 万一有人重新把这个补丁挂上去，它也只会**原样放行伤害**（绝不拿"血量加成"当减伤用，那是语义错误），
         /// 并且**只在第一次**打一行警告，方便排查"为什么血量没生效"。

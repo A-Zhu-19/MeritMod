@@ -406,11 +406,11 @@ namespace MeritMod
             }
             MeritHubPanelManager.Tick(dt, childWasOpen, !inquiry && !childWasOpen);
 
-            // 【押送车队】状态机（2026-10-15 新增）：每帧调用、内部节流 1 秒。
+            // 【押送车队】状态机：每帧调用、内部节流 1 秒。
             // 负责「去程跟人 / 抵达交付 / 返航并队拆队」三件事；读档后靠它把 AI 指令补回去（自愈）。
             MeritMod.Core.MeritConvoyService.Tick(dt);
 
-            // 【送兵队】状态机（2026-10-15 新增）：每帧调用、内部节流 1 秒。
+            // 【送兵队】状态机：每帧调用、内部节流 1 秒。
             // 负责「等玩家装兵 / 放行出发 / 到村并入目标部队并解散」；不依赖原生界面关闭回调。
             MeritMod.Core.MeritTroopDeliveryService.Tick(dt);
         }

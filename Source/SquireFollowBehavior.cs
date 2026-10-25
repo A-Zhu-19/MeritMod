@@ -19,7 +19,7 @@ namespace MeritMod.Core
         private static bool _promotionThanksUrgent;
 
         /// <summary>
-        /// 本行为的实例引用（2026-09-19 新增），供 `DrivePerFrame()` 从 Harmony 补丁里驱动。
+        /// 本行为的实例引用，供 `DrivePerFrame` 从 Harmony 补丁里驱动。
         /// ⚠️ 每次开战役/读档都会 `new SquireFollowBehavior()`（`AddBehavior`），所以这里会被刷新；
         ///    `OnSubModuleUnloaded` 里置空。
         /// </summary>

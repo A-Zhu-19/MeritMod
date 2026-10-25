@@ -5,7 +5,7 @@ using TaleWorlds.CampaignSystem;
 namespace MeritMod.Core
 {
     /// <summary>
-    /// 藏兵洞热键的**每帧驱动**（2026-09-16）。
+    /// 藏兵洞热键的**每帧驱动**。
     ///
     /// 【为什么要打这个补丁 —— 两次踩坑的最终结论】
     ///   ① `CampaignEvents.TickEvent`：**死事件**。`CampaignEventDispatcher.Tick` 只遍历

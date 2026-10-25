@@ -130,7 +130,7 @@ namespace MeritMod.Core
             _raidFleeing.Remove(mp);
             _raidFleeGoal.Remove(mp);
             _avoiding.Remove(mp);
-            // 【募兵避敌】一并清（2026-09-19）：`ApplyModeOrder` 每小时都会调本方法，
+            // 【募兵避敌】一并清：`ApplyModeOrder` 每小时都会调本方法，
             // 清掉只是让滞回重新判定一次，无副作用；但**不清**会让换任务后沿用旧方向。
             _recruitFleeing.Remove(mp);
             // 返航避敌滞回一并清（清理点①）：换任务 / 部队解散 / 部队销毁都走这里，旧状态必须作废，
@@ -2474,7 +2474,7 @@ namespace MeritMod.Core
         {
             if (mp == null || mp.CurrentSettlement == null) return;
             if (mp.MapEvent != null || mp.SiegeEvent != null) return;
-            // ⚠️ `GoToSettlement` 必须放行（2026-09-17 补）：募兵让侍从「从这个村去下一个村」时用的就是它，
+            // ⚠️ `GoToSettlement` 必须放行：募兵让侍从「从这个村去下一个村」时用的就是它，
             //    而队伍**已经在村里**时 `SetMoveGoToSettlement` 不生效 ⇒ 实测表现就是「卡在村庄里面不动」。
             if (beh != AiBehavior.GoToPoint && beh != AiBehavior.FleeToPoint
                 && beh != AiBehavior.EngageParty && beh != AiBehavior.GoToSettlement) return;
@@ -2532,7 +2532,7 @@ namespace MeritMod.Core
             try
             {
                 _followEnterAttempts++;
-                // 诊断（2026-09-24）：这行是"侍从进不去/被踢出来"唯一的物证 ——
+                // 诊断：这行是"侍从进不去/被踢出来"唯一的物证 ——
                 // 正常应只出现 1 次；若次数持续增长，说明又有人/原生把它请出城了。
                 // ⚠️ 2026-09-27 补量具：再加「短期目标城 / 目标城 / 交互点」三件套 ——
                 //    原生免死判据是 `ShortTermTargetSettlement == CurrentSettlement`，
@@ -2610,7 +2610,7 @@ namespace MeritMod.Core
             if (mode == SquirePartyMode.Returning || mode == SquirePartyMode.ReturnHome)
                 return DirectReturning(mp);
 
-            // ⚠️⚠️ **顺序铁律（2026-09-19 改）**：战损龟缩与募兵避敌**必须排在自动募兵接管之前**。
+            // ⚠️⚠️ **顺序铁律**：战损龟缩与募兵避敌**必须排在自动募兵接管之前**。
             //   以前 `TryAutoRecruit` 排在最前面，导致两条都轮不到：
             //     ① 募兵中的侍从**路上完全没有避敌**（直接 `GoToSettlement` 直穿敌境）；
             //     ② 就算被打残也不会进"战损龟缩"，还在硬着头皮跑村攒兵 ⇒ 越打越少。

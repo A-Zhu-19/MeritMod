@@ -167,7 +167,7 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// 【附庸家族成员建档】（2026-10-03）—— 与 `EnsureRecord` **同款建档**，门槛换成"他在某个附庸家族里"。
+        /// 【附庸家族成员建档】—— 与 `EnsureRecord` **同款建档**，门槛换成"他在某个附庸家族里"。
         ///
         /// ⚠️ 为什么必须单独开一个口：`IsTrackedHero` 只认玩家家族（`h.Clan == Clan.PlayerClan`）
         ///   ⇒ 附庸家族成员**永远建不了档**，而**家族战功是按档案实时算的**（`VeteranRecord.MeritScore`）

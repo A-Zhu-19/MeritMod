@@ -97,7 +97,7 @@ namespace MeritMod.Core
                         MeritHallConvertCondition, MeritHallConvertConsequence);
                 }
 
-                // ①-2 分封给骑士（2026-10-09 新增）：**维护者要求放在「改造为荣军院」正下方**。
+                // ①-2 分封给骑士：**维护者要求放在「改造为荣军院」正下方**。
                 //   ⚠️ 菜单项顺序 = **注册顺序**（`AddGameMenuOption` 是往同一个 `GameMenu` 列表追加）
                 //      ⇒ 必须在这里注册、且紧跟 convert。**不能挪去 `VassalVillageMenuBehavior`** ——
                 //      那个 behavior 注册得更早（`MeritModSubModule` 里 238 行 vs 这里 241 行），
@@ -273,7 +273,7 @@ namespace MeritMod.Core
                 GameMenu menu = ctx.GameMenu;
                 if (menu == null || menu.StringId != MenuId) return;
 
-                // ⭐ 量具甲′（2026-10-04）：**先打"改之前"的样子** —— 这才是排查泄漏的关键：
+                // ⭐ 量具甲′：**先打"改之前"的样子** —— 这才是排查泄漏的关键：
                 //   若这里就已经是荣军院措辞，说明泄漏发生在**上一个菜单**（在我们清场之前）。
                 LogMenuTexts("预初始化·改前", menu, Settlement.CurrentSettlement, null);
 
@@ -347,7 +347,7 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// 【菜单文案体检 · 量具甲】（2026-10-04）—— 维护者报「骑士领村的菜单最上面变成了荣军院那句」。
+        /// 【菜单文案体检 · 量具甲】—— 维护者报「骑士领村的菜单最上面变成了荣军院那句」。
         ///
         /// ⚠️ 旧诊断只打 `title.Value`（**模板原文**）⇒ **看不见变量解析后的真实文本**：
         ///   标题模板是 `{=!}{SETTLEMENT_INFO}`，而 `SETTLEMENT_INFO` / `MERIT_HALL_NAME` 都是**变量**
@@ -1279,7 +1279,7 @@ namespace MeritMod.Core
                     hero, record, (int)SquireManager.PromoteIdentity.Squire);
                 if (snap == null)
                 {
-                    // ⭐ 采集侧"体检门"拦下坏数据时，`LastCaptureReject` 里有**说清原因**的一句话（2026-09-25）
+                    // ⭐ 采集侧"体检门"拦下坏数据时，`LastCaptureReject` 里有**说清原因**的一句话
                     string why = ValhallaSnapshotService.LastCaptureReject;
                     InformationManager.DisplayMessage(new InformationMessage(
                         string.IsNullOrEmpty(why) ? "安放失败：捕获快照出错（详见运行日志）" : ("安放失败：" + why)));

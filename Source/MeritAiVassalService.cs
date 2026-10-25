@@ -279,7 +279,7 @@ namespace MeritMod.Core
             }
         }
 
-        // ══════════════════════ ⭐ 每日锚定与失效清理（2026-10-21 修）══════════════════════
+        // ══════════════════════ ⭐ 每日锚定与失效清理══════════════════════
 
         /// <summary>已经为哪几个"家族消失"打过永久日志（防每天刷屏；超过上限就整体清空重来）</summary>
         private static readonly HashSet<string> _missingLogged = new HashSet<string>();
@@ -593,7 +593,7 @@ namespace MeritMod.Core
             return list;
         }
 
-        // ══════════════════════ ⭐ Occupation 修正（2026-10-23）══════════════════════
+        // ══════════════════════ ⭐ Occupation 修正══════════════════════
 
         /// <summary>
         /// 把 AI 附属家族的**始祖与配偶**设成 `Occupation.Lord`。
@@ -684,10 +684,10 @@ namespace MeritMod.Core
             }
         }
 
-        // ══════════════════════ ⭐ 全家 Occupation 自愈（2026-10-24）══════════════════════
+        // ══════════════════════ ⭐ 全家 Occupation 自愈══════════════════════
 
         /// <summary>
-        /// **读档后自愈入口**（2026-10-24）：给 AI 附属家族里 `Occupation` 还不是 `Lord` 的成员（主要是孩子）
+        /// **读档后自愈入口**：给 AI 附属家族里 `Occupation` 还不是 `Lord` 的成员（主要是孩子）
         /// 补成 Lord，并反射调原生 `Clan.OnLordAdded` 把他们**加回 `clan.Heroes` 缓存**。
         ///
         /// ⚠️ 为什么读档就必须跑：原生重建 `Clan._heroesCache` 只在 `Hero.PreAfterLoad`（Hero.cs:1546）

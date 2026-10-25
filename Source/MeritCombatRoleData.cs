@@ -7,7 +7,7 @@ namespace MeritMod.Core
     /// <summary>
     /// 战斗职位**种类**定义。
     ///
-    /// ⚠️ **具体数值仍在调**（维护者 2026-09-25 定"5 个种类和功能是占位符"，2026-09-26 已扩到 8 个并在改数值）；
+    /// ⚠️ **具体数值仍在调**（种类与功能原本是占位符，现已 8 种，数值持续在改）；
     ///    **只有 `Id` 是契约**（存档里存的就是它），改显示名不影响老档，改 Id 会让老档的战斗职位失效。
     ///
     /// 【语义分工（勿混）】
@@ -29,7 +29,7 @@ namespace MeritMod.Core
         /// <summary>
         /// 【只加本人】= 不发给编队，五条效果全给持有职位者自己 + 上三路熟练度等效（战狂 / 冠军 / 神选）。
         /// ⚠️ 效果判定一律读本字段，**不要**再写 `kind == MeritCombatRoleData.Berserk` ——
-        ///    那种写法在新增"同效果的不同称号"时会漏（2026-09-26 加冠军 / 神选时就正踩在这上面）。
+        ///    那种写法在新增"同效果的不同称号"时会漏（加冠军 / 神选时踩过这个坑）。
         /// </summary>
         public readonly bool SelfOnly;
 
@@ -59,11 +59,11 @@ namespace MeritMod.Core
         public static readonly MeritCombatRoleKind Vanguard = new MeritCombatRoleKind("vanguard", "武器工匠", "同一编队的友军近战伤害更高");
         public static readonly MeritCombatRoleKind Bulwark = new MeritCombatRoleKind("bulwark", "盔甲工匠", "同一编队的友军护甲更厚");
         public static readonly MeritCombatRoleKind Marksman = new MeritCombatRoleKind("marksman", "弓弩匠", "同一编队的友军射得更准、装填更快");
-        /// <summary>护佑者：2026-09-26 由「鼓舞 → 励军 → 护佑者」两次改名（id 仍是 `inspire`，老档不受影响）；效果 = 加血量上限</summary>
+        /// <summary>护佑者：**效果 = 加血量上限**；⚠️ id 仍是 `inspire`（历史名，⛔ 别改 —— 老档按 id 认这一条）</summary>
         public static readonly MeritCombatRoleKind Inspire = new MeritCombatRoleKind("inspire", "护佑者", "同一编队的友军血量上限更高");
 
         /// <summary>
-        /// 掠袭者（2026-09-27 维护者加）：**给同一编队的骑乘单位加速** —— 马速与起步加速。
+        /// 掠袭者：**给同一编队的骑乘单位加速** —— 马速与起步加速。
         /// ⚠️ 骑兵速度主要由**马**决定（`MountSpeed` 是独立字段），不是步兵用的 `MaxSpeedMultiplier`；
         ///   所以本战斗职位专门写 `MountSpeed` / `MountDashAccelerationMultiplier`（步战单位写入无效果、无害）。
         /// </summary>

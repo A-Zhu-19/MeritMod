@@ -249,7 +249,7 @@ namespace MeritMod.Core
                 MeritModSubModule.LogInfo(string.Format(
                     "英灵殿载入（全局档案）：{0} 位英灵｜本档内嵌备份 {1} 位", Heroes.Count, _innerBackup.Count));
 
-                // 【名录自检】（2026-09-25 新增）：属性与熟练度**同时全 0** 的条目是坏数据
+                // 【名录自检】：属性与熟练度**同时全 0** 的条目是坏数据
                 // （实测出现过：这种条目被反复召唤会把正常英雄也带成 0）⇒ 在载入时就报出来，
                 // 玩家用英灵殿的「遣散英灵」删掉后重新采集即可。
                 RunStatsSelfCheck();
@@ -266,7 +266,7 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// 【名录自检】（2026-09-25 新增）：揪出"属性与熟练度同时全 0"的坏条目。
+        /// 【名录自检】：揪出"属性与熟练度同时全 0"的坏条目。
         /// ⚠️ 为什么必须做：实测出现过这种坏条目（`英灵名录.json` 里一条 16 项非零、一条整片 0），
         ///   它被反复收录/召唤后会把**本来正常的英雄也带成 0**（循环污染）。
         ///   采集侧已加"体检门"不再收新的坏数据，这里负责把**已经在名录里的旧坏数据**报出来，
@@ -488,7 +488,7 @@ namespace MeritMod.Core
             if (hero == null || string.IsNullOrEmpty(hero.SnapshotId)) return false;
             if (Heroes.Any(h => h.SnapshotId == hero.SnapshotId)) return false;
 
-            // ⭐【第二道体检门】（2026-09-25 新增）：`Capture` 已拦过一次，这里再兜一次 ——
+            // ⭐【第二道体检门】：`Capture` 已拦过一次，这里再兜一次 ——
             //   名录里任何一条"属性与熟练度同时全 0"的记录都会污染后续召唤（实测把它带成 0），
             //   所以无论从哪条路进来都不许入库。
             if (CountNonZero(hero.Attributes) == 0 && CountNonZero(hero.Skills) == 0)

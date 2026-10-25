@@ -7,7 +7,7 @@ using TaleWorlds.ScreenSystem;
 namespace MeritMod.UI
 {
     /// <summary>
-    /// 【领地管理】面板的 Layer 管理器（2026-10-15 新增）。
+    /// 【领地管理】面板的 Layer 管理器。
     ///
     /// 打开入口：军务台 Hub 第六张卡 → `MeritHubPanelVM.ExecuteOpenTerritory()` → 本类 `Open()`。
     /// ⚠️ 层序 **104**：Hub = 90、其余子面板 = 100/101/102/103（见 `MeritModSettings` 无关，纯约定）。
