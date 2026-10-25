@@ -89,7 +89,7 @@ namespace MeritMod.Core
                     // ⑥ **普通玩家村的驻军**（2026-10-24 晚·九：普通村只有这 50 人驻军，同样免粮）
                     try { if (VillageGarrisonService.IsPlainVillageGarrison(mp, home)) return true; } catch { }
 
-                    // ⑦ ⭐ 2026-10-25：**普通玩家村的护民队**同样免粮。
+                    // ⑦ ⭐ **普通玩家村的护民队**同样免粮。
                     //   ⚠️ 必须在这里单独列：⑥ 的判据已把护民队排除（否则村驻军查询会把护民队算成驻军），
                     //     不补这一条，普通村护民队每天会被判 IsStarving 饿伤减员。
                     try { if (MeritHallEscortService.HasEscortMark(mp)) return true; } catch { }

@@ -118,7 +118,7 @@ namespace MeritMod.Core
             {
                 if (!mp.IsCustomParty) return false;
                 if (!ReferenceEquals(mp.HomeSettlement, s)) return false;
-                // ⭐ 2026-10-25：**排除护民队** —— 普通村现在也有护民队，它同样是「自定义队 + 老家是这座村」，
+                // ⭐ **排除护民队** —— 普通村现在也有护民队，它同样是「自定义队 + 老家是这座村」，
                 //   不排除就会被当成村驻军（与 `IsHallGarrison` 排除护民队同一先例）。
                 //   ⚠️ 粮草豁免那边**单独**给护民队留了一条（`MeritMobilePartyFoodConsumptionModel` ⑦），
                 //     别因为这里的排除就让它被饿死。
