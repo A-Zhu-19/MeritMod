@@ -148,8 +148,8 @@ namespace MeritMod.Core
                 if (!pending && !justCaptured) return;
 
                 MeritDebug.Log(VillageAllegianceManager.LogTag, string.Format(
-                    "[归附村] 不战斗分支（守军不接战 ⇒ 原生要进 {0}）⇒ 拦下来改判占领：{1}｜村状态={2}",
-                    RaidingMenuId, SafeName(s), SafeVillageState(s)));
+                    "[归附村] 不战斗分支（守军不接战 ⇒ 原生要进结算菜单 {0}）⇒ 拦下来改判占领：{1}｜村状态={2}",
+                    menuId, SafeName(s), SafeVillageState(s)));
 
                 Capture(s, "无战斗（守军不接战）");
             }
@@ -309,7 +309,10 @@ namespace MeritMod.Core
             //      决定 Looted/Normal，而我们刚占领时耐久几乎满 ⇒ 它也只会设 Normal。
             try
             {
-                if (s != null && s.Village != null && s.Village.VillageState == Village.VillageStates.BeingRaided)
+                if (s != null && s.Village != null
+                    && (s.Village.VillageState == Village.VillageStates.BeingRaided
+                        || s.Village.VillageState == Village.VillageStates.ForcedForVolunteers
+                        || s.Village.VillageState == Village.VillageStates.ForcedForSupplies))
                 {
                     ChangeVillageStateAction.ApplyBySettingToNormal(s);
                     MeritDebug.Log(VillageAllegianceManager.LogTag,
