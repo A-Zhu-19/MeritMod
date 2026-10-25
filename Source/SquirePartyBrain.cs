@@ -1139,6 +1139,21 @@ namespace MeritMod.Core
 
             // 已在定居点内 → 执行招募
             Settlement here = mp.CurrentSettlement;
+            // ⭐【被踢量具】上一帧刚进村成功、这一帧又空了 ⇒ 是被原生每帧的「踢出定居点」赶出来的。
+            //   一次就把三条留宿判据全打出来，不再靠猜。
+            if (here == null)
+            {
+                string prevGate;
+                if (_lastEnteredSettlement.TryGetValue(mp.StringId, out prevGate))
+                {
+                    _lastEnteredSettlement.Remove(mp.StringId);
+                    LogKickedSnapshot(mp, prevGate);
+                }
+            }
+            else
+            {
+                _lastEnteredSettlement.Remove(mp.StringId);
+            }
             if (here != null && here.Notables != null)
             {
                 // 巡逻模式下若当前据点不在领地范围内，不招募（继续巡逻，不脱离路线）
@@ -1252,6 +1267,12 @@ namespace MeritMod.Core
                         targetSettlement.Name != null ? targetSettlement.Name.ToString() : targetSettlement.StringId,
                         tried, GateEnterRetryLimit));
                     EnterSettlementAction.ApplyForParty(mp, targetSettlement);
+                    // ⭐【进村量具】「调用成功」≠「留得下来」：原生每帧都会把不留宿的队伍踢出定居点
+                    //   （`CampaignTickCacheDataStore.Tick` → `LeaveSettlementAction.ApplyForParty`），
+                    //   留宿判据见 `MobileParty.CheckExitingSettlementParallel`。所以这里直接读回状态，
+                    //   把三条留宿判据（ShortTermBehavior / Ai.IsDisabled / ShortTermTargetSettlement）一起打出来。
+                    LogEnterSnapshot(mp, targetSettlement, tried);
+                    if (mp.CurrentSettlement != null) _lastEnteredSettlement[mp.StringId] = targetSettlement.StringId ?? "?";
                     return true;   // 本帧不动移动；下一帧就会走「村内招募」分支
                 }
             }
@@ -1304,6 +1325,55 @@ namespace MeritMod.Core
                 return mp.Position.DistanceSquared(s.Party.Position) <= r * r;
             }
             catch { return false; }
+        }
+
+        /// <summary>进村动作的即时快照（诊断：调用后到底进没进去、原生留宿判据各是什么）。</summary>
+        private static void LogEnterSnapshot(MobileParty mp, Settlement s, int tried)
+        {
+            try
+            {
+                if (mp == null || s == null) return;
+                string cur = "空";
+                if (mp.CurrentSettlement != null)
+                    cur = mp.CurrentSettlement.Name != null ? mp.CurrentSettlement.Name.ToString() : mp.CurrentSettlement.StringId;
+                string stt = "空";
+                if (mp.ShortTermTargetSettlement != null)
+                    stt = mp.ShortTermTargetSettlement.Name != null ? mp.ShortTermTargetSettlement.Name.ToString() : mp.ShortTermTargetSettlement.StringId;
+                string tgt = "空";
+                if (mp.TargetSettlement != null)
+                    tgt = mp.TargetSettlement.Name != null ? mp.TargetSettlement.Name.ToString() : mp.TargetSettlement.StringId;
+                MeritDebug.Log("募兵", string.Format(
+                    "[募兵][进村快照] {0} → {1}（第{2}次）｜调用后 CurrentSettlement={3}｜距离={4:F2}（判定阈值 {5:F1}）｜ShortTerm={6}｜ShortTermTarget={7}｜Default={8}｜AiDisabled={9}｜TargetSettlement={10}",
+                    mp.LeaderHero != null && mp.LeaderHero.Name != null ? mp.LeaderHero.Name.ToString() : mp.StringId,
+                    s.Name != null ? s.Name.ToString() : s.StringId,
+                    tried, cur,
+                    Math.Sqrt(mp.Position.DistanceSquared(s.Party.Position)),
+                    Campaign.Current.Models.EncounterModel.GetEncounterJoiningRadius,
+                    mp.ShortTermBehavior, stt, mp.DefaultBehavior,
+                    mp.Ai != null && mp.Ai.IsDisabled, tgt));
+            }
+            catch { }
+        }
+
+        /// <summary>「上一帧刚进村、这一帧又空了」的快照：打三条留宿判据，定死是谁不满足。</summary>
+        private static void LogKickedSnapshot(MobileParty mp, string gateId)
+        {
+            try
+            {
+                if (mp == null) return;
+                string stt = "空";
+                if (mp.ShortTermTargetSettlement != null)
+                    stt = mp.ShortTermTargetSettlement.Name != null ? mp.ShortTermTargetSettlement.Name.ToString() : mp.ShortTermTargetSettlement.StringId;
+                string tgt = "空";
+                if (mp.TargetSettlement != null)
+                    tgt = mp.TargetSettlement.Name != null ? mp.TargetSettlement.Name.ToString() : mp.TargetSettlement.StringId;
+                MeritDebug.Log("募兵", string.Format(
+                    "[募兵] ★进村被踢★ {0} 上一步刚进 {1}，本帧 CurrentSettlement=空｜ShortTerm={2}｜ShortTermTarget={3}｜Default={4}｜AiDisabled={5}｜TargetSettlement={6}",
+                    mp.LeaderHero != null && mp.LeaderHero.Name != null ? mp.LeaderHero.Name.ToString() : mp.StringId,
+                    gateId, mp.ShortTermBehavior, stt, mp.DefaultBehavior,
+                    mp.Ai != null && mp.Ai.IsDisabled, tgt));
+            }
+            catch { }
         }
 
         /// <summary>
@@ -2337,6 +2407,10 @@ namespace MeritMod.Core
         /// <summary>「队伍@据点」→ 已经试过几次进村（进村成功后清除）。</summary>
         private static readonly Dictionary<string, int> _gateEnterTries =
             new Dictionary<string, int>(StringComparer.Ordinal);
+
+        /// <summary>队伍 StringId → 上一帧刚「显式进村」成功的目标据点。用于量「有没有马上被踢出来」。</summary>
+        private static readonly Dictionary<string, string> _lastEnteredSettlement =
+            new Dictionary<string, string>(StringComparer.Ordinal);
 
         private static string RecruitVisitKey(MobileParty mp, Settlement s)
         {
