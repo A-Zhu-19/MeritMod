@@ -2532,17 +2532,54 @@ namespace MeritMod.Core
                 mode, mp.CurrentSettlement != null ? mp.CurrentSettlement.Name?.ToString() : "野外",
                 mp.Party.NumberOfHealthyMembers, mp.Party.NumberOfAllMembers,
                 info.Retreating, info.SellingPrisoners, info.AutoRecruit));
+
+            // ══════════════════════════════════════════════════════════════════
+            // 四层编排（2026-10-25 拆开，**行为与拆之前逐字等价**）
+            // ──────────────────────────────────────────────────────────────────
+            //   ① 早退闸   —— 这些 mode 在本函数里明确不接管
+            //   ② 全局前置 —— 任何 mode 都先过的四条（龟缩 / 募兵避敌 / 自动募兵 / 俘虏上交）
+            //   ③ 情 报    —— 锚点、领地圆集、强敌弱敌、避战锁（跨 mode 共用）
+            //   ④ 分 派    —— 各 mode 怎么动
+            // ⚠️ 以前这四层混在一条 if 链里，改②会牵动④（同一段代码服务多个 mode）。
+            //    现在每层一个方法，改哪层只需看那一层。
+            // ⛔ 拆的是**结构**不是行为：顺序、条件、返回值、日志文案一律照旧。
+            // ══════════════════════════════════════════════════════════════════
+
+            AiDirective earlyOut;
+            if (TryEarlyExit(mp, info, mode, out earlyOut)) return earlyOut;
+
+            AiDirective preOut;
+            if (TryGlobalPreamble(mp, info, mode, out preOut)) return preOut;
+
+            ModeIntelligence intel;
+            if (TryBuildIntelligence(mp, info, mode, out intel)) return null;   // 追击跑出领地：已在里面下发巡逻令，本帧放行
+
+            return DispatchByMode(mp, info, mode, intel);
+        }
+
+        // ───────────────────────── ① 早退闸 ─────────────────────────
+
+        /// <summary>
+        /// ① 早退闸：这些 mode 明确"不在本函数接管"。
+        /// 返回 true = 已处理（`out result` 为 null 表示放行给链尾）。
+        /// ⚠️ 顺序照旧：`Follow`/`Raid` → `Garrison` → 返航。
+        /// </summary>
+        private static bool TryEarlyExit(MobileParty mp, SquireInfo info, SquirePartyMode mode, out AiDirective result)
+        {
+            result = null;
+
             // Follow/Raid 各有专门逻辑，不在此接管
-            if (mode == SquirePartyMode.Follow || mode == SquirePartyMode.Raid)
-                return null;
+            if (mode == SquirePartyMode.Follow || mode == SquirePartyMode.Raid) return true;
+
             // Garrison：已进城则由原生管（城内守军，攻城时自动参战）；不在目标城内则自己回去
             if (mode == SquirePartyMode.Garrison)
             {
                 Settlement gtarget = info.TargetSettlement;
-                if (gtarget == null) return null;
-                if (mp.CurrentSettlement == gtarget) { SetAiTrace(mp, "驻守中（城内）"); return null; }
+                if (gtarget == null) return true;
+                if (mp.CurrentSettlement == gtarget) { SetAiTrace(mp, "驻守中（城内）"); return true; }
                 SetAiTrace(mp, "回城驻守 -> " + (gtarget.Name?.ToString() ?? "?"));
-                return new AiDirective(AiBehavior.GoToSettlement, gtarget.Party, CampaignVec2.Zero);
+                result = new AiDirective(AiBehavior.GoToSettlement, gtarget.Party, CampaignVec2.Zero);
+                return true;
             }
 
             // 击溃重建后返航 / 任务回撤：**不再自己避敌**（强制避敌已停用 ⇒ `内部归档`）。
@@ -2550,15 +2587,25 @@ namespace MeritMod.Core
             //   （`MeritMobilePartyAIModel.ShouldConsiderAvoiding`：明显更弱才避，1.5 倍阈值）。
             //   ⇒ 这里只返回 null 让给链尾；"往玩家身边去"由 `SquireFollowAiPatch` 的跟随分支负责。
             //   ⚠️ 行为差异（维护者已知情）：返航途中遇**弱**敌会先打掉再回家（旧版是无条件绕开）。
-            if (mode == SquirePartyMode.Returning || mode == SquirePartyMode.ReturnHome)
-                return null;
+            if (mode == SquirePartyMode.Returning || mode == SquirePartyMode.ReturnHome) return true;
 
-            // ⚠️⚠️ **顺序铁律**：战损龟缩与募兵避敌**必须排在自动募兵接管之前**。
-            //   以前 `TryAutoRecruit` 排在最前面，导致两条都轮不到：
-            //     ① 募兵中的侍从**路上完全没有避敌**（直接 `GoToSettlement` 直穿敌境）；
-            //     ② 就算被打残也不会进"战损龟缩"，还在硬着头皮跑村攒兵 ⇒ 越打越少。
-            //   而敌情评估/避战锁（`EvaluateLocalThreat` / `AvoidLockTick`）写在募兵分支**之后**，
-            //   同样永远轮不到 ⇒ 这是"募兵路上跟敌对部队打起来"最直接的成因。
+            return false;
+        }
+
+        // ───────────────────────── ② 全局前置 ─────────────────────────
+
+        /// <summary>
+        /// ② 全局前置：**任何 mode** 都先过这四条，顺序不能动。
+        /// 返回 true = 已处理（`out result` 为 null 表示放行给链尾）。
+        ///
+        /// ⚠️⚠️ **顺序铁律**：战损龟缩与募兵避敌**必须排在自动募兵接管之前**。
+        ///   以前 `TryAutoRecruit` 排在最前面，导致两条都轮不到：
+        ///     ① 募兵中的侍从**路上完全没有避敌**（直接 `GoToSettlement` 直穿敌境）；
+        ///     ② 就算被打残也不会进"战损龟缩"，还在硬着头皮跑村攒兵 ⇒ 越打越少。
+        /// </summary>
+        private static bool TryGlobalPreamble(MobileParty mp, SquireInfo info, SquirePartyMode mode, out AiDirective result)
+        {
+            result = null;
 
             // 优先级0：战损撤退龟缩（所有模式通用，含募兵）
             if (info.Retreating)
@@ -2577,7 +2624,8 @@ namespace MeritMod.Core
                     {
                         info.RetreatSettlementId = fort.StringId;
                         SetAiTrace(mp, "战损龟缩->" + (fort.Name?.ToString() ?? "?"));
-                        return new AiDirective(AiBehavior.GoToSettlement, fort.Party, CampaignVec2.Zero);
+                        result = new AiDirective(AiBehavior.GoToSettlement, fort.Party, CampaignVec2.Zero);
+                        return true;
                     }
                 }
             }
@@ -2589,7 +2637,8 @@ namespace MeritMod.Core
                 if (fleePoint.HasValue)
                 {
                     SetAiTrace(mp, "募兵避敌拉开");
-                    return new AiDirective(AiBehavior.FleeToPoint, null, fleePoint.Value);
+                    result = new AiDirective(AiBehavior.FleeToPoint, null, fleePoint.Value);
+                    return true;
                 }
             }
 
@@ -2604,10 +2653,11 @@ namespace MeritMod.Core
                 if (goal == null)
                 {
                     SetAiTrace(mp, "自动募兵接管(放行原生)");
-                    return null;
+                    return true;
                 }
                 SetAiTrace(mp, "自动募兵接管 -> " + (goal.Name?.ToString() ?? "?"));
-                return new AiDirective(AiBehavior.GoToSettlement, goal.Party, CampaignVec2.Zero);
+                result = new AiDirective(AiBehavior.GoToSettlement, goal.Party, CampaignVec2.Zero);
+                return true;
             }
 
             // 优先级1：俘虏超上限50% → 去最近非敌对城镇/城堡上交
@@ -2623,10 +2673,41 @@ namespace MeritMod.Core
                 else
                 {
                     Settlement fort = FindNearestNonHostileFort(mp);
-                    if (fort != null) { SetAiTrace(mp, "上交俘虏前往" + (fort.Name?.ToString() ?? "?")); return new AiDirective(AiBehavior.GoToSettlement, fort.Party, CampaignVec2.Zero); }
+                    if (fort != null)
+                    {
+                        SetAiTrace(mp, "上交俘虏前往" + (fort.Name?.ToString() ?? "?"));
+                        result = new AiDirective(AiBehavior.GoToSettlement, fort.Party, CampaignVec2.Zero);
+                        return true;
+                    }
                     info.SellingPrisoners = false; // 找不到可去的城，放弃本轮
                 }
             }
+
+            return false;
+        }
+
+        // ───────────────────────── ③ 情报 ─────────────────────────
+
+        /// <summary>③ 情报层算出来的东西，供 ④ 各 mode 分支共用。</summary>
+        private sealed class ModeIntelligence
+        {
+            /// <summary>巡游锚点（Patrol/Idle 用己方据点、Harass 用目标敌城）</summary>
+            public Settlement RoamHome;
+            /// <summary>寻敌领地圆集（只对 Patrol/Idle/Harass 建立；其余为 null）</summary>
+            public List<TerritoryCircle> SearchCircles;
+            /// <summary>避战滞回是否锁定中（锁定中只避不打）</summary>
+            public bool Avoid;
+            /// <summary>圈内可交战的弱敌（无则 null）</summary>
+            public MobileParty WeakTarget;
+        }
+
+        /// <summary>
+        /// ③ 情报：锚点 → 领地圆集 → 「追击跑出领地就回巡逻」→ 敌情评估 → 避战锁。
+        /// 返回 true = **已经处理完**（追击跑出领地那支会在里面直接下巡逻令），调用方本帧放行。
+        /// </summary>
+        private static bool TryBuildIntelligence(MobileParty mp, SquireInfo info, SquirePartyMode mode, out ModeIntelligence intel)
+        {
+            intel = new ModeIntelligence();
 
             // 锚点与寻敌范围：Patrol/Idle 用己方指定的据点（或最近非敌对城），Harass 用目标敌城
             bool isTerritoryPatrol = (mode == SquirePartyMode.Patrol || mode == SquirePartyMode.Idle);
@@ -2640,6 +2721,9 @@ namespace MeritMod.Core
                 ? BuildTerritoryCircles(roamHome)
                 : null;
             float engageRadius = EnemyFortRoamRadius;   // 仅在无圆集时作为回退口径
+
+            intel.RoamHome = roamHome;
+            intel.SearchCircles = searchCircles;
 
             // 追击放弃：已锁定目标跑出领地圆 1.5 倍 → 解除索敌、回锚点巡逻
             if (searchCircles != null && searchCircles.Count > 0
@@ -2658,14 +2742,19 @@ namespace MeritMod.Core
                         mp.SetMovePatrolAroundSettlement(back, MobileParty.NavigationType.All, false);
                     }
                     catch (Exception ex) { MeritModSubModule.LogError("追击放弃回落巡逻异常", ex); }
-                    return null;
+                    return true;
                 }
             }
 
             // 敌情评估（找弱敌用领地圆集；强敌仍用函数内部贴身参战半径判定）
-            EvaluateLocalThreat(mp, engageRadius, out bool strongThreat, out MobileParty weakTarget,
-                out int dbgMy, out int dbgTotal, out int dbgParties, out int dbgStrongest, searchCircles);
-            string weakName = weakTarget != null ? (weakTarget.LeaderHero != null ? weakTarget.LeaderHero.Name?.ToString() : weakTarget.Name?.ToString()) : "无";
+            MobileParty weakTarget;
+            bool strongThreat;
+            int dbgMy, dbgTotal, dbgParties, dbgStrongest;
+            EvaluateLocalThreat(mp, engageRadius, out strongThreat, out weakTarget,
+                out dbgMy, out dbgTotal, out dbgParties, out dbgStrongest, searchCircles);
+            string weakName = weakTarget != null
+                ? (weakTarget.LeaderHero != null ? weakTarget.LeaderHero.Name?.ToString() : weakTarget.Name?.ToString())
+                : "无";
             float joinR = Campaign.Current.Models.EncounterModel.GetEncounterJoiningRadius;
             // 避战滞回锁定：贴身圈强敌触发，锁定后扩大半径+降到平静线才解除；锁定中只避不打
             bool avoid = AvoidLockTick(mp, strongThreat);
@@ -2674,17 +2763,31 @@ namespace MeritMod.Core
                 dbgMy * RaidFleeStrengthRatio, SwarmMinParties, (int)(dbgMy * SwarmRatio),
                 engageRadius, roamHome != null ? roamHome.Name?.ToString() : "无"));
 
+            intel.Avoid = avoid;
+            intel.WeakTarget = weakTarget;
+            return false;
+        }
+
+        // ───────────────────────── ④ 按 mode 分派 ─────────────────────────
+
+        /// <summary>
+        /// ④ 分派：`Harass` → 避战/打弱敌/区域内游走；`Assassinate` → 转 `DirectAssassinate`；
+        /// 其余（`Patrol` / `Idle` / 以及任何没被前面截住的 mode）→ 避战龟缩 / 打弱敌 / 放行原生巡逻 / 游走。
+        /// ⚠️ 返回 null = 放行给链尾原生逻辑（不是"什么都不做"）。
+        /// </summary>
+        private static AiDirective DispatchByMode(MobileParty mp, SquireInfo info, SquirePartyMode mode, ModeIntelligence intel)
+        {
             if (mode == SquirePartyMode.Harass)
             {
                 // 袭扰：避战锁定优先拉开(只逃不打)；安全后弱敌进攻；无敌军在目标区域机动搜索
-                if (avoid)
+                if (intel.Avoid)
                 {
                     CampaignVec2? away = PointAwayFromNearestEnemy(mp);
                     if (away.HasValue) { SetAiTrace(mp, "袭扰避战拉开(锁定)"); return new AiDirective(AiBehavior.FleeToPoint, null, away.Value); }
                 }
-                if (weakTarget != null)
-                    return new AiDirective(AiBehavior.EngageParty, weakTarget.Party, CampaignVec2.Zero);
-                return new AiDirective(AiBehavior.GoToPoint, null, PickTerritoryWanderPoint(mp, info, roamHome, EnemyFortRoamRadius));
+                if (intel.WeakTarget != null)
+                    return new AiDirective(AiBehavior.EngageParty, intel.WeakTarget.Party, CampaignVec2.Zero);
+                return new AiDirective(AiBehavior.GoToPoint, null, PickTerritoryWanderPoint(mp, info, intel.RoamHome, EnemyFortRoamRadius));
             }
 
             if (mode == SquirePartyMode.Assassinate)
@@ -2697,29 +2800,29 @@ namespace MeritMod.Core
             }
 
             // Patrol / Idle：避战锁定时龟缩锚点城(无锚点则就近非敌对城)，锁定中不接战；安全后弱敌优先进攻，无敌在领地内锁点游走
-            if (avoid)
+            if (intel.Avoid)
             {
-                Settlement fort = roamHome ?? FindNearestNonHostileFort(mp);
+                Settlement fort = intel.RoamHome ?? FindNearestNonHostileFort(mp);
                 if (fort != null)
                 {
                     SetAiTrace(mp, "避战龟缩(锁定)->" + (fort.Name?.ToString() ?? "?"));
                     return new AiDirective(AiBehavior.GoToSettlement, fort.Party, CampaignVec2.Zero);
                 }
             }
-            if (weakTarget != null)
-                return new AiDirective(AiBehavior.EngageParty, weakTarget.Party, CampaignVec2.Zero);
+            if (intel.WeakTarget != null)
+                return new AiDirective(AiBehavior.EngageParty, intel.WeakTarget.Party, CampaignVec2.Zero);
             // 领地内无敌可打：放行原生，由原生执行"围绕选中大型定居点巡逻"。
             // 巡逻指令本身已由 ApplyModeOrder 的 Patrol 分支下发：mp.SetMovePatrolAroundSettlement(target, …)。
             // ⚠️ 这里绝不能再返回 PatrolAroundPoint —— 那会覆盖掉原生的巡逻状态，且该行为需要原生
             // AIBehaviorData(settlement,…) 上下文配合，我们只从 GetBehaviors 返回"行为名+坐标"给不了 → 部队原地不动。
             // 索敌范围（领地圆集）只用于上面判断"圈内有没有敌人可打"，与巡逻范围无关。
-            Settlement patrolHome = roamHome ?? FindNearestNonHostileFort(mp);
+            Settlement patrolHome = intel.RoamHome ?? FindNearestNonHostileFort(mp);
             if (patrolHome != null)
             {
                 SetAiTrace(mp, "原生巡逻->" + (patrolHome.Name?.ToString() ?? "?"));
                 return null;
             }
-            return new AiDirective(AiBehavior.GoToPoint, null, PickTerritoryWanderPoint(mp, info, roamHome, null));
+            return new AiDirective(AiBehavior.GoToPoint, null, PickTerritoryWanderPoint(mp, info, intel.RoamHome, null));
         }
 
         // —— 击溃重建后返航（Returning）：**强制避敌已停用** ——
