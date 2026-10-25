@@ -4,6 +4,7 @@ using Newtonsoft.Json;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.GameMenus;
+using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Library;
@@ -278,9 +279,36 @@ namespace MeritMod.Core
 
                 // ② **没有守军就没有架可打** ⇒ 直接占领（2026-10-24 晚·七 维护者口径："打完架就没事了"）
                 //    ⚠️ 这里不进入遭遇、不产生 Raid MapEvent ⇒ 也绝不会掠夺。
+                // ⭐⭐ **判据换成原生自己的防守方清单**（维护者口径：「为什么会走到劫掠路径上」）。
+                //   ⚠️ 原来只看 `s.Militia`：实测 `Militia=53` 却**根本没接战**（`BattleState=None`、`DefenderSide.TroopCount==0`）
+                //      ⇒ 判据用错了对象 ⇒ 仍然 `SwitchToMenu("encounter")` ⇒ 建出 Raid MapEvent
+                //      ⇒ `RaidEventComponent` 立刻推进：**村子进 BeingRaided、进度条一闪、户数与耐久被扣**。
+                //   ✅ 正解 = `Village.GetDefenderParties(BattleTypes.Raid)` —— 原生决定「谁会站上防守方」的**唯一口径**
+                //      （`Settlement.Party` + 同阵营的民兵 / 村民 / 驻留部队，Raid 类型下连民兵村民都算）。
+                //      它算出来是 0 ⇒ **根本不建立遭遇** ⇒ 连劫掠路径都不会进，而不是进去后再掐。
+                int defenders = 0;
+                try
+                {
+                    if (s.Village != null)
+                    {
+                        foreach (PartyBase dp in s.Village.GetDefenderParties(MapEvent.BattleTypes.Raid))
+                        {
+                            if (dp == null) continue;
+                            try { defenders += dp.MemberRoster != null ? dp.MemberRoster.TotalManCount : 0; } catch { }
+                        }
+                    }
+                }
+                catch { defenders = 0; }
+
                 float militia = 0f;
                 try { militia = s.Militia; } catch { }
-                if (militia <= 0.01f)
+
+                MeritDebug.Log(LogTag, string.Format(
+                    "[归附村] 防守方判定：{0}｜防守方兵数={1}｜民兵={2:0} ⇒ {3}",
+                    SafeName(s), defenders, militia,
+                    (defenders <= 0 || militia <= 0.01f) ? "无防守方 ⇒ 直接占领（不建遭遇、不进劫掠）" : "有防守方 ⇒ 走村内战斗"));
+
+                if (defenders <= 0 || militia <= 0.01f)
                 {
                     string capDetail;
                     bool ok = CompleteForcedCapture(s, "无守军（直接占领）", out capDetail);

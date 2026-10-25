@@ -283,7 +283,7 @@ namespace MeritMod.Core
                     Hero h = (co != null) ? co.HeroObject : null;
                     if (h == null || h.Clan == null) continue;
                     VassalClanRecord rec = VassalClanManager.FindByClanId(h.Clan.StringId);
-                    if (rec != null && rec.IsActive) return true;
+                    if (rec != null && rec.IsActive && VassalClanManager.IsPlayerSuzerain(rec)) return true;
                 }
             }
             catch { }
@@ -321,7 +321,7 @@ namespace MeritMod.Core
                         Hero h = (co != null) ? co.HeroObject : null;
                         if (h == null || h == Hero.MainHero) continue;
                         VassalClanRecord rec = VassalClanManager.FindByFounder(h.StringId);
-                        if (rec != null && rec.IsActive) return h;
+                        if (rec != null && rec.IsActive && VassalClanManager.IsPlayerSuzerain(rec)) return h;
                     }
                     catch { }
                 }
