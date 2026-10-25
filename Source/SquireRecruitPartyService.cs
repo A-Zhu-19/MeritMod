@@ -1748,28 +1748,10 @@ namespace MeritMod.Core
             catch { return 0; }
         }
 
-        /// <summary>
-        /// 该侍从名下**未结束**的募兵任务的目标兵种树 id（招募 / 返航 / 交付都算；没有则 null）。
-        /// 给「编制自检清退」用：任务期间目标树必须留在白名单里，否则刚招进来的兵会被自己清掉。
-        /// （`GetRecruitingTreeId` 只在 `StateRecruiting` 返回，那条是给**招募口径**用的，别混用。）
-        /// </summary>
-        public static string GetJobTreeId(string squireHeroId)
-        {
-            try
-            {
-                if (string.IsNullOrEmpty(squireHeroId) || _jobs.Count == 0) return null;
-                for (int i = 0; i < _jobs.Count; i++)
-                {
-                    Job j = _jobs[i];
-                    if (j == null || j.SquireHeroId != squireHeroId) continue;
-                    if (j.State == StateDelivered) continue;
-                    if (!string.IsNullOrEmpty(j.TreeId)) return j.TreeId;
-                }
-            }
-            catch { }
-            return null;
-        }
-
+        // 【2026-10-25 已移除】此处原为 `GetJobTreeId(squireHeroId)` —— 只供已删除的「编制自检清退」使用
+        //   （返回该侍从名下**未结束**任务的目标树，用于把刚招的兵留在清退白名单里）。
+        //   清退整块归档 ⇒ `内部归档`（连同该方法原文）。
+        //   ⚠️ 别和下面的 `GetRecruitingTreeId` 搞混：那一条是**招募口径**（只认 `StateRecruiting`），仍然在用。
         /// <summary>
         /// 该侍从名下**正在招募**的募兵队要的兵种树 id（没有则 null）。
         /// 给 `SquirePartyBrain.TryAutoRecruit` 用：Recruit 模式下本次招募目标以它为准，

@@ -1891,78 +1891,10 @@ namespace MeritMod.Core
         /// 行为与加这个参数之前逐行一致）。专属募兵队那条路传 `Hero.MainHero`：队伍本身无队长，
         /// 而「替玩家招兵」在语义上也该花玩家的钱、用玩家的关系档位。</para>
         /// </summary>
-        /// <summary>
-        /// 【编制自检清退】把侍从独立部队里**不在允许兵种集合**内的兵清退掉（维护者 2026-09-17 指定）。
-        /// 允许集合 =「**募兵任务目标树**」∪「**玩家偏好面板里设的兵种树**」，**仅此两类**
-        /// （维护者已知情并接受：手动从主队拨给他的、不在偏好树内的兵也会被清）。
-        /// 触发：每小时（`SquireFollowBehavior.RefreshAll`）—— **一直启用**，没有募兵任务时也按偏好面板清。
-        /// ⚠️ 判定复用 `TryResolvePrefTree`（**含升级链**），与招募口径**完全同源**，
-        ///    这样「村里招低级兵、日后升成目标兵」的那批不会被误清，也不会出现「招得进却清得掉」。
-        /// ⚠️ 白名单为空时（玩家一个兵种都没设、也没有募兵任务）**一律不清** —— 否则会把整队清空。
-        /// </summary>
-        public static void PurgeNonStandardTroops(MobileParty mp, SquireInfo info)
-        {
-            try
-            {
-                if (mp == null || info == null || !mp.IsActive) return;
-                if (mp.MapEvent != null || mp.SiegeEvent != null) return;   // 战斗中不动名册
-                if (MeritHallStationService.IsStationed(info)) return;
-
-                // 允许集合 = 偏好面板 ∪ 募兵任务目标树
-                var allow = new List<KeyValuePair<string, int>>();
-                List<KeyValuePair<string, int>> prefs = SquireRecruitPrefStore.Get(info.HeroStringId);
-                if (prefs != null) allow.AddRange(prefs);
-                string jobTree = SquireRecruitPartyService.GetJobTreeId(info.HeroStringId);
-                if (!string.IsNullOrEmpty(jobTree)) allow.Add(new KeyValuePair<string, int>(jobTree, 1));
-                if (allow.Count == 0) return;
-
-                Dictionary<string, PrefPick> prefIndex;
-                if (!TryBuildPrefTreeIndex(allow, out prefIndex)) return;
-
-                // 先收集（不在遍历名册的同时改名册）
-                List<TroopRosterElement> purge = null;
-                foreach (TroopRosterElement e in mp.MemberRoster.GetTroopRoster())
-                {
-                    CharacterObject ch = e.Character;
-                    if (ch == null || ch.IsHero) continue;
-                    if (e.Number <= 0) continue;
-                    string key;
-                    if (TryResolvePrefTree(ch, prefIndex, out key)) continue;   // 在白名单内 ⇒ 留下
-                    if (purge == null) purge = new List<TroopRosterElement>();
-                    purge.Add(e);
-                }
-                if (purge == null || purge.Count == 0) return;
-
-                int day = (int)CampaignTime.Now.ToDays;
-                string loc = null;
-                try { loc = MeritDataManager.GetPartyLocationId(mp.Party); } catch { }
-
-                int total = 0;
-                var names = new List<string>();
-                foreach (TroopRosterElement e in purge)
-                {
-                    CharacterObject ch = e.Character;
-                    int n = e.Number;
-                    // 项目先例：`MeritHallEscortDispatchBehavior` 也是用 `AddToCounts(ch, -n)` 减名册
-                    mp.MemberRoster.AddToCounts(ch, -n);
-                    // 档案记遣散（位置取该队当前归属，与募兵记账同源）
-                    MeritDataManager.RemoveTroopsFromBatches(ch.StringId, n, loc,
-                        includeVeterans: true, currentDay: day, dismissReason: "非编制兵员清退");
-                    names.Add(string.Format("{0} x{1}", ch.Name != null ? ch.Name.ToString() : ch.StringId, n));
-                    total += n;
-                }
-
-                Hero lh = mp.LeaderHero;
-                MeritDebug.Log("清退", string.Format("[清退] {0} 清退 {1} 名非编制兵员：{2}（不在募兵需求/偏好树内）",
-                    lh != null && lh.Name != null ? lh.Name.ToString() : mp.StringId,
-                    total, string.Join("、", names.ToArray())));
-            }
-            catch (Exception ex)
-            {
-                MeritModSubModule.LogError("SquirePartyBrain.PurgeNonStandardTroops异常", ex);
-            }
-        }
-
+        // 【2026-10-25 已移除：编制自检清退】此处原为 `PurgeNonStandardTroops(mp, info)` —— 每小时把**不在
+        //   「募兵任务目标树 ∪ 玩家偏好面板兵种树」**里的兵从名册清退、档案记「非编制兵员清退」。
+        //   维护者拍板：**募兵偏好权重只管招什么人，不再丢弃任何士兵** ⇒ 整块归档 ⇒ `内部归档`。
+        //   ⚠️ 别再抄回来：想恢复先读那份归档的「若要重做，应走这条路」与「后果」两节。
         private static int RecruitFromSettlement(MobileParty mp, SquireInfo info, Settlement settlement, int maxCount,
             List<KeyValuePair<string, int>> prefs, Hero buyer = null)
         {

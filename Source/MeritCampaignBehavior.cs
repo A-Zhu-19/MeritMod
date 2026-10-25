@@ -1118,6 +1118,9 @@ namespace MeritMod.Core
                 // ⚠️ 2026-10-25：这里**必须**走 `DailyTickOnLoad`（只建/撤/裁，不增长不练兵）——
                 //   驻军成长改成"每天按头人数量涨"以后，读档再走 `DailyTick` 就是**反复读档刷兵**。
                 try { VillageGarrisonService.DailyTickOnLoad(); } catch (Exception vgex) { MeritModSubModule.LogError("村庄驻军读档维护异常", vgex); }
+                // ⭐ 2026-10-25：读档后把「老家是村的自定义部队」全量归类一次（**纯只读诊断**）——
+                //   回答维护者报的「读档会新建驻军、以前士兵被丢掉」：孤儿队（兵在、但没人认）会在这一行现形。
+                try { VillageGarrisonService.DiagnoseOnLoad(); } catch (Exception vdg) { MeritModSubModule.LogError("村庄驻军读档诊断异常", vdg); }
                 // ⭐ 2026-10-23：AI 附属家族探针的**就绪行**（永久级，双写 rgl）。
                 //   `DailyTick` 只在战役日推进时才跑，一局全是战斗时它会完全静默
                 //   ⇒ 没有这条就分不清「还没过一天」和「探针没编进去 / 被门控吃掉」。

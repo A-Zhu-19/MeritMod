@@ -511,6 +511,83 @@ namespace MeritMod.Core
             }
         }
 
+        // ══════════════════════ 读档诊断（2026-10-25 · 纯只读） ══════════════════════
+
+        /// <summary>
+        /// 【读档诊断】维护者 2026-10-25 报：「昨天改完驻军后，加载存档时会新建驻军，以前的士兵被丢掉」。
+        ///
+        /// ⚠️ **先说清已知证据**：2026-10-25 那次读档的日志里，`[村庄驻军]` 的
+        ///   「每日维护」汇总行 / `已撤销` / `超编裁减` **一条都没有** ⇒ 本类当时**没动过任何驻军**。
+        /// ⚠️ 但有一条路**日志照不见**，而且它正好能造出那个现象：
+        ///   本类的识别口径是 `ReferenceEquals(mp.HomeSettlement, s)`（**引用相等**）。
+        ///   一旦读档后某支驻军的 `HomeSettlement` 指不回那座村：
+        ///     ① 每日维护/管理界面以为"这村没驻军" ⇒ `EnsureGarrison` **新建一支空的**；
+        ///     ② 老那支变成**孤儿队** —— 兵还在它里面，但没有任何一类驻军认它 ⇒ 界面上就是"老兵不见了"。
+        ///   ⇒ 本方法把所有「老家是村」的自定义部队逐支归类，**孤儿队一眼现形**。
+        ///
+        /// ⛔ **纯只读**：不改状态、不建也不撤。⛔ 不进热路径（只在 `OnGameLoaded` 调一次）。
+        /// </summary>
+        public static void DiagnoseOnLoad()
+        {
+            try
+            {
+                int hall = 0, patrol = 0, estate = 0, plain = 0, convoy = 0, delivery = 0, orphan = 0;
+                var orphanLines = new List<string>();
+
+                for (int i = 0; i < MobileParty.All.Count; i++)
+                {
+                    MobileParty mp = null;
+                    try { mp = MobileParty.All[i]; } catch { continue; }
+                    if (mp == null || !mp.IsActive || !mp.IsCustomParty) continue;
+
+                    Settlement home = null;
+                    try { home = mp.HomeSettlement; } catch { }
+                    if (home == null || home.Village == null) continue;      // 只看"老家是村"的
+
+                    int men = 0;
+                    try { men = mp.MemberRoster != null ? mp.MemberRoster.TotalManCount : 0; } catch { }
+
+                    string kind;
+                    try
+                    {
+                        if (MeritHallEscortService.HasEscortMark(mp)) { kind = "巡逻队"; patrol++; }
+                        else if (MeritConvoyService.HasConvoyMark(mp)) { kind = "押送车队"; convoy++; }
+                        else if (MeritTroopDeliveryService.HasDeliveryMark(mp)) { kind = "送兵队"; delivery++; }
+                        else if (VassalClanManager.FindEstateByVillage(home.StringId) != null) { kind = "骑士领驻军"; estate++; }
+                        else if (MeritHallManager.IsMeritHall(home)) { kind = "荣军院驻军"; hall++; }
+                        else if (ShouldHavePlainGarrison(home)) { kind = "普通村驻军"; plain++; }
+                        else kind = null;
+                    }
+                    catch { kind = null; }
+
+                    if (kind == null)
+                    {
+                        orphan++;
+                        if (orphanLines.Count < 12)
+                        {
+                            orphanLines.Add(string.Format("｜{0}（老家 {1}｜{2} 人）",
+                                mp.StringId, SafeName(home), men));
+                        }
+                    }
+                }
+
+                MeritModSubModule.LogInfo(string.Format(
+                    "[村庄驻军] 读档诊断：老家是村的自定义部队 {0} 支（荣军院 {1}｜巡逻队 {2}｜骑士领 {3}｜普通村 {4}｜押送 {5}｜送兵 {6}｜★未被认领 {7}★）",
+                    hall + patrol + estate + plain + convoy + delivery + orphan,
+                    hall, patrol, estate, plain, convoy, delivery, orphan));
+
+                if (orphan > 0)
+                {
+                    MeritModSubModule.LogInfo(string.Format(
+                        "[村庄驻军] ★未被认领的部队★ {0} 支（最多列 12）：{1}    ← 兵还在这些队里，但没有任何一类驻军认领它们。若它们本该是驻军，那就是「新建驻军、老兵不见了」里的老兵",
+                        orphan, string.Join("", orphanLines.ToArray())));
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("村庄驻军：读档诊断异常", ex);
+            }
+        }
         private static string SafeName(Settlement s)
         {
             try { if (s != null && s.Name != null) return s.Name.ToString(); } catch { }

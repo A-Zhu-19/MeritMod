@@ -245,8 +245,11 @@ namespace MeritMod.Core
                         continue;
                     }
                     SquireNavalHelper.EnsureShipsForParty(mp); // 每小时兜底：扩员后运力不足自动补船（未装战帆内部跳过）
-                    // 【编制自检清退】白名单外的杂兵（战斗收编、救出的村民等）每小时清一次，档案记「非编制兵员清退」
-                    SquirePartyBrain.PurgeNonStandardTroops(mp, info);
+                    // 【2026-10-25 已移除「编制自检清退」】维护者拍板：募兵偏好权重**只管招什么人，不再丢弃任何士兵**。
+                    //   原 `SquirePartyBrain.PurgeNonStandardTroops(mp, info)`（每小时把不在偏好树/任务树里的兵清退并记遣散）
+                    //   整块归档 ⇒ `内部归档`。
+                    //   ⚠️ 后果（维护者已知情并接受）：战斗收编的杂兵、救出的村民、手动拨给他的兵会**长期留在队里占带队名额**
+                    //   ⇒ 自动募兵可能因「人数已达上限 × 0.8」而提前停手。
                     if (info.PartyMode == SquirePartyMode.Raid)
                         SquirePartyBrain.RaidHourlyTick(mp, info);
                     else if (!SquirePartyBrain.TryAutoRecruit(mp, info))
