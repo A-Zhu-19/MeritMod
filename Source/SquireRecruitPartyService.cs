@@ -58,7 +58,7 @@ namespace MeritMod.Core
     ///      会被要跟的侍从甩开 ⇒ 用 baseSpeed 补一点基础速度。
     ///
     /// 【雷区（已确认不进）】`SquireFollowBehavior.GetIndependentParty` 末尾有一处裸访问
-    ///   `mp.LeaderHero` 的补回逻辑（`SquireFollowBehavior.cs:454-487`）。本队**不在
+    ///   `mp.LeaderHero` 的补回逻辑（`SquireFollowBehavior.cs` 里 `HeroPrisonerReleased` 那段）。本队**不在
     ///   `SquireManager.Squires` 里**（它不是侍从队），且本类自始至终不调用 `GetIndependentParty`
     ///   ⇒ 天然不进那条路径。
     /// </summary>

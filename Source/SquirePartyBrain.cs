@@ -1555,7 +1555,7 @@ namespace MeritMod.Core
         /// 下一次 `FindNearestRecruitableSettlement` **必然换一个村**；
         /// 并清掉本队的「移动目标节流」，让新目标**立刻**生效（否则 10 秒内会被节流挡住）。
         ///
-        /// ⚠️ **不需要我们手动把它赶出村**：换村后 `MoveToRecruitSettlement`（`:1276-1278`）在
+        /// ⚠️ **不需要我们手动把它赶出村**：换村后 `MoveToRecruitSettlement` 内部自己会先 `EnsureLeaveSettlementForMove`，所以在
         ///    「目标 ≠ 当前所在村」时会自己先 `EnsureLeaveSettlementForMove` 再下 `GoToSettlement`
         ///    —— 手动再赶一次反而可能与它抢指令。
         /// </summary>
@@ -3172,7 +3172,7 @@ namespace MeritMod.Core
         ///   · 敌人扫描复用 `CountHostileInRadius`（已排除村民 / 商队 / 民兵 / 驻守队，且只算敌对阵营）。
         ///
         /// ⚠️ **必须由 `DirectIndependentParty` 在 `TryAutoRecruit` 之前调用**：募兵期间
-        ///   `MobilePartyAi.GetBehaviors` 被我们整体接管（`SquireFollowPatches.cs:212`），
+        ///   `MobilePartyAi.GetBehaviors` 被我们整体接管（`SquireFollowPatches.cs` 里那个 Prefix），
         ///   原生避战**没有机会介入** —— 这里是唯一能救它的地方。
         /// </summary>
         public static CampaignVec2? EvaluateRecruitFleePoint(MobileParty mp)
