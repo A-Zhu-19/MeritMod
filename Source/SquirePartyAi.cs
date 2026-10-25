@@ -64,6 +64,12 @@ namespace MeritMod.Core
         // 按部队 StringId 存（不随档：第一阶段的临时态；接入后要评估哪些必须进存档）
         private static readonly Dictionary<string, AiState> _states = new Dictionary<string, AiState>();
 
+        /// <summary>累计接管次数（判据用：这个数在涨 = 侍从部队确实走的是自建链，不是原生）。</summary>
+        private static int _decideCount;
+
+        /// <summary>累计接管次数（只读，供诊断/日志）。</summary>
+        internal static int DecideCount { get { return _decideCount; } }
+
         /// <summary>取（必要时新建）该部队的 AI 状态。</summary>
         internal static AiState GetState(MobileParty party)
         {
@@ -91,6 +97,50 @@ namespace MeritMod.Core
         {
             if (party == null) return;
             try { _states.Remove(party.StringId); } catch { }
+        }
+
+        // ───────────────────────────── ⓪ 对外唯一入口 ─────────────────────────────
+
+        /// <summary>
+        /// ⭐【对外唯一入口】让自建链给这支部队做一次决策。
+        ///
+        /// <para>返回 <c>true</c> = 已给出决策（调用方**必须**跳过原生 `MobilePartyAi.GetBehaviors`）；</para>
+        /// <para>返回 <c>false</c> = 拿不到决策（异常 / 没状态 / 功能关了）⇒ 调用方放行原生，部队不会被卡死。</para>
+        ///
+        /// <para>⚠️ 本方法**只输出三元组，不落地** —— 落地由原生的 `MobilePartyAi.TickInternal`
+        /// 在拿到 `GetBehaviors` 的 out 参数后调 `SetAiBehavior` 完成（我们 patch 的正是 `GetBehaviors`，
+        /// 所以那一步天然还在）。⛔ 别在这里再调 `SetMove*`，否则同一帧设两次。</para>
+        /// </summary>
+        internal static bool TryDecide(MobileParty party, out AiBehavior best, out IInteractablePoint obj, out CampaignVec2 point)
+        {
+            best = AiBehavior.Hold;
+            obj = null;
+            point = party != null ? party.Position : CampaignVec2.Zero;
+            if (party == null) return false;
+            if (!MeritModSettings.SquireSystemOn) return false;
+
+            AiState st = GetState(party);
+            if (st == null) return false;
+
+            try
+            {
+                GetBehaviors(party, st, out best, out obj, out point);
+                _decideCount++;
+                if ((_decideCount % 300) == 1)
+                {
+                    Vec2 p = point.ToVec2();
+                    MeritDebug.Log("侍从AI", string.Format(
+                        "[自建AI] 已接管决策：{0}｜{1}｜目标点 {2:F1},{3:F1}｜累计 {4} 次",
+                        party.Name, best, p.x, p.y, _decideCount));
+                }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                // 自建链出异常 ⇒ 放行原生。⛔ 绝不在这里吞掉后返回 true —— 那会让部队"拿到一个瞎决策"。
+                MeritModSubModule.LogError("SquirePartyAi.TryDecide异常（已放行原生）", ex);
+                return false;
+            }
         }
 
         // ───────────────────────────── ① Tick（照抄 MobilePartyAi.cs:311-333）─────────────────────────────

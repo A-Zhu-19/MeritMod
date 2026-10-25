@@ -432,7 +432,19 @@ namespace MeritMod.Core
                     + " IsFollow=" + SquireFollowBehavior.IsFollowingParty(mp)
                     + " Leader=" + (mp.LeaderHero != null ? mp.LeaderHero.StringId : "null"));
             }
-            // Garrison/Raid无威胁 及非侍从：赋默认out后放行原生
+            // ⭐【接入自建链】走到这条尾路 = 链头没命中（Patrol / Idle / Garrison 已在城内 / Raid 无威胁…）。
+            //   这里**不再放行回原生 `MobilePartyAi`**，而是交给自建链 ——
+            //   自建链的链尾就是照抄来的原生 `GetBehaviors`，所以**行为等价**，
+            //   但「按 mode 分白名单」这个形状消失了：任何 mode 都由同一条链处理，
+            //   漏了就是掉到链尾的原生逻辑（可解释），而不是静默切到另一套实现。
+            // ⚠️ 落地仍由原生 `MobilePartyAi.TickInternal` 在拿到本 Prefix 的 out 之后完成
+            //   （我们 patch 的是 `GetBehaviors`，那一步天然还在）⇒ 这里只管输出三元组。
+            if (mp != null && SquirePartyBrain.IsSquireParty(mp))
+            {
+                if (SquirePartyAi.TryDecide(mp, out bestAiBehavior, out behaviorObject, out bestTargetPoint))
+                    return false;
+            }
+            // 侍从以外，或自建链拿不到决策（功能关/异常）：赋默认 out 后放行原生
             bestAiBehavior = AiBehavior.Hold;
             behaviorObject = null;
             bestTargetPoint = CampaignVec2.Zero;
