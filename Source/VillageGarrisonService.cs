@@ -255,6 +255,106 @@ namespace MeritMod.Core
         }
 
         /// <summary>撤掉这座村的普通驻军（转成荣军院/骑士领、或不再是玩家的村时调用）。</summary>
+        /// <summary>
+        /// ⭐⭐ **村庄改造为荣军院时，把普通村驻军的兵转移过去**（数据安全修复）。
+        ///
+        /// 【为什么必须有它】实测日志（village_N3_2）：
+        ///   `14:20:24 ★已改造★` → `14:23:59 [村庄驻军] 已撤销：军事学院` → `14:24:19 已建立荣军院驻军（0 种）`
+        ///   改造后 `RunDaily` 发现 `ShouldHavePlainGarrison` 变 false ⇒ 直接 `DestroyPartyAction` 掉旧队，
+        ///   **里面的兵跟着一起没了**；而荣军院驻军是玩家点管理界面时才新建的空队
+        ///   ⇒ 玩家看到的就是「升级荣军院后驻军清空」。
+        ///
+        /// ⛔ 铁律：**只有在兵真的搬过去之后才销毁旧队**；荣军院驻军建不出来就**原样保留旧队**（宁可不合，绝不丢兵）。
+        /// </summary>
+        public static int MigrateToHall(Settlement s)
+        {
+            try
+            {
+                if (s == null) return 0;
+                MobileParty old = GetGarrison(s);
+                if (old == null) return 0;
+
+                int men = 0;
+                try { men = old.MemberRoster != null ? old.MemberRoster.TotalManCount : 0; } catch { }
+
+                if (men <= 0)
+                {
+                    try { DestroyPartyAction.Apply(null, old); }
+                    catch (Exception dex) { MeritModSubModule.LogError("驻军迁移：销毁空旧队异常", dex); }
+                    MeritDebug.LogPermanent(LogTag, string.Format(
+                        "[村庄驻军] 荣军院迁移：{0} 的旧驻军是空队 ⇒ 直接撤编（无损失）", SafeName(s)));
+                    return 0;
+                }
+
+                MobileParty hall = MeritHallGarrisonService.EnsureGarrison(s);
+                if (hall == null || ReferenceEquals(hall, old))
+                {
+                    // ⛔ 建不出荣军院驻军 ⇒ **绝不销毁旧队**，把兵留在原处
+                    MeritModSubModule.LogError("村庄驻军：荣军院驻军建不出来，旧驻军已保留（兵不会丢）",
+                        new InvalidOperationException("hall garrison is null or same as old"));
+                    MeritDebug.LogPermanent(LogTag, string.Format(
+                        "[村庄驻军] ★驻军未迁移★ {0}：荣军院驻军建不出来 ⇒ 旧驻军原样保留（{1} 人还在旧队里，把这条日志发我）",
+                        SafeName(s), men));
+                    return 0;
+                }
+
+                // 先把旧名册读出来（不能边读边写同一个集合）
+                var troops = new List<KeyValuePair<CharacterObject, int>>();
+                try
+                {
+                    foreach (TroopRosterElement e in old.MemberRoster.GetTroopRoster())
+                    {
+                        if (e.Character == null || e.Number <= 0) continue;
+                        troops.Add(new KeyValuePair<CharacterObject, int>(e.Character, e.Number));
+                    }
+                }
+                catch (Exception rex) { MeritModSubModule.LogError("驻军迁移：读取旧名册异常", rex); }
+
+                int limit = 0;
+                try { limit = MeritHallGarrisonService.GetGarrisonPartySizeLimit(hall); } catch { }
+                if (limit <= 0) limit = int.MaxValue;   // 取不到上限就不截断（宁多勿丢）
+
+                int moved = 0, dropped = 0;
+                foreach (KeyValuePair<CharacterObject, int> kv in troops)
+                {
+                    int room = limit - moved;
+                    if (room <= 0) { dropped += kv.Value; continue; }
+                    int take = kv.Value < room ? kv.Value : room;   // ⚠️ 手写 min（本框架无 Math.Clamp）
+                    try
+                    {
+                        hall.MemberRoster.AddToCounts(kv.Key, take);
+                        moved += take;
+                    }
+                    catch (Exception aex)
+                    {
+                        MeritModSubModule.LogError("驻军迁移：写入荣军院驻军异常", aex);
+                        dropped += take;
+                    }
+                    dropped += kv.Value - take;
+                }
+
+                // 只有**真的搬走了**才销毁旧队
+                int left = 0;
+                try { left = old.MemberRoster != null ? old.MemberRoster.TotalManCount : 0; } catch { }
+                if (left <= 0)
+                {
+                    try { DestroyPartyAction.Apply(null, old); }
+                    catch (Exception dex) { MeritModSubModule.LogError("驻军迁移：销毁旧队异常", dex); }
+                }
+
+                MeritDebug.LogPermanent(LogTag, string.Format(
+                    "[村庄驻军] ★驻军已随改造转移★ {0} ⇒ 荣军院驻军：{1} 人（上限 {2}{3}）",
+                    SafeName(s), moved, limit,
+                    dropped > 0 ? string.Format("，{0} 人超编仍留在旧队", dropped) : ""));
+                return moved;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("VillageGarrisonService.MigrateToHall异常", ex);
+                return 0;
+            }
+        }
+
         public static bool RemoveGarrison(Settlement s, string reason)
         {
             try
@@ -315,6 +415,20 @@ namespace MeritMod.Core
                         MobileParty stale = GetGarrison(s);
                         if (stale != null && stale.IsCustomParty && ReferenceEquals(stale.HomeSettlement, s))
                         {
+                            // ⭐ 这村已经变成**荣军院** ⇒ 先把兵迁到荣军院驻军再撤；
+                            //   迁移不动（建不出新队）⇒ **绝不 Destroy**，兵留在旧队里比丢掉强。
+                            bool isHall = false;
+                            try { isHall = MeritHallManager.IsMeritHall(s); } catch { }
+                            if (isHall)
+                            {
+                                int before = 0;
+                                try { before = stale.MemberRoster != null ? stale.MemberRoster.TotalManCount : 0; } catch { }
+                                int migrated = MigrateToHall(s);       // 内部只在搬空后才销毁旧队
+                                if (migrated > 0 || before <= 0) removed++;
+                                // migrated == 0 且 before > 0 ⇒ 迁移失败，旧队保留，下一轮再试
+                                continue;
+                            }
+
                             DestroyPartyAction.Apply(null, stale);
                             removed++;
                             MeritDebug.LogPermanent(LogTag, string.Format(

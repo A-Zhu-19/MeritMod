@@ -937,6 +937,13 @@ namespace MeritMod.Core
 
             MeritModSubModule.LogInfo(string.Format("[荣军院] ★已改造★ {0} 已改造为荣军院「{1}」（原名保留，可撤销）",
                 s.StringId, name));
+
+            // ⭐⭐ **把普通村驻军的兵搬到荣军院驻军**（数据安全）：
+            //   改造后 `ShouldHavePlainGarrison` 变 false，`RunDaily` 会把旧队 `DestroyPartyAction` ——
+            //   兵会跟着一起没，而荣军院驻军是玩家点管理界面时才新建的空队（实测：升级后驻军清空）。
+            //   ⇒ 在这里当场迁移；建不出荣军院驻军就保留旧队，绝不丢兵。
+            try { VillageGarrisonService.MigrateToHall(s); }
+            catch (Exception mex) { MeritModSubModule.LogError("改造为荣军院：驻军迁移异常", mex); }
             InformationManager.DisplayMessage(new InformationMessage(
                 string.Format("村庄已改造为荣军院：{0}", name)));
             return true;
