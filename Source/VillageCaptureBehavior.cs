@@ -1,4 +1,5 @@
 using System;
+using HarmonyLib;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.Encounters;
@@ -45,6 +46,65 @@ namespace MeritMod.Core
         private static Settlement _recentCaptureSettlement;
         private static int _recentCaptureTick;
         private const int RecentCaptureWindowMs = 8000;
+
+        /// <summary>
+        /// ⭐⭐ **从源头掐掉劫掠推进**（不是等它跑完再改判）。
+        ///
+        /// 【为什么必须这么做】打村庄在引擎里**只有一种 MapEvent**（`PlayerEncounter.StartBattleInternal`：
+        ///   `else if (_defenderParty.Settlement.IsVillage) → RaidEventComponent.CreateRaidEvent(...)`）——
+        ///   设不设 `ForceRaid` 都一样。而 `RaidEventComponent.Update` 在**守军为 0 时每帧推进**：
+        ///   扣 `Village.Hearth`、扣 `SettlementHitPoints`、给金币、把村子设成 `BeingRaided`。
+        ///   实测（13:40:38）：MapEvent 建起来时有 52 名守军，**6 毫秒后原生就判定"不接战"**，
+        ///   劫掠当场开始推进 ⇒ 玩家看到进度条一闪、村子被扣户数/耐久。
+        ///   ⇒ 只要这次 Raid 是**我们发起的占领**，就**一次都不许它推进**：直接 `finish = true` 结束它。
+        ///
+        /// ⚠️ 判据用 `HasPendingCapture`：它在 `Capture` 落账时才清，而守卫要拦的正是"落账前那几帧"。
+        /// ⛔ 只拦我们自己发起的那一次（`HasPendingCapture`），玩家自己真去劫掠**完全不受影响**。
+        /// </summary>
+        private static bool BlockRaidUpdatePrefix(RaidEventComponent __instance, ref bool finish)
+        {
+            try
+            {
+                if (__instance == null) return true;
+                MapEvent me = __instance.MapEvent;
+                if (me == null || !me.IsRaid) return true;
+
+                Settlement s = me.MapEventSettlement;
+                if (s == null) { try { s = ResolveSettlement(me); } catch { } }
+                if (s == null || !VillageAllegianceManager.HasPendingCapture(s)) return true;
+
+                finish = true;   // 让这次 Raid 立刻结束，一帧都不推进
+                MeritDebug.Log(VillageAllegianceManager.LogTag, string.Format(
+                    "[归附村] ★劫掠推进已拦下★ {0}：这次 Raid 是我们的占领 ⇒ 跳过推进并直接结束（不扣户数/耐久、不进 BeingRaided）",
+                    SafeName(s)));
+                return false;    // 跳过原方法
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("村庄归附：劫掠推进守卫异常（已放行）", ex);
+                return true;
+            }
+        }
+
+        /// <summary>挂「劫掠推进守卫」（幂等）。由 `MeritModSubModule` 在初始化时调。</summary>
+        public static void ApplyPatches(Harmony harmony)
+        {
+            try
+            {
+                if (harmony == null) return;
+                var mi = AccessTools.Method(typeof(RaidEventComponent), "Update");
+                if (mi == null)
+                {
+                    MeritDebug.LogPermanent(VillageAllegianceManager.LogTag,
+                        "[归附村] ★失败★ 劫掠推进守卫没挂上：找不到 RaidEventComponent.Update");
+                    return;
+                }
+                harmony.Patch(mi, prefix: new HarmonyMethod(typeof(VillageCaptureBehavior), nameof(BlockRaidUpdatePrefix)));
+                MeritDebug.LogPermanent(VillageAllegianceManager.LogTag,
+                    "[归附村] 劫掠推进守卫已挂：占领中的 Raid 一帧都不推进（从源头不进劫掠，而不是事后改判）");
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("村庄归附：挂劫掠推进守卫异常", ex); }
+        }
 
         public override void RegisterEvents()
         {

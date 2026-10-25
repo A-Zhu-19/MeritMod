@@ -172,6 +172,9 @@ namespace MeritMod
                 // 附庸外交与生存守卫（拦加入他国 / 拦玩家与附庸遭遇 / 拦附庸家族被销毁）
                 try { VassalDiplomacyGuard.Apply(HarmonyInstance); }
                 catch (Exception ex) { LogError("VassalDiplomacyGuard注册失败", ex); }
+                // ⭐ 村庄占领：拦下"占领中那次 Raid"的推进（否则引擎会先跑一帧劫掠再被我们改判）
+                try { VillageCaptureBehavior.ApplyPatches(HarmonyInstance); }
+                catch (Exception vce) { LogError("村庄归附：挂劫掠推进守卫失败", vce); }
                 // 原生改名监听（2026-10-23 维护者定）：玩家用**原生家族界面**改名时，把新名字回写进我们的档案。
                 // ⚠️ 不挂 Hero.SetName 是因为它在**创建英雄**时也会被调（HeroCreator:314/318）——
                 //    一次读档几千个英雄就几千次回调，每次都要在几千条档案里找绑定 ⇒ 读档卡顿。
