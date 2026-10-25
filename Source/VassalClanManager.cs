@@ -437,8 +437,19 @@ namespace MeritMod.Core
             return FindEstateByClan(rec.ClanId) == null;
         }
 
-        /// <summary>有效的附庸家族数（做"家族等级×2"上限判断时用它）</summary>
+        /// <summary>有效的**玩家**附庸家族数（"家族等级×2"上限判断、分封入口、日结算都用它）。
+        /// ⚠️ **必须过滤 `IsPlayerSuzerain`**：AI 附属家族（`MeritAiVassalService` 造的）也登记在同一份 `Vassals` 里，
+        ///    它们的 `SuzerainClanId` 是各个 AI 家族。不过滤就会把 AI 的家族算进**玩家**名额 ——
+        ///    真机证据：`附庸家族已达上限（23/10）`，玩家家族等级 5（上限 10）而名下其实**一家都没有**，
+        ///    23 家全是 AI 附属 ⇒ 玩家一个侍从都封不了，而且 AI 越多越封不了。
+        /// ⛔ 别把这里改回"数全部"：要总数用 `CountActiveAll()`。</summary>
         public static int CountActive()
+        {
+            return Vassals.Count(v => IsPlayerSuzerain(v) && ResolveClan(v.ClanId) != null);
+        }
+
+        /// <summary>有效的附庸家族总数（**玩家 + AI 附属**）—— 只给"加载/体检"这类要看全量的日志与统计用。</summary>
+        public static int CountActiveAll()
         {
             return Vassals.Count(v => v != null && v.IsActive && ResolveClan(v.ClanId) != null);
         }
@@ -709,7 +720,8 @@ namespace MeritMod.Core
                 if (dead > 0 || estateDead > 0)
                     MeritDebug.Log(LogTag, string.Format("读档体检：附庸家族作废 {0} 个、骑士领失去归属 {1} 个（已打日志，未删除记录）", dead, estateDead));
                 else
-                    MeritDebug.Log(LogTag, string.Format("读档体检通过：附庸家族 {0} 个 / 骑士领 {1} 个", Vassals.Count, Estates.Count));
+                    MeritDebug.Log(LogTag, string.Format("读档体检通过：附庸家族 {0} 个（玩家 {1} / AI 附属 {2}，上限按玩家家族等级算）/ 骑士领 {3} 个",
+                        Vassals.Count, CountActive(), CountActiveAll() - CountActive(), Estates.Count));
             }
             catch (Exception ex)
             {
