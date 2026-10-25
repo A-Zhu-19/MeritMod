@@ -89,7 +89,7 @@ namespace MeritMod.Core
             try { _states.Remove(party.StringId); } catch { }
         }
 
-        // ───────────────────────────── ① Tick（照抄 :311-333）─────────────────────────────
+        // ───────────────────────────── ① Tick（照抄 MobilePartyAi.cs:311-333）─────────────────────────────
 
         /// <summary>
         /// 照抄原生 `MobilePartyAi.Tick(float dt)`：**只做节流**，真正的决策在 <see cref="TickInternal"/>。
@@ -126,7 +126,7 @@ namespace MeritMod.Core
             st.NextAiCheckTime = CampaignTime.Now + CampaignTime.Seconds(valueInSeconds);
         }
 
-        // ───────────────────────────── ② TickInternal（照抄 :427-449）─────────────────────────────
+        // ───────────────────────────── ② TickInternal（照抄 MobilePartyAi.cs:427-449）─────────────────────────────
 
         /// <summary>
         /// 照抄原生 `MobilePartyAi.TickInternal()`：三条闸（战斗中 / 不活跃 / 军团附属）+ 一次决策。
@@ -159,7 +159,7 @@ namespace MeritMod.Core
             //   `party.SetMoveXxx(...)`（public 那一套）。⚠️ 别在这里直接调 `SetShortTermBehavior`（internal，够不着）。
         }
 
-        // ───────────────────────────── ③ GetBehaviors（照抄 :477-649）─────────────────────────────
+        // ───────────────────────────── ③ GetBehaviors（照抄 MobilePartyAi.cs:477-649）─────────────────────────────
 
         /// <summary>
         /// 照抄原生 `MobilePartyAi.GetBehaviors(...)` —— **唯一决策出口**。
@@ -345,7 +345,7 @@ namespace MeritMod.Core
             bestTargetPoint = shortTermTargetPoint;
             if (shortTermTargetParty != null) mobileParty = shortTermTargetParty;
 
-            // ── 统一算 behaviorObject（照抄 :606-648）──
+            // ── 统一算 behaviorObject（照抄 MobilePartyAi.cs:606-648）──
             if (bestAiBehavior == AiBehavior.GoToSettlement || bestAiBehavior == AiBehavior.RaidSettlement
                 || bestAiBehavior == AiBehavior.AssaultSettlement || bestAiBehavior == AiBehavior.BesiegeSettlement
                 || (bestAiBehavior == AiBehavior.DefendSettlement && mobileParty == null))
@@ -394,7 +394,7 @@ namespace MeritMod.Core
 
         // ───────────────────────────── ④ 已抄的分支 ─────────────────────────────
 
-        /// <summary>照抄原生 `GetInSettlementBehavior`（:651-663）：在村里遭遇战 ⇒ 打。</summary>
+        /// <summary>照抄原生 `GetInSettlementBehavior`（MobilePartyAi.cs:651-663）：在村里遭遇战 ⇒ 打。</summary>
         private static void GetInSettlementBehavior(MobileParty party, ref AiBehavior shortTermBehavior, ref MobileParty shortTermTargetParty)
         {
             shortTermTargetParty = null;
@@ -407,7 +407,7 @@ namespace MeritMod.Core
             }
         }
 
-        /// <summary>照抄原生 `GetFollowBehavior`（:665-708）：护送某支队伍。</summary>
+        /// <summary>照抄原生 `GetFollowBehavior`（MobilePartyAi.cs:665-708）：护送某支队伍。</summary>
         private static void GetFollowBehavior(MobileParty party, AiState st, ref AiBehavior shortTermBehavior,
             ref Settlement shortTermTargetSettlement, MobileParty followedParty, out CampaignVec2 shortTermTargetPoint)
         {
@@ -458,7 +458,7 @@ namespace MeritMod.Core
             }
         }
 
-        /// <summary>照抄原生 `GetBesiegeBehavior`（:710-736）：围城三态（可攻 / 围住了 / 过去）。</summary>
+        /// <summary>照抄原生 `GetBesiegeBehavior`（MobilePartyAi.cs:710-736）：围城三态（可攻 / 围住了 / 过去）。</summary>
         private static void GetBesiegeBehavior(MobileParty party, out AiBehavior shortTermBehavior,
             out CampaignVec2 shortTermTargetPoint, out Settlement shortTermTargetSettlement)
         {
@@ -495,7 +495,7 @@ namespace MeritMod.Core
         //    第一阶段本类不会被调用，所以 false 不会影响任何东西；
         //    第二阶段接入之前，这些桩必须逐个换成真正的照抄实现（否则接入即丢能力）。
 
-        /// <summary>未抄：原生 `GetFleeBehavior`（:738-804）+ `CalculateFleePosition`（:804-963），约 210 行。</summary>
+        /// <summary>未抄：原生 `GetFleeBehavior`（MobilePartyAi.cs:738-804）+ `CalculateFleePosition`（MobilePartyAi.cs:804-963），约 210 行。</summary>
         private static bool TryGetFleeBehavior(MobileParty party, AiState st, out AiBehavior fleeBehaviorInternal,
             out CampaignVec2 fleeTargetPoint, ref Settlement fleeTargetSettlement, MobileParty partyToFleeFrom, Vec2 avarageEnemyVec)
         {
@@ -504,7 +504,7 @@ namespace MeritMod.Core
             return false;
         }
 
-        /// <summary>未抄：原生 `GetLandPatrolBehavior`（约 :1380）+ `GetNavalPatrolBehavior`（约 :1345）。</summary>
+        /// <summary>未抄：原生 `GetLandPatrolBehavior`（约 MobilePartyAi.cs:1380）+ `GetNavalPatrolBehavior`（约 MobilePartyAi.cs:1345）。</summary>
         private static bool TryGetLandPatrolBehavior(MobileParty party, AiState st, out AiBehavior behavior,
             out CampaignVec2 point, CampaignVec2 patrolPoint, bool forceUpdate)
         {
@@ -522,7 +522,7 @@ namespace MeritMod.Core
             return false;
         }
 
-        /// <summary>未抄：原生 `GetDefendSettlementBehavior`（:963-1134）+ `GetNearbyPartyDataWhileDefendingSettlement`（:1134-1258），约 290 行。</summary>
+        /// <summary>未抄：原生 `GetDefendSettlementBehavior`（MobilePartyAi.cs:963-1134）+ `GetNearbyPartyDataWhileDefendingSettlement`（MobilePartyAi.cs:1134-1258），约 290 行。</summary>
         private static bool TryGetDefendSettlementBehavior(MobileParty party, AiState st, Settlement targetSettlement,
             out AiBehavior shortTermBehavior, out CampaignVec2 shortTermTargetPoint, out MobileParty goAroundPartyTargetParty)
         {
@@ -532,7 +532,7 @@ namespace MeritMod.Core
             return false;
         }
 
-        /// <summary>未抄：原生 `GetGoAroundPartyBehavior`（:1258-1282）。</summary>
+        /// <summary>未抄：原生 `GetGoAroundPartyBehavior`（MobilePartyAi.cs:1258-1282）。</summary>
         private static bool TryGetGoAroundPartyBehavior(MobileParty party, MobileParty targetParty,
             out AiBehavior goAroundPartyBehavior, out CampaignVec2 goAroundPartyTargetPoint)
         {
@@ -541,7 +541,7 @@ namespace MeritMod.Core
             return false;
         }
 
-        /// <summary>未抄：原生 `GetBestMoveToNearestLandBehavior`（:451-466）—— 这 16 行很短，下一批先补它。</summary>
+        /// <summary>未抄：原生 `GetBestMoveToNearestLandBehavior`（MobilePartyAi.cs:451-466）—— 这 16 行很短，下一批先补它。</summary>
         private static bool TryGetBestMoveToNearestLandBehavior(MobileParty party, out AiBehavior shortTermBehavior,
             out CampaignVec2 shortTermTargetPoint, out Settlement shortTermTargetSettlement)
         {
