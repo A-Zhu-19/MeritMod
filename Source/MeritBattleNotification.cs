@@ -137,6 +137,55 @@ namespace MeritMod.Core
         /// <summary>本场是否已打过"横幅不可用"的提示（不刷屏）</summary>
         private static bool _loggedUnavailable;
 
+        /// <summary>本场是否「竞技场类战斗」（锦标赛 / 竞技场练习赛）⇒ 这类战斗**不弹战功横幅**（维护者口径）。
+        /// null = 本场还没判过（`BeginBattle` 会清回 null，`Fire` 首次调用时判一次并缓存）。</summary>
+        private static bool? _arenaMission;
+
+        /// <summary>本场因「竞技场类战斗」静默掉的横幅条数（只用于收尾统计留痕）</summary>
+        private static int _skippedArena;
+
+        /// <summary>
+        /// 判「这场是不是竞技场类战斗」。⛔ 维护者口径：**竞技场里不要弹战功横幅**。
+        /// 三条判据（任一命中即算）：
+        /// ① `Mission.Mode == MissionMode.Tournament`（锦标赛全程）；
+        /// ② 存在 `ArenaPracticeFightMissionController`（竞技场练习赛）；
+        /// ③ 存在任何类名含 `Tournament` 的 MissionBehavior（射箭 / 骑枪锦标赛等变体）。
+        /// ⚠️ 用**类名**判而不直接引用类型：`ArenaPracticeFightMissionController` 在 SandBox 程序集里，
+        ///    不为一个"要不要弹横幅"去多挂一个模块依赖。
+        /// </summary>
+        private static bool IsArenaClassMission()
+        {
+            if (_arenaMission.HasValue) return _arenaMission.Value;
+            bool r = false;
+            try
+            {
+                Mission m = Mission.Current;
+                if (m != null)
+                {
+                    if (m.Mode == MissionMode.Tournament) r = true;
+                    else
+                    {
+                        List<MissionBehavior> bs = m.MissionBehaviors;
+                        if (bs != null)
+                        {
+                            for (int i = 0; i < bs.Count; i++)
+                            {
+                                MissionBehavior b = bs[i];
+                                if (b == null) continue;
+                                string tn = b.GetType().Name;
+                                if (tn.IndexOf("ArenaPractice", StringComparison.Ordinal) >= 0
+                                    || tn.IndexOf("Tournament", StringComparison.Ordinal) >= 0)
+                                { r = true; break; }
+                            }
+                        }
+                    }
+                }
+            }
+            catch { r = false; }
+            _arenaMission = r;
+            return r;
+        }
+
         /// <summary>
         /// 开一场新的：清计数与去重表。由 `MeritMissionBehavior.OnBehaviorInitialize` 调（与 `BattleLedger.Begin` 同处）。
         /// </summary>
@@ -156,6 +205,9 @@ namespace MeritMod.Core
             _preemptedCount = 0;
             _lastPushedText = null;
             _lastPushedPriority = PriorityBattle;
+            // 竞技场判定按场重算（同一进程里打完竞技场可能立刻进真战场）
+            _arenaMission = null;
+            _skippedArena = 0;
         }
 
         /// <summary>本场收尾统计（只有真弹过/真跳过了才打，避免每场刷一行）。</summary>
@@ -165,11 +217,12 @@ namespace MeritMod.Core
             {
                 if (_shownThisBattle <= 0 && _savedShownThisBattle <= 0 && _bfShownThisBattle <= 0
                     && _skippedDuplicate <= 0
-                    && _skippedOverLimit <= 0 && _skippedByPriority <= 0 && _preemptedCount <= 0) return;
+                    && _skippedOverLimit <= 0 && _skippedByPriority <= 0 && _preemptedCount <= 0
+                    && _skippedArena <= 0) return;
                 MeritDebug.Log("战功横幅", string.Format(
-                    "本场战功横幅：斩将/夺旗/先登 弹出 {0} 条｜陷阵 {1} 条｜救回 {2} 条｜同文案跳过 {3} 条（原生按文本去重）｜超上限跳过 {4} 条｜抢占 {5} 次｜让位 {6} 条（落盘点={7}）",
+                    "本场战功横幅：斩将/夺旗/先登 弹出 {0} 条｜陷阵 {1} 条｜救回 {2} 条｜同文案跳过 {3} 条（原生按文本去重）｜超上限跳过 {4} 条｜抢占 {5} 次｜让位 {6} 条（落盘点={7}）｜竞技场静默 {8} 条",
                     _shownThisBattle, _bfShownThisBattle, _savedShownThisBattle, _skippedDuplicate, _skippedOverLimit,
-                    _preemptedCount, _skippedByPriority, from));
+                    _preemptedCount, _skippedByPriority, from, _skippedArena));
             }
             catch { }
         }
@@ -362,6 +415,15 @@ namespace MeritMod.Core
             try
             {
                 if (string.IsNullOrEmpty(body)) return;
+
+                // ⭐ 维护者口径：**竞技场类战斗（锦标赛 / 竞技场练习赛）不弹战功横幅**。
+                //    拦在最前 —— 既不占名额、也不进"超上限/同文案"的统计，本场等于整个横幅静默。
+                //    ⚠️ 只影响"弹不弹"：竞技场里的战功记账是否发生是另一条链（`BattleLedger`），本闸不管它。
+                if (IsArenaClassMission())
+                {
+                    _skippedArena++;
+                    return;
+                }
 
                 // ⭐ 2026-10-24 晚·九：**战功横幅通知**总开关（MCM「基础功能/界面显示」）。
                 //   关掉只影响"弹不弹"：战功记账 / 履历 / 面板数字一律照常（与"超上限跳过"同一语义）。
