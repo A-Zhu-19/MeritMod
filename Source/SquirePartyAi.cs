@@ -35,6 +35,33 @@ namespace MeritMod.Core
     /// <para>⛔【别在这里做的事】不要改判定阈值、不要加业务分支（巡逻/烧村/斩首都不属于本类）——
     ///   那些属于第二阶段往"链头"插的东西；本类只负责**原生的通用能力**（进村 / 跟随 / 围城 / 逃跑 / 守城 / 绕行 / 找陆点）。</para>
     /// </summary>
+    /// <summary>
+    /// ⭐【决策所有权】这条决策是**谁写的** —— 不是"谁执行的"。
+    ///
+    /// <para>【为什么要有这个区分】本类整份照抄自原生 `MobilePartyAi`。照抄之后它**就是我们的代码**了：
+    ///   我们能改、该改、也承担它出问题的责任。⛔ 不许再有"这是原生的、别动"这种说法 ——
+    ///   那是把责任推给一个我们并不调用的实现。</para>
+    ///
+    /// <para>但这个区分**必须留着**，因为两类规则的"改动风险"完全不同：</para>
+    /// <list type="bullet">
+    ///   <item><see cref="Ported"/>：照抄来的原生行为基线。改它 = **偏离原生**，行为差异要能解释；
+    ///     原生那套经过百万玩家验证，我们改之前先问"真的必须改吗"。</item>
+    ///   <item><see cref="Ours"/>：我们自己发明的业务规则（指令、战损龟缩、领地清剿…）。
+    ///     改它 = 改我们自己的产品，只要口径一致即可。</item>
+    /// </list>
+    ///
+    /// <para>【怎么用】决策出口（`GetBehaviors` 的每个 return 点）标注来源，日志里一并打出来。
+    ///   排查时一眼能看出"这一帧是原生基线在动，还是我们的规则在动"。</para>
+    /// </summary>
+    public enum AiDecisionSource
+    {
+        /// <summary>我们发明/改写过的业务规则（指令行为、战损龟缩、领地清剿…）。</summary>
+        Ours = 0,
+        /// <summary>照抄自原生 `MobilePartyAi` 的行为基线（进村 / 跟随 / 围城 / 逃跑 / 守城 / 巡逻 / 绕行 / 找陆点）。
+        /// ⚠️ 它**同样是我们的代码**，可改；只是改之前要清楚自己正在偏离原生。</summary>
+        Ported = 1,
+    }
+
     internal static class SquirePartyAi
     {
         /// <summary>
@@ -124,14 +151,16 @@ namespace MeritMod.Core
 
             try
             {
-                GetBehaviors(party, st, out best, out obj, out point);
+                AiDecisionSource source;
+                GetBehaviors(party, st, out best, out obj, out point, out source);
                 _decideCount++;
                 if ((_decideCount % 300) == 1)
                 {
                     Vec2 p = point.ToVec2();
                     MeritDebug.Log("侍从AI", string.Format(
-                        "[自建AI] 已接管决策：{0}｜{1}｜目标点 {2:F1},{3:F1}｜累计 {4} 次",
-                        party.Name, best, p.x, p.y, _decideCount));
+                        "[自建AI] 已接管决策：{0}｜{1}｜来源 {2}｜目标点 {3:F1},{4:F1}｜累计 {5} 次",
+                        party.Name, best, source == AiDecisionSource.Ours ? "我们" : "原生基线",
+                        p.x, p.y, _decideCount));
                 }
                 return true;
             }
@@ -206,7 +235,8 @@ namespace MeritMod.Core
             AiBehavior bestAiBehavior;
             IInteractablePoint behaviorObject;
             CampaignVec2 bestTargetPoint;
-            GetBehaviors(party, st, out bestAiBehavior, out behaviorObject, out bestTargetPoint);
+            AiDecisionSource source;
+            GetBehaviors(party, st, out bestAiBehavior, out behaviorObject, out bestTargetPoint, out source);
 
             // [抄改] 原生在这里调 `SetAiBehavior(...)`（private）。
             //   我们**不在这里落地**：第一阶段不接；第二阶段由一个统一的"落地"函数把三元组交给
@@ -225,8 +255,12 @@ namespace MeritMod.Core
         /// 现在保持原样，是为了"抄"这一步可验证。</para>
         /// </summary>
         private static void GetBehaviors(MobileParty party, AiState st,
-            out AiBehavior bestAiBehavior, out IInteractablePoint behaviorObject, out CampaignVec2 bestTargetPoint)
+            out AiBehavior bestAiBehavior, out IInteractablePoint behaviorObject, out CampaignVec2 bestTargetPoint,
+            out AiDecisionSource source)
         {
+            // ⭐ 默认 = Ported：本方法整段是照抄来的原生行为基线。
+            //   将来把「指令层」收进链头时，那些分支在自己的 return 前把 source 改成 Ours。
+            source = AiDecisionSource.Ported;
             behaviorObject = null;
             bestAiBehavior = party.DefaultBehavior;
             MobileParty mobileParty = party.TargetParty ?? party.ShortTermTargetParty;
