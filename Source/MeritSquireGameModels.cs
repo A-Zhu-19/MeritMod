@@ -220,39 +220,62 @@ namespace MeritMod.Core
                 // ⇒ 命中荣军院驻军时直接返回荣军院等级对应的规格。
                 // ⚠️ 2026-09-16：同村庄还有一支同型的「巡逻队」，其判定条件与驻军重合，
                 //    两个服务内部已用双标记互相排除，这里先问巡逻队（它是驻军上限的一半）。
-                int escortCap = MeritHallEscortService.GetEscortPartySizeLimit(party.MobileParty);
-                if (escortCap > 0) return new ExplainedNumber(escortCap);
-
-                int hallCap = MeritHallGarrisonService.GetGarrisonPartySizeLimit(party.MobileParty);
-                if (hallCap > 0) return new ExplainedNumber(hallCap);
-
-                // ⭐ 2026-10-03：骑士领驻军（附庸家族在骑士领村里的驻军，同样是 CustomPartyComponent）
-                //    —— 沿用同款"返回 0 = 不是我"的约定；命中则用骑士领等级对应的规格（50 / 100 / 150）。
-                int estateCap = VassalEstateGarrisonService.GetGarrisonPartySizeLimit(party.MobileParty);
-                if (estateCap > 0) return new ExplainedNumber(estateCap);
-
-                // ⭐ 2026-10-24 晚·十四：**普通玩家村驻军**（同样是 CustomPartyComponent、同样没有队长）
-                //   ⇒ 不登记的话它会吃到原生 20 人上限，而 `VillageGarrisonService` 又硬补到 50
-                //   ⇒ 「管理界面显示上限 20、实际站着 50 人」的矛盾。上限 = 50（`PlainVillageGarrisonLimit`）。
-                //   与荣军院/骑士领那两支互斥（`ShouldHavePlainGarrison` 排除了它们），所以放这里不会抢口径。
-                int plainVillageCap = VillageGarrisonService.GetPlainGarrisonPartySizeLimit(party.MobileParty);
-                if (plainVillageCap > 0) return new ExplainedNumber(plainVillageCap);
-
-                // 【专属募兵队】同样是 CustomPartyComponent（普通部队上限只有 20 上下，装不下 100）。
-                // ⚠️ 顺序要紧：必须在下面 `LeaderHero` 判定**之前** —— 它没有队长，一旦掉到下面
-                //    就会直接被 return result（原生 20 人上限），永远招不满。
-                int recruitCap = SquireRecruitPartyService.GetRecruitPartySizeLimit(party.MobileParty);
-                if (recruitCap > 0) return new ExplainedNumber(recruitCap);
-
-                // ⭐ 2026-10-15：荣军院**押送车队**（同样是 CustomPartyComponent，同样没有队长）。
-                //    ⚠️ 顺序同募兵队：必须在下面 `LeaderHero` 判定**之前**，否则会吃原生 20 人上限。
-                int convoyCap = MeritMod.Core.MeritConvoyService.GetConvoyPartySizeLimit(party.MobileParty);
-                if (convoyCap > 0) return new ExplainedNumber(convoyCap);
-
-                // ⭐ 2026-10-15：荣军院**送兵队**（临时送兵部队，同样是 CustomPartyComponent、同样没队长）。
-                //    ⚠️ 顺序同募兵队/押送车队：必须在下面 `LeaderHero` 判定**之前**。
-                int deliveryCap = MeritMod.Core.MeritTroopDeliveryService.GetDeliveryPartySizeLimit(party.MobileParty);
-                if (deliveryCap > 0) return new ExplainedNumber(deliveryCap);
+                // ⭐【唯一识别出口】先问 `MeritPartyRegistry.Classify` 这支部队**是什么**，再按类型给上限。
+                //
+                //   ⚠️ 以前这里是一串「每个服务都问一遍、返回 0 表示不是我」的 if 链：
+                //      · 加一类部队就要再插一段，且**插错位置**就会让某支部队拿到别人的上限；
+                //      · 「顺序」本身就是隐性契约（注释里写了三次"顺序要紧"），没人能验证它。
+                //   ⇒ 现在顺序由注册表一处维护（`Classify` 的判定顺序 = 唯一真源）。
+                //
+                //   ⚠️ 每支仍要判 `> 0` 再返回：**"分类成功但取不到上限"必须继续往下走**（落到原生），
+                //      ⛔ 不能直接 `return 0` —— 那会让这类队伍变成上限 0、一个兵都加不进去。
+                switch (MeritPartyRegistry.Classify(party.MobileParty))
+                {
+                    case MeritPartyKind.Escort:
+                    {
+                        int c = MeritHallEscortService.GetEscortPartySizeLimit(party.MobileParty);
+                        if (c > 0) return new ExplainedNumber(c);
+                        break;
+                    }
+                    case MeritPartyKind.HallGarrison:
+                    {
+                        int c = MeritHallGarrisonService.GetGarrisonPartySizeLimit(party.MobileParty);
+                        if (c > 0) return new ExplainedNumber(c);
+                        break;
+                    }
+                    case MeritPartyKind.EstateGarrison:
+                    {
+                        int c = VassalEstateGarrisonService.GetGarrisonPartySizeLimit(party.MobileParty);
+                        if (c > 0) return new ExplainedNumber(c);
+                        break;
+                    }
+                    case MeritPartyKind.VillageGarrison:
+                    {
+                        int c = VillageGarrisonService.GetPlainGarrisonPartySizeLimit(party.MobileParty);
+                        if (c > 0) return new ExplainedNumber(c);
+                        break;
+                    }
+                    case MeritPartyKind.RecruitParty:
+                    {
+                        // ⚠️ 必须在下面 `LeaderHero` 判定**之前**返回：它没有队长，掉到下面就是原生 20 上限、永远招不满。
+                        int c = SquireRecruitPartyService.GetRecruitPartySizeLimit(party.MobileParty);
+                        if (c > 0) return new ExplainedNumber(c);
+                        break;
+                    }
+                    case MeritPartyKind.Convoy:
+                    {
+                        int c = MeritMod.Core.MeritConvoyService.GetConvoyPartySizeLimit(party.MobileParty);
+                        if (c > 0) return new ExplainedNumber(c);
+                        break;
+                    }
+                    case MeritPartyKind.Delivery:
+                    {
+                        int c = MeritMod.Core.MeritTroopDeliveryService.GetDeliveryPartySizeLimit(party.MobileParty);
+                        if (c > 0) return new ExplainedNumber(c);
+                        break;
+                    }
+                    // Squire / AiVassal / None：侍从走下面的专用逻辑，其余直接吃原生上限
+                }
 
                 Hero leader = party.MobileParty?.LeaderHero;
                 if (leader == null || !SquireManager.IsSquire(leader)) return result;

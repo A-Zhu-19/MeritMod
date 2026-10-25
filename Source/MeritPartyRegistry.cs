@@ -25,8 +25,13 @@ namespace MeritMod.Core
         Escort = 4,
         /// <summary>送兵队（标签 `0.0003f` 送驻军 / `0.0004f` 送护民队）。</summary>
         Delivery = 5,
-        /// <summary>荣军院 / 骑士领驻军（自定义队 + 老家是荣军院或骑士领）。</summary>
+        /// <summary>荣军院驻军（自定义队 + 老家是荣军院村）。</summary>
         HallGarrison = 6,
+        /// <summary>骑士领驻军（自定义队 + 老家是骑士领村）。
+        /// ⚠️ **必须与 `HallGarrison` 分开**：两者的身份判据可以合并（`IsHallParty` 就合并了），
+        /// 但**人数上限口径不同**（荣军院按院等级 100/200/300 + 头人，骑士领按领等级 50/100/150）
+        /// ⇒ 分类粒度必须能区分，否则"按类型查上限"这一步就没法做。</summary>
+        EstateGarrison = 9,
         /// <summary>普通玩家村驻军。</summary>
         VillageGarrison = 7,
         /// <summary>AI 附属家族部队（走 Clan 认，不走部队标记）。</summary>
@@ -79,8 +84,15 @@ namespace MeritMod.Core
                 if (MeritConvoyService.HasConvoyMark(mp)) return MeritPartyKind.Convoy;
                 if (MeritTroopDeliveryService.HasDeliveryMark(mp)) return MeritPartyKind.Delivery;
 
-                // ── ⑥ 荣军院 / 骑士领驻军：只有「自定义队 + 老家在那」两条，没有自己的标签 ──
-                if (MeritHallGarrisonService.IsHallParty(mp)) return MeritPartyKind.HallGarrison;
+                // ── ⑥ 两类驻军：只有「自定义队 + 老家在那」两条，没有自己的标签 ──
+                //    ⚠️ 必须**分开判**（先院后领），因为两者上限口径不同 —— 见 `EstateGarrison` 的注释。
+                //    两者互斥（一个村不能既是荣军院又是骑士领），所以先后无歧义。
+                Settlement homeForGarrison = mp.HomeSettlement;
+                if (homeForGarrison != null && homeForGarrison.Village != null)
+                {
+                    if (MeritHallManager.FindHall(homeForGarrison) != null) return MeritPartyKind.HallGarrison;
+                    if (VassalClanManager.FindEstateByVillage(homeForGarrison.StringId) != null) return MeritPartyKind.EstateGarrison;
+                }
 
                 // ── ⑦ 普通玩家村驻军（判据里已含「这座村该不该有驻军」，荣军院 / 骑士领村会被排除）──
                 Settlement home = mp.HomeSettlement;
@@ -123,6 +135,7 @@ namespace MeritMod.Core
                 case MeritPartyKind.Escort: return "护民队";
                 case MeritPartyKind.Delivery: return "送兵队";
                 case MeritPartyKind.HallGarrison: return "荣军院驻军";
+                case MeritPartyKind.EstateGarrison: return "骑士领驻军";
                 case MeritPartyKind.VillageGarrison: return "村庄驻军";
                 case MeritPartyKind.AiVassal: return "AI附属家族部队";
                 default: return "非我方部队";

@@ -237,6 +237,7 @@ namespace MeritMod.Core
                     int have = 0;
                     try { have = clan.WarPartyComponents != null ? clan.WarPartyComponents.Count : 0; } catch { }
                     int want = MarriageSpouseService.GetPartySlotCount(clan, rec);
+                    ProbeObserve(rec.ClanId, have);   // 【只读探针】见 ProbeObserve 的注释
                     if (have >= want)
                     {
                         // ⚠️ 2026-10-23 诊断：这条路会**静默跳过**，而探针数的是"英雄身上有没有队伍"。
@@ -259,6 +260,7 @@ namespace MeritMod.Core
                     {
                         healed++;
                         gained += made;
+                        ProbeMarkFilled(rec.ClanId);   // 【只读探针】记"是我們补的"
                         MeritDebug.Log(LogTag, string.Format("[AI附属] 补队：{0} ⇒ {1}（栏位 {2}/{3}）",
                             rec.ClanNameSnapshot ?? rec.ClanId, note, have + made, want));
                     }
@@ -272,6 +274,11 @@ namespace MeritMod.Core
                         "[AI附属] 补队巡检：新建成 {0} 家 / 共 {1} 支队｜无家园 {2} 家｜失败 {3} 家｜组件已满 {4} 家（组件已满≠成员有队，见 ★可疑★）",
                         healed, gained, noHome, failed, full));
                 }
+                // 【只读探针】每日一行汇总。**这一行就是"补队能不能退役"的判据**：
+                //   原生自建 > 0 ⇒ 原生自己会建队，补队可评估退役；
+                //   原生自建 = 0 且我们补过 > 0 ⇒ 补队是替原生兜底，不能删。
+                try { MeritDebug.LogPermanent("AI附属探针", ProbeSummarize()); }
+                catch (Exception pex) { MeritDebug.Log(LogTag, "[AI附属探针] 汇总异常: " + pex.Message); }
             }
             catch (Exception ex)
             {
@@ -283,6 +290,82 @@ namespace MeritMod.Core
 
         /// <summary>已经为哪几个"家族消失"打过永久日志（防每天刷屏；超过上限就整体清空重来）</summary>
         private static readonly HashSet<string> _missingLogged = new HashSet<string>();
+
+        // ══════════════════════════════════════════════════════════════════════
+        // 【只读探针】「我们补队」这一项到底能不能退役？
+        // ──────────────────────────────────────────────────────────────────────
+        // 【要回答的问题】AI 附属家族生成后原生**从不**建队（10-23 探针实测），所以我们加了
+        //   `EnsureAiClanParties` 兜底。但那是**修好激活 / Occupation 之前**的实测结论 ——
+        //   现在前置条件已经修好，原生会不会自己建队？没人验过。
+        //   · 会  ⇒ 补队可以退役（它只是历史兜底）
+        //   · 不会 ⇒ 补队是替原生干活，删了这批家族就永远没队
+        // 【怎么判】只看「**我们从来没补过**的家族」有没有自己长出队来（`have` 从 0 变 >0）——
+        //   我们补过的家族长出来不算数，分不清是谁的功劳。
+        // 【判据】跑 2~3 个游戏日后看日志 `[AI附属探针]` 那行：
+        //   `原生自建 > 0` ⇒ 原生会建队；`原生自建 = 0 且 我们补过 > 0` ⇒ 补队是兜底、不能删。
+        // ⚠️ 本探针**只读**：不改任何判定、不拦任何路径、不写存档。
+        // ══════════════════════════════════════════════════════════════════════
+        private sealed class AiPartyProbeEntry
+        {
+            /// <summary>见过几次「这家族没队」（≈天数）</summary>
+            public int NoPartyDays;
+            /// <summary>我们替它补过几次队</summary>
+            public int WeFilled;
+            /// <summary>是否见过「我们没补过、它自己就有队」</summary>
+            public bool NativeBuilt;
+            /// <summary>上一轮看到它有几支队</summary>
+            public int LastHave;
+        }
+        private static readonly Dictionary<string, AiPartyProbeEntry> _aiPartyProbe =
+            new Dictionary<string, AiPartyProbeEntry>();
+
+        /// <summary>探针：记一次观测（只读，不改任何行为）。</summary>
+        private static void ProbeObserve(string clanId, int have)
+        {
+            if (string.IsNullOrEmpty(clanId)) return;
+            AiPartyProbeEntry e;
+            if (!_aiPartyProbe.TryGetValue(clanId, out e))
+            {
+                e = new AiPartyProbeEntry();
+                _aiPartyProbe[clanId] = e;
+            }
+            if (have <= 0)
+            {
+                e.NoPartyDays++;
+            }
+            else
+            {
+                // 关键判定：**我们一次都没补过**，它却自己有了队 ⇒ 原生自己建的
+                if (e.WeFilled == 0 && e.LastHave <= 0) e.NativeBuilt = true;
+            }
+            e.LastHave = have;
+        }
+
+        /// <summary>探针：记一次「是我们补的」（只读）。</summary>
+        private static void ProbeMarkFilled(string clanId)
+        {
+            AiPartyProbeEntry e;
+            if (!string.IsNullOrEmpty(clanId) && _aiPartyProbe.TryGetValue(clanId, out e)) e.WeFilled++;
+        }
+
+        /// <summary>探针：每日一行汇总（永久级，双写 rgl）。</summary>
+        private static string ProbeSummarize()
+        {
+            int native = 0, weFilled = 0, stillZero = 0, total = _aiPartyProbe.Count;
+            foreach (KeyValuePair<string, AiPartyProbeEntry> kv in _aiPartyProbe)
+            {
+                AiPartyProbeEntry e = kv.Value;
+                if (e.NativeBuilt) native++;
+                if (e.WeFilled > 0) weFilled++;
+                if (e.LastHave <= 0) stillZero++;
+            }
+            string verdict = native > 0
+                ? "原生会自己建队 ⇒ 补队可评估退役"
+                : (weFilled > 0 ? "原生自建 0 ⇒ 补队是替原生兜底，不能删" : "样本不足（还没遇到零队家族）");
+            return string.Format(
+                "[AI附属探针] 观察 {0} 家｜原生自建={1}｜我们补过={2}｜当前仍零队={3} ⇒ {4}",
+                total, native, weFilled, stillZero, verdict);
+        }
 
         /// <summary>
         /// 【根因 · 2026-10-21 排查】AI 附属家族**没有任何东西把它拴在宗主的王国上**，而原生有一条会杀它的规矩：

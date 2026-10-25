@@ -258,11 +258,51 @@ namespace MeritMod.Core
             out AiBehavior bestAiBehavior, out IInteractablePoint behaviorObject, out CampaignVec2 bestTargetPoint,
             out AiDecisionSource source)
         {
-            // ⭐ 默认 = Ported：本方法整段是照抄来的原生行为基线。
-            //   将来把「指令层」收进链头时，那些分支在自己的 return 前把 source 改成 Ours。
+            // ⭐ 默认 = Ported：本方法主体是照抄来的原生行为基线。
+            //   下面链头一旦接管，会把 source 改成 Ours。
             source = AiDecisionSource.Ported;
             behaviorObject = null;
             bestAiBehavior = party.DefaultBehavior;
+            bestTargetPoint = party.TargetPosition;
+            behaviorObject = null;
+
+            // ══════════════════════════════════════════════════════════════════
+            // ①【链头 · Ours】我们的指令层
+            // ──────────────────────────────────────────────────────────────────
+            // 这是**唯一**一处把「指令 / 战损龟缩 / 募兵 / 领地清剿」接进决策的地方。
+            // 它返回 `null` = 本帧没接管 ⇒ 落到下面的链尾（照抄来的原生逻辑）。
+            //
+            // ⚠️ 为什么把整段 `DirectIndependentParty` 原样留在一个方法里、而不在这里摊开：
+            //   摊开会把「三层混在一条 if 链里」的问题复制到本类，等于换个地方继续割裂。
+            //   下一步（拆四层）单独做，见 `内部资料` §五。
+            //
+            // ⚠️ 顺序铁律仍由 `DirectIndependentParty` 内部保证（龟缩/募兵避敌必须在自动募兵之前），
+            //   别在这里提前插手。
+            try
+            {
+                SquireInfo cmdInfo = SquireManager.GetSquireByHero(party.LeaderHero);
+                if (cmdInfo != null)
+                {
+                    SquirePartyBrain.AiDirective cmd = SquirePartyBrain.DirectIndependentParty(party, cmdInfo);
+                    if (cmd != null)
+                    {
+                        bestAiBehavior = cmd.Behavior;
+                        behaviorObject = cmd.Object;
+                        bestTargetPoint = cmd.Point;
+                        source = AiDecisionSource.Ours;
+                        return;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                // 指令层出异常 ⇒ 落到链尾原生逻辑。⛔ 绝不在这里吞掉后编一个决策出来。
+                MeritModSubModule.LogError("SquirePartyAi 链头（指令层）异常，已落到链尾原生", ex);
+                source = AiDecisionSource.Ported;
+                behaviorObject = null;
+                bestAiBehavior = party.DefaultBehavior;
+                bestTargetPoint = party.TargetPosition;
+            }
             MobileParty mobileParty = party.TargetParty ?? party.ShortTermTargetParty;
             bestTargetPoint = party.TargetPosition;
             Vec2 averageEnemyVec = new Vec2(0f, 0f);
