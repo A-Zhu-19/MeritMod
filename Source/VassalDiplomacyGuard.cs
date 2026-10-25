@@ -212,6 +212,26 @@ namespace MeritMod.Core
 
                 PartyBase other = attackerIsPlayer ? defenderParty : attackerParty;
                 Clan otherClan = ResolvePartyClan(other);
+
+                // ⭐ 探针（只加日志，不改行为）：`BeHostileAction.ApplyEncounterHostileAction` 是
+                //   「遭遇/对话里动武」的**统一入口**，所有对部队的主动攻击都会经过这里。
+                //   ⇒ 「敌对的附属家族部队打不起来」到底是哪一层卡住，靠这一行分档：
+                //     · 日志里**没有**这行 ⇒ 问题在上游（遭遇没建立 / 菜单没给攻击项 / 点上去没反应）；
+                //     · 有这行且末段 = 放行 ⇒ 我们没拦，问题在原生战斗建立；
+                //     · 有这行且末段 = ★拦下★ ⇒ 走错了拦截分支（那就是本类的判据错）。
+                bool probeVassal = false;
+                try { probeVassal = IsPlayerVassalClan(otherClan); } catch { }
+                bool probeAtWar = false;
+                try { probeAtWar = FactionManager.IsAtWarAgainstFaction(Hero.MainHero.MapFaction, other.MapFaction); } catch { }
+                string probeTarget = "?";
+                try { probeTarget = other.Name != null ? other.Name.ToString() : "?"; } catch { }
+                MeritDebug.Log(LogTag, string.Format(
+                    "[动武入口] 我方攻打「{0}」｜对方家族={1}｜是我方附庸={2}｜已交战={3}｜⇒ {4}",
+                    probeTarget,
+                    otherClan != null && otherClan.Name != null ? otherClan.Name.ToString() : "null",
+                    probeVassal, probeAtWar,
+                    probeVassal ? "★拦下★（附庸不能打）" : "放行（交原生）"));
+
                 if (!IsPlayerVassalClan(otherClan)) return true;              // 不是附庸 ⇒ 放行
 
                 string name = VassalLogName(otherClan);
