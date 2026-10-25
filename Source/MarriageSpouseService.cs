@@ -453,6 +453,32 @@ namespace MeritMod.Core
                         ClanName(clan), rec != null ? rec.FamilyRank : 0, Name(commander),
                         party.StringId, party.MemberRoster != null ? party.MemberRoster.TotalManCount : 0,
                         have, slots));
+                    // ⭐ 2026-10-25 归属校验量具（维护者：「加个日志就行了」—— **只观察，不加守卫**）
+                    //   回答一个问题：**我们建出来的队，到底算谁家的**（会不会变成玩家家族的部队）。
+                    //   反编译依据 `LordPartyComponent.cs:120`（在 `OnMobilePartySetOnCreation` 里）：
+                    //     `base.MobileParty.ActualClan = Owner.Clan;`
+                    //   而我们把 `Owner` 传成 `commander`（只可能来自目标家族）⇒ 理论上恒等于 `clan`。
+                    //   ⛔ 本段只读不写：不改 ActualClan、不改 roster、不改行为。
+                    try
+                    {
+                        Clan actual = null;
+                        try { actual = party.ActualClan; } catch { }
+                        bool ok = (actual == clan);
+                        string actualText;
+                        if (actual == null) actualText = "null";
+                        else
+                        {
+                            string an = actual.Name != null ? actual.Name.ToString() : actual.StringId;
+                            Kingdom ak = null;
+                            try { ak = actual.Kingdom; } catch { }
+                            actualText = an + ((ak != null && ak.Name != null) ? "／王国 " + ak.Name.ToString() : "／无王国");
+                        }
+                        string verdict = ok ? "OK" : (actual == Clan.PlayerClan ? "★不符★ 落成了玩家家族部队" : "★不符★");
+                        MeritModSubModule.LogInfo(string.Format(
+                            "[附庸带兵] 归属校验：部队 {0}｜ActualClan={1}｜期望={2}｜领队={3} ⇒ {4}",
+                            party.StringId, actualText, ClanName(clan), Name(party.LeaderHero), verdict));
+                    }
+                    catch (Exception vx) { MeritModSubModule.LogError("附庸带兵：归属校验异常", vx); }
                 }
             }
             catch (Exception ex)
