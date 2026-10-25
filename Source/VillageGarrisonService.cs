@@ -529,64 +529,112 @@ namespace MeritMod.Core
         /// </summary>
         public static void DiagnoseOnLoad()
         {
+            // ⭐ 全字段快照版：上一版只统计「老家是村」的自定义部队（`home == null` 直接
+            //   `continue`），于是「读档后荣军院驻军 0 支 + 未被认领 0 支」两种可能都解释得通，等于没量到东西。
+            //   现在改成：**所有** `IsCustomParty` 的部队都进统计，并按「老家为空 / 老家不是村 / 认领成功 / 未被认领」
+            //   四类分开；未被认领与异常族逐支打出 `StringId｜队名｜老家｜兵数｜组件类型｜active`。
+            //   ⇒ 下一次读档就能一刀切开两种可能：
+            //      ① 老部队**根本不在**（自定义部队总数 == 本类当天新建的支数）
+            //      ② 老部队**在但认不出**（出现「老家为空」/「未被认领」且兵数 > 0）
+            //   ⛔ 仍然纯只读：不改状态、不建不撤、不进热路径（只在 `OnGameLoaded` 调一次）。
             try
             {
-                int hall = 0, patrol = 0, estate = 0, plain = 0, convoy = 0, delivery = 0, orphan = 0;
-                var orphanLines = new List<string>();
+                int hall = 0, patrol = 0, estate = 0, plain = 0, convoy = 0, delivery = 0;
+                int orphan = 0, homeNull = 0, homeNotVillage = 0, custom = 0, totalParties = 0;
+                var detail = new List<string>();
+                var kindOf = new Dictionary<string, int>(StringComparer.Ordinal);
+                int shown = 0;
 
-                for (int i = 0; i < MobileParty.All.Count; i++)
+                try { totalParties = MobileParty.All.Count; } catch { }
+
+                for (int i = 0; i < totalParties; i++)
                 {
                     MobileParty mp = null;
                     try { mp = MobileParty.All[i]; } catch { continue; }
-                    if (mp == null || !mp.IsActive || !mp.IsCustomParty) continue;
+                    if (mp == null) continue;
+
+                    bool isCustom = false;
+                    try { isCustom = mp.IsCustomParty; } catch { }
+                    if (!isCustom) continue;
+                    custom++;
 
                     Settlement home = null;
                     try { home = mp.HomeSettlement; } catch { }
-                    if (home == null || home.Village == null) continue;      // 只看"老家是村"的
 
                     int men = 0;
                     try { men = mp.MemberRoster != null ? mp.MemberRoster.TotalManCount : 0; } catch { }
+                    string comp = "?";
+                    try { comp = mp.PartyComponent != null ? mp.PartyComponent.GetType().Name : "null"; } catch { }
+                    bool active = false;
+                    try { active = mp.IsActive; } catch { }
 
                     string kind;
-                    try
+                    if (home == null)
                     {
-                        if (MeritHallEscortService.HasEscortMark(mp)) { kind = "巡逻队"; patrol++; }
-                        else if (MeritConvoyService.HasConvoyMark(mp)) { kind = "押送车队"; convoy++; }
-                        else if (MeritTroopDeliveryService.HasDeliveryMark(mp)) { kind = "送兵队"; delivery++; }
-                        else if (VassalClanManager.FindEstateByVillage(home.StringId) != null) { kind = "骑士领驻军"; estate++; }
-                        else if (MeritHallManager.IsMeritHall(home)) { kind = "荣军院驻军"; hall++; }
-                        else if (ShouldHavePlainGarrison(home)) { kind = "普通村驻军"; plain++; }
-                        else kind = null;
+                        homeNull++;
+                        kind = "★老家为空★";
                     }
-                    catch { kind = null; }
-
-                    if (kind == null)
+                    else if (home.Village == null)
                     {
-                        orphan++;
-                        if (orphanLines.Count < 12)
+                        homeNotVillage++;
+                        kind = "★老家不是村★";
+                    }
+                    else
+                    {
+                        kind = null;
+                        try
                         {
-                            orphanLines.Add(string.Format("｜{0}（老家 {1}｜{2} 人）",
-                                mp.StringId, SafeName(home), men));
+                            if (MeritHallEscortService.HasEscortMark(mp)) { kind = "巡逻队"; patrol++; }
+                            else if (MeritConvoyService.HasConvoyMark(mp)) { kind = "押送车队"; convoy++; }
+                            else if (MeritTroopDeliveryService.HasDeliveryMark(mp)) { kind = "送兵队"; delivery++; }
+                            else if (VassalClanManager.FindEstateByVillage(home.StringId) != null) { kind = "骑士领驻军"; estate++; }
+                            else if (MeritHallManager.IsMeritHall(home)) { kind = "荣军院驻军"; hall++; }
+                            else if (ShouldHavePlainGarrison(home)) { kind = "普通村驻军"; plain++; }
                         }
+                        catch { kind = null; }
+                        if (kind == null) { orphan++; kind = "★未被认领★"; }
+                    }
+
+                    int seen;
+                    if (kindOf.TryGetValue(kind, out seen)) kindOf[kind] = seen + men;
+                    else kindOf[kind] = men;
+
+                    bool abnormal = kind.StartsWith("★", StringComparison.Ordinal);
+                    if (abnormal && shown < 16)
+                    {
+                        shown++;
+                        detail.Add(string.Format("｜{0}｜{1}｜老家={2}（村={3}）｜{4} 人｜组件={5}｜active={6}",
+                            SafeText(mp.StringId),
+                            SafePartyName(mp),
+                            home != null ? SafeName(home) : "null",
+                            home != null && home.Village != null ? "是" : "否",
+                            men, SafeText(comp), active));
                     }
                 }
 
                 MeritModSubModule.LogInfo(string.Format(
-                    "[村庄驻军] 读档诊断：老家是村的自定义部队 {0} 支（荣军院 {1}｜巡逻队 {2}｜骑士领 {3}｜普通村 {4}｜押送 {5}｜送兵 {6}｜★未被认领 {7}★）",
-                    hall + patrol + estate + plain + convoy + delivery + orphan,
-                    hall, patrol, estate, plain, convoy, delivery, orphan));
+                    "[村庄驻军] 读档诊断：自定义部队 {0} 支（荣军院 {1}｜巡逻队 {2}｜骑士领 {3}｜普通村 {4}｜押送 {5}｜送兵 {6}｜★未被认领 {7}★｜★老家为空 {8}★｜★老家不是村 {9}★）｜全会话部队总数 {10}",
+                    custom, hall, patrol, estate, plain, convoy, delivery, orphan, homeNull, homeNotVillage, totalParties));
 
-                if (orphan > 0)
+                if (detail.Count > 0)
                 {
                     MeritModSubModule.LogInfo(string.Format(
-                        "[村庄驻军] ★未被认领的部队★ {0} 支（最多列 12）：{1}    ← 兵还在这些队里，但没有任何一类驻军认领它们。若它们本该是驻军，那就是「新建驻军、老兵不见了」里的老兵",
-                        orphan, string.Join("", orphanLines.ToArray())));
+                        "[村庄驻军] ★异常自定义部队逐支★ {0} 支（最多 16）：{1}    ← 出现在这里 = 部队还在但本类认不出（或老家为空）；不出现而总数等于本次新建数 = 老部队根本没被读回来",
+                        detail.Count, string.Join("", detail.ToArray())));
                 }
             }
             catch (Exception ex)
             {
                 MeritModSubModule.LogError("村庄驻军：读档诊断异常", ex);
             }
+        }
+
+        private static string SafeText(string s) { return string.IsNullOrEmpty(s) ? "?" : s; }
+
+        private static string SafePartyName(MobileParty mp)
+        {
+            try { if (mp != null && mp.Name != null) return mp.Name.ToString(); } catch { }
+            return "（无名）";
         }
         private static string SafeName(Settlement s)
         {
