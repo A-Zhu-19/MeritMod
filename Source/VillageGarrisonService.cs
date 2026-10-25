@@ -16,7 +16,7 @@ namespace MeritMod.Core
     /// <summary>
     /// 【村庄扩展 V4 · 普通玩家村的驻军】（2026-10-24 晚·九 维护者定案）
     ///
-    /// 【维护者原话】「算了，普通村庄只保留50驻军，不要产业和押运队了」
+    /// 【维护者原话】「算了，普通村庄只保留50驻军，不要产业和护民队了」
     ///   ⇒ 普通玩家村（**没有荣军院、也没封给附庸**）只保留一支 **50 人驻军**；
     ///     ⛔ 不做"产业下沉"、⛔ 不做"押送队统一到原生村民队"（方案里 B1/B2 已标停）。
     ///
@@ -118,6 +118,11 @@ namespace MeritMod.Core
             {
                 if (!mp.IsCustomParty) return false;
                 if (!ReferenceEquals(mp.HomeSettlement, s)) return false;
+                // ⭐ 2026-10-25：**排除护民队** —— 普通村现在也有护民队，它同样是「自定义队 + 老家是这座村」，
+                //   不排除就会被当成村驻军（与 `IsHallGarrison` 排除护民队同一先例）。
+                //   ⚠️ 粮草豁免那边**单独**给护民队留了一条（`MeritMobilePartyFoodConsumptionModel` ⑦），
+                //     别因为这里的排除就让它被饿死。
+                if (MeritHallEscortService.HasEscortMark(mp)) return false;
                 return ShouldHavePlainGarrison(s);
             }
             catch { return false; }

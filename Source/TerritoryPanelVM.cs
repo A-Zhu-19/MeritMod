@@ -91,7 +91,7 @@ namespace MeritMod.UI
                 if (IsAdjustMenu) return "荣军院调整";
                 if (IsGarrisonMenu) return "驻军管理";
                 if (IsGarrisonTroopsMenu) return "驻军兵员";
-                if (IsEscortMenu) return "押运队管理";
+                if (IsEscortMenu) return "护民队管理";
                 return _selectedHall != null ? "荣军院操作" : (_selectedEstate != null ? "骑士领操作" : "操作");
             }
         }
@@ -99,8 +99,8 @@ namespace MeritMod.UI
         /// <summary>招募设置子菜单里：驻军是否开着自动招募（按钮文字用）</summary>
         [DataSourceProperty] public string HallRecruitToggleText => RecOf(_selectedHall) != null && RecOf(_selectedHall).GarrisonAutoRecruit ? "驻军自动招募：开" : "驻军自动招募：关";
 
-        /// <summary>招募设置子菜单里：押运队是否开着自动招募</summary>
-        [DataSourceProperty] public string EscortRecruitToggleText => RecOf(_selectedHall) != null && RecOf(_selectedHall).EscortAutoRecruit ? "押运队自动招募：开" : "押运队自动招募：关";
+        /// <summary>招募设置子菜单里：护民队是否开着自动招募</summary>
+        [DataSourceProperty] public string EscortRecruitToggleText => RecOf(_selectedHall) != null && RecOf(_selectedHall).EscortAutoRecruit ? "护民队自动招募：开" : "护民队自动招募：关";
 
         /// <summary>招募设置子菜单里：驻军兵源（多选摘要）</summary>
         [DataSourceProperty] public string HallSourceText
@@ -124,8 +124,8 @@ namespace MeritMod.UI
         /// <summary>三级菜单顶部说明</summary>
         [DataSourceProperty] public string HeadmenHintText => "点老兵名字切换选中；驻军只从选中的老兵处招募（按他兵种树的一级兵）。一个都不选 = 不补员。";
 
-        /// <summary>招募设置子菜单里：押运队兵源</summary>
-        [DataSourceProperty] public string EscortSourceText => "押运队兵源：" + SourceLabel(_selectedHall, true);
+        /// <summary>招募设置子菜单里：护民队兵源</summary>
+        [DataSourceProperty] public string EscortSourceText => "护民队兵源：" + SourceLabel(_selectedHall, true);
 
         /// <summary>是否还有待搬迁的荣军院（决定"取消搬迁"按钮有没有意义）</summary>
         [DataSourceProperty] public bool HasPendingMove
@@ -170,7 +170,7 @@ namespace MeritMod.UI
                                 ? (s.Name != null ? s.Name.ToString() : s.StringId)
                                 : rec.DisplayName;
                             vm.SubText = string.Format("主城：{0} 归属：{1}", BoundName(s), OwnerName(s));
-                            vm.StatText = string.Format("等级 {0} 驻军 {1}/{2} 押运队 {3}/{4}",
+                            vm.StatText = string.Format("等级 {0} 驻军 {1}/{2} 护民队 {3}/{4}",
                                 rec.Level,
                                 SafeInt(() => MeritHallGarrisonService.CountGarrison(s)),
                                 SafeInt(() => MeritHallGarrisonService.GetPartySizeLimit(rec.Level, MeritHallManager.CountNobleHeadmen(s))),
@@ -297,7 +297,7 @@ namespace MeritMod.UI
 
             int escort = SafeInt(() => MeritHallEscortService.CountEscortTotal(s));
             int eCap = SafeInt(() => MeritHallEscortService.GetEscortTroopCap(rec.Level));
-            sb.AppendLine("押运队：" + escort + "/" + eCap + " （押运最低兵力 "
+            sb.AppendLine("护民队：" + escort + "/" + eCap + " （押运最低兵力 "
                 + MeritConvoyService.MinEscortSoldiers + "）");
 
             try
@@ -422,7 +422,7 @@ namespace MeritMod.UI
             RebuildDetail();
         }
 
-        /// <summary>「管理押运队」—— 同上，打开押运队的二级菜单。</summary>
+        /// <summary>「管理护民队」—— 同上，打开护民队的二级菜单。</summary>
         [DataSourceMethod]
         public void ExecuteManageEscort()
         {
@@ -539,20 +539,20 @@ namespace MeritMod.UI
             }
         }
 
-        /// <summary>二级菜单里的「远程放兵」：**建一支临时送兵队**（2026-10-15 维护者改口径 —— 与押运队同一形态）。
+        /// <summary>二级菜单里的「远程放兵」：**建一支临时送兵队**（2026-10-15 维护者改口径 —— 与护民队同一形态）。
         /// 流程：在玩家脚下建队 ， 打开原生部队界面让玩家把兵搬进去 ， 关界面后它自己开往荣军院 ，
         ///       到村并入目标部队并解散。， 人不用回村，隔着老远也能放兵，但是**真的派了一支部队**。
         /// </summary>
         [DataSourceMethod]
         public void ExecuteOpenGarrisonParty() { RequestDelivery(false); }
 
-        /// <summary>同上（送进押运队）。</summary>
+        /// <summary>同上（送进护民队）。</summary>
         [DataSourceMethod]
         public void ExecuteOpenEscortParty() { RequestDelivery(true); }
 
         private void RequestDelivery(bool toEscort)
         {
-            WithHall(toEscort ? "远程放兵（押运队）" : "远程放兵（驻军）", s =>
+            WithHall(toEscort ? "远程放兵（护民队）" : "远程放兵（驻军）", s =>
             {
                 MobileParty party;
                 string reason;
@@ -567,7 +567,7 @@ namespace MeritMod.UI
                 PartyScreenHelper.OpenScreenAsManageTroops(party);
                 MeritModSubModule.LogInfo(string.Format(
                     "[领地管理] 已为 {0} 建立送兵队并打开部队界面（送往 {1}）",
-                    s.StringId, toEscort ? "押运队" : "驻军"));
+                    s.StringId, toEscort ? "护民队" : "驻军"));
             });
         }
 
@@ -769,12 +769,12 @@ namespace MeritMod.UI
         [DataSourceMethod]
         public void ExecuteToggleEscortRecruit()
         {
-            WithHall("押运队自动招募开关", s =>
+            WithHall("护民队自动招募开关", s =>
             {
                 MeritHallRecord rec = MeritHallManager.FindHall(s);
                 if (rec == null) return;
                 rec.EscortAutoRecruit = !rec.EscortAutoRecruit;
-                FeedbackText = "押运队自动招募已" + (rec.EscortAutoRecruit ? "开启" : "关闭") + "。";
+                FeedbackText = "护民队自动招募已" + (rec.EscortAutoRecruit ? "开启" : "关闭") + "。";
                 RebuildDetail();
             });
         }
@@ -788,7 +788,7 @@ namespace MeritMod.UI
         [DataSourceMethod]
         public void ExecuteCycleEscortSource()
         {
-            WithHall("押运队兵源", s => CycleSource(s, true));
+            WithHall("护民队兵源", s => CycleSource(s, true));
         }
 
         /// <summary>
@@ -827,7 +827,7 @@ namespace MeritMod.UI
             if (escort) rec.EscortSourceHeadmanId = ids[idx];
             else rec.GarrisonSourceHeadmanId = ids[idx];
 
-            FeedbackText = (escort ? "押运队" : "驻军") + "兵源已设为：" + names[idx];
+            FeedbackText = (escort ? "护民队" : "驻军") + "兵源已设为：" + names[idx];
             RebuildDetail();
         }
 

@@ -10,27 +10,28 @@ using TaleWorlds.ObjectSystem;
 namespace MeritMod.Core
 {
     /// <summary>
-    /// 荣军院押运队（原「护民队」）· **历史外派回收器**（2026-10-15 维护者定案改造）。
+    /// **护民队外派**：村民队伍出村时把护民队的健康兵拨过去护航，回村时收回。
+    /// ⭐ 荣军院与**普通玩家村**都走这一套（2026-10-25 维护者定案：村庄完全自洽）。
     ///
-    /// ⚠️⚠️ **2026-10-15 维护者定案：不再向原生村民队伍拨兵。**
-    ///   旧机制（2026-09-16 建）是：村民队伍出村时把护民队的兵拨给村民队护航、回村再收回。
-    ///   新机制改为：护民队**改名押运队**，其兵力只用于**自建的「押送车队」**（见 `MeritConvoyService`）。
-    ///   ⇒ 本类**从此不再拨兵**（`Dispatch` 已停用、不再被调用），只保留三件事：
-    ///     ① `Reclaim` —— 村民队伍回村时把**历史外派**的兵收回押运队（老档清账）；
-    ///     ② `OnDailySweep` / `OnPartyDestroyed` —— 历史登记的兜底回收与销账留档；
-    ///     ③ `ForceReclaimVillage` —— 搬迁/撤销前强制回收（`MeritHallManager` 仍在调）。
-    ///   待老档里的外派登记全部清零后，本类自然静默（`_lent` 为空时每日巡检第一行就 return）。
+    /// 【沿革】2026-09-16 建；**2026-10-15 曾停用**（当时定案"兵只供押送车队"）；
+    ///   **2026-10-25 维护者定案恢复**（「重启护民功能」＋「普通村也要护民」）。
+    ///   停用那段时间里 `Dispatch` 与它的对账自检一直保留着 ⇒ 恢复 = 接回调用点 + 放宽村子判定。
     ///
-    /// 【为什么旧机制用「状态机轮询」而不是事件】
+    /// 【三条职责】
+    ///   ① `Dispatch` —— 出村时拨兵（护民外派本体）；
+    ///   ② `Reclaim` —— 回村时收回；
+    ///   ③ `OnDailySweep` / `OnPartyDestroyed` / `ForceReclaimVillage` —— 兜底回收、销账留档、搬迁/撤销前强制回收。
+    ///
+    /// 【为什么用「状态机轮询」而不是事件】
     ///   ⚠️ 反编译实证：`CampaignEvents` 里**没有**"离开定居点"事件（只有 `SettlementEntered` 系列），
     ///   所以"村民出村"这件事无法用事件捕获，必须靠每小时巡检队伍状态
     ///   （挂 `HourlyTickPartyEvent`，原生 `VillagerCampaignBehavior` 用的也是它）。
     ///
     /// 【历史登记表 `_lent`】每项 `"村庄id|兵种id|数量"`，扁平 `List&lt;string&gt;`（原生存档器容不下复杂对象图）。
     ///
-    /// 【不丢档案 —— 三道保险】档案是**按位置分仓**的，而押运队的位置 id 与驻军同池
+    /// 【不丢档案 —— 三道保险】档案是**按位置分仓**的，而护民队的位置 id 与驻军同池
     ///   （= `settlement.StringId`，见 `MeritDataManager.GetPartyLocationId` 的荣军院分支）。
-    ///   ⇒ 兵从押运队挪到村民队伍身上时，**档案位置完全不动**，因此：
+    ///   ⇒ 兵从护民队挪到村民队伍身上时，**档案位置完全不动**，因此：
     ///     ① 正常往返：只动 `MemberRoster` 实体，档案原地不动，一个都不会丢；
     ///     ② 途中战损：回收时按「登记数 vs 村民队伍里实际数」的差额调
     ///        `RemoveTroopsFromBatches(..., dismissReason:"护民队阵亡")` **销账留档**（是阵亡记录，不是凭空消失）；
@@ -224,16 +225,20 @@ namespace MeritMod.Core
                 try { home = mp.HomeSettlement; } catch { }
                 if (home == null) return;
 
-                // 只认**本荣军院的**村民队伍；其余村庄（含所有原生村子）一律不碰
-                if (!MeritHallManager.IsMeritHall(home)) return;
+                // 只认「有护民队的村子」的村民队伍 ⇒ 荣军院 或 普通玩家村；其余村子一律不碰。
+                // ⭐ 2026-10-25：普通村也有护民队了，判定从"必须荣军院"放宽到这两类。
+                //   ⚠️ 骑士领村会被 ShouldHavePlainGarrison 排除 ⇒ 骑士领维持原状：不外派。
+                if (MeritHallManager.FindHall(home) == null && !VillageGarrisonService.ShouldHavePlainGarrison(home)) return;
 
                 string villageId = home.StringId;
                 bool inHomeVillage;
                 try { inHomeVillage = (mp.CurrentSettlement == home); } catch { inHomeVillage = false; }
 
-                // ⚠️⚠️ 2026-10-15 维护者定案：**不再向原生村民队拨兵** ⇒ 这里只保留"回村后把历史外派收回"，
-                //   拨兵路径 `Dispatch` 从此**不调用**（永不新增外派）。村民护航改由自建的「押送车队」承担。
+                // ⭐ 2026-10-25 维护者定案**恢复护民外派**：回村 ⇒ 收回；在外 ⇒ 拨兵护航。
+                //   （2026-10-15 曾停用；现在与押送车队共存 —— 兵被拨走后押送车队就抽不到那些兵，
+                //     这是设计取舍不是 bug ⇒ `内部资料` §6）
                 if (inHomeVillage) Reclaim(mp, home, villageId);
+                else Dispatch(mp, home, villageId);
             }
             catch (Exception ex)
             {
@@ -242,12 +247,16 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// ⛔⛔ **已停用** —— 不再向原生村民队伍拨兵，本方法**没有任何调用点**。
+        /// 把护民队的**健康兵**拨给这支村民队伍护航（伤员留队养伤）。回村时由 `Reclaim` 收回。
         ///
-        /// 保留原因：与项目对「荣军院贵族兵源服务（`MeritHallNobleVolunteerService`）」同一条处置惯例 ——
-        ///   **停用保留、不删档**，便于回溯旧机制与将来评估。**不要重新接回调用点。**
-        /// 若将来要恢复村民护航，应改为「自建护航队伍」（照 `MeritConvoyService` 的形态），
-        ///   而不是再把兵塞进原生村民队 —— 那会重新引入本文件里那一整套跨队搬兵/销账风险。
+        /// 【沿革】2026-09-16 建；2026-10-15 停用（当时定案"兵只供押送车队"）；
+        ///   **2026-10-25 维护者定案恢复**（「重启护民功能」＋「普通村也要护民」）。
+        ///
+        /// ⚠️⚠️ **下面那段「对账自检」不能删**（2026-09-22 的坑）：登记只记**村 id**、不含队伍实例，
+        ///   而原生会销毁并重建村民队伍（`VillagerCampaignBehavior.CreateVillagerParty`）⇒ 旧登记会挂到新队头上：
+        ///   **新队永远拿不到兵**（被 `HasLent` 挡住），回村时又按新队 roster 数出 0 ⇒ **把旧登记全额当阵亡销账**。
+        ///   ⇒ 所以这里先验证"登记里的兵是否真在这支队伍里"，一个都找不到就逐条销账留档再重新拨。
+        ///   ⛔ 别简化成"有登记就跳过" —— 那样账面会虚挂一批"活着"的兵。
         /// </summary>
         private void Dispatch(MobileParty villager, Settlement home, string villageId)
         {
@@ -702,9 +711,9 @@ namespace MeritMod.Core
                     catch (Exception ex) { MeritModSubModule.LogError(string.Format("护民队每日巡检：查找村庄失败 {0}", vid), ex); }
                     // ⚠️ 2026-10-15 改：**荣军院仍健在的村庄也要清理历史外派登记**。
                     //   旧逻辑对健在村直接 `continue`（当时拨兵还在跑，健在村的登记由 `Reclaim` 正常处理）；
-                    //   拨兵停用后，健在村的历史外派若不清就会**永远挂账** ——
+                    //   村民队伍若不回村（被毁 / 走远），历史外派就会**永远挂账** ——
                     //   既不还兵，忠诚度里的 `CountEscortTotal` 还照旧把它算进去。
-                    //   ⚠️ 这里只做"收回 / 销账"，**不再新拨兵**（`Dispatch` 已停用、无调用点）。
+                    //   ⚠️ 这里只做"收回 / 销账"，**不新拨兵**（拨兵只在 `Dispatch` 里做）。
                     bool stillHall = (s != null && MeritHallManager.IsMeritHall(s));
 
                     // ① 村民队伍**还在**（人还活着、就在里头）⇒ 先尝试收回护民队。
@@ -749,7 +758,7 @@ namespace MeritMod.Core
                         {
                             MeritDataManager.RemoveTroopsFromBatches(
                                 troopId, cnt, MeritDataManager.GetEscortLocationId(vid),
-                                includeVeterans: true, currentDay: day, dismissReason: stillHall ? "押运队历史外派清理" : "荣军院已撤销");
+                                includeVeterans: true, currentDay: day, dismissReason: stillHall ? "护民队历史外派清理" : "荣军院已撤销");
                             lost += cnt;
                             RemoveLent(vid, troopId);   // 逐项删（原来是整村 `ClearLent`）
                             MeritDebug.Log("荣军院", string.Format(

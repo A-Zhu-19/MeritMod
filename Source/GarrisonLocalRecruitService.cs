@@ -92,7 +92,7 @@ namespace MeritMod.Core
                         MeritHallRecord rec = halls[i];
                         if (rec == null || string.IsNullOrEmpty(rec.SettlementId)) continue;
 
-                        // ⚠️ 2026-10-15 新增：**每座院各自一个开关**（维护者要求"驻军与押运队招募分开调控"）。
+                        // ⚠️ 2026-10-15 新增：**每座院各自一个开关**（维护者要求"驻军与护民队招募分开调控"）。
                         //   面板「领地管理 → 荣军院 → 招募设置」里可单独关掉这一座院的驻军自动招募。
                         //   默认 true ⇒ 老档行为不变。
                         if (!rec.GarrisonAutoRecruit) continue;
@@ -355,13 +355,13 @@ namespace MeritMod.Core
         }
 
 
-        // ══════════════════ 2026-10-15 新增：押运队自动招募（与驻军**分开调控**）══════════════════
+        // ══════════════════ 2026-10-15 新增：护民队自动招募（与驻军**分开调控**）══════════════════
 
         /// <summary>
-        /// 押运队自动招募（由 `MeritCampaignBehavior` 的荣军院日流程调用）。
+        /// 护民队自动招募（由 `MeritCampaignBehavior` 的荣军院日流程调用）。
         ///
         /// ⚠️ 口径（维护者 2026-10-15 定）：**与驻军分开调控** —— 每座院自己一个开关
-        ///   （`MeritHallRecord.EscortAutoRecruit`，默认 **false** = 保持改造前的行为：押运队只能手动拨兵）。
+        ///   （`MeritHallRecord.EscortAutoRecruit`，默认 **false** = 保持改造前的行为：护民队只能手动拨兵）。
         /// 速度与驻军同口径（每 <see cref="HearthPerRecruit"/> 户每天 1 人），只在**未满编制**时补，
         /// 上限 = `MeritHallEscortService.GetEscortTroopCap(level)`（一级 25 / 二级 50 / 三级 100）。
         /// </summary>
@@ -389,7 +389,7 @@ namespace MeritMod.Core
                         int limit = MeritHallEscortService.GetEscortTroopCap(rec.Level);
                         RecruitIntoEscort(village, escort, limit, rec);
                     }
-                    catch (Exception ex) { MeritDebug.Log(LogTag, "押运队补员单院异常: " + ex.Message); }
+                    catch (Exception ex) { MeritDebug.Log(LogTag, "护民队补员单院异常: " + ex.Message); }
                 }
             }
             catch (Exception ex) { MeritModSubModule.LogError("GarrisonLocalRecruitService.RecruitDailyForEscorts异常", ex); }
@@ -421,12 +421,86 @@ namespace MeritMod.Core
 
                 escort.MemberRoster.AddToCounts(troop, n);
                 MeritDebug.Log(LogTag, string.Format(
-                    "[押运队补员] {0}：户数 {1} ⇒ 补 {2} 人（{3}）｜押运队 {4}/{5}",
+                    "[护民队补员] {0}：户数 {1} ⇒ 补 {2} 人（{3}）｜护民队 {4}/{5}",
                     village.Name, hearths, n, troop.Name, current + n, limit));
             }
             catch (Exception ex)
             {
-                MeritDebug.Log(LogTag, "押运队补员异常: " + ex.Message);
+                MeritDebug.Log(LogTag, "护民队补员异常: " + ex.Message);
+            }
+        }
+
+        // ⭐ 2026-10-25：**普通玩家村的护民队**（维护者定案：村庄自洽 = 驻军 + 护民队 + 护民外派）
+
+        /// <summary>
+        /// **普通玩家村护民队的每日流程**：没有就建一支 → 按户数自然生长（超上限不招、也不裁现役）。
+        /// 口径照 `RecruitDailyForEscorts`（荣军院那套），两处不同：
+        ///   · 遍历的是**普通玩家村**（`ShouldHavePlainGarrison`），不是荣军院；
+        ///   · 兵源用 `PickPlainVillageTroop`（普通村没有头人、也没有院记录）。
+        /// ⚠️ 上限 = `MeritHallEscortService.GetVillageEscortCap()` = 该村驻军上限的一半。
+        /// ⚠️ 与驻军一样**自动建队**：玩家不点菜单也会有，只是从 0 人起步自然长。
+        /// </summary>
+        public static void RecruitDailyForPlainEscorts()
+        {
+            try
+            {
+                for (int i = 0; i < Settlement.All.Count; i++)
+                {
+                    try
+                    {
+                        Settlement s = Settlement.All[i];
+                        if (s == null || s.Village == null) continue;
+                        if (!VillageGarrisonService.ShouldHavePlainGarrison(s)) continue;
+                        if (s.OwnerClan == null || s.OwnerClan.Leader == null) continue;
+
+                        int limit = MeritHallEscortService.GetVillageEscortCap();
+                        if (limit <= 0) continue;
+
+                        MobileParty escort = MeritHallEscortService.GetEscort(s);
+                        if (escort == null) escort = MeritHallEscortService.EnsureEscort(s);
+                        if (escort == null) continue;
+
+                        RecruitIntoPlainEscort(s, escort, limit);
+                    }
+                    catch (Exception ex) { MeritDebug.Log(LogTag, "普通村护民队补员单村异常: " + ex.Message); }
+                }
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("GarrisonLocalRecruitService.RecruitDailyForPlainEscorts异常", ex); }
+        }
+
+        private static void RecruitIntoPlainEscort(Settlement village, MobileParty escort, int limit)
+        {
+            try
+            {
+                if (village == null || escort == null || limit <= 0) return;
+
+                int hearths = 0;
+                try { hearths = (int)village.Village.Hearth; } catch { }
+                if (hearths <= 0) return;
+
+                int current = 0;
+                try { current = escort.MemberRoster != null ? escort.MemberRoster.TotalManCount : 0; } catch { }
+                int room = limit - current;
+                if (room <= 0) return;
+
+                int n = hearths / HearthPerRecruit;
+                int rest = hearths % HearthPerRecruit;
+                if (rest > 0 && MBRandom.RandomFloat < (rest / (float)HearthPerRecruit)) n++;
+                if (n <= 0) return;
+                if (n > room) n = room;
+
+                List<Hero> notables = GetVillageNotables(village);
+                CharacterObject troop = PickPlainVillageTroop(village, notables);
+                if (troop == null) return;
+
+                escort.MemberRoster.AddToCounts(troop, n);
+                MeritDebug.Log(LogTag, string.Format(
+                    "[护民队补员·普通村] {0}：户数 {1} ⇒ 补 {2} 人（{3}）｜护民队 {4}/{5}",
+                    village.Name, hearths, n, troop.Name, current + n, limit));
+            }
+            catch (Exception ex)
+            {
+                MeritDebug.Log(LogTag, "普通村护民队补员异常: " + ex.Message);
             }
         }
 
@@ -442,9 +516,9 @@ namespace MeritMod.Core
         {
             try
             {
-                // ⚠️ 驻军与押运队**两套口径**（2026-10-15 维护者定案）：
+                // ⚠️ 驻军与护民队**两套口径**（2026-10-15 维护者定案）：
                 //   · 驻军：只认**多选列表** `GarrisonHeadmanIds`；列表为空 ⇒ 返回 null（**不补员**，不退回本地）。
-                //   · 押运队：仍旧单值 `EscortSourceHeadmanId`，没设就退回本地自然增长（保持原行为）。
+                //   · 护民队：仍旧单值 `EscortSourceHeadmanId`，没设就退回本地自然增长（保持原行为）。
                 if (!escort)
                 {
                     List<string> picked = rec == null ? null : rec.GarrisonHeadmanIds;

@@ -172,7 +172,7 @@ namespace MeritMod.Core
         /// 【送兵队】把「荣军院送兵队」的移速固定成 `MeritTroopDeliveryService.DeliveryPartySpeed`（5）。
         ///
         /// <para>**为什么**：送兵队是 `CustomPartyComponent` 建的无队长自定义队，它传的
-        /// `customPartyBaseSpeed` 是**识别用的哨兵值**（0.0003f 送驻军 / 0.0004f 送押运队），
+        /// `customPartyBaseSpeed` 是**识别用的哨兵值**（0.0003f 送驻军 / 0.0004f 送护民队），
         /// 不是真实速度 ⇒ 原生速度模型按"空队/无队长"算，实测心跳只有 `速度=1.0`，
         /// 押着 300 人从玩家身边走到荣军院要磨很久。维护者定：**固定 5**。</para>
         ///

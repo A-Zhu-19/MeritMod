@@ -143,7 +143,7 @@ namespace MeritMod.Core
                 //      ⚠️ 与驻军的区分靠 `MeritHallEscortService` 的双标记（名称 + baseSpeed），
                 //         `IsHallGarrison` 已排除护民队 ⇒ 粮草/军饷/拆队/场景巡逻都不会串味。
                 //      ⚠️ 护民队**不吃粮也不发饷**（详见 MeritHallEscortService 类注释）。
-                starter.AddGameMenuOption(MenuId, "merit_hall_escort", "管理荣军院押运队",
+                starter.AddGameMenuOption(MenuId, "merit_hall_escort", "管理荣军院护民队",
                     MeritHallEscortCondition, MeritHallEscortConsequence);
 
                 // ③ 扩建荣军院（模块 D：升级体系）
@@ -246,7 +246,7 @@ namespace MeritMod.Core
                 //   那一轮就因此查不出到底挂上没）。这里把**本次实际注册了哪些项**一次列清 —— 验收先看这一行。
                 //   ⚠️ "已注册" ≠ "会显示"：每项还要各自过 condition（如「改造为荣军院」只在非荣军院村显示）。
                 MeritDebug.Log("荣军院", "[菜单注册] village 菜单项已注册：改造为荣军院 / 【分封给骑士】(2026-10-09 新增) / "
-                    + "打开荣军院贮藏处 / 查看村庄物资 / 管理荣军院驻军 / 管理荣军院押运队 / 扩建荣军院 / "
+                    + "打开荣军院贮藏处 / 查看村庄物资 / 管理荣军院驻军 / 管理荣军院护民队 / 扩建荣军院 / "
                     + "【驻留角色管理】(2026-10-15 由「头人管理」升级为总入口) / 荣军院调整 / 迁入荣军院 / 走进英灵殿 / 荣军院酒馆"
                     + "｜子菜单：英灵殿 / 荣军院酒馆 / 荣军院调整");
             }

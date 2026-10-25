@@ -21,9 +21,9 @@ namespace MeritMod.Core
         RecruitParty = 2,
         /// <summary>押送车队（标签 `0.0002f`）。</summary>
         Convoy = 3,
-        /// <summary>押运队（旧名护民队；标签 `0.0001f` / 名「荣军院押运队」+历史名）。</summary>
+        /// <summary>护民队（兵员池；旧名押运队 / 巡逻队；标签 `0.0001f` / 名「护民队」+ 历史名）。荣军院与普通玩家村都可以有。</summary>
         Escort = 4,
-        /// <summary>送兵队（标签 `0.0003f` 送驻军 / `0.0004f` 送押运队）。</summary>
+        /// <summary>送兵队（标签 `0.0003f` 送驻军 / `0.0004f` 送护民队）。</summary>
         Delivery = 5,
         /// <summary>荣军院 / 骑士领驻军（自定义队 + 老家是荣军院或骑士领）。</summary>
         HallGarrison = 6,
@@ -37,8 +37,8 @@ namespace MeritMod.Core
     /// ⭐【唯一分类出口】「这支部队属于谁 / 是哪一种」——全项目只此一处。
     ///
     /// <para>【为什么要有它】在此之前，「这是我们的人吗」有 **7 种互不相通的判定手法**散在 8 个文件里：
-    /// hero 身份前缀（侍从）/ 速度值当标签（押送车队 `0.0002f`、押运队 `0.0001f`、送兵队 `0.0003~4f`、
-    /// 专属募兵队 `0.05f`）/ 显示名 + 历史名（押运队、募兵队）/ 老家地点（两类驻军）/ Clan（AI 附属）。
+    /// hero 身份前缀（侍从）/ 速度值当标签（押送车队 `0.0002f`、护民队 `0.0001f`、送兵队 `0.0003~4f`、
+    /// 专属募兵队 `0.05f`）/ 显示名 + 历史名（护民队、募兵队）/ 老家地点（两类驻军）/ Clan（AI 附属）。
     /// 结果是：加一类部队就要新人再发明一种手法；而且**没有任何一处能回答"这支部队是什么"**，
     /// 只能各处自己写一串 <c>if (HasXxxMark(mp))</c>。本类把这些串起来，给全项目一个单点答案。</para>
     ///
@@ -120,7 +120,7 @@ namespace MeritMod.Core
                 case MeritPartyKind.Squire: return "侍从部队";
                 case MeritPartyKind.RecruitParty: return "募兵队";
                 case MeritPartyKind.Convoy: return "押送车队";
-                case MeritPartyKind.Escort: return "押运队";
+                case MeritPartyKind.Escort: return "护民队";
                 case MeritPartyKind.Delivery: return "送兵队";
                 case MeritPartyKind.HallGarrison: return "荣军院驻军";
                 case MeritPartyKind.VillageGarrison: return "村庄驻军";

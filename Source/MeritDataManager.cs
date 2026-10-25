@@ -3442,7 +3442,7 @@ namespace MeritMod.Core
                     if (v != null) vname = v.Name?.ToString();
                 }
                 catch { }
-                return string.IsNullOrEmpty(vname) ? "荣军院押运队" : (vname + "（荣军院押运队）");
+                return string.IsNullOrEmpty(vname) ? "荣军院护民队" : (vname + "（荣军院护民队）");
             }
 
             // 【藏兵洞】不分位置，固定显示名

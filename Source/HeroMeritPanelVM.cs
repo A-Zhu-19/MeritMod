@@ -488,10 +488,10 @@ namespace MeritMod.UI
                 try
                 {
                     var ev = Settlement.FindAll(x => x != null && x.StringId == escortVid).FirstOrDefault();
-                    if (ev != null) return string.Format("{0}（荣军院押运队）", ev.Name?.ToString() ?? escortVid);
+                    if (ev != null) return string.Format("{0}（荣军院护民队）", ev.Name?.ToString() ?? escortVid);
                 }
                 catch { }
-                return "荣军院押运队";
+                return "荣军院护民队";
             }
 
             if (MeritHideoutManager.IsHideoutLocation(loc)) return "藏兵洞";

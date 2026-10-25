@@ -669,7 +669,7 @@ namespace MeritMod
         [SettingPropertyBool(
             "荣军院功能总开关",
             RequireRestart = false,
-            HintText = "关闭后荣军院的每日产出、驻军维护、练兵、押运队与菜单入口（含英灵殿）全部停用。默认开启")]
+            HintText = "关闭后荣军院的每日产出、驻军维护、练兵、护民队与菜单入口（含英灵殿）全部停用。默认开启")]
 
         [SettingPropertyGroup("村庄扩展/荣军院")]
         public bool MeritHallSystemEnabled { get; set; } = true;

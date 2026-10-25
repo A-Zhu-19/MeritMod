@@ -57,7 +57,7 @@ namespace MeritMod.Core
         /// </summary>
         public string MaidHeroStringId { get; set; }
 
-        // ── 2026-10-15 新增：驻军 / 押运队的自动招募开关与兵源（维护者要求"分开调控"）──
+        // ── 2026-10-15 新增：驻军 / 护民队的自动招募开关与兵源（维护者要求"分开调控"）──
         // ⚠️ 新增字段 ⇒ 旧档 JSON 里没有这些键 ⇒ 反序列化取默认值，**天然兼容、不需要迁移代码**。
 
         /// <summary>
@@ -67,8 +67,8 @@ namespace MeritMod.Core
         public bool GarrisonAutoRecruit { get; set; } = true;
 
         /// <summary>
-        /// 押运队自动招募开关（默认 **false** = 保持既有行为：押运队只能手动拨兵）。
-        /// 开启后 `EscortLocalRecruitService` 每天给押运队补员到编制上限。
+        /// 护民队自动招募开关（默认 **false** = 保持既有行为：护民队只能手动拨兵）。
+        /// 开启后 `EscortLocalRecruitService` 每天给护民队补员到编制上限。
         /// </summary>
         public bool EscortAutoRecruit { get; set; } = false;
 
@@ -79,7 +79,7 @@ namespace MeritMod.Core
         /// </summary>
         public string GarrisonSourceHeadmanId { get; set; }
 
-        /// <summary>押运队兵源（含义同 <see cref="GarrisonSourceHeadmanId"/>，与驻军**各自独立**）</summary>
+        /// <summary>护民队兵源（含义同 <see cref="GarrisonSourceHeadmanId"/>，与驻军**各自独立**）</summary>
         public string EscortSourceHeadmanId { get; set; }
 
         /// <summary>
@@ -1327,12 +1327,12 @@ namespace MeritMod.Core
                 from.StringId, to.StringId, name, level, restationed, squires.Count,
                 industries.Count, movedItems, gMoved, eMoved, escortLeft));
             string moveMsg = string.Format(
-                "荣军院已迁至此处：{0}（产业 {1} 个、贮藏处物资 {2} 件、驻军 {3} 人、押运队 {4} 人已随迁）",
+                "荣军院已迁至此处：{0}（产业 {1} 个、贮藏处物资 {2} 件、驻军 {3} 人、护民队 {4} 人已随迁）",
                 name, industries.Count, movedItems, gMoved, eMoved);
             if (escortLeft > 0)
             {
                 // 如实告知：原村还有外派的兵没收回来（村已撤、巡逻队已拆 ⇒ 只能等他们回村后由巡检处理）
-                moveMsg += string.Format("。注意：原村仍有 {0} 名押运队士兵在外派中，未随迁。", escortLeft);
+                moveMsg += string.Format("。注意：原村仍有 {0} 名护民队士兵在外派中，未随迁。", escortLeft);
             }
             InformationManager.DisplayMessage(new InformationMessage(moveMsg));
             MeritHallLoyaltyService.Invalidate();   // 换村了 ⇒ 新旧两座大型定居点的忠诚度修正都要重算

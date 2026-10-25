@@ -26,7 +26,7 @@ namespace MeritMod.Core
     ///   · 侍从专属募兵队（`SquireRecruitPartyService.HasRecruitPartyMark`）
     ///   · 荣军院车队（`MeritConvoyService.HasConvoyMark`）
     ///   · AI 侍从附属家族的部队（`MeritAiVassalService.IsAiVassalClan`）
-    ///   · 驻守类：老家是荣军院村（驻军/押运队/巡逻队）或骑士领村（驻军）
+    ///   · 驻守类：老家是荣军院村（驻军/护民队/巡逻队）或骑士领村（驻军）
     ///
     /// ⚠️ **玩家自己带的队伍（`MobileParty.MainParty`）一律照常吃粮** —— 维护者要的是"非玩家直接控制"那部分。
     /// ⚠️ `DoesPartyConsumeFood` 是**每日**热路径：便宜的类型/标记判断在前，贵的村庄查表在后。
@@ -88,6 +88,11 @@ namespace MeritMod.Core
 
                     // ⑥ **普通玩家村的驻军**（2026-10-24 晚·九：普通村只有这 50 人驻军，同样免粮）
                     try { if (VillageGarrisonService.IsPlainVillageGarrison(mp, home)) return true; } catch { }
+
+                    // ⑦ ⭐ 2026-10-25：**普通玩家村的护民队**同样免粮。
+                    //   ⚠️ 必须在这里单独列：⑥ 的判据已把护民队排除（否则村驻军查询会把护民队算成驻军），
+                    //     不补这一条，普通村护民队每天会被判 IsStarving 饿伤减员。
+                    try { if (MeritHallEscortService.HasEscortMark(mp)) return true; } catch { }
                 }
             }
             catch (Exception ex)

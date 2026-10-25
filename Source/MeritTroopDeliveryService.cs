@@ -17,14 +17,14 @@ namespace MeritMod.Core
     /// 【荣军院送兵队】（2026-10-15 维护者定案）—— 「远程放兵」不再原地开原生部队界面把兵瞬间挪过去，
     /// 改成**和押送车队同一个形态**：建一支**临时部队**，玩家把兵装进去，它开到荣军院再卸兵、然后解散。
     ///
-    /// 【维护者原话】「远程放兵尝试做成和押运队一样，建立一个临时部队送兵」。
+    /// 【维护者原话】「远程放兵尝试做成和护民队一样，建立一个临时部队送兵」。
     ///
     /// 【流程】
     ///   ① 面板点「远程放兵」⇒ 在**玩家当前位置**建一支 `CustomPartyComponent` 临时队（`HomeSettlement` = 目标荣军院村）；
-    ///   ② 立刻打开**原生部队管理界面**（`PartyScreenHelper.OpenScreenAsManageTroops`，与项目既有的驻军/押运队管理同一个调用）；
+    ///   ② 立刻打开**原生部队管理界面**（`PartyScreenHelper.OpenScreenAsManageTroops`，与项目既有的驻军/护民队管理同一个调用）；
     ///   ③ 玩家把兵从自己队搬进送兵队；关掉界面；
     ///   ④ 送兵队自动开往荣军院（`SetMoveGoToSettlement`）；
-    ///   ⑤ 到村 ⇒ 兵**先加后扣**并进目标部队（驻军 或 押运队）⇒ `DestroyPartyAction` 解散临时队。
+    ///   ⑤ 到村 ⇒ 兵**先加后扣**并进目标部队（驻军 或 护民队）⇒ `DestroyPartyAction` 解散临时队。
     ///
     /// 【为什么不依赖界面关闭回调】照 `MeritHideoutManager` 既有纪律（`:178` 原注）：
     ///   「`onPartyScreenClosed` 改用 `Tick()` 每帧巡检（**不依赖回调时序**）」—— 回调时序在原生里不稳，
@@ -35,8 +35,8 @@ namespace MeritMod.Core
     ///   · 还在等玩家装兵 ⟺ 原生部队界面开着（或队员为 0）；
     ///   · 已出发 ⟺ `DefaultBehavior == AiBehavior.GoToSettlement`。
     ///
-    /// ⚠️ 标记：哨兵值 **0.0003f = 送驻军 / 0.0004f = 送押运队**
-    ///   （已被占用：驻军 = 原生默认 `0`、押运队 = `0.0001f`、押送车队 = `0.0002f`、募兵队 = `0.05f`）。
+    /// ⚠️ 标记：哨兵值 **0.0003f = 送驻军 / 0.0004f = 送护民队**
+    ///   （已被占用：驻军 = 原生默认 `0`、护民队 = `0.0001f`、押送车队 = `0.0002f`、募兵队 = `0.05f`）。
     ///   用**两个哨兵值**而不是改队伍名，是因为哨兵值是 `[SaveableField]`、稳且好判；名字留给玩家看。
     ///
     /// ⚠️ 粮食：本队 `HomeSettlement` 就是荣军院村 ⇒ 被 `MeritMobilePartyFoodConsumptionModel`
@@ -53,7 +53,7 @@ namespace MeritMod.Core
         /// <summary>哨兵值：送**驻军**</summary>
         private const float GarrisonDeliveryTag = 0.0003f;
 
-        /// <summary>哨兵值：送**押运队**</summary>
+        /// <summary>哨兵值：送**护民队**</summary>
         private const float EscortDeliveryTag = 0.0004f;
 
         private const float SpeedEpsilon = 0.000001f;
@@ -111,7 +111,7 @@ namespace MeritMod.Core
             catch { return false; }
         }
 
-        /// <summary>这支队送的是不是押运队（false = 送驻军）</summary>
+        /// <summary>这支队送的是不是护民队（false = 送驻军）</summary>
         private static bool IsEscortTarget(MobileParty mp)
         {
             try
@@ -228,7 +228,7 @@ namespace MeritMod.Core
 
                 MeritModSubModule.LogInfo(string.Format(
                     "[送兵] {0} 已建立送兵队（送去 {1}），队 id={2}，位置=({3:0.0},{4:0.0})",
-                    hall.StringId, toEscort ? "押运队" : "驻军", party.StringId, spawn.x, spawn.y));
+                    hall.StringId, toEscort ? "护民队" : "驻军", party.StringId, spawn.x, spawn.y));
                 return true;
             }
             catch (Exception ex)
@@ -480,7 +480,7 @@ namespace MeritMod.Core
                 IssueMoveOrder(hall, party, "出发");
                 MeritModSubModule.LogInfo(string.Format(
                     "[送兵] {0} 送兵队已出发：{1} 人，送往 {2}",
-                    hall.StringId, count, IsEscortTarget(party) ? "押运队" : "驻军"));
+                    hall.StringId, count, IsEscortTarget(party) ? "护民队" : "驻军"));
                 InformationManager.DisplayMessage(new InformationMessage(string.Format(
                     "送兵队已出发：{0} 名士兵正前往「{1}」。",
                     count, hall.Name != null ? hall.Name.ToString() : hall.StringId)));
@@ -512,7 +512,7 @@ namespace MeritMod.Core
             {
                 MeritModSubModule.LogWarn(string.Format(
                     "[送兵] {0} 送兵队已到村但目标部队（{1}）建不出来 ⇒ 人先留在送兵队里，暂不拆队（下次再试）",
-                    hall.StringId, toEscort ? "押运队" : "驻军"));
+                    hall.StringId, toEscort ? "护民队" : "驻军"));
                 return;
             }
 
@@ -522,11 +522,11 @@ namespace MeritMod.Core
             _firstSeen.Remove(party.StringId);
 
             MeritModSubModule.LogInfo(string.Format("[送兵] {0} 送兵队已交付：{1} 人并入{2}",
-                hall.StringId, moved, toEscort ? "押运队" : "驻军"));
+                hall.StringId, moved, toEscort ? "护民队" : "驻军"));
             InformationManager.DisplayMessage(new InformationMessage(string.Format(
                 "送兵队已抵达「{0}」：{1} 名士兵已编入{2}。",
                 hall.Name != null ? hall.Name.ToString() : hall.StringId,
-                moved, toEscort ? "押运队" : "驻军")));
+                moved, toEscort ? "护民队" : "驻军")));
         }
 
         /// <summary>车队里的兵全部搬进目标（**先加后扣**，与项目跨队搬兵纪律一致）</summary>

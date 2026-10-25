@@ -593,8 +593,10 @@ namespace MeritMod.Core
                 MeritHallTroopTraining.DailyTick();
                 // ⭐ 2026-10-03：荣军院驻军**本地补员**（每 100 户每天 1 人；不碰头人池）
                 GarrisonLocalRecruitService.RecruitDailyForHalls();
-                // ⭐ 2026-10-15：**押运队本地补员**（与驻军分开调控；每座院自己一个开关，默认关）
+                // ⭐ 2026-10-15：**护民队本地补员**（与驻军分开调控；每座院自己一个开关，默认关）
                 GarrisonLocalRecruitService.RecruitDailyForEscorts();
+                // ⭐ 2026-10-25：**普通村护民队的自然生长**（维护者定案：护民队与驻军一样「放入 + 自然生长」）
+                GarrisonLocalRecruitService.RecruitDailyForPlainEscorts();
                 // ⚠️ 2026-09-27 停用：`MeritHallNobleVolunteerService.DailyTick()`（原「整池换成贵族基础兵」）。
                 //    维护者改口径：池子刷新时按原生填「**他兵种树的一级兵**」，之后由头人增益驱动原生逐级升级
                 //    ⇒ 不再需要整池改写（那反而会打断原生节奏）。文件保留不删（静默归档），要回滚把本行恢复即可。

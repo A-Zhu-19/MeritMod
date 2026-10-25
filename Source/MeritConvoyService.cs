@@ -15,14 +15,14 @@ namespace MeritMod.Core
     /// <summary>
     /// 【押送车队】（2026-10-15 维护者定案新增）—— 从荣军院取货后**自建一支队伍**把物资送到玩家处，卸完返航。
     ///
-    /// 【与旧机制的关系】旧机制是把押运队的兵**塞进原生村民队伍**护航（`MeritHallEscortDispatchBehavior`，
+    /// 【与旧机制的关系】旧机制是把护民队的兵**塞进原生村民队伍**护航（`MeritHallEscortDispatchBehavior`，
     ///   2026-10-15 已停用拨兵）。本类改成**自建队伍**：不碰原生村民队，队伍形态与识别方式照搬
     ///   项目已验证的 `CustomPartyComponent` 那套（见 `MeritHallEscortService.EnsureEscort`）。
     ///
     /// 【维护者拍板的口径】
     ///   · 每座领地同时**只能有一支**押送车队；
-    ///   · 押运队**不足 <see cref="MinEscortSoldiers"/> 名士兵时拒绝押运**，提示「士兵不足，至少 50 名士兵才可以押运」；
-    ///   · 兵从**押运队**里抽；物资**全部取走**（手动挑选仍走面板上的「取出…物资」，那是原生免费仓库界面）；
+    ///   · 护民队**不足 <see cref="MinEscortSoldiers"/> 名士兵时拒绝押运**，提示「士兵不足，至少 50 名士兵才可以押运」；
+    ///   · 兵从**护民队**里抽；物资**全部取走**（手动挑选仍走面板上的「取出…物资」，那是原生免费仓库界面）；
     ///   · 到玩家处**自动逐项并入背包** + 一条局内消息；**卸完立即返航**；
     ///   · 车队**不吃粮、不发饷**（`MeritMobilePartyFoodConsumptionModel` 的豁免条件
     ///     「custom party + 老家是荣军院村」**天然覆盖**本车队 —— 因为它的 `HomeSettlement` 就是那座荣军院村）；
@@ -39,26 +39,26 @@ namespace MeritMod.Core
     ///   ⇒ 不新增 `SyncData` 键、不引入第二份状态，读档后靠每帧自愈把 AI 指令补回去（原版
     ///     `SnareTheWealthyIssueBehavior.HourlyTick` 就是这么做的）。
     ///
-    /// ⚠️ 标记：哨兵值 **0.0002f**（驻军 = 原生默认 0，押运队 = 0.0001f，募兵队 = 0.05f）。
+    /// ⚠️ 标记：哨兵值 **0.0002f**（驻军 = 原生默认 0，护民队 = 0.0001f，募兵队 = 0.05f）。
     ///   判定用「`IsCustomParty` + baseSpeed 哨兵 + `HomeSettlement` 是荣军院村」三合一。
     /// </summary>
     internal static class MeritConvoyService
     {
         /// <summary>
         /// 押运最低兵力（维护者 2026-10-15 定：不足 50 名就拒绝押运）。
-        /// ⚠️ 已知副作用（**已如实告知维护者**）：押运队编制上限 = 一级 25 / 二级 50 / 三级 100
+        /// ⚠️ 已知副作用（**已如实告知维护者**）：护民队编制上限 = 一级 25 / 二级 50 / 三级 100
         ///   （`MeritHallEscortService.GetEscortTroopCap`）⇒ **一级院永远凑不够 50 人，无法押运**；
         ///   二级院需要满编才刚好够。若要改口径，只需改这一个常量。
         /// </summary>
         public const int MinEscortSoldiers = 50;
 
-        /// <summary>押送车队最多从押运队抽多少人（不给玩家单独调，维护者定案）</summary>
+        /// <summary>押送车队最多从护民队抽多少人（不给玩家单独调，维护者定案）</summary>
         private const int MaxConvoySoldiers = 10;
 
         /// <summary>车队人数上限（登记进 `MeritPartySizeLimitModel` 用；不给它就会被原生卡在 20 上下）</summary>
         private const int ConvoyPartySizeLimit = 20;
 
-        /// <summary>哨兵值（见类注释；必须与驻军/押运队/募兵队都不同）</summary>
+        /// <summary>哨兵值（见类注释；必须与驻军/护民队/募兵队都不同）</summary>
         private const float ConvoyBaseSpeedTag = 0.0002f;
         private const float SpeedEpsilon = 0.000001f;
 
@@ -145,11 +145,11 @@ namespace MeritMod.Core
                 // ② 每座领地同时只能有一支
                 if (HasActiveConvoy(hall)) { reason = "这座荣军院已经有一支押送车队在路上了。"; return false; }
 
-                // ③ 押运队存在
+                // ③ 护民队存在
                 MobileParty escort = MeritHallEscortService.GetEscort(hall);
                 if (escort == null || !escort.IsActive)
                 {
-                    reason = "这里还没有押运队。先在「管理押运队」里把兵拨进来。";
+                    reason = "这里还没有护民队。先在「管理护民队」里把兵拨进来。";
                     return false;
                 }
 
@@ -158,7 +158,7 @@ namespace MeritMod.Core
                 try { have = escort.MemberRoster != null ? escort.MemberRoster.TotalManCount : 0; } catch { }
                 if (have < MinEscortSoldiers)
                 {
-                    reason = string.Format("士兵不足，至少 {0} 名士兵才可以押运（押运队现有 {1} 名）。",
+                    reason = string.Format("士兵不足，至少 {0} 名士兵才可以押运（护民队现有 {1} 名）。",
                         MinEscortSoldiers, have);
                     return false;
                 }
@@ -450,7 +450,7 @@ namespace MeritMod.Core
             }
         }
 
-        /// <summary>返航到村：兵并回押运队 → 拆掉车队</summary>
+        /// <summary>返航到村：兵并回护民队 → 拆掉车队</summary>
         private static void TryFinishReturn(Settlement hall, MobileParty convoy)
         {
             bool atHome;
@@ -465,9 +465,9 @@ namespace MeritMod.Core
             MobileParty escort = MeritHallEscortService.GetEscort(hall);
             if (escort == null || !escort.IsActive)
             {
-                // ⚠️ 纪律：**绝不擅自销账** —— 押运队不在就把人留在车里，等它回来（或玩家重建）再并回去。
+                // ⚠️ 纪律：**绝不擅自销账** —— 护民队不在就把人留在车里，等它回来（或玩家重建）再并回去。
                 MeritModSubModule.LogWarn(string.Format(
-                    "[押送] {0} 车队已到家但押运队不在 ⇒ 人先留在车里，等押运队重建后再并回（暂不拆队）", hall.StringId));
+                    "[押送] {0} 车队已到家但护民队不在 ⇒ 人先留在车里，等护民队重建后再并回（暂不拆队）", hall.StringId));
                 return;
             }
 
@@ -476,12 +476,12 @@ namespace MeritMod.Core
             catch (Exception ex) { MeritModSubModule.LogError("押送车队返航并队失败", ex); }
 
             DestroyConvoy(convoy, "返航完成");
-            MeritModSubModule.LogInfo(string.Format("[押送] {0} 押送车队返航完成，{1} 名士兵已并回押运队", hall.StringId, back));
+            MeritModSubModule.LogInfo(string.Format("[押送] {0} 押送车队返航完成，{1} 名士兵已并回护民队", hall.StringId, back));
         }
 
         // ══════════════════════════════ 搬运（先加后扣）══════════════════════════════
 
-        /// <summary>把押运队的健康兵搬到车队，最多 max 人；返回实际搬走人数</summary>
+        /// <summary>把护民队的健康兵搬到车队，最多 max 人；返回实际搬走人数</summary>
         private static int MoveTroops(MobileParty src, MobileParty dst, int max)
         {
             if (src == null || dst == null || max <= 0) return 0;
@@ -501,7 +501,7 @@ namespace MeritMod.Core
                     snap.Add(new KeyValuePair<CharacterObject, int>(el.Character, healthy));
                 }
             }
-            catch (Exception ex) { MeritModSubModule.LogError("押送抽兵：读押运队失败", ex); return 0; }
+            catch (Exception ex) { MeritModSubModule.LogError("押送抽兵：读护民队失败", ex); return 0; }
 
             int moved = 0;
             for (int i = 0; i < snap.Count && moved < max; i++)

@@ -285,6 +285,7 @@
     <Compile Include="..\Source\AssemblyMeta\GameVersion_v1_4_8.cs" />
     <Compile Include="..\Source\MeritPaths.cs" />
     <Compile Include="..\Source\MeritPartyRegistry.cs" />
+    <Compile Include="..\Source\VillageEscortMenuBehavior.cs" />
 
     <Compile Include="..\Source\MeritModCrashDiag.cs" />
     <Compile Include="..\Source\MeritModNativeCrashGuard.cs" />
