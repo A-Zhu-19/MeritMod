@@ -32,12 +32,15 @@ namespace MeritMod.Core
     ///   ⚠️ 必须用 `CustomPartyComponent`（`IsCustomParty`），**不是** `GarrisonPartyComponent`
     ///     （后者会让原生以为部队在城镇里，裸访问 `CurrentSettlement.Town` ⇒ 原生访问违例）。
     ///
-    /// 【粮草 / 军饷】
-    ///   · 粮草：`MeritMobilePartyFoodConsumptionModel.ShouldExempt` 已覆盖"老家是玩家村的部队"？
-    ///     ⚠️ **没有**（它只豁免荣军院村/骑士领村）⇒ 本类自己补一条：见 `ShouldExempt` 里的第 ⑦ 条。
-    ///   · 军饷：**不发**（与荣军院"从贮藏处扣饷"不同，普通村没有库房；维护者本轮只要求"保留 50 驻军"）。
+    /// 【粮草 / 军饷】（**免粮、不发饷**）
+    ///   · 粮草：`MeritMobilePartyFoodConsumptionModel.ShouldExempt` **已覆盖本类** ——
+    ///     ⑥「普通村驻军」走 `IsPlainVillageGarrison`、⑦「普通村护民队」走 `HasEscortMark`
+    ///     ⇒ `DoesPartyConsumeFood` 恒 false，**不会**被判 `IsStarving` 饿伤减员。
+    ///     ⚠️ 那两条都在 `ShouldExempt` 的 `home.IsVillage` 分支里 ⇒ 部队的 `HomeSettlement` 为 null 时会漏（正常不会）。
+    ///   · 军饷：**不发**（与荣军院"从贮藏处扣饷 + 军饷走家族金库"不同，普通村没有库房）。
     ///
-    /// 【入口】本轮**不加菜单项**（自动维持），玩家在村里能看到这支驻军；解散/开关等 UI 等维护者点名再加。
+    /// 【入口】村庄菜单「管理村庄驻军（k/上限）」⇒ 原生部队管理界面（`VillageGarrisonMenuBehavior`，
+    ///   与荣军院/骑士领驻军同一套 `PartyScreenHelper.OpenScreenAsManageTroops`）；「自动维持」只是日常维护，不再是无入口。
     /// </summary>
     internal static class VillageGarrisonService
     {
