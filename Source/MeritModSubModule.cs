@@ -295,6 +295,7 @@ namespace MeritMod
                     campaignStarter.AddBehavior(new VillageCaptureBehavior());         // 村庄归附：接管落账（劫掠完成 / 打完才算你的）
             campaignStarter.AddBehavior(new VillageGarrisonMenuBehavior());    // 普通村驻军的「管理村庄驻军（k/上限）」入口（2026-10-24 晚·十四）
             campaignStarter.AddBehavior(new VillageEscortMenuBehavior());      // 普通村护民队的「管理护民队（k/上限）」入口（2026-10-25）
+            campaignStarter.AddBehavior(new VillageRebuildMenuBehavior());     // 村庄扩展：被焚毁村庄的「重建」入口（花 1W 金币，走官方状态恢复）
                     campaignStarter.AddBehavior(new MeritHallVillageOutputCopyBehavior()); // 荣军院：村庄原生产出时往贮藏处再复制一份（村民那份照旧不动）
                     campaignStarter.AddBehavior(new MeritHallEscortDispatchBehavior()); // 护民队外派：村民队伍出村拨兵护航、回村回收（荣军院 + 普通村，2026-10-25 恢复）
                     // 侍从AI模型：用自定义模型替换原生 Campaign.Current.Models.MobilePartyAIModel，
