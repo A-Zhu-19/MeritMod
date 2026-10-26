@@ -1039,6 +1039,7 @@ namespace MeritMod.Core
         {
             try
             {
+                MeritModelChainProbe.ReportSizeLimitChain("新战役启动");
                 MeritDataManager.ClearAll();
                 RosterChangeTracker.ClearSession();
                 // SquireManager.Squires 是静态列表，新开战役必须显式清空，
@@ -1093,6 +1094,7 @@ namespace MeritMod.Core
         {
             try
             {
+                MeritModelChainProbe.ReportSizeLimitChain("读档");
                 // 初始化名字库（导出文化名字JSON + 加载custom.txt）
                 NameLibrary.Initialize();
 

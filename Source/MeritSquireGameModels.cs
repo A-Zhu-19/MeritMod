@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.ComponentInterfaces;
 using TaleWorlds.CampaignSystem.GameComponents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Party.PartyComponents;
@@ -17,8 +18,10 @@ namespace MeritMod.Core
     //   SquireWagePatch(独立文件)     → MeritPartyWageModel
     //
     // 好处：绑定的是 ComponentInterfaces 里的抽象接口（跨版本稳定），不再拦 Default* 实现类的具体方法体。
-    // 代价：Model 是独占式替换 —— 若其它 mod 也替换同一 Model，后注册者生效（Harmony 补丁则可叠加）。
-    // 因此 PartyBase.get_PartySizeLimit 上的保险补丁（SquireRankSizeLimitGetterPatch）予以保留。
+    // ⚠️ 代价（2026-10-25 只偿还了一部分）：Model 是**独占式替换** —— 引擎 `GetGameModel<T>` 取**最后注册**的那个，
+    //   所以**不接链就等于把别人的模型静默停用**。`MeritPartySizeLimitModel` 已改为装饰器（读 `BaseModel` 接上家）；
+    //   本文件其余模型（ClanTier / Volunteer / PartyWage）与另外 4 个模型文件**仍是老写法**（⇒ `内部资料` 未决项）。
+    // 另：`PartyBase.get_PartySizeLimit` 上的兜底补丁（`SquireRankSizeLimitGetterPatch`）保留，且已扩到我方全部部队。
 
     /// <summary>
     /// 家族带队名额：侍从独立带队部队也计入 clan.WarPartyComponents，会占用原生带队名额。
@@ -208,9 +211,93 @@ namespace MeritMod.Core
     /// </summary>
     public class MeritPartySizeLimitModel : DefaultPartySizeLimitModel
     {
+        // ⛔ 防「上家模型反过来再读当前模型」造成的无限递归：真踩上就退化成原生值，绝不栈溢出。
+        [ThreadStatic] private static bool _chainBusy;
+
+        /// <summary>
+        /// ⭐ **接在上一个注册的模型下面** —— `MBGameModel&lt;PartySizeLimitModel&gt;.BaseModel`，
+        /// 由 `CampaignGameStarter.AddModel&lt;T&gt;` 自动注入（= 我们之前注册的那个模型）。
+        ///
+        /// 【为什么必须有这一层】引擎取模型走 `GameModelsManager.GetGameModel&lt;T&gt;`，实现是
+        ///   **从列表末尾往前找第一个** ⇒ **最后注册的那个才是 `Campaign.Current.Models.PartySizeLimitModel`**。
+        ///   我们原来是个 `DefaultPartySizeLimitModel` 子类，`base.` 一律打在香草实现上、**从不读 `BaseModel`**
+        ///   ⇒ 只要我们在别的「部队上限」mod 之后加载，**它的模型就再也不会被调用**，
+        ///   它改的上限全部静默消失（玩家报的「我们的上限修改影响了其他 mod」就是这一条）。
+        ///   现在改成装饰器链：**先问上家要值**，只对**我方部队**（`MeritPartyRegistry.Classify`）覆盖上限。
+        /// 返回 null = 没有上家（我们是链头）/ 上家就是自己（双加载）⇒ 调用方回落 `base.`。
+        /// </summary>
+        private PartySizeLimitModel Chained()
+        {
+            try
+            {
+                PartySizeLimitModel b = BaseModel;
+                if (b == null || b is MeritPartySizeLimitModel) return null;
+                return b;
+            }
+            catch { return null; }
+        }
+
+        private ExplainedNumber ChainMemberLimit(PartyBase party, bool includeDescriptions)
+        {
+            PartySizeLimitModel b = _chainBusy ? null : Chained();
+            if (b == null) return base.GetPartyMemberSizeLimit(party, includeDescriptions);
+            _chainBusy = true;
+            try { return b.GetPartyMemberSizeLimit(party, includeDescriptions); }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("上家 PartySizeLimitModel 取值异常（本部队回落原生上限）", ex);
+                return base.GetPartyMemberSizeLimit(party, includeDescriptions);
+            }
+            finally { _chainBusy = false; }
+        }
+
+        private int ChainAssumedSize(Hero leaderHero, IFaction partyMapFaction, Clan actualClan)
+        {
+            PartySizeLimitModel b = _chainBusy ? null : Chained();
+            if (b == null) return base.GetAssumedPartySizeForLordParty(leaderHero, partyMapFaction, actualClan);
+            _chainBusy = true;
+            try { return b.GetAssumedPartySizeForLordParty(leaderHero, partyMapFaction, actualClan); }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("上家 GetAssumedPartySizeForLordParty 异常（回落原生）", ex);
+                return base.GetAssumedPartySizeForLordParty(leaderHero, partyMapFaction, actualClan);
+            }
+            finally { _chainBusy = false; }
+        }
+
+        /// <summary>
+        /// ⭐ **唯一一张「我方部队种类 → 人数上限」表**（0 = 不是我们的 / 取不到 ⇒ 调用方回落原生）。
+        /// 两个消费者共用它，⛔ 别各写一份：
+        ///   ① 本模型 `GetPartyMemberSizeLimit`（正常路径）；
+        ///   ② `SquireRankSizeLimitGetterPatch`（`PartyBase.get_PartySizeLimit` 兜底）——
+        ///      别的 mod 的模型抢到「最后注册」位置时，我方上限也不会丢。
+        /// ⚠️ 判定顺序由 `MeritPartyRegistry.Classify` 一处维护（唯一分类出口），这里只做 switch。
+        /// </summary>
+        public static int GetMeritPartyCap(MobileParty mp)
+        {
+            if (mp == null) return 0;
+            try
+            {
+                switch (MeritPartyRegistry.Classify(mp))
+                {
+                    case MeritPartyKind.Escort: return MeritHallEscortService.GetEscortPartySizeLimit(mp);
+                    case MeritPartyKind.HallGarrison: return MeritHallGarrisonService.GetGarrisonPartySizeLimit(mp);
+                    case MeritPartyKind.EstateGarrison: return VassalEstateGarrisonService.GetGarrisonPartySizeLimit(mp);
+                    case MeritPartyKind.VillageGarrison: return VillageGarrisonService.GetPlainGarrisonPartySizeLimit(mp);
+                    // ⚠️ 募兵队没有队长，必须在下面的侍从分支**之前**返回，否则掉到原生 20 上限、永远招不满。
+                    case MeritPartyKind.RecruitParty: return SquireRecruitPartyService.GetRecruitPartySizeLimit(mp);
+                    case MeritPartyKind.Convoy: return MeritConvoyService.GetConvoyPartySizeLimit(mp);
+                    case MeritPartyKind.Delivery: return MeritTroopDeliveryService.GetDeliveryPartySizeLimit(mp);
+                    default: return 0;
+                }
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("GetMeritPartyCap异常", ex); }
+            return 0;
+        }
+
         public override ExplainedNumber GetPartyMemberSizeLimit(PartyBase party, bool includeDescriptions = false)
         {
-            ExplainedNumber result = base.GetPartyMemberSizeLimit(party, includeDescriptions);
+            ExplainedNumber result = ChainMemberLimit(party, includeDescriptions);
             try
             {
                 if (party == null || !party.IsMobile) return result;
@@ -229,53 +316,12 @@ namespace MeritMod.Core
                 //
                 //   ⚠️ 每支仍要判 `> 0` 再返回：**"分类成功但取不到上限"必须继续往下走**（落到原生），
                 //      ⛔ 不能直接 `return 0` —— 那会让这类队伍变成上限 0、一个兵都加不进去。
-                switch (MeritPartyRegistry.Classify(party.MobileParty))
-                {
-                    case MeritPartyKind.Escort:
-                    {
-                        int c = MeritHallEscortService.GetEscortPartySizeLimit(party.MobileParty);
-                        if (c > 0) return new ExplainedNumber(c);
-                        break;
-                    }
-                    case MeritPartyKind.HallGarrison:
-                    {
-                        int c = MeritHallGarrisonService.GetGarrisonPartySizeLimit(party.MobileParty);
-                        if (c > 0) return new ExplainedNumber(c);
-                        break;
-                    }
-                    case MeritPartyKind.EstateGarrison:
-                    {
-                        int c = VassalEstateGarrisonService.GetGarrisonPartySizeLimit(party.MobileParty);
-                        if (c > 0) return new ExplainedNumber(c);
-                        break;
-                    }
-                    case MeritPartyKind.VillageGarrison:
-                    {
-                        int c = VillageGarrisonService.GetPlainGarrisonPartySizeLimit(party.MobileParty);
-                        if (c > 0) return new ExplainedNumber(c);
-                        break;
-                    }
-                    case MeritPartyKind.RecruitParty:
-                    {
-                        // ⚠️ 必须在下面 `LeaderHero` 判定**之前**返回：它没有队长，掉到下面就是原生 20 上限、永远招不满。
-                        int c = SquireRecruitPartyService.GetRecruitPartySizeLimit(party.MobileParty);
-                        if (c > 0) return new ExplainedNumber(c);
-                        break;
-                    }
-                    case MeritPartyKind.Convoy:
-                    {
-                        int c = MeritMod.Core.MeritConvoyService.GetConvoyPartySizeLimit(party.MobileParty);
-                        if (c > 0) return new ExplainedNumber(c);
-                        break;
-                    }
-                    case MeritPartyKind.Delivery:
-                    {
-                        int c = MeritMod.Core.MeritTroopDeliveryService.GetDeliveryPartySizeLimit(party.MobileParty);
-                        if (c > 0) return new ExplainedNumber(c);
-                        break;
-                    }
-                    // Squire / AiVassal / None：侍从走下面的专用逻辑，其余直接吃原生上限
-                }
+                // ⭐ 唯一「种类 → 上限」表（`GetMeritPartyCap`）：GameModel 与 `PartyBase.get_PartySizeLimit`
+                //   兜底补丁**共用同一张表**，⛔ 别各写一份（两处各写一份 = 本批正在治的病）。
+                //   ⚠️ 每支仍要判 `> 0` 再返回：「分类成功但取不到上限」必须**继续往下走**（落到原生），
+                //      ⛔ 不能直接 `return 0` —— 那会让这类队伍变成上限 0、一个兵都加不进去。
+                int own = GetMeritPartyCap(party.MobileParty);
+                if (own > 0) return new ExplainedNumber(own);
 
                 Hero leader = party.MobileParty?.LeaderHero;
                 if (leader == null || !SquireManager.IsSquire(leader)) return result;
@@ -294,7 +340,7 @@ namespace MeritMod.Core
 
         public override int GetAssumedPartySizeForLordParty(Hero leaderHero, IFaction partyMapFaction, Clan actualClan)
         {
-            int result = base.GetAssumedPartySizeForLordParty(leaderHero, partyMapFaction, actualClan);
+            int result = ChainAssumedSize(leaderHero, partyMapFaction, actualClan);
             try
             {
                 if (leaderHero == null || !SquireManager.IsSquire(leaderHero)) return result;
@@ -358,6 +404,51 @@ namespace MeritMod.Core
             int tier = level / 4 + 1;
             if (tier < 0) tier = 0;
             return tier < TierWageTable.Length ? TierWageTable[tier] : HighTierWage;
+        }
+    }
+
+    /// <summary>
+    /// ⭐【模型链探针】每次开局 / 读档打一行，回答一个具体问题：**我们有没有把别人的 GameModel 顶掉**。
+    ///
+    /// 【读法】引擎 `GameModelsManager.GetGameModel&lt;T&gt;` 是**从列表末尾往前找第一个** ⇒
+    ///   `Campaign.Current.Models.PartySizeLimitModel` 永远等于**最后注册**的那个。于是：
+    ///   · 链上只有我们一个 ⇒ 本机没有别的「部队上限」mod；
+    ///   · 链上有别人的、且**我们排在最后** ⇒ 我们接链后**照样会调用他们**（`BaseModel` 那条链，2026-10-25 修）；
+    ///   · 链上有别人的、但**我们不在最后** ⇒ 我们的 GameModel 整个不会被调用，
+    ///     我方上限改由 `PartyBase.get_PartySizeLimit` 兜底补丁（`GetMeritPartyCap`）生效。
+    /// ⚠️ 只在会话第一行打（`_reported` 去重）；⛔ 别放到每帧或每支部队的路径上。
+    /// </summary>
+    public static class MeritModelChainProbe
+    {
+        private static bool _reported;
+
+        public static void ReportSizeLimitChain(string when)
+        {
+            if (_reported) return;
+            try
+            {
+                if (Campaign.Current == null) return;
+                GameModels models = Campaign.Current.Models;
+                if (models == null) return;
+                _reported = true;
+
+                var chain = new List<string>();
+                foreach (var gm in models.GetGameModels())
+                {
+                    if (gm is PartySizeLimitModel psl) chain.Add(psl.GetType().Name);
+                }
+                PartySizeLimitModel active = models.PartySizeLimitModel;
+                string activeName = (active != null) ? active.GetType().Name : "null";
+                string verdict;
+                if (chain.Count <= 1) verdict = "链上只有我们自己 ⇒ 本机没有别的部队上限 mod";
+                else if (activeName == "MeritPartySizeLimitModel") verdict = "我们在最后 ⇒ 已接链，排在我们前面的模型仍会被调用";
+                else verdict = "我们不在最后 ⇒ 本模型不被调用，我方上限由 get_PartySizeLimit 兜底补丁生效";
+
+                MeritDebug.LogPermanent("模型链", string.Format(
+                    "PartySizeLimitModel 生效={0}｜链上共 {1} 个：{2}｜{3}｜触发={4}",
+                    activeName, chain.Count, string.Join(" → ", chain.ToArray()), verdict, when));
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("MeritModelChainProbe异常", ex); }
         }
     }
 }

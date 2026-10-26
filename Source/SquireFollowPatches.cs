@@ -543,19 +543,37 @@ namespace MeritMod.Core
     {
         public static void Postfix(PartyBase __instance, ref int __result)
         {
-            if (__instance == null || !__instance.IsMobile) return;
-            Hero leader = __instance.MobileParty?.LeaderHero;
-            if (leader == null || !SquireManager.IsSquire(leader)) return;
-            int cap = SquireRank.GetLeaderCap(leader);
-            // ⚠️⚠️【必须在这里也加临时上限】本补丁是 `PartyBase.get_PartySizeLimit` 的 **Postfix**，
-            // 它**直接覆盖 `__result`** ⇒ 会把 `MeritPartySizeLimitModel` 算出来的值整个盖掉。
-            // 也就是说「只改 model」在这条路上**永远不会生效** —— 2026-09-17 为此绕了好几轮：
-            // 诊断里 `缓存值=56`、`Explainer=56`、`model直调=56`，唯独 `PartySizeLimit` 坚定返回 25，
-            // 就是这里盖的（维护者一句「侍从部队有自己的上限修正」点破了）。
-            // 口径与 `MeritPartySizeLimitModel` 保持一致：任务在跑时 = 下令那刻人数 + 本次需求。
-            int grant = SquireRecruitPartyService.GetCapGrant(leader);
-            if (grant > cap) cap = grant;
-            if (cap > 0) __result = cap;
+            try
+            {
+                if (__instance == null || !__instance.IsMobile) return;
+                MobileParty mp = __instance.MobileParty;
+                if (mp == null) return;
+
+                Hero leader = mp.LeaderHero;
+                if (leader == null || !SquireManager.IsSquire(leader))
+                {
+                    // ⭐ 不是我方侍从 ⇒ 仍可能是我方**其它**部队（驻军 / 护民队 / 募兵队 / 车队 / 送兵队）：
+                    //   引擎 `GetGameModel<T>` 取「最后注册」的模型 ⇒ 只要别的部队上限 mod 比我们后加载，
+                    //   我们的 GameModel 就整个不被调用。这条兜底保证**我方上限照样生效、且只作用于我方部队**。
+                    //   ⚠️ 便宜的前置筛：这五类全是 CustomParty ⇒ 香草部队在这一行就返回，不进来分类。
+                    if (!mp.IsCustomParty) return;
+                    int own = MeritPartySizeLimitModel.GetMeritPartyCap(mp);
+                    if (own > 0) __result = own;
+                    return;
+                }
+
+                int cap = SquireRank.GetLeaderCap(leader);
+                // ⚠️⚠️【必须在这里也加临时上限】本补丁是 `PartyBase.get_PartySizeLimit` 的 **Postfix**，
+                // 它**直接覆盖 `__result`** ⇒ 会把 `MeritPartySizeLimitModel` 算出来的值整个盖掉。
+                // 也就是说「只改 model」在这条路上**永远不会生效** —— 2026-09-17 为此绕了好几轮：
+                // 诊断里 `缓存值=56`、`Explainer=56`、`model直调=56`，唯独 `PartySizeLimit` 坚定返回 25，
+                // 就是这里盖的（维护者一句「侍从部队有自己的上限修正」点破了）。
+                // 口径与 `MeritPartySizeLimitModel` 保持一致：任务在跑时 = 下令那刻人数 + 本次需求。
+                int grant = SquireRecruitPartyService.GetCapGrant(leader);
+                if (grant > cap) cap = grant;
+                if (cap > 0) __result = cap;
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("PartySizeLimit 兜底补丁异常", ex); }
         }
     }
 
