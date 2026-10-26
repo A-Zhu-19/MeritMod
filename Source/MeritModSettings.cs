@@ -771,7 +771,7 @@ namespace MeritMod
             0,
             100,
             RequireRestart = false,
-            HintText = "每日荣军院产出按此比例投进村庄库房，由村民队拉到城里自行出售，卖得的钱按原生村庄税收计入家族收入（面板里显示为村名那一行）；其余进贮藏处。0 = 全部进贮藏处（默认）。贮藏处粮食低于驻军 3 天口粮时，食物类不会交给村民")]
+            HintText = "每日荣军院产出按此比例投进村庄库房，由村民队拉到城里自行出售，卖得的钱按原生村庄税收计入家族收入（面板里显示为村名那一行）；其余进贮藏处。0 = 全部进贮藏处（默认）")]
         [SettingPropertyGroup("村庄扩展/荣军院")]
         public int MeritHallMarketSharePercent { get; set; } = 0;
 

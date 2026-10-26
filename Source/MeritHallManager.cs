@@ -319,12 +319,6 @@ namespace MeritMod.Core
         /// TODO（模块C）：平民头人每人 +10% 产量 —— 接口位在 amount 的计算处。
         /// </summary>
         /// <summary>
-        /// 口粮保护：贮藏处食物低于「这么多天」的驻军口粮时，**食物类产出不再交给村民**（留在贮藏处），
-        /// 非食物（首饰 / 毛皮 / 工具 / 酒…）照常交给村民去卖。
-        /// </summary>
-        private const int FoodReserveDays = 3;
-
-        /// <summary>
         /// 【产出分流 · **交给村民售卖版**】（2026-09-25 维护者拍板，替换上一轮的"直接变现"）
         ///
         /// 【为什么改】维护者要求"把直接给钱的机制去掉"，改成**按比例把产出交给村民、让村民自己去卖**。
@@ -344,7 +338,7 @@ namespace MeritMod.Core
         ///    （收到就往 `Stash` 复制一份）⇒ 派发等于自我复制。这里只 `AddToCounts`，不碰事件。
         /// ⚠️ **不给库房设上限**（2026-09-25 维护者定案：有多少投多少）。代价知情并接受：库房长期超
         ///    `容量 × 1.5` 时原生村庄**自己的产出**会停摆（`VillageGoodProductionCampaignBehavior.cs:149`）。
-        /// ⚠️ **口粮保护**：贮藏处食物低于 `FoodReserveDays` 天驻军口粮时，**只把食物类留下**（非食物照投）。
+        /// ⚠️ **不再有口粮保护**（驻军不吃粮 ⇒ 食物类产出照常按比例交给村民；旧逻辑已退役到 `内部归档`）。
         /// </summary>
         /// <param name="marketTotal">输出：本次投进村庄库房（交给村民）的件数</param>
         /// <param name="stashTotal">输出：进荣军院贮藏处的件数</param>
@@ -391,41 +385,16 @@ namespace MeritMod.Core
             if (share < 0) share = 0;
             if (share > 100) share = 100;
 
-            // ③ 口粮保护：贮藏处食物不足 ⇒ **只**把食物类排除在"交给村民"之外（非食物照投）
-            bool foodOk = true;
-            try
-            {
-                int need = MeritHallGarrisonService.GetDailyFoodNeed(s) * FoodReserveDays;
-                if (need > 0)
-                    foodOk = MeritHallGarrisonService.CountFoodInStash(s.Stash) >= need;
-            }
-            catch { }
-
-            bool[] holdFood = new bool[items.Count];
-            int heldFood = 0;
-            if (!foodOk)
-            {
-                for (int i = 0; i < items.Count; i++)
-                {
-                    TaleWorlds.Core.ItemObject it = items[i].Key;
-                    if (it == null || items[i].Value <= 0) continue;
-                    bool isFood = false;
-                    try { isFood = it.IsFood; } catch { }
-                    if (!isFood) continue;
-                    holdFood[i] = true;
-                    heldFood += items[i].Value;
-                }
-            }
 
             // ④ 可投总量与"要交给村民"的件数
             //    ⚠️ 绝不能"逐项算 amount×share/100" —— 小数量会被向下取整吃光：
             //       比例 10%、产出 hardwood×6 + jewelry×2 + wine×3 ⇒ 各项 0.6/0.2/0.3 ⇒ **全 0**（2026-09-17 实测）。
-            int marketableTotal = total - heldFood;
+            int marketableTotal = total;
             int toMarket = (share > 0 && marketableTotal > 0) ? marketableTotal * share / 100 : 0;
 
             string block = null;
             if (share > 0 && marketableTotal <= 0)
-                block = string.Format("当天可投产出为 0 件（{0} 件食物因口粮不足留在贮藏处）", heldFood);
+                block = "当天可投产出为 0 件";
             else if (share > 0 && toMarket <= 0)
                 block = string.Format("当天可投产出仅 {0} 件、按 {1}% 折算不足 1 件", marketableTotal, share);
 
@@ -439,7 +408,7 @@ namespace MeritMod.Core
                 {
                     TaleWorlds.Core.ItemObject it = items[i].Key;
                     int amt = items[i].Value;
-                    if (it == null || amt <= 0 || holdFood[i]) continue;
+                    if (it == null || amt <= 0) continue;
 
                     acc += amt * per;
                     int take = (int)acc;
@@ -478,10 +447,6 @@ namespace MeritMod.Core
             }
             catch { }
 
-            if (heldFood > 0)
-                MeritDebug.Log("荣军院", string.Format(
-                    "[产业] {0} 贮藏处食物不足驻军 {1} 天口粮 ⇒ {2} 件食物留在贮藏处，非食物照投村庄",
-                    s.StringId, FoodReserveDays, heldFood));
             if (block != null)
                 MeritDebug.Log("荣军院", "[产业] " + s.StringId + " 本次未投放村民：" + block);
 

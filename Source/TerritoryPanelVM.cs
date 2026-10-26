@@ -310,10 +310,6 @@ namespace MeritMod.UI
             int gLimit = SafeInt(() => MeritHallGarrisonService.GetPartySizeLimit(rec.Level, noble));
             sb.AppendLine("驻军：" + garrison + "/" + gLimit + " （上限 = 等级基础 + 贵族头人×100）");
 
-            int need = SafeInt(() => MeritHallGarrisonService.GetDailyFoodNeed(s));
-            int have = 0;
-            try { have = MeritHallGarrisonService.CountFoodInStash(s.Stash); } catch { }
-            sb.AppendLine("驻军粮草：" + need + " 份/天 贮藏处现余 " + have + " 份");
 
             int escort = SafeInt(() => MeritHallEscortService.CountEscortTotal(s));
             int eCap = SafeInt(() => MeritHallEscortService.GetEscortTroopCap(rec.Level));
@@ -387,7 +383,7 @@ namespace MeritMod.UI
             sb.AppendLine("驻军：" + SafeInt(() => VassalEstateGarrisonService.CountGarrison(v))
                 + "/" + (est.GarrisonLimit > 0 ? est.GarrisonLimit : SafeInt(() => KnightEstateRecord.GetGarrisonLimitForLevel(est.Level))));
 
-            sb.AppendLine("（骑士领没有库房，也没有粮草消耗 —— 粮草是刻意豁免的）");
+            sb.AppendLine("（骑士领没有库房；粮草各支驻军都不消耗，口径统一）");
             sb.AppendLine("建造日：第 " + est.BuiltDay + " 天");
             return sb.ToString();
         }

@@ -19,7 +19,7 @@ namespace MeritMod.Core
     ///   士兵在村庄菜单里存进去 → 村民队伍出村时把兵拨过去护航 → 回村时收回。
     ///   ⭐ 荣军院与**普通玩家村**都可以有：荣军院编制按院等级 25/50/100（`GetEscortTroopCap`），
     ///   普通村编制 = 该村驻军上限的一半（`GetVillageEscortCap`）。
-    ///   ⭐ 兵源自 2026-10-26 起与驻军**同一套**：多选列表 `MeritHallRecord.EscortHeadmanIds`，
+    ///   ⭐ 兵源与驻军**同一套**：多选列表 `MeritHallRecord.EscortHeadmanIds`，
     ///   空列表 = 本地自然增长（默认全部招募）—— 见 `GarrisonLocalRecruitService.PickTroopBySource`。
     ///
     /// 【命名 —— 已定案永久冻结，读码别被历史叫法骗了】本类先后叫过四个名字：
@@ -44,14 +44,14 @@ namespace MeritMod.Core
     /// 【不吃粮、不发饷】`MeritMobilePartyFoodConsumptionModel` 的原生排除名单里**没有**
     ///   `IsCustomParty`，不拦就会被判 `IsStarving` 每天饿伤减员；护民队靠两条豁免：
     ///   老家是荣军院村（「驻守类」那条）、或老家是普通玩家村（「普通村护民队」那条）。
-    ///   而扣粮（`UpkeepDaily`）与军饷（`PayWagesDaily`）都走 `GetGarrison(s)`，已被排除
-    ///   ⇒ 护民队既不从贮藏处吃粮、也不从家族金库领饷。
+    ///   而扣粮早已退役（我方部队**全部不吃粮**），军饷（`PayWagesDaily`）走 `GetGarrison(s)`，已被排除
+    ///   ⇒ 护民队既不吃粮、也不从家族金库领饷。
     /// </summary>
     internal static class MeritHallEscortService
     {
         /// <summary>
         /// 玩家可见名字（同时是判定标记①）。
-        /// ⚠️ 维护者 **2026-10-26 最终定案「护民队」并永久冻结**（此前叫过荣军院押运队 / 荣军院护民队 / 荣军院巡逻队）；⛔ 不再改名。
+        /// ⚠️ 维护者**最终定案「护民队」并永久冻结**（此前叫过荣军院押运队 / 荣军院护民队 / 荣军院巡逻队）；⛔ 不再改名。
         /// </summary>
         public const string EscortDisplayName = "护民队";
 

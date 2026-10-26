@@ -585,8 +585,8 @@ namespace MeritMod.Core
                 MeritHallStationService.SweepExternalRecalled();
                 // 模块B：荣军院田地的每日产出（进 Settlement.Stash，即荣军院自己的库房）
                 MeritHallManager.ProduceDaily();
-                // 模块H：荣军院驻军的每日口粮（从同一个贮藏处扣；不够只告警，不减员）
-                MeritHallGarrisonService.UpkeepDaily();
+                // 模块H：荣军院驻军**不吃粮**（与全 mod 口径一致）—— 每天只把口粮百分比顶满，防原生判饿
+                MeritHallGarrisonService.KeepGarrisonFedDaily();
                 // 模块H：荣军院驻军的每日军饷（原生不给村庄驻军结算工资，本 mod 从家族金库扣；不够只告警）
                 MeritHallGarrisonService.PayWagesDaily();
                 // 贵族头人给驻军 / 护民队带练兵（每人每天 500 经验，满了自动升级，档案跟着走）

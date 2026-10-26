@@ -44,35 +44,21 @@ namespace MeritMod.Core
     ///     · 仍在 `Settlement.Parties` 里、`MapFaction` 与村庄一致 ⇒ `Village.GetDefenderParties` 照样算防御方，
     ///       **村庄被劫掠时驻军照样参战**（玩法保住）。
     ///
-    /// 设计口径（2026-09-15 维护者拍板）：
+    /// 设计口径（维护者拍板；**粮草现在是"全 mod 统一不吃"**）：
     ///   · **军饷**：原生 `DefaultClanFinanceModel.AddExpensesFromPartiesAndGarrisons` 只遍历 `clan.Fiefs`（= Town），
-    ///     村庄驻军不进工资结算 ⇒ 由 `PayWagesDaily` 按原生口径算账、从家族金库扣。
-    ///   · **粮草**：每天「每 `TroopsPerFoodUnit` 名驻军吃 1 单位食物」，从**荣军院贮藏处**（`Settlement.Stash`）扣；
-    ///     不够只告警、**绝不减员**。
-    ///   · 两条都是「钱/粮够就发，不够只告警」——算错也不至于让玩家白养一场或突然破产。
+    ///     村庄驻军不进工资结算 ⇒ 由 `PayWagesDaily` 按原生口径算账、从家族金库扣；不够只告警、**绝不减员**。
+    ///   · **粮草：不吃**（与侍从队 / 募兵队 / 护民队 / 普通村驻军 / 骑士领驻军同一口径 —— 维护者
+    ///     「荣军院也该是不消耗，和其他对齐口径」）⇒ ⛔ 不从贮藏处扣粮、⛔ 没有「粮草不足」告警。
+    ///     只保留 `KeepGarrisonFedDaily`：每天把 `RemainingFoodPercentage` 顶到 100 ——
+    ///     那是**防原生 `IsStarving` 饿伤减员的二道保险，不是消耗**。
+    ///   · 退役实现（旧 `UpkeepDaily` / 扣粮 / 口粮保护）⇒ `内部归档`。
     /// </summary>
     internal static class MeritHallGarrisonService
     {
-        /// <summary>
-        /// 每多少名驻军每天消耗 1 单位食物（向上取整）。
-        /// ⚠️ **2026-09-25 维护者拍板：10 → 20** —— 与原生野战部队的口径对齐
-        /// （`DefaultMobilePartyFoodConsumptionModel.NumberOfMenOnMapToEatOneFood = 20`），
-        /// 让"村里的驻军"不再比"跟着你跑的野战部队"更能吃：
-        ///   旧口径 300 驻军 = 30 份/天，新口径 300 驻军 = **15 份/天**（满 600 驻军 = 30 份/天）。
-        /// ⚠️ 「口粮保护」用的也是这个常量（`NeededFoodPerDay`），所以保护门槛一起自动变松，无需另改。
-        /// </summary>
-        public const int TroopsPerFoodUnit = 20;
-
-        /// <summary>优先消耗的谷物物品 id（原生物品 id 即 grain）</summary>
-        private const string GrainItemId = "grain";
-
         /// <summary>驻军部队的显示名（`CustomPartyComponent.Name => _name`，直接用它）</summary>
         private const string GarrisonDisplayName = "荣军院驻军";
 
-        /// <summary>本存档里已经因为「粮草不足」告警过的据点（每天重置，避免刷屏）</summary>
-        private static readonly HashSet<string> _warnedToday = new HashSet<string>();
-
-        /// <summary>本存档里已经因为「军饷不足」告警过的据点（每天重置，与粮草告警各算各的）</summary>
+        /// <summary>本存档里已经因为「军饷不足」告警过的据点（每天重置，避免刷屏）</summary>
         private static readonly HashSet<string> _wageWarnedToday = new HashSet<string>();
 
         /// <summary>驻军**基础**人数上限：荣军院 1/2/3 级 → 100 / 200 / 300</summary>
@@ -393,18 +379,21 @@ namespace MeritMod.Core
             }
         }
 
-        // ───────────────────────────── 每日粮草 ─────────────────────────────
+        // ─────────────────── 每日「顶满口粮」（不是消耗）───────────────────
 
         /// <summary>
-        /// 每日粮草结算：每座荣军院按驻军规模从**贮藏处**扣口粮。
-        /// 扣不出就只告警（方案 A），驻军原样不动。
+        /// 每天把每座荣军院驻军的 `RemainingFoodPercentage` 顶到 100。
+        /// ⚠️ **这不是"吃粮"**：驻军与其他我方部队一样**完全不消耗粮草**
+        ///   （豁免见 `MeritMobilePartyFoodConsumptionModel.ShouldExempt`）。
+        ///   这一步是**二道保险**：`PartyBase.IsStarving => RemainingFoodPercentage < 0`，
+        ///   顶满后任何路径（含别的 mod 换掉粮草模型）都不会把驻军判成饿 ⇒ 不会每天饿伤减员。
+        /// ⛔ 别在这里加任何"扣贮藏处食物"的逻辑（旧 `UpkeepDaily` 就是这么干的，已退役到
+        ///   `内部归档`）。
         /// </summary>
-        public static void UpkeepDaily()
+        public static void KeepGarrisonFedDaily()
         {
             try
             {
-                _warnedToday.Clear();
-
                 List<MeritHallRecord> halls = MeritHallManager.Halls;
                 if (halls == null || halls.Count == 0) return;
 
@@ -420,39 +409,12 @@ namespace MeritMod.Core
                     MobileParty party = GetGarrison(s);
                     if (party == null) continue;
 
-                    // 双保险：`PartyBase.IsStarving => _remainingFoodPercentage < 0`，
-                    // 把它顶到满，确保任何路径下都不会被算成饿（见 MeritMobilePartyFoodConsumptionModel）
                     try { party.Party.RemainingFoodPercentage = 100; } catch { }
-
-                    int count = 0;
-                    try { count = party.MemberRoster.TotalManCount; } catch { }
-                    if (count <= 0) continue;
-
-                    int need = (count + TroopsPerFoodUnit - 1) / TroopsPerFoodUnit;
-                    int got = ConsumeFood(s.Stash, need);
-
-                    if (got >= need)
-                    {
-                        MeritDebug.Log("荣军院", string.Format("{0} 驻军 {1} 人，口粮 {2}/{3} 已从贮藏处扣除",
-                            rec.SettlementId, count, got, need));
-                    }
-                    else
-                    {
-                        string name = string.IsNullOrEmpty(rec.DisplayName) ? s.Name.ToString() : rec.DisplayName;
-                        if (_warnedToday.Add(rec.SettlementId))
-                        {
-                            InformationManager.DisplayMessage(new InformationMessage(string.Format(
-                                "荣军院粮草不足：{0} 驻军 {1} 人今日需 {2} 份，贮藏处只凑出 {3} 份。",
-                                name, count, need, got)));
-                        }
-                        MeritDebug.Log("荣军院", string.Format("{0} 驻军 {1} 人口粮不足：需 {2} 实得 {3}",
-                            rec.SettlementId, count, need, got));
-                    }
                 }
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("MeritHallGarrisonService.UpkeepDaily异常", ex);
+                MeritModSubModule.LogError("MeritHallGarrisonService.KeepGarrisonFedDaily异常", ex);
             }
         }
 
@@ -543,107 +505,5 @@ namespace MeritMod.Core
             }
         }
 
-        /// <summary>
-        /// 从贮藏处扣出 need 份食物，返回实际扣到的份数。
-        /// 顺序：先谷物（`grain`）→ 不够再吃其它 `IsFood` 物品。
-        /// ⚠️ 遍历前先把候选物品收成快照 —— `AddToCounts` 会改动底层列表，边遍历边扣会错位。
-        /// </summary>
-        private static int ConsumeFood(ItemRoster stash, int need)
-        {
-            if (stash == null || need <= 0) return 0;
-
-            int taken = 0;
-            try
-            {
-                ItemObject grain = FindItem(GrainItemId);
-                if (grain != null && grain.IsFood)
-                    taken += TakeFromStash(stash, grain, need - taken);
-
-                if (taken < need)
-                {
-                    List<ItemObject> others = new List<ItemObject>();
-                    int entries = stash.Count;
-                    for (int i = 0; i < entries; i++)
-                    {
-                        ItemObject it = null;
-                        try { it = stash.GetItemAtIndex(i); } catch { }
-                        if (it == null || !it.IsFood || it == grain) continue;
-                        if (!others.Contains(it)) others.Add(it);
-                    }
-
-                    for (int i = 0; i < others.Count && taken < need; i++)
-                        taken += TakeFromStash(stash, others[i], need - taken);
-                }
-            }
-            catch (Exception ex)
-            {
-                MeritModSubModule.LogError("MeritHallGarrisonService.ConsumeFood异常", ex);
-            }
-            return taken;
-        }
-
-        /// <summary>
-        /// 【口粮保护用】数贮藏处里现有多少份食物（**只数不扣**）。
-        /// 判断口径与 `ConsumeFood` 一致：`ItemObject.IsFood`。
-        /// </summary>
-        public static int CountFoodInStash(ItemRoster stash)
-        {
-            int n = 0;
-            if (stash == null) return 0;
-            try
-            {
-                int entries = stash.Count;
-                for (int i = 0; i < entries; i++)
-                {
-                    ItemObject it = null;
-                    try { it = stash.GetItemAtIndex(i); } catch { }
-                    if (it == null || !it.IsFood) continue;
-                    try { n += stash.GetItemNumber(it); } catch { }
-                }
-            }
-            catch { /* 数不出来当作 0，调用方会保守处理 */ }
-            return n;
-        }
-
-        /// <summary>【口粮保护用】该村驻军**每天**的粮食需求量（每 `TroopsPerFoodUnit` 人 1 份）</summary>
-        public static int GetDailyFoodNeed(Settlement s)
-        {
-            try
-            {
-                int count = CountGarrison(s);
-                if (count <= 0) return 0;
-                return (count + TroopsPerFoodUnit - 1) / TroopsPerFoodUnit;
-            }
-            catch { return 0; }
-        }
-
-        /// <summary>从贮藏处扣指定物品，返回实际扣掉的份数</summary>
-        private static int TakeFromStash(ItemRoster stash, ItemObject item, int want)
-        {
-            if (stash == null || item == null || want <= 0) return 0;
-            try
-            {
-                int have = stash.GetItemNumber(item);
-                int use = have < want ? have : want;
-                if (use <= 0) return 0;
-                stash.AddToCounts(item, -use);
-                return use;
-            }
-            catch (Exception ex)
-            {
-                MeritModSubModule.LogError("MeritHallGarrisonService.TakeFromStash异常", ex);
-                return 0;
-            }
-        }
-
-        private static ItemObject FindItem(string id)
-        {
-            try
-            {
-                if (string.IsNullOrEmpty(id)) return null;
-                return TaleWorlds.Core.Game.Current?.ObjectManager?.GetObject<ItemObject>(id);
-            }
-            catch { return null; }
-        }
     }
 }
