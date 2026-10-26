@@ -73,7 +73,8 @@ namespace MeritMod.Core
                 if (!VillageGarrisonService.ShouldHavePlainGarrison(s)) return false;
 
                 args.optionLeaveType = GameMenuOption.LeaveType.ManageGarrison;
-                int have = MeritHallEscortService.CountEscort(s);
+                // ⚠️ 必须用「外派 + 留守」：护民队常年把兵拨给村民队伍护航，只看留守会显示 0/上限
+                int have = MeritHallEscortService.CountEscortTotal(s);
                 int cap = MeritHallEscortService.GetVillageEscortCap();
                 args.Text = new TextObject(string.Format("管理护民队（{0}/{1}）", have, cap));
                 return true;

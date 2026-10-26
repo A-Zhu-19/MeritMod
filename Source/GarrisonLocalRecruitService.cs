@@ -75,6 +75,12 @@ namespace MeritMod.Core
         /// <summary>已经报过骑士领 `★兵源兜底★` 的领（每领每会话只报一次）</summary>
         private static readonly HashSet<string> _estateFallbackLogged = new HashSet<string>();
 
+        /// <summary>已经报过「未选头人 ⇒ 按本地基础兵补员」的院（每院每会话只报一次）。
+        /// ⚠️ 这是上面那条"别在这里加 没有头人⇒不长兵"注释的**镜像**：荣军院驻军"没选头人"
+        ///   现在**不再是"不长兵"**（⇒ `PickTroopBySource`），这里只记一行"用的什么兵源"，
+        ///   ⛔ 不参与"今天长不长"的判定。</summary>
+        private static readonly HashSet<string> _garrisonDefaultLogged = new HashSet<string>();
+
         // ══════════════════ 每日入口 ══════════════════
 
         /// <summary>荣军院驻军补员（由 `MeritCampaignBehavior` 的荣军院日流程调用）</summary>
@@ -405,8 +411,13 @@ namespace MeritMod.Core
                 try { hearths = (int)village.Village.Hearth; } catch { }
                 if (hearths <= 0) return;
 
+                // ⭐ 人数口径必须是「**外派 + 留守**」(`CountEscortTotal`)，⛔ 不能只看自己 roster：
+                //   护民队常年把健康兵拨给村民队伍护航，拨出去的兵一离开 roster 就"看不见"了，
+                //   只看留守 ⇒ 每天又从 0 补到上限，而村民队伍那边照样留着那批兵 ⇒ **总量一直涨**。
                 int current = 0;
-                try { current = escort.MemberRoster != null ? escort.MemberRoster.TotalManCount : 0; } catch { }
+                try { current = MeritHallEscortService.CountEscortTotal(village); } catch { }
+                int here = 0;
+                try { here = escort.MemberRoster != null ? escort.MemberRoster.TotalManCount : 0; } catch { }
                 int room = limit - current;
                 if (room <= 0) return;
 
@@ -421,8 +432,8 @@ namespace MeritMod.Core
 
                 escort.MemberRoster.AddToCounts(troop, n);
                 MeritDebug.Log(LogTag, string.Format(
-                    "[护民队补员] {0}：户数 {1} ⇒ 补 {2} 人（{3}）｜护民队 {4}/{5}",
-                    village.Name, hearths, n, troop.Name, current + n, limit));
+                    "[护民队补员] {0}：户数 {1} ⇒ 补 {2} 人（{3}）｜护民队 {4}/{5}（留守 {6} + 外派 {7}）",
+                    village.Name, hearths, n, troop.Name, current + n, limit, here, current - here));
             }
             catch (Exception ex)
             {
@@ -478,8 +489,11 @@ namespace MeritMod.Core
                 try { hearths = (int)village.Village.Hearth; } catch { }
                 if (hearths <= 0) return;
 
+                // ⭐ 同荣军院那条：口径 = 「**外派 + 留守**」，否则拨出去的兵看不见 ⇒ 天天补 ⇒ 总量一直涨。
                 int current = 0;
-                try { current = escort.MemberRoster != null ? escort.MemberRoster.TotalManCount : 0; } catch { }
+                try { current = MeritHallEscortService.CountEscortTotal(village); } catch { }
+                int here = 0;
+                try { here = escort.MemberRoster != null ? escort.MemberRoster.TotalManCount : 0; } catch { }
                 int room = limit - current;
                 if (room <= 0) return;
 
@@ -495,8 +509,8 @@ namespace MeritMod.Core
 
                 escort.MemberRoster.AddToCounts(troop, n);
                 MeritDebug.Log(LogTag, string.Format(
-                    "[护民队补员·普通村] {0}：户数 {1} ⇒ 补 {2} 人（{3}）｜护民队 {4}/{5}",
-                    village.Name, hearths, n, troop.Name, current + n, limit));
+                    "[护民队补员·普通村] {0}：户数 {1} ⇒ 补 {2} 人（{3}）｜护民队 {4}/{5}（留守 {6} + 外派 {7}）",
+                    village.Name, hearths, n, troop.Name, current + n, limit, here, current - here));
             }
             catch (Exception ex)
             {
@@ -516,16 +530,19 @@ namespace MeritMod.Core
         {
             try
             {
-                // ⚠️ 驻军与护民队**两套口径**（2026-10-15 维护者定案）：
-                //   · 驻军：只认**多选列表** `GarrisonHeadmanIds`；列表为空 ⇒ 返回 null（**不补员**，不退回本地）。
+                // ⚠️ 驻军与护民队**两套口径**（2026-10-15 定，2026-10-25 改了驻军那一半）：
+                //   · 驻军：认**多选列表** `GarrisonHeadmanIds`；⭐ **列表为空 ⇒ 默认全部招募**（退回本地自然增长）。
                 //   · 护民队：仍旧单值 `EscortSourceHeadmanId`，没设就退回本地自然增长（保持原行为）。
                 if (!escort)
                 {
                     List<string> picked = rec == null ? null : rec.GarrisonHeadmanIds;
                     if (picked == null || picked.Count == 0)
                     {
-                        // 刻意不补：维护者要的是"直接在头人处招募"，没选头人就不该有人进驻军。
-                        return null;
+                        // ⭐ 维护者定案（推翻本处 10-15 的"刻意不补"）：「没有选择头人，也就是初始状态下默认全部招募」
+                        //   —— 刚建好院、还没挑头人时驻军不能一个兵都不长（那是像坏了，不是设计）。
+                        //   ⛔ 仍然"不补"的只剩一种：**选了头人、但这些人已不在院驻留**（下面那一段）。
+                        LogGarrisonDefaultSourceOnce(village);
+                        return PickLocalBasicTroop(village);
                     }
 
                     var heads = GetStationedHeadmenSafe(village);
@@ -590,6 +607,19 @@ namespace MeritMod.Core
             }
 
             return PickLocalBasicTroop(village);
+        }
+
+        /// <summary>「未选头人 ⇒ 按本地基础兵补员」每院每会话只报一行（防每日刷屏）</summary>
+        private static void LogGarrisonDefaultSourceOnce(Settlement village)
+        {
+            try
+            {
+                string id = (village != null) ? village.StringId : "?";
+                if (!_garrisonDefaultLogged.Add(id)) return;
+                MeritDebug.Log(LogTag, string.Format(
+                    "[兵源] {0} 未选头人（初始状态）⇒ 按本地基础兵补员：默认全部招募", id));
+            }
+            catch { }
         }
 
         /// <summary>驻军的头人轮取游标（静态、仅本次会话；进程重启后从 0 开始，不影响正确性）</summary>
