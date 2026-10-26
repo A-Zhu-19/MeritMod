@@ -47,27 +47,29 @@ namespace MeritMod.Core
         /// <summary>普通玩家村驻军的**基础编制**（家族 1 级 = 20）</summary>
         public const int PlainVillageGarrisonBaseLimit = 20;
 
-        /// <summary>普通玩家村驻军的**封顶人数**（家族 5 级及以上 = 100）</summary>
-        public const int PlainVillageGarrisonMaxLimit = 100;
+        /// <summary>普通玩家村驻军的**封顶人数**（5 级及以上 = **60**；= 每档 20 × 3 档）</summary>
+        public const int PlainVillageGarrisonMaxLimit = 60;
 
-        /// <summary>每级家族等级的加成（维护者 2026-10-24 晚·十四：「最高为20，也按家族等级来，封顶100」）</summary>
+        /// <summary>**每档**增加的编制（一档 = 两级家族等级）⇒ 20 / 40 / 60。</summary>
         private const int PlainVillageGarrisonPerTier = 20;
 
         /// <summary>
-        /// 普通玩家村驻军的**当前编制上限**（维护者 2026-10-24 晚·十四 改的数值）：
+        /// 普通玩家村驻军的**当前编制上限**（维护者定：**每两级升一档**）：
         ///
-        /// | 家族等级 | 编制 | | 家族等级 | 编制 |
-        /// |---|---|---|---|---|
-        /// | 0 / 1 级 | **20** | | 4 级 | 80 |
-        /// | 2 级 | 40 | | **5 级及以上** | **100（封顶）** |
-        /// | 3 级 | 60 | | | |
+        /// | 家族等级 | 编制 |
+        /// |---|---|
+        /// | 1 ~ 2 级 | **20** |
+        /// | 3 ~ 4 级 | **40** |
+        /// | **5 级及以上** | **60（封顶）** |
+        ///
+        /// 护民队编制 = 它的一半 ⇒ 10 / 20 / 30（`MeritHallEscortService.GetVillageEscortCap`）。
         ///
         /// ⚠️ 用**玩家家族**的 `Clan.Tier`（驻军是我们放的，不是原村主的家族）。
         /// ⭐ 这是 O(1) 的**实时读数**：家族一升级，第二天的每日维护就会把驻军补到新上限，不需要额外状态。
         /// ⚠️ 家族等级**下降**时不主动砍兵 —— 砍兵 = 删兵，风险大；只限制"能不能再加"。
         ///   真正会裁兵的只有一种情况：`DailyTick` 里发现人数**已经超过**当前上限（见 `TrimToLimit`，
         ///   那条路径会在永久日志里留证据）。
-        /// ⛔ 这个数是**唯一出口**，别在别处再写一个 20/100 的字面量。
+        /// ⛔ 这个数是**唯一出口**，别在别处再写 20/60 之类的字面量。
         /// </summary>
         public static int GetPlainGarrisonLimit()
         {
@@ -76,7 +78,9 @@ namespace MeritMod.Core
                 Clan pc = Clan.PlayerClan;
                 int tier = pc != null ? pc.Tier : 1;
                 if (tier < 1) tier = 1;
-                int limit = tier * PlainVillageGarrisonPerTier;
+                // 维护者定：**每两级升一档** ⇒ 1~2 级 20 / 3~4 级 40 / 5 级+ 60（护民队自动取它的一半 10/20/30）
+                int step = (tier + 1) / 2;              // 1..2 → 1；3..4 → 2；5.. → 3
+                int limit = step * PlainVillageGarrisonPerTier;
                 if (limit < PlainVillageGarrisonBaseLimit) limit = PlainVillageGarrisonBaseLimit;
                 if (limit > PlainVillageGarrisonMaxLimit) limit = PlainVillageGarrisonMaxLimit;
                 return limit;
@@ -138,7 +142,15 @@ namespace MeritMod.Core
                     MobileParty mp = MobileParty.All[i];
                     if (mp == null || !mp.IsActive) continue;
                     if (!mp.IsCustomParty) continue;
-                    if (ReferenceEquals(mp.HomeSettlement, s)) return mp;
+                    if (!ReferenceEquals(mp.HomeSettlement, s)) continue;
+                    // ⛔⛔ 必须排除护民队：普通村里「自定义队 + 老家是这座村」的有**两支**
+                    //   （驻军 + 护民队），而护民队由日流程**自动**建、通常比驻军**先存在**
+                    //   ⇒ 裸判会把它当驻军返回：
+                    //     · 「管理村庄驻军」打开的是护民队界面（玩家实测报的现象）；
+                    //     · `RunDaily` 的"该撤驻军了"分支还会把护民队 `DestroyPartyAction` 掉。
+                    //   ⚠️ 识别口径与 `IsPlainVillageGarrison` 保持一致（同一先例：`IsHallGarrison` 排除护民队）。
+                    if (MeritHallEscortService.HasEscortMark(mp)) continue;
+                    return mp;
                 }
             }
             catch (Exception ex) { MeritModSubModule.LogError("村庄驻军：查询驻军异常", ex); }
@@ -176,8 +188,8 @@ namespace MeritMod.Core
         /// <summary>
         /// 打开**原生部队管理界面**（与荣军院 / 骑士领驻军同一套入口：`PartyScreenHelper.OpenScreenAsManageTroops`）。
         /// 首次进入会顺手把驻军建起来，之后再来就是纯管理。
-        /// ⭐ 人数上限由 `MeritPartySizeLimitModel` → `GetPlainGarrisonPartySizeLimit` 提供 = **50**
-        ///   ⇒ 玩家能换兵种、能取兵，但**怎么放都不超过 50**（维护者 2026-10-24 定：封顶 50，不引入无限养兵）。
+        /// ⭐ 人数上限由 `MeritPartySizeLimitModel` → `GetPlainGarrisonPartySizeLimit` 提供
+        ///   = `GetPlainGarrisonLimit()`（每两级一档 20/40/60）⇒ 玩家能换兵种、能取兵，但**怎么放都不超过当前档位**。
         /// ⚠️ 每日维护仍会把人数补到 50（`DailyTick`）：你取走的兵，第二天村里会自己补回来 —— 这是
         ///   「村里自筹守备」的语义，⛔ 不是 bug；若要改成"取走后不再自动补"，得先定一个状态存哪里。
         /// </summary>
