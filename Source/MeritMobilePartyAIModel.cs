@@ -1,5 +1,6 @@
 using System;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.ComponentInterfaces;
 using TaleWorlds.CampaignSystem.GameComponents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
@@ -32,6 +33,112 @@ namespace MeritMod.Core
     /// </summary>
     public class MeritMobilePartyAIModel : DefaultMobilePartyAIModel
     {
+        // ══════════════════ ⭐ 接链（2026-10-25）══════════════════
+        // `CampaignGameStarter.AddModel<T>` 会把**上一个注册的模型**注入 `BaseModel`，
+        // 而引擎 `GameModelsManager.GetGameModel<T>` 取的是**最后注册**的那个 ⇒
+        // ⛔ 直接 `base.` 会把别人的模型**静默停用**（玩家已反馈过同一类问题）。
+        // ⇒ 所有 override 一律走下面的 `Fwd*` 转发：**上家存在就问上家**，不存在才用 `base.`；
+        //   带重入守卫（上家若反过来读当前模型 → 不再往上问，避免无限递归）与异常兜底。
+        [ThreadStatic] private static int _chainDepth;
+
+        private MobilePartyAIModel Prev()
+        {
+            try
+            {
+                if (_chainDepth > 0) return null;
+                MobilePartyAIModel b = BaseModel;
+                if (b == null || b is MeritMobilePartyAIModel) return null;
+                return b;
+            }
+            catch { return null; }
+        }
+
+        private bool FwdShouldConsiderAttacking(MobileParty party, MobileParty targetParty)
+        {
+            MobilePartyAIModel p = Prev();
+            if (p == null) return base.ShouldConsiderAttacking(party, targetParty);
+            _chainDepth++;
+            try { return p.ShouldConsiderAttacking(party, targetParty); }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("上家 MobilePartyAIModel.ShouldConsiderAttacking异常（回落原生）", ex);
+                return base.ShouldConsiderAttacking(party, targetParty);
+            }
+            finally { _chainDepth--; }
+        }
+
+        private bool FwdShouldConsiderAvoiding(MobileParty party, MobileParty targetParty)
+        {
+            MobilePartyAIModel p = Prev();
+            if (p == null) return base.ShouldConsiderAvoiding(party, targetParty);
+            _chainDepth++;
+            try { return p.ShouldConsiderAvoiding(party, targetParty); }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("上家 MobilePartyAIModel.ShouldConsiderAvoiding异常（回落原生）", ex);
+                return base.ShouldConsiderAvoiding(party, targetParty);
+            }
+            finally { _chainDepth--; }
+        }
+
+        private bool FwdShouldPartyCheckInitiativeBehavior(MobileParty mobileParty)
+        {
+            MobilePartyAIModel p = Prev();
+            if (p == null) return base.ShouldPartyCheckInitiativeBehavior(mobileParty);
+            _chainDepth++;
+            try { return p.ShouldPartyCheckInitiativeBehavior(mobileParty); }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("上家 MobilePartyAIModel.ShouldPartyCheckInitiativeBehavior异常（回落原生）", ex);
+                return base.ShouldPartyCheckInitiativeBehavior(mobileParty);
+            }
+            finally { _chainDepth--; }
+        }
+
+        private float FwdGetPatrolRadius(MobileParty mobileParty, CampaignVec2 patrolPoint)
+        {
+            MobilePartyAIModel p = Prev();
+            if (p == null) return base.GetPatrolRadius(mobileParty, patrolPoint);
+            _chainDepth++;
+            try { return p.GetPatrolRadius(mobileParty, patrolPoint); }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("上家 MobilePartyAIModel.GetPatrolRadius异常（回落原生）", ex);
+                return base.GetPatrolRadius(mobileParty, patrolPoint);
+            }
+            finally { _chainDepth--; }
+        }
+
+        private void FwdGetBestInitiativeBehavior(MobileParty mobileParty,
+            out AiBehavior bestInitiativeBehavior, out MobileParty bestInitiativeTargetParty,
+            out float bestInitiativeBehaviorScore, out Vec2 averageEnemyVec)
+        {
+            bestInitiativeBehavior = AiBehavior.None;
+            bestInitiativeTargetParty = null;
+            bestInitiativeBehaviorScore = 0f;
+            averageEnemyVec = Vec2.Zero;
+            MobilePartyAIModel p = Prev();
+            if (p == null)
+            {
+                base.GetBestInitiativeBehavior(mobileParty, out bestInitiativeBehavior,
+                    out bestInitiativeTargetParty, out bestInitiativeBehaviorScore, out averageEnemyVec);
+                return;
+            }
+            _chainDepth++;
+            try
+            {
+                p.GetBestInitiativeBehavior(mobileParty, out bestInitiativeBehavior,
+                    out bestInitiativeTargetParty, out bestInitiativeBehaviorScore, out averageEnemyVec);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("上家 MobilePartyAIModel.GetBestInitiativeBehavior异常（回落原生）", ex);
+                base.GetBestInitiativeBehavior(mobileParty, out bestInitiativeBehavior,
+                    out bestInitiativeTargetParty, out bestInitiativeBehaviorScore, out averageEnemyVec);
+            }
+            finally { _chainDepth--; }
+        }
+        // ══════════════════════════════════════════════════════════
         /// <summary>探测计数：前若干次调用无条件打日志，用于确认模型注册通路（不依赖场上是否存在侍从部队）</summary>
         private static int _probeCount;
 
@@ -111,14 +218,14 @@ namespace MeritMod.Core
         public override bool ShouldConsiderAttacking(MobileParty party, MobileParty targetParty)
         {
             // ⭐【侍从带队功能总开关】关闭时不再收窄原生的攻击意愿判定
-            if (!MeritModSettings.SquireSystemOn) return base.ShouldConsiderAttacking(party, targetParty);
+            if (!MeritModSettings.SquireSystemOn) return FwdShouldConsiderAttacking(party, targetParty);
             try
             {
                 if (IsRecruiting(party)) return false;
                 if (IsSquireSafe(party) && IsClearlyWeaker(party, targetParty)) return false;
             }
             catch (Exception ex) { MeritModSubModule.LogError("ShouldConsiderAttacking异常", ex); }
-            return base.ShouldConsiderAttacking(party, targetParty);
+            return FwdShouldConsiderAttacking(party, targetParty);
         }
 
         /// <summary>
@@ -130,14 +237,14 @@ namespace MeritMod.Core
         public override bool ShouldConsiderAvoiding(MobileParty party, MobileParty targetParty)
         {
             // ⭐【侍从带队功能总开关】关闭时不再追加避战判定
-            if (!MeritModSettings.SquireSystemOn) return base.ShouldConsiderAvoiding(party, targetParty);
+            if (!MeritModSettings.SquireSystemOn) return FwdShouldConsiderAvoiding(party, targetParty);
             try
             {
                 if (IsRecruiting(party) && !IsOverwhelminglyStronger(party, targetParty)) return true;
                 if (IsSquireSafe(party) && IsClearlyWeaker(party, targetParty)) return true;
             }
             catch (Exception ex) { MeritModSubModule.LogError("ShouldConsiderAvoiding异常", ex); }
-            return base.ShouldConsiderAvoiding(party, targetParty);
+            return FwdShouldConsiderAvoiding(party, targetParty);
         }
 
         /// <summary>
@@ -150,7 +257,7 @@ namespace MeritMod.Core
         /// </summary>
         public override bool ShouldPartyCheckInitiativeBehavior(MobileParty mobileParty)
         {
-            bool result = base.ShouldPartyCheckInitiativeBehavior(mobileParty);
+            bool result = FwdShouldPartyCheckInitiativeBehavior(mobileParty);
             try
             {
                 // ⭐【侍从带队功能总开关】关闭时不锁自主决策（跟随中的侍从也照样重评主动性）
@@ -174,20 +281,20 @@ namespace MeritMod.Core
         public override float GetPatrolRadius(MobileParty mobileParty, CampaignVec2 patrolPoint)
         {
             // ⭐【侍从带队功能总开关】关闭时巡逻半径完全走原生
-            if (!MeritModSettings.SquireSystemOn) return base.GetPatrolRadius(mobileParty, patrolPoint);
+            if (!MeritModSettings.SquireSystemOn) return FwdGetPatrolRadius(mobileParty, patrolPoint);
             try
             {
-                if (mobileParty == null) return base.GetPatrolRadius(mobileParty, patrolPoint);
-                if (mobileParty.TargetSettlement == null) return base.GetPatrolRadius(mobileParty, patrolPoint);
-                if (!SquirePartyBrain.IsSquireParty(mobileParty)) return base.GetPatrolRadius(mobileParty, patrolPoint);
+                if (mobileParty == null) return FwdGetPatrolRadius(mobileParty, patrolPoint);
+                if (mobileParty.TargetSettlement == null) return FwdGetPatrolRadius(mobileParty, patrolPoint);
+                if (!SquirePartyBrain.IsSquireParty(mobileParty)) return FwdGetPatrolRadius(mobileParty, patrolPoint);
 
                 float r = SquirePartyBrain.GetPatrolTerritoryRadius(mobileParty.TargetSettlement);
-                return r > 0f ? r : base.GetPatrolRadius(mobileParty, patrolPoint);
+                return r > 0f ? r : FwdGetPatrolRadius(mobileParty, patrolPoint);
             }
             catch (Exception ex)
             {
                 MeritModSubModule.LogError("MeritMobilePartyAIModel.GetPatrolRadius异常", ex);
-                return base.GetPatrolRadius(mobileParty, patrolPoint);
+                return FwdGetPatrolRadius(mobileParty, patrolPoint);
             }
         }
 
@@ -202,7 +309,7 @@ namespace MeritMod.Core
             out float bestInitiativeBehaviorScore,
             out Vec2 averageEnemyVec)
         {
-            base.GetBestInitiativeBehavior(mobileParty, out bestInitiativeBehavior,
+            FwdGetBestInitiativeBehavior(mobileParty, out bestInitiativeBehavior,
                 out bestInitiativeTargetParty, out bestInitiativeBehaviorScore, out averageEnemyVec);
 
             // ⭐【侍从带队功能总开关】关闭时不接管主动性行为（原生的 out 参数已由 base 填好，直接返回）

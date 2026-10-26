@@ -1,5 +1,6 @@
 using System;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.ComponentInterfaces;
 using TaleWorlds.CampaignSystem.GameComponents;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Localization;
@@ -71,10 +72,54 @@ namespace MeritMod.Core
             return true;
         }
 
+        // ═══ ⭐ 接链（2026-10-25）：先问上家（别的家族财务 mod），再往上加我们自己那几项。
+        //     `AddModel<T>` 已把上一个模型注入 `BaseModel`；⛔ 直接 `base.` 会把别人的模型静默停用。
+        [ThreadStatic] private static int _chainDepth;
+
+        private ClanFinanceModel Prev()
+        {
+            try
+            {
+                if (_chainDepth > 0) return null;
+                ClanFinanceModel b = BaseModel;
+                if (b == null || b is MeritClanFinanceModel) return null;
+                return b;
+            }
+            catch { return null; }
+        }
+
+        private ExplainedNumber FwdCalculateClanIncome(Clan clan, bool includeDescriptions, bool applyWithdrawals, bool includeDetails)
+        {
+            ClanFinanceModel p = Prev();
+            if (p == null) return base.CalculateClanIncome(clan, includeDescriptions, applyWithdrawals, includeDetails);
+            _chainDepth++;
+            try { return p.CalculateClanIncome(clan, includeDescriptions, applyWithdrawals, includeDetails); }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("上家 ClanFinanceModel.CalculateClanIncome异常（回落原生）", ex);
+                return base.CalculateClanIncome(clan, includeDescriptions, applyWithdrawals, includeDetails);
+            }
+            finally { _chainDepth--; }
+        }
+
+        private ExplainedNumber FwdCalculateClanGoldChange(Clan clan, bool includeDescriptions, bool applyWithdrawals, bool includeDetails)
+        {
+            ClanFinanceModel p = Prev();
+            if (p == null) return base.CalculateClanGoldChange(clan, includeDescriptions, applyWithdrawals, includeDetails);
+            _chainDepth++;
+            try { return p.CalculateClanGoldChange(clan, includeDescriptions, applyWithdrawals, includeDetails); }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("上家 ClanFinanceModel.CalculateClanGoldChange异常（回落原生）", ex);
+                return base.CalculateClanGoldChange(clan, includeDescriptions, applyWithdrawals, includeDetails);
+            }
+            finally { _chainDepth--; }
+        }
+
         public override ExplainedNumber CalculateClanIncome(Clan clan, bool includeDescriptions = false,
             bool applyWithdrawals = false, bool includeDetails = false)
         {
-            ExplainedNumber result = base.CalculateClanIncome(clan, includeDescriptions, applyWithdrawals, includeDetails);
+            ExplainedNumber result = FwdCalculateClanIncome(clan, includeDescriptions, applyWithdrawals, includeDetails);
             AddTavernIncome(clan, result);
             AddVassalTribute(clan, result);
             AddVillageAllegianceIncome(clan, result);
@@ -95,7 +140,7 @@ namespace MeritMod.Core
         public override ExplainedNumber CalculateClanGoldChange(Clan clan, bool includeDescriptions = false,
             bool applyWithdrawals = false, bool includeDetails = false)
         {
-            ExplainedNumber result = base.CalculateClanGoldChange(clan, includeDescriptions, applyWithdrawals, includeDetails);
+            ExplainedNumber result = FwdCalculateClanGoldChange(clan, includeDescriptions, applyWithdrawals, includeDetails);
             AddTavernIncome(clan, result);
             AddVassalTribute(clan, result);
             AddVillageAllegianceIncome(clan, result);

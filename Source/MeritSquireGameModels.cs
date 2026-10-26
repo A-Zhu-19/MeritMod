@@ -41,9 +41,83 @@ namespace MeritMod.Core
     /// </summary>
     public class MeritVolunteerModel : DefaultVolunteerModel
     {
+        // ═══ ⭐ 接链（2026-10-25）：引擎 `GetGameModel<T>` 取**最后注册**的模型，
+        //     `AddModel<T>` 已把上一个模型注入 `BaseModel` ⇒ ⛔ 直接 `base.` 会把别人的模型静默停用。
+        //     所有 override 一律走 `Fwd*`：上家存在就问上家，不存在才 `base.`；带重入守卫与异常兜底。
+        [ThreadStatic] private static int _chainDepth;
+
+        private VolunteerModel Prev()
+        {
+            try
+            {
+                if (_chainDepth > 0) return null;
+                VolunteerModel b = BaseModel;
+                if (b == null || b is MeritVolunteerModel) return null;
+                return b;
+            }
+            catch { return null; }
+        }
+
+        private float FwdGetDailyVolunteerProductionProbability(Hero hero, int index, Settlement settlement)
+        {
+            VolunteerModel p = Prev();
+            if (p == null) return base.GetDailyVolunteerProductionProbability(hero, index, settlement);
+            _chainDepth++;
+            try { return p.GetDailyVolunteerProductionProbability(hero, index, settlement); }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("上家 VolunteerModel.GetDailyVolunteerProductionProbability异常（回落原生）", ex);
+                return base.GetDailyVolunteerProductionProbability(hero, index, settlement);
+            }
+            finally { _chainDepth--; }
+        }
+
+        private int FwdMaximumIndexHeroCanRecruitFromHero(Hero buyerHero, Hero sellerHero, int useValueAsRelation)
+        {
+            VolunteerModel p = Prev();
+            if (p == null) return base.MaximumIndexHeroCanRecruitFromHero(buyerHero, sellerHero, useValueAsRelation);
+            _chainDepth++;
+            try { return p.MaximumIndexHeroCanRecruitFromHero(buyerHero, sellerHero, useValueAsRelation); }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("上家 VolunteerModel.MaximumIndexHeroCanRecruitFromHero异常（回落原生）", ex);
+                return base.MaximumIndexHeroCanRecruitFromHero(buyerHero, sellerHero, useValueAsRelation);
+            }
+            finally { _chainDepth--; }
+        }
+
+        private CharacterObject FwdGetBasicVolunteer(Hero sellerHero)
+        {
+            VolunteerModel p = Prev();
+            if (p == null) return base.GetBasicVolunteer(sellerHero);
+            _chainDepth++;
+            try { return p.GetBasicVolunteer(sellerHero); }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("上家 VolunteerModel.GetBasicVolunteer异常（回落原生）", ex);
+                return base.GetBasicVolunteer(sellerHero);
+            }
+            finally { _chainDepth--; }
+        }
+
+        /// <summary>上家的「志愿兵最高档位」（0 = 没有上家）。用 0 表示"取不到"，调用方回落 `base.`。</summary>
+        private int FwdMaxVolunteerTierOrZero()
+        {
+            VolunteerModel p = Prev();
+            if (p == null) return 0;
+            _chainDepth++;
+            try { return p.MaxVolunteerTier; }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("上家 VolunteerModel.MaxVolunteerTier异常（回落原生）", ex);
+                return 0;
+            }
+            finally { _chainDepth--; }
+        }
+
         public override float GetDailyVolunteerProductionProbability(Hero hero, int index, Settlement settlement)
         {
-            float result = base.GetDailyVolunteerProductionProbability(hero, index, settlement);
+            float result = FwdGetDailyVolunteerProductionProbability(hero, index, settlement);
             try
             {
                 if (settlement == null || settlement.Village == null) return result;
@@ -68,7 +142,7 @@ namespace MeritMod.Core
         /// </summary>
         public override int MaximumIndexHeroCanRecruitFromHero(Hero buyerHero, Hero sellerHero, int useValueAsRelation = -101)
         {
-            int result = base.MaximumIndexHeroCanRecruitFromHero(buyerHero, sellerHero, useValueAsRelation);
+            int result = FwdMaximumIndexHeroCanRecruitFromHero(buyerHero, sellerHero, useValueAsRelation);
             try
             {
                 string sid; int nobles, level;
@@ -108,7 +182,7 @@ namespace MeritMod.Core
                 }
             }
             catch (Exception ex) { MeritModSubModule.LogError("MeritVolunteerModel.兵种树兵源异常", ex); }
-            return base.GetBasicVolunteer(sellerHero);
+            return FwdGetBasicVolunteer(sellerHero);
         }
 
         /// <summary>
@@ -117,7 +191,16 @@ namespace MeritMod.Core
         /// 维护者 2026-09-27 拍板**全局解除**（已知连带影响：全世界权贵的池子也会慢慢爬到 T5/T6）
         /// ⇒ 改成 6（= `CharacterStatsModel.MaxCharacterTier`）：T5 还能升到 T6，T6 自然停。
         /// </summary>
-        public override int MaxVolunteerTier => 6;
+        public override int MaxVolunteerTier
+        {
+            get
+            {
+                // 原生是 4，我们要 6；上家（别的 mod）若解得更宽就取更高者，绝不把别人压回去。
+                int upstream = FwdMaxVolunteerTierOrZero();
+                int b = (upstream > 0) ? upstream : base.MaxVolunteerTier;
+                return b > 6 ? b : 6;
+            }
+        }
 
         /// <summary>
         /// 该权贵是不是**荣军院的贵族头人**：是则返回他所在的荣军院记录，否则 null。
@@ -176,9 +259,38 @@ namespace MeritMod.Core
 
     public class MeritClanTierModel : DefaultClanTierModel
     {
+        // ⚠️ 名称与语义不匹配（历史命名）：本模型管的是**带队名额**，不是家族等级。
+        [ThreadStatic] private static int _chainDepth;
+
+        private ClanTierModel Prev()
+        {
+            try
+            {
+                if (_chainDepth > 0) return null;
+                ClanTierModel b = BaseModel;
+                if (b == null || b is MeritClanTierModel) return null;
+                return b;
+            }
+            catch { return null; }
+        }
+
+        private int FwdGetPartyLimitForTier(Clan clan, int clanTierToCheck)
+        {
+            ClanTierModel p = Prev();
+            if (p == null) return base.GetPartyLimitForTier(clan, clanTierToCheck);
+            _chainDepth++;
+            try { return p.GetPartyLimitForTier(clan, clanTierToCheck); }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("上家 ClanTierModel.GetPartyLimitForTier异常（回落原生）", ex);
+                return base.GetPartyLimitForTier(clan, clanTierToCheck);
+            }
+            finally { _chainDepth--; }
+        }
+
         public override int GetPartyLimitForTier(Clan clan, int clanTierToCheck)
         {
-            int result = base.GetPartyLimitForTier(clan, clanTierToCheck);
+            int result = FwdGetPartyLimitForTier(clan, clanTierToCheck);
             try
             {
                 if (clan == null || clan != Clan.PlayerClan || clan.WarPartyComponents == null) return result;
@@ -366,13 +478,42 @@ namespace MeritMod.Core
     /// </summary>
     public class MeritPartyWageModel : DefaultPartyWageModel
     {
+        // ⭐ 接链（2026-10-25）：先问上家（可能是别的军饷 mod），再在上面加我们自己那份。
+        [ThreadStatic] private static int _chainDepth;
+
+        private PartyWageModel Prev()
+        {
+            try
+            {
+                if (_chainDepth > 0) return null;
+                PartyWageModel b = BaseModel;
+                if (b == null || b is MeritPartyWageModel) return null;
+                return b;
+            }
+            catch { return null; }
+        }
+
+        private ExplainedNumber FwdGetTotalWage(MobileParty mobileParty, TroopRoster troopRoster, bool includeDescriptions)
+        {
+            PartyWageModel p = Prev();
+            if (p == null) return base.GetTotalWage(mobileParty, troopRoster, includeDescriptions);
+            _chainDepth++;
+            try { return p.GetTotalWage(mobileParty, troopRoster, includeDescriptions); }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("上家 PartyWageModel.GetTotalWage异常（回落原生）", ex);
+                return base.GetTotalWage(mobileParty, troopRoster, includeDescriptions);
+            }
+            finally { _chainDepth--; }
+        }
+
         // 原生 DefaultPartyWageModel.GetCharacterWage 的档位工资表（下标=等效档位）
         private static readonly int[] TierWageTable = { 1, 2, 3, 5, 8, 12, 17 };
         private const int HighTierWage = 23;
 
         public override ExplainedNumber GetTotalWage(MobileParty mobileParty, TroopRoster troopRoster, bool includeDescriptions = false)
         {
-            ExplainedNumber result = base.GetTotalWage(mobileParty, troopRoster, includeDescriptions);
+            ExplainedNumber result = FwdGetTotalWage(mobileParty, troopRoster, includeDescriptions);
             try
             {
                 // MCM 总开关
@@ -408,21 +549,20 @@ namespace MeritMod.Core
     }
 
     /// <summary>
-    /// ⭐【模型链探针】每次开局 / 读档打一行，回答一个具体问题：**我们有没有把别人的 GameModel 顶掉**。
+    /// ⭐【模型链探针】每次开局 / 读档打一行，回答一个具体问题：**每个被我们接管的 GameModel，现在谁在生效**。
     ///
-    /// 【读法】引擎 `GameModelsManager.GetGameModel&lt;T&gt;` 是**从列表末尾往前找第一个** ⇒
-    ///   `Campaign.Current.Models.PartySizeLimitModel` 永远等于**最后注册**的那个。于是：
-    ///   · 链上只有我们一个 ⇒ 本机没有别的「部队上限」mod；
-    ///   · 链上有别人的、且**我们排在最后** ⇒ 我们接链后**照样会调用他们**（`BaseModel` 那条链，2026-10-25 修）；
-    ///   · 链上有别人的、但**我们不在最后** ⇒ 我们的 GameModel 整个不会被调用，
-    ///     我方上限改由 `PartyBase.get_PartySizeLimit` 兜底补丁（`GetMeritPartyCap`）生效。
+    /// 【读法】引擎 `GameModelsManager.GetGameModel&lt;T&gt;` 是**从列表末尾往前找第一个** ⇒ 下标最后一个才是生效者。
+    ///   · 显示 `名字=MeritXxx`（没带「共N个」）⇒ 只有我们，本机没有别的同类 mod；
+    ///   · 显示 `名字=XxxModel(共2个)` ⇒ **本机有别人也插了这个模型**：
+    ///       生效者是我们 ⇒ 我们**已接链**（先问上家再算），对方的算法照旧被调用；
+    ///       生效者是别人 ⇒ 我们的 GameModel 不被调用，我方功能只能靠 Harmony 兜底（目前只有队伍上限有兜底）。
     /// ⚠️ 只在会话第一行打（`_reported` 去重）；⛔ 别放到每帧或每支部队的路径上。
     /// </summary>
     public static class MeritModelChainProbe
     {
         private static bool _reported;
 
-        public static void ReportSizeLimitChain(string when)
+        public static void ReportModelChains(string when)
         {
             if (_reported) return;
             try
@@ -432,23 +572,37 @@ namespace MeritMod.Core
                 if (models == null) return;
                 _reported = true;
 
-                var chain = new List<string>();
-                foreach (var gm in models.GetGameModels())
-                {
-                    if (gm is PartySizeLimitModel psl) chain.Add(psl.GetType().Name);
-                }
-                PartySizeLimitModel active = models.PartySizeLimitModel;
-                string activeName = (active != null) ? active.GetType().Name : "null";
-                string verdict;
-                if (chain.Count <= 1) verdict = "链上只有我们自己 ⇒ 本机没有别的部队上限 mod";
-                else if (activeName == "MeritPartySizeLimitModel") verdict = "我们在最后 ⇒ 已接链，排在我们前面的模型仍会被调用";
-                else verdict = "我们不在最后 ⇒ 本模型不被调用，我方上限由 get_PartySizeLimit 兜底补丁生效";
+                var sb = new System.Text.StringBuilder();
+                Add(models, typeof(PartySizeLimitModel), "队伍上限", sb);
+                Add(models, typeof(MobilePartyAIModel), "部队AI", sb);
+                Add(models, typeof(ClanTierModel), "带队名额", sb);
+                Add(models, typeof(PartyWageModel), "军饷", sb);
+                Add(models, typeof(VolunteerModel), "志愿兵", sb);
+                Add(models, typeof(MobilePartyFoodConsumptionModel), "粮草", sb);
+                Add(models, typeof(ClanFinanceModel), "家族财务", sb);
+                Add(models, typeof(SettlementLoyaltyModel), "忠诚度", sb);
 
                 MeritDebug.LogPermanent("模型链", string.Format(
-                    "PartySizeLimitModel 生效={0}｜链上共 {1} 个：{2}｜{3}｜触发={4}",
-                    activeName, chain.Count, string.Join(" → ", chain.ToArray()), verdict, when));
+                    "生效={0}｜(共N个)=本机还有别人插了同一个模型｜触发={1}", sb.ToString(), when));
             }
             catch (Exception ex) { MeritModSubModule.LogError("MeritModelChainProbe异常", ex); }
+        }
+
+        /// <summary>某模型类型：链上有几个、最后一个（= 生效的）叫什么。没有则什么都不写。</summary>
+        private static void Add(GameModels models, Type t, string name, System.Text.StringBuilder sb)
+        {
+            int count = 0;
+            string last = null;
+            foreach (var gm in models.GetGameModels())
+            {
+                if (!t.IsInstanceOfType(gm)) continue;
+                count++;
+                last = gm.GetType().Name;
+            }
+            if (count == 0) return;
+            sb.Append(name).Append("=").Append(last);
+            if (count > 1) sb.Append("(共").Append(count).Append("个)");
+            sb.Append("｜");
         }
     }
 }

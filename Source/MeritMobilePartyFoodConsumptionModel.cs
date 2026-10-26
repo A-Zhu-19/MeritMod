@@ -1,5 +1,6 @@
 using System;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.ComponentInterfaces;
 using TaleWorlds.CampaignSystem.GameComponents;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
@@ -33,6 +34,34 @@ namespace MeritMod.Core
     /// </summary>
     public class MeritMobilePartyFoodConsumptionModel : DefaultMobilePartyFoodConsumptionModel
     {
+        // ⭐ 接链（2026-10-25）：先问上家（别的粮草 mod），我们只追加"免粮"豁免。
+        [ThreadStatic] private static int _chainDepth;
+
+        private MobilePartyFoodConsumptionModel Prev()
+        {
+            try
+            {
+                if (_chainDepth > 0) return null;
+                MobilePartyFoodConsumptionModel b = BaseModel;
+                if (b == null || b is MeritMobilePartyFoodConsumptionModel) return null;
+                return b;
+            }
+            catch { return null; }
+        }
+
+        private bool FwdDoesPartyConsumeFood(MobileParty mobileParty)
+        {
+            MobilePartyFoodConsumptionModel p = Prev();
+            if (p == null) return base.DoesPartyConsumeFood(mobileParty);
+            _chainDepth++;
+            try { return p.DoesPartyConsumeFood(mobileParty); }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("上家 MobilePartyFoodConsumptionModel.DoesPartyConsumeFood异常（回落原生）", ex);
+                return base.DoesPartyConsumeFood(mobileParty);
+            }
+            finally { _chainDepth--; }
+        }
         public override bool DoesPartyConsumeFood(MobileParty mobileParty)
         {
             try
@@ -42,7 +71,7 @@ namespace MeritMod.Core
                     // 玩家本人的队伍：永远照常消耗（口径 = "非玩家直接控制"）
                     if (MobileParty.MainParty != null && ReferenceEquals(mobileParty, MobileParty.MainParty))
                     {
-                        return base.DoesPartyConsumeFood(mobileParty);
+                        return FwdDoesPartyConsumeFood(mobileParty);
                     }
 
                     if (ShouldExempt(mobileParty)) return false;
@@ -52,7 +81,7 @@ namespace MeritMod.Core
             {
                 MeritModSubModule.LogError("MeritMobilePartyFoodConsumptionModel异常", ex);
             }
-            return base.DoesPartyConsumeFood(mobileParty);
+            return FwdDoesPartyConsumeFood(mobileParty);
         }
 
         /// <summary>本 mod 管理/生成的部队是否免粮（**唯一判据出口**：加新部队类型只改这里）。</summary>

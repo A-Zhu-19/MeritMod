@@ -1,5 +1,6 @@
 using System;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.ComponentInterfaces;
 using TaleWorlds.CampaignSystem.GameComponents;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Localization;
@@ -28,12 +29,40 @@ namespace MeritMod.Core
     /// </summary>
     public class MeritSettlementLoyaltyModel : DefaultSettlementLoyaltyModel
     {
+        // ⭐ 接链（2026-10-25）：先问上家（别的忠诚度 mod），我们只追加荣军院驻军那一行。
+        [ThreadStatic] private static int _chainDepth;
+
+        private SettlementLoyaltyModel Prev()
+        {
+            try
+            {
+                if (_chainDepth > 0) return null;
+                SettlementLoyaltyModel b = BaseModel;
+                if (b == null || b is MeritSettlementLoyaltyModel) return null;
+                return b;
+            }
+            catch { return null; }
+        }
+
+        private ExplainedNumber FwdCalculateLoyaltyChange(Town town, bool includeDescriptions)
+        {
+            SettlementLoyaltyModel p = Prev();
+            if (p == null) return base.CalculateLoyaltyChange(town, includeDescriptions);
+            _chainDepth++;
+            try { return p.CalculateLoyaltyChange(town, includeDescriptions); }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("上家 SettlementLoyaltyModel.CalculateLoyaltyChange异常（回落原生）", ex);
+                return base.CalculateLoyaltyChange(town, includeDescriptions);
+            }
+            finally { _chainDepth--; }
+        }
         /// <summary>明细里那一行的名字（纯中文，禁止 Markdown 记号；全项目展示文本统一口径）</summary>
         private static readonly TextObject LoyaltyBonusText = new TextObject(MeritHallLoyaltyService.BonusDisplayName);
 
         public override ExplainedNumber CalculateLoyaltyChange(Town town, bool includeDescriptions = false)
         {
-            ExplainedNumber result = base.CalculateLoyaltyChange(town, includeDescriptions);
+            ExplainedNumber result = FwdCalculateLoyaltyChange(town, includeDescriptions);
 
             // ⚠️ 整段必须兜底：本方法抛异常 = 忠诚度界面整个打不出来（比不加这一行严重得多）
             try
