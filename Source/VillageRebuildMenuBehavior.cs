@@ -34,7 +34,14 @@ namespace MeritMod.Core
     /// </summary>
     internal class VillageRebuildMenuBehavior : CampaignBehaviorBase
     {
-        /// <summary>原生村庄主菜单（`PlayerTownVisitCampaignBehavior.cs:153` 的 `AddGameMenu("village", …)`）</summary>
+        /// <summary>⭐ 真正要看的是**这个**菜单：进被烧毁的村时，原生 `game_menu_village_on_init` 会因为
+        /// `SettlementAccessModel` 返回 `NoAccess / VillageIsLooted` 而**立刻 `SwitchToMenu("village_looted")`**
+        /// （`PlayerTownVisitCampaignBehavior.game_menu_village_on_init`），该菜单里原生**只有「离开…」一项**。
+        /// ⇒ 只挂 `village` 的话玩家永远看不到本入口（这条是自己踩过、由原生反编译纠正的）。</summary>
+        private const string LootedMenuId = "village_looted";
+
+        /// <summary>村庄主菜单（`PlayerTownVisitCampaignBehavior.cs:153`）。挂它作**保险**：
+        /// 条件里已判 `Looted`，所以两处同时挂也不会误显示（切换前一帧/别的 mod 改路由时仍能进得来）。</summary>
         private const string MenuId = "village";
 
         /// <summary>菜单项 id —— 前缀 `merit_` 与其它村庄扩展入口一致</summary>
@@ -62,15 +69,30 @@ namespace MeritMod.Core
                     return;
                 }
 
-                // 排在原生各项之前（不传 index ⇒ 追加在末尾之前，与其它 merit_ 项同段）
-                starter.AddGameMenuOption(MenuId, OptionId, "重建被焚毁的村庄",
-                    RebuildCondition, RebuildConsequence);
-
-                MeritDebug.Log(LogTag, "[重建村庄] 村庄菜单项已注册：重建被焚毁的村庄（10000 金币）");
+                // ⚠️ 必须两个菜单都挂：**被烧毁的村进的是 `village_looted`**（原生把 `village` 的 init 直接切走）。
+                //    各自独立 try/catch：`AddGameMenuOption` 对不存在的菜单会抛，不能因为一个失败把另一个也带没。
+                RegisterOn(starter, LootedMenuId);
+                RegisterOn(starter, MenuId);
             }
             catch (Exception ex)
             {
                 MeritModSubModule.LogError("重建村庄：注册村庄菜单入口异常", ex);
+            }
+        }
+
+        /// <summary>把菜单项挂到指定菜单；失败只影响这一个菜单，且必须留痕（不静默）。</summary>
+        private void RegisterOn(CampaignGameStarter starter, string menuId)
+        {
+            try
+            {
+                starter.AddGameMenuOption(menuId, OptionId, "重建被焚毁的村庄",
+                    RebuildCondition, RebuildConsequence);
+                MeritDebug.Log(LogTag, string.Format(
+                    "[重建村庄] 菜单项已注册：{0}（重建被焚毁的村庄，10000 金币）", menuId));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("重建村庄：注册菜单 " + menuId + " 失败（该菜单里将看不到重建入口）", ex);
             }
         }
 
@@ -155,7 +177,15 @@ namespace MeritMod.Core
             finally
             {
                 // 无论成败都把菜单刷一次：成功 ⇒ 入口消失；失败 ⇒ 条件重新评估（不留在旧画面上）
-                try { GameMenu.SwitchToMenu(MenuId); } catch { }
+                try
+                {
+                    // 原地刷新（照原生写法 `args.MenuContext.GameMenu.StringId`）：成功 ⇒ 入口消失；
+                    // ⛔ 别硬切到 `village` —— 会把玩家从"废墟"画面拽回普通村菜单。
+                    string cur = (args != null && args.MenuContext != null && args.MenuContext.GameMenu != null)
+                        ? args.MenuContext.GameMenu.StringId : null;
+                    if (!string.IsNullOrEmpty(cur)) GameMenu.SwitchToMenu(cur);
+                }
+                catch { }
                 if (!ok) { /* 失败已由上面留痕 / 提示，这里不重复刷屏 */ }
             }
         }
