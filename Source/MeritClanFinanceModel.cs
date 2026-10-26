@@ -72,7 +72,7 @@ namespace MeritMod.Core
             return true;
         }
 
-        // ═══ ⭐ 接链（2026-10-25）：先问上家（别的家族财务 mod），再往上加我们自己那几项。
+        // ═══ ⭐ 接链：先问上家（别的家族财务 mod），再往上加我们自己那几项。
         //     `AddModel<T>` 已把上一个模型注入 `BaseModel`；⛔ 直接 `base.` 会把别人的模型静默停用。
         [ThreadStatic] private static int _chainDepth;
 

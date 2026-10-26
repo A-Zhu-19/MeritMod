@@ -34,7 +34,7 @@ namespace MeritMod.Core
     /// </summary>
     public class MeritMobilePartyFoodConsumptionModel : DefaultMobilePartyFoodConsumptionModel
     {
-        // ⭐ 接链（2026-10-25）：先问上家（别的粮草 mod），我们只追加"免粮"豁免。
+        // ⭐ 接链：先问上家（别的粮草 mod），我们只追加"免粮"豁免。
         [ThreadStatic] private static int _chainDepth;
 
         private MobilePartyFoodConsumptionModel Prev()

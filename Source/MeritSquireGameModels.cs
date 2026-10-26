@@ -18,9 +18,10 @@ namespace MeritMod.Core
     //   SquireWagePatch(独立文件)     → MeritPartyWageModel
     //
     // 好处：绑定的是 ComponentInterfaces 里的抽象接口（跨版本稳定），不再拦 Default* 实现类的具体方法体。
-    // ⚠️ 代价（2026-10-25 只偿还了一部分）：Model 是**独占式替换** —— 引擎 `GetGameModel<T>` 取**最后注册**的那个，
-    //   所以**不接链就等于把别人的模型静默停用**。`MeritPartySizeLimitModel` 已改为装饰器（读 `BaseModel` 接上家）；
-    //   本文件其余模型（ClanTier / Volunteer / PartyWage）与另外 4 个模型文件**仍是老写法**（⇒ `内部资料` 未决项）。
+    // ⚠️ 代价与对策：Model 是**独占式替换** —— 引擎 `GetGameModel<T>` 取**最后注册**的那个，
+    //   所以**不接链就等于把别人的模型静默停用**。⇒ 本项目**所有** GameModel（本文件的 Volunteer / ClanTier /
+    //   PartySizeLimit / PartyWage 与另外 4 个模型文件）一律走 `Prev()` + `Fwd*` 转发：上家存在就问上家、否则 `base.`，
+    //   带 `[ThreadStatic]` 重入守卫与异常回落（判据 = 开局/读档 `[模型链]` 行）。
     // 另：`PartyBase.get_PartySizeLimit` 上的兜底补丁（`SquireRankSizeLimitGetterPatch`）保留，且已扩到我方全部部队。
 
     /// <summary>
@@ -41,7 +42,7 @@ namespace MeritMod.Core
     /// </summary>
     public class MeritVolunteerModel : DefaultVolunteerModel
     {
-        // ═══ ⭐ 接链（2026-10-25）：引擎 `GetGameModel<T>` 取**最后注册**的模型，
+        // ═══ ⭐ 接链：引擎 `GetGameModel<T>` 取**最后注册**的模型，
         //     `AddModel<T>` 已把上一个模型注入 `BaseModel` ⇒ ⛔ 直接 `base.` 会把别人的模型静默停用。
         //     所有 override 一律走 `Fwd*`：上家存在就问上家，不存在才 `base.`；带重入守卫与异常兜底。
         [ThreadStatic] private static int _chainDepth;
@@ -478,7 +479,7 @@ namespace MeritMod.Core
     /// </summary>
     public class MeritPartyWageModel : DefaultPartyWageModel
     {
-        // ⭐ 接链（2026-10-25）：先问上家（可能是别的军饷 mod），再在上面加我们自己那份。
+        // ⭐ 接链：先问上家（可能是别的军饷 mod），再在上面加我们自己那份。
         [ThreadStatic] private static int _chainDepth;
 
         private PartyWageModel Prev()

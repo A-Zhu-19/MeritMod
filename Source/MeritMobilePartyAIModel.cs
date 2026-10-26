@@ -33,7 +33,7 @@ namespace MeritMod.Core
     /// </summary>
     public class MeritMobilePartyAIModel : DefaultMobilePartyAIModel
     {
-        // ══════════════════ ⭐ 接链（2026-10-25）══════════════════
+        // ══════════════════ ⭐ 接链 ══════════════════
         // `CampaignGameStarter.AddModel<T>` 会把**上一个注册的模型**注入 `BaseModel`，
         // 而引擎 `GameModelsManager.GetGameModel<T>` 取的是**最后注册**的那个 ⇒
         // ⛔ 直接 `base.` 会把别人的模型**静默停用**（玩家已反馈过同一类问题）。

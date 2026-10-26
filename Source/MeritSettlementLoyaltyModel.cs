@@ -29,7 +29,7 @@ namespace MeritMod.Core
     /// </summary>
     public class MeritSettlementLoyaltyModel : DefaultSettlementLoyaltyModel
     {
-        // ⭐ 接链（2026-10-25）：先问上家（别的忠诚度 mod），我们只追加荣军院驻军那一行。
+        // ⭐ 接链：先问上家（别的忠诚度 mod），我们只追加荣军院驻军那一行。
         [ThreadStatic] private static int _chainDepth;
 
         private SettlementLoyaltyModel Prev()
