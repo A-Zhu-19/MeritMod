@@ -631,7 +631,7 @@ namespace MeritMod.Core
                     if (MeritHallEscortService.HasEscortMark(mp))
                     {
                         MeritDebug.Log("荣军院", string.Format(
-                            "[护民队] 巡逻队部队被销毁：{0}（外派登记原样保留，等护民队重建后自动收回）", mp.StringId));
+                            "[护民队] 护民队部队被销毁：{0}（外派登记原样保留，等护民队重建后自动收回）", mp.StringId));
                         return;
                     }
                 }

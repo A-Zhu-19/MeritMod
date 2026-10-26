@@ -83,13 +83,21 @@ namespace MeritMod.Core
         public string EscortSourceHeadmanId { get; set; }
 
         /// <summary>
-        /// 【驻军兵员头人（多选）】2026-10-15 维护者定案：驻军**不再本地自然增长**，
-        /// 改为**只在被选中的驻留头人处招募**（用他们各自兵种树的一级兵）。
-        /// 空列表 = 一个都没选 ⇒ **驻军不补员**（这是刻意行为，不是漏补）。
-        /// ⚠️ 与旧的单值字段 <see cref="GarrisonSourceHeadmanId"/> 并存：本字段是新的多选真源，
-        ///   旧字段只为兼容历史 JSON 保留、不再参与判定（旧档读出来是 null / 空串，不影响）。
+        /// 【驻军兵员头人（多选）】驻军**从被选中的驻留头人处招募**（各用其兵种树的一级兵，多人轮转）。
+        /// ⭐ **空列表 ⇒ 本地自然增长**（该村文化基础兵）= 维护者定案的「没选头人就是默认全部招募」；
+        ///   ⛔ 不是"不补员"（那会让刚建好的院一个兵都不长）。
+        /// ⚠️ 与旧的单值字段 <see cref="GarrisonSourceHeadmanId"/> 并存：本字段是多选真源，
+        ///   旧字段只为兼容历史 JSON 保留、不再参与判定。
         /// </summary>
         public List<string> GarrisonHeadmanIds { get; set; } = new List<string>();
+
+        /// <summary>
+        /// 【护民队兵员头人（多选）】口径与 <see cref="GarrisonHeadmanIds"/> **完全一致**（维护者定案
+        /// 「护民队兵员要跟驻军一模一样」）：空列表 ⇒ 本地自然增长；选了人 ⇒ 只从这些人处补。
+        /// ⚠️ 与旧的单值字段 <see cref="EscortSourceHeadmanId"/> 并存：旧字段只在**读档时迁移一次**
+        ///   （见 `MigrateEscortHeadman`），之后不再读写。
+        /// </summary>
+        public List<string> EscortHeadmanIds { get; set; } = new List<string>();
     }
 
     /// <summary>
@@ -1004,7 +1012,7 @@ namespace MeritMod.Core
             if (rec != null)
             {
                 Halls.Remove(rec);
-                MeritModSubModule.LogInfo(string.Format("[荣军院] ★已摘除记录★ {0}（{1}），随后拆除驻军与巡逻队",
+                MeritModSubModule.LogInfo(string.Format("[荣军院] ★已摘除记录★ {0}（{1}），随后拆除驻军与护民队",
                     s.StringId, string.IsNullOrEmpty(rec.DisplayName) ? "-" : rec.DisplayName));
             }
 
@@ -1058,7 +1066,7 @@ namespace MeritMod.Core
             catch (Exception eex)
             {
                 MeritModSubModule.LogError(string.Format(
-                    "撤销荣军院 {0}：拆除巡逻队异常（记录已摘除；外派登记保留，交给每日巡检）", s.StringId), eex);
+                    "撤销荣军院 {0}：拆除护民队异常（记录已摘除；外派登记保留，交给每日巡检）", s.StringId), eex);
             }
 
             MeritHallLoyaltyService.Invalidate();   // 驻军/护民队都没了 ⇒ 忠诚度修正要重算
@@ -1070,7 +1078,7 @@ namespace MeritMod.Core
                 // 如实告知（不静默）：还有外派的人没收回来 —— 村已不是荣军院、巡逻队已拆，
                 // 只能等他们随村民队伍回村后由每日巡检处理，**绝不在这里销账**。
                 InformationManager.DisplayMessage(new InformationMessage(string.Format(
-                    "已撤销荣军院，该村庄恢复原名。注意：仍有 {0} 名巡逻队士兵在外派中，暂未收回。", escortLeft)));
+                    "已撤销荣军院，该村庄恢复原名。注意：仍有 {0} 名护民队士兵在外派中，暂未收回。", escortLeft)));
             }
             else
             {
@@ -1614,7 +1622,9 @@ namespace MeritMod.Core
                         try
                         {
                             MeritHallRecord r = JsonConvert.DeserializeObject<MeritHallRecord>(s);
-                            if (r != null && !string.IsNullOrEmpty(r.SettlementId)) Halls.Add(r);
+                            if (r == null || string.IsNullOrEmpty(r.SettlementId)) continue;
+                            MigrateEscortHeadman(r);
+                            Halls.Add(r);
                         }
                         catch { }
                     }
@@ -1624,6 +1634,29 @@ namespace MeritMod.Core
 
             // 读档换了整套荣军院 ⇒ 忠诚度修正的缓存（可能来自上一次战役/上一个存档）必须作废
             MeritHallLoyaltyService.Invalidate();
+        }
+
+        /// <summary>
+        /// 【读档迁移：护民队兵源 单值 ⇒ 多选】老档只有 `EscortSourceHeadmanId`（一次只能选一位），
+        /// 新口径是多选列表。不迁的话老档玩家会**静默从"某位头人"退回"本地自然增长"**（兵种线悄悄变了）——
+        /// 那是行为改动，不是升级。
+        /// ⚠️ 只迁一次：迁完清空旧字段，之后它不再被读写（旧档里没设过就什么也不做）。
+        /// </summary>
+        private static void MigrateEscortHeadman(MeritHallRecord r)
+        {
+            try
+            {
+                if (r.EscortHeadmanIds == null) r.EscortHeadmanIds = new List<string>();
+                if (r.EscortHeadmanIds.Count > 0) { r.EscortSourceHeadmanId = null; return; }
+                if (string.IsNullOrEmpty(r.EscortSourceHeadmanId)) return;
+
+                string old = r.EscortSourceHeadmanId;
+                r.EscortHeadmanIds.Add(old);
+                r.EscortSourceHeadmanId = null;
+                MeritDebug.Log("荣军院", string.Format(
+                    "[护民队] {0} 兵源旧值（单值头人 {1}）已迁入多选列表", r.SettlementId, old));
+            }
+            catch { }
         }
 
         // ───────────────────────── 工具 ─────────────────────────

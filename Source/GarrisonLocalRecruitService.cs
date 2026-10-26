@@ -519,9 +519,9 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// 按本院记录里的**兵源设置**取兵种。
-        ///   · 没设头人（空）⇒ **本地自然增长**：该村文化基础兵（= 原有口径，`PickLocalBasicTroop`）；
-        ///   · 设了头人 ⇒ 那位**驻留头人兵种树的一级兵**（`MeritTroopTreeService.ResolveHeadmanEntryTroop`）。
+        /// 按本院记录里的**兵源设置**取兵种（驻军与护民队**同一套口径**）。
+        ///   · 列表为空 ⇒ **本地自然增长**：该村文化基础兵（`PickLocalBasicTroop`）= 默认全部招募；
+        ///   · 列表有人 ⇒ 从**被选中且仍在院驻留**的头人处取他兵种树的一级兵（多人之间轮转）。
         /// ⚠️ 走头人兵源**不消耗**他的 `VolunteerTypes` 权贵池 ⇒ **不抢玩家自己招兵的兵源**
         ///   （这是本服务从 2026-10-03 起就守着的纪律，见类注释）。
         /// ⚠️ 头人取不到（已离开/已阵亡）⇒ **退回本地自然增长**并留一行日志，绝不静默补错兵。
@@ -530,76 +530,40 @@ namespace MeritMod.Core
         {
             try
             {
-                // ⚠️ 驻军与护民队**两套口径**（2026-10-15 定，2026-10-25 改了驻军那一半）：
-                //   · 驻军：认**多选列表** `GarrisonHeadmanIds`；⭐ **列表为空 ⇒ 默认全部招募**（退回本地自然增长）。
-                //   · 护民队：仍旧单值 `EscortSourceHeadmanId`，没设就退回本地自然增长（保持原行为）。
-                if (!escort)
+                // ⚠️ 驻军与护民队**同一套口径**（维护者定案「护民队兵员要跟驻军一模一样」）：
+                //   · 认**多选列表**：驻军 `GarrisonHeadmanIds` / 护民队 `EscortHeadmanIds`；
+                //   · ⭐ **列表为空 ⇒ 默认全部招募**（退回本地自然增长），⛔ 不是"不补员"；
+                //   · 选了人，但那些人都不在院驻留 ⇒ **本次不补员**（下面那条日志）。
+                List<string> picked = (rec == null) ? null
+                    : (escort ? rec.EscortHeadmanIds : rec.GarrisonHeadmanIds);
+                if (picked == null || picked.Count == 0)
                 {
-                    List<string> picked = rec == null ? null : rec.GarrisonHeadmanIds;
-                    if (picked == null || picked.Count == 0)
-                    {
-                        // ⭐ 维护者定案（推翻本处 10-15 的"刻意不补"）：「没有选择头人，也就是初始状态下默认全部招募」
-                        //   —— 刚建好院、还没挑头人时驻军不能一个兵都不长（那是像坏了，不是设计）。
-                        //   ⛔ 仍然"不补"的只剩一种：**选了头人、但这些人已不在院驻留**（下面那一段）。
-                        LogGarrisonDefaultSourceOnce(village);
-                        return PickLocalBasicTroop(village);
-                    }
-
-                    var heads = GetStationedHeadmenSafe(village);
-                    // 在**被选中且仍在驻留**的头人里轮流取一个（避免每天都只补同一条兵种线）
-                    for (int k = 0; k < heads.Count; k++)
-                    {
-                        int idx = (_garrisonRotate + k) % heads.Count;
-                        Hero h = heads[idx];
-                        if (h == null) continue;
-                        if (!picked.Contains(h.StringId)) continue;
-
-                        CharacterObject t = MeritTroopTreeService.ResolveHeadmanEntryTroop(h);
-                        if (t != null && !t.IsHero)
-                        {
-                            _garrisonRotate = (idx + 1) % heads.Count;
-                            return t;
-                        }
-                    }
-
-                    MeritDebug.Log(LogTag, string.Format(
-                        "[兵源] {0} 选中的头人都已不在本院驻留（或取不到兵种树一级兵）⇒ 本次不补员",
-                        village != null ? village.StringId : "?"));
-                    return null;
+                    LogDefaultSourceOnce(village, escort);
+                    return PickLocalBasicTroop(village);
                 }
 
-                string headmanId = (rec == null) ? null : rec.EscortSourceHeadmanId;
-                if (!string.IsNullOrEmpty(headmanId))
+                List<Hero> heads = GetStationedHeadmenSafe(village);
+                // 在**被选中且仍在驻留**的头人里轮流取一个（避免每天都只补同一条兵种线）
+                for (int k = 0; k < heads.Count; k++)
                 {
-                    Hero headman = null;
-                    try
-                    {
-                        var heads = MeritHallManager.GetStationedHeadmen(village);
-                        if (heads != null)
-                            for (int i = 0; i < heads.Count; i++)
-                            {
-                                if (heads[i] == null || heads[i].HeroStringId != headmanId) continue;
-                                headman = heads[i].GetHero();
-                                break;
-                            }
-                    }
-                    catch (Exception ex) { MeritDebug.Log(LogTag, "读驻留头人异常: " + ex.Message); }
+                    int idx = ((escort ? _escortRotate : _garrisonRotate) + k) % heads.Count;
+                    Hero h = heads[idx];
+                    if (h == null) continue;
+                    if (!picked.Contains(h.StringId)) continue;
 
-                    if (headman != null)
+                    CharacterObject t = MeritTroopTreeService.ResolveHeadmanEntryTroop(h);
+                    if (t != null && !t.IsHero)
                     {
-                        CharacterObject t = MeritTroopTreeService.ResolveHeadmanEntryTroop(headman);
-                        if (t != null && !t.IsHero) return t;
-                        MeritDebug.Log(LogTag, string.Format(
-                            "[兵源] {0} 指定的头人 {1} 取不到兵种树一级兵（该线可能没有 is_basic_troop）⇒ 退回本地自然增长",
-                            village != null ? village.StringId : "?", headmanId));
-                    }
-                    else
-                    {
-                        MeritDebug.Log(LogTag, string.Format(
-                            "[兵源] {0} 指定的头人 {1} 已不在本院驻留 ⇒ 退回本地自然增长",
-                            village != null ? village.StringId : "?", headmanId));
+                        if (escort) _escortRotate = (idx + 1) % heads.Count;
+                        else _garrisonRotate = (idx + 1) % heads.Count;
+                        return t;
                     }
                 }
+
+                MeritDebug.Log(LogTag, string.Format(
+                    "[兵源] {0}（{1}）选中的头人都已不在本院驻留（或取不到兵种树一级兵）⇒ 本次不补员",
+                    village != null ? village.StringId : "?", escort ? "护民队" : "驻军"));
+                return null;
             }
             catch (Exception ex)
             {
@@ -609,21 +573,25 @@ namespace MeritMod.Core
             return PickLocalBasicTroop(village);
         }
 
-        /// <summary>「未选头人 ⇒ 按本地基础兵补员」每院每会话只报一行（防每日刷屏）</summary>
-        private static void LogGarrisonDefaultSourceOnce(Settlement village)
+        /// <summary>「未选头人 ⇒ 按本地基础兵补员」每院每次会话只报一行（驻军 / 护民队各一条，防每日刷屏）</summary>
+        private static void LogDefaultSourceOnce(Settlement village, bool escort)
         {
             try
             {
                 string id = (village != null) ? village.StringId : "?";
-                if (!_garrisonDefaultLogged.Add(id)) return;
+                if (!_garrisonDefaultLogged.Add(escort ? (id + "|e") : (id + "|g"))) return;
                 MeritDebug.Log(LogTag, string.Format(
-                    "[兵源] {0} 未选头人（初始状态）⇒ 按本地基础兵补员：默认全部招募", id));
+                    "[兵源] {0}（{1}）未选头人（初始状态）⇒ 按本地基础兵补员：默认全部招募",
+                    id, escort ? "护民队" : "驻军"));
             }
             catch { }
         }
 
         /// <summary>驻军的头人轮取游标（静态、仅本次会话；进程重启后从 0 开始，不影响正确性）</summary>
         private static int _garrisonRotate;
+
+        /// <summary>护民队的头人轮取游标（与驻军各自独立，避免两边永远补同一条兵种线）</summary>
+        private static int _escortRotate;
 
         /// <summary>取驻留头人的**实际 Hero 列表**（跳过解析不出的），供"多选兵源"使用</summary>
         public static List<Hero> GetStationedHeadmenSafe(Settlement village)

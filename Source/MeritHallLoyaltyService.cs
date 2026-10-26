@@ -11,7 +11,7 @@ namespace MeritMod.Core
     ///
     /// 规则（维护者拍板）：
     ///   · 每 **100** 人 +1，向下取整；同一大型定居点下各荣军院**求和后封顶 +6**。
-    ///   · 显示名固定为「荣军院驻军与护民队」（由 `MeritSettlementLoyaltyModel` 写进明细）。
+    ///   · 显示名固定为「驻军与护民队」（由 `MeritSettlementLoyaltyModel` 写进明细）。
     ///
     /// 【为什么必须缓存 —— 性能硬约束，别想着去掉】
     ///   `SettlementLoyaltyModel.CalculateLoyaltyChange` 会被 UI **每次刷新 / 每帧**调用
@@ -34,7 +34,7 @@ namespace MeritMod.Core
         public const int MaxBonus = 6;
 
         /// <summary>明细里显示的名字（纯中文，禁止 Markdown 记号）</summary>
-        public const string BonusDisplayName = "荣军院驻军与护民队";
+        public const string BonusDisplayName = "驻军与护民队";
 
         // ───────────────────────── 缓存 ─────────────────────────
 

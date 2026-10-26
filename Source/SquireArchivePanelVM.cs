@@ -412,10 +412,10 @@ namespace MeritMod.UI
                 try
                 {
                     var ev = Settlement.FindAll(x => x != null && x.StringId == escortVid).FirstOrDefault();
-                    if (ev != null) return string.Format("{0}（荣军院护民队）", ev.Name?.ToString() ?? escortVid);
+                    if (ev != null) return string.Format("{0}（护民队）", ev.Name?.ToString() ?? escortVid);
                 }
                 catch { }
-                return "荣军院护民队";
+                return "护民队";
             }
 
             // 【藏兵洞】不分位置，固定显示名

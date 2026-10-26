@@ -39,6 +39,9 @@ namespace MeritMod.UI
         private bool _hasSelection;
         private MBBindingList<HeadmanPickItemVM> _headmen = new MBBindingList<HeadmanPickItemVM>();
 
+        /// <summary>三级兵员页当前作用于谁：false = 驻军，true = 护民队（两个入口共用同一个列表块）</summary>
+        private bool _headmanEscort;
+
         /// <summary>当前选中的领地（二选一，另一个必为 null）</summary>
         private Settlement _selectedHall;
         private KnightEstateRecord _selectedEstate;
@@ -73,8 +76,12 @@ namespace MeritMod.UI
         [DataSourceProperty] public bool IsAdjustMenu => _menu == "Adjust";
         [DataSourceProperty] public bool IsGarrisonMenu => _menu == "Garrison";
         [DataSourceProperty] public bool IsEscortMenu => _menu == "Escort";
-        /// <summary>三级：驻军兵员头人多选（2026-10-15 维护者要求"点击后进入3级菜单，列出老兵名字与初始兵种，可多选全选"）</summary>
+        /// <summary>三级：驻军兵员头人多选（老兵名字 + 初始兵种，可多选 / 全选）</summary>
         [DataSourceProperty] public bool IsGarrisonTroopsMenu => _menu == "GarrisonTroops";
+        /// <summary>三级：护民队兵员头人多选（与驻军**同一套界面**，只是写进另一个列表）</summary>
+        [DataSourceProperty] public bool IsEscortTroopsMenu => _menu == "EscortTroops";
+        /// <summary>三级兵员页（驻军 / 护民队共用同一个列表块，靠它控制显隐）</summary>
+        [DataSourceProperty] public bool IsHeadmenMenu => IsGarrisonTroopsMenu || IsEscortTroopsMenu;
         [DataSourceProperty] public bool IsSubMenu => _menu != "Main";
 
         /// <summary>选中的是荣军院（主菜单的荣军院按钮组靠它显示）</summary>
@@ -91,6 +98,7 @@ namespace MeritMod.UI
                 if (IsAdjustMenu) return "荣军院调整";
                 if (IsGarrisonMenu) return "驻军管理";
                 if (IsGarrisonTroopsMenu) return "驻军兵员";
+                if (IsEscortTroopsMenu) return "护民队兵员";
                 if (IsEscortMenu) return "护民队管理";
                 return _selectedHall != null ? "荣军院操作" : (_selectedEstate != null ? "骑士领操作" : "操作");
             }
@@ -109,7 +117,7 @@ namespace MeritMod.UI
             {
                 MeritHallRecord rec = RecOf(_selectedHall);
                 int n = (rec == null || rec.GarrisonHeadmanIds == null) ? 0 : rec.GarrisonHeadmanIds.Count;
-                return n <= 0 ? "驻军兵员：未选（不补员）" : ("驻军兵员：" + n + " 位头人");
+                return n <= 0 ? "驻军兵员：未选（按本地兵种自然增长）" : ("驻军兵员：" + n + " 位头人");
             }
         }
 
@@ -121,11 +129,21 @@ namespace MeritMod.UI
             set { _headmen = value; OnPropertyChanged(); }
         }
 
-        /// <summary>三级菜单顶部说明</summary>
-        [DataSourceProperty] public string HeadmenHintText => "点老兵名字切换选中；驻军只从选中的老兵处招募（按他兵种树的一级兵）。一个都不选 = 不补员。";
+        /// <summary>三级菜单顶部说明（驻军 / 护民队同一口径）</summary>
+        [DataSourceProperty] public string HeadmenHintText => _headmanEscort
+            ? "点老兵名字切换选中；护民队只从选中的老兵处招募（按他兵种树的一级兵）。一个都不选 = 按本地兵种自然增长。"
+            : "点老兵名字切换选中；驻军只从选中的老兵处招募（按他兵种树的一级兵）。一个都不选 = 按本地兵种自然增长。";
 
-        /// <summary>招募设置子菜单里：护民队兵源</summary>
-        [DataSourceProperty] public string EscortSourceText => "护民队兵源：" + SourceLabel(_selectedHall, true);
+        /// <summary>护民队二级菜单里的兵员摘要（多选口径，与驻军一致）</summary>
+        [DataSourceProperty] public string EscortSourceText
+        {
+            get
+            {
+                MeritHallRecord rec = RecOf(_selectedHall);
+                int n = (rec == null || rec.EscortHeadmanIds == null) ? 0 : rec.EscortHeadmanIds.Count;
+                return n <= 0 ? "护民队兵员：未选（按本地兵种自然增长）" : ("护民队兵员：" + n + " 位头人");
+            }
+        }
 
         /// <summary>是否还有待搬迁的荣军院（决定"取消搬迁"按钮有没有意义）</summary>
         [DataSourceProperty] public bool HasPendingMove
@@ -246,6 +264,8 @@ namespace MeritMod.UI
                 OnPropertyChanged(nameof(IsAdjustMenu));
                 OnPropertyChanged(nameof(IsGarrisonMenu));
                 OnPropertyChanged(nameof(IsGarrisonTroopsMenu));
+                OnPropertyChanged(nameof(IsEscortTroopsMenu));
+                OnPropertyChanged(nameof(IsHeadmenMenu));
                 OnPropertyChanged(nameof(IsEscortMenu));
                 OnPropertyChanged(nameof(IsSubMenu));
                 OnPropertyChanged(nameof(MenuTitle));
@@ -432,21 +452,22 @@ namespace MeritMod.UI
         }
 
         /// <summary>
-        /// 二级「驻军管理」里的「选择兵员头人」， 打开**三级菜单**（维护者 2026-10-15 要求）：
-        /// 列出本院驻留老兵的名字 + 他兵员（兵种树一级兵）的名字，可多选 / 全选。
+        /// 二级菜单里的「选择兵员头人」→ 打开**三级菜单**：列出本院驻留老兵的名字 +
+        /// 他兵员（兵种树一级兵）的名字，可多选 / 全选。驻军与护民队**共用同一套界面**。
         /// ⚠️ 只改**选中集合**，不动任何部队实体；真正的补员在每日 tick 里由
-        ///   `GarrisonLocalRecruitService` 按这个集合执行。
+        ///   `GarrisonLocalRecruitService.PickTroopBySource` 按这个集合执行。
         /// </summary>
         [DataSourceMethod]
         public void ExecuteOpenGarrisonTroops()
         {
             if (_selectedHall == null) return;
+            _headmanEscort = false;
             _menu = "GarrisonTroops";
             RebuildHeadmen();
             RebuildDetail();
         }
 
-        /// <summary>全选（把当前驻留的每位老兵都纳入兵源）</summary>
+        /// <summary>全选（把当前驻留的每位老兵都纳入兵源）—— 驻军 / 护民队同一套</summary>
         [DataSourceMethod]
         public void ExecuteSelectAllHeadmen()
         {
@@ -454,7 +475,7 @@ namespace MeritMod.UI
             SyncHeadmanSelection();
         }
 
-        /// <summary>全不选（= 驻军不补员）</summary>
+        /// <summary>全不选（= 改回按本地兵种自然增长）</summary>
         [DataSourceMethod]
         public void ExecuteClearHeadmen()
         {
@@ -462,11 +483,25 @@ namespace MeritMod.UI
             SyncHeadmanSelection();
         }
 
-        /// <summary>三级菜单返回二级</summary>
+        /// <summary>二级「护民队管理」里的「选择兵员头人」→ 同一个三级菜单，写入护民队那份列表</summary>
+        [DataSourceMethod]
+        public void ExecuteOpenEscortTroops()
+        {
+            if (_selectedHall == null) return;
+            _headmanEscort = true;
+            _menu = "EscortTroops";
+            RebuildHeadmen();
+            RebuildDetail();
+        }
+
+        /// <summary>
+        /// 三级兵员页的「返回上一级」：驻军来 ⇒ 回驻军管理；护民队来 ⇒ 回护民队管理。
+        /// ⚠️ 方法名沿用 `...Garrison`（面板 XML 绑的就是这个名字），行为按 `_headmanEscort` 走。
+        /// </summary>
         [DataSourceMethod]
         public void ExecuteBackToGarrison()
         {
-            _menu = "Garrison";
+            _menu = _headmanEscort ? "Escort" : "Garrison";
             RebuildDetail();
         }
 
@@ -479,8 +514,7 @@ namespace MeritMod.UI
                 MeritHallRecord rec = RecOf(_selectedHall);
                 if (rec == null || _selectedHall == null) return;
 
-                List<string> picked = rec.GarrisonHeadmanIds;
-                if (picked == null) { picked = new List<string>(); rec.GarrisonHeadmanIds = picked; }
+                List<string> picked = TargetHeadmanList(rec);
 
                 List<Hero> heads = MeritMod.Core.GarrisonLocalRecruitService.GetStationedHeadmenSafe(_selectedHall);
                 for (int i = 0; i < heads.Count; i++)
@@ -516,7 +550,23 @@ namespace MeritMod.UI
             SyncHeadmanSelection();
         }
 
-        /// <summary>把列表里的勾选状态写回记录（唯一真源 = `MeritHallRecord.GarrisonHeadmanIds`）</summary>
+        /// <summary>
+        /// 三级兵员列表当前该读写的那个 List（唯一真源）：驻军 = `GarrisonHeadmanIds`，
+        /// 护民队 = `EscortHeadmanIds`。两边**结构完全一致**，只是各存一份。
+        /// </summary>
+        private List<string> TargetHeadmanList(MeritHallRecord rec)
+        {
+            if (rec == null) return new List<string>();
+            if (_headmanEscort)
+            {
+                if (rec.EscortHeadmanIds == null) rec.EscortHeadmanIds = new List<string>();
+                return rec.EscortHeadmanIds;
+            }
+            if (rec.GarrisonHeadmanIds == null) rec.GarrisonHeadmanIds = new List<string>();
+            return rec.GarrisonHeadmanIds;
+        }
+
+        /// <summary>把列表里的勾选状态写回记录（真源见 `TargetHeadmanList`）</summary>
         private void SyncHeadmanSelection()
         {
             try
@@ -526,11 +576,13 @@ namespace MeritMod.UI
                 var list = new List<string>();
                 for (int i = 0; i < _headmen.Count; i++)
                     if (_headmen[i].IsPicked) list.Add(_headmen[i].Key);
-                rec.GarrisonHeadmanIds = list;
+                string who = _headmanEscort ? "护民队" : "驻军";
+                if (_headmanEscort) rec.EscortHeadmanIds = list;
+                else rec.GarrisonHeadmanIds = list;
 
                 FeedbackText = list.Count == 0
-                    ? "已清空：驻军不再补员。"
-                    : ("已选 " + list.Count + " 位老兵作为驻军兵源。");
+                    ? ("已清空：" + who + "改为按本地兵种自然增长。")
+                    : ("已选 " + list.Count + " 位老兵作为" + who + "兵源。");
                 RebuildDetail();
             }
             catch (Exception ex)
@@ -779,57 +831,9 @@ namespace MeritMod.UI
             });
         }
 
-        [DataSourceMethod]
-        public void ExecuteCycleHallSource()
-        {
-            WithHall("驻军兵源", s => CycleSource(s, false));
-        }
-
-        [DataSourceMethod]
-        public void ExecuteCycleEscortSource()
-        {
-            WithHall("护民队兵源", s => CycleSource(s, true));
-        }
-
-        /// <summary>
-        /// 兵源在「本地自然增长 → 头人 1 → 头人 2 → … → 回到本地自然增长」之间循环。
-        /// ⚠️ 用**循环按钮**而不是下拉框：`AnimatedDropdownWidget` 在本项目踩过"同排第三个起自引用绑定导致
-        ///   首帧 0xC0000005"的坑（见项目 内部资料），而这里只有两个取值，循环最稳。
-        /// </summary>
-        private void CycleSource(Settlement s, bool escort)
-        {
-            MeritHallRecord rec = MeritHallManager.FindHall(s);
-            if (rec == null) return;
-
-            List<string> ids = new List<string> { "" };      // 第 0 项 = 本地自然增长
-            List<string> names = new List<string> { "本地自然增长" };
-            try
-            {
-                List<SquireInfo> heads = MeritHallManager.GetStationedHeadmen(s);
-                if (heads != null)
-                    for (int i = 0; i < heads.Count; i++)
-                    {
-                        if (heads[i] == null || string.IsNullOrEmpty(heads[i].HeroStringId)) continue;
-                        Hero h = null;
-                        try { h = heads[i].GetHero(); } catch { }
-                        if (h == null) continue;
-                        ids.Add(heads[i].HeroStringId);
-                        names.Add(h.Name != null ? h.Name.ToString() : heads[i].HeroStringId);
-                    }
-            }
-            catch (Exception ex) { MeritModSubModule.LogError("[领地管理] 读取驻留头人异常", ex); }
-
-            string cur = escort ? rec.EscortSourceHeadmanId : rec.GarrisonSourceHeadmanId;
-            int idx = ids.IndexOf(cur ?? "");
-            if (idx < 0) idx = 0;
-            idx = (idx + 1) % ids.Count;
-
-            if (escort) rec.EscortSourceHeadmanId = ids[idx];
-            else rec.GarrisonSourceHeadmanId = ids[idx];
-
-            FeedbackText = (escort ? "护民队" : "驻军") + "兵源已设为：" + names[idx];
-            RebuildDetail();
-        }
+        // ⛔ 已删除「驻军兵源 / 护民队兵源」两个**单值循环**按钮（以及 `CycleSource`）：
+        //   兵源现由二级菜单里的「XX兵员：N 位头人」进三级页多选（驻军与护民队同一套），
+        //   单值循环会让"多选"和"单选"两套真源并存 —— 那正是护民队兵员跟驻军不一样的原因。
 
         // ══════════════════════════════ 骑士领操作 ══════════════════════════════
 
@@ -897,8 +901,6 @@ namespace MeritMod.UI
             }
         }
 
-        private void SetHallRecruitFlag(bool escort, bool value) { }
-
         private static Settlement FindSettlement(string id)
         {
             try { return Settlement.Find(id); } catch { return null; }
@@ -907,28 +909,6 @@ namespace MeritMod.UI
         private static MeritHallRecord RecOf(Settlement s)
         {
             try { return s == null ? null : MeritHallManager.FindHall(s); } catch { return null; }
-        }
-
-        private static string SourceLabel(Settlement s, bool escort)
-        {
-            MeritHallRecord rec = RecOf(s);
-            if (rec == null) return "本地自然增长";
-            string id = escort ? rec.EscortSourceHeadmanId : rec.GarrisonSourceHeadmanId;
-            if (string.IsNullOrEmpty(id)) return "本地自然增长";
-            try
-            {
-                List<SquireInfo> heads = MeritHallManager.GetStationedHeadmen(s);
-                if (heads != null)
-                    for (int i = 0; i < heads.Count; i++)
-                    {
-                        if (heads[i] == null || heads[i].HeroStringId != id) continue;
-                        Hero h = null;
-                        try { h = heads[i].GetHero(); } catch { }
-                        if (h != null && h.Name != null) return h.Name.ToString();
-                    }
-            }
-            catch { }
-            return "（已离开的头人，将退回本地自然增长）";
         }
 
         private static string BoundName(Settlement village)

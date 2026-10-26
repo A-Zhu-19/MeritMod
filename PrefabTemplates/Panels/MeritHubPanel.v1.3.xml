@@ -112,7 +112,7 @@
                           <Children>
                             <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="34" Brush.FontSize="24" Brush.TextVerticalAlignment="Center" Text="领地管理" Brush.FontColor="#FF90EE90" />
                             <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="22" MarginTop="6" Brush.FontSize="15" Brush.TextVerticalAlignment="Center" Text="荣军院与骑士领（新增）" Brush.FontColor="#FFCCCCCC" />
-                            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="13" Brush.TextVerticalAlignment="Top" Text="看主城与归属、管驻军与押运队、取货与押送" Brush.FontColor="#FF999999" />
+                            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="13" Brush.TextVerticalAlignment="Top" Text="看主城与归属、管驻军与护民队、取货与押送" Brush.FontColor="#FF999999" />
                           </Children>
                         </ListPanel>
                       </Children>

@@ -807,7 +807,7 @@ namespace MeritMod.Core
                         kind = null;
                         try
                         {
-                            if (MeritHallEscortService.HasEscortMark(mp)) { kind = "巡逻队"; patrol++; }
+                            if (MeritHallEscortService.HasEscortMark(mp)) { kind = "护民队"; patrol++; }
                             else if (MeritConvoyService.HasConvoyMark(mp)) { kind = "押送车队"; convoy++; }
                             else if (MeritTroopDeliveryService.HasDeliveryMark(mp)) { kind = "送兵队"; delivery++; }
                             else if (VassalClanManager.FindEstateByVillage(home.StringId) != null) { kind = "骑士领驻军"; estate++; }
@@ -836,7 +836,7 @@ namespace MeritMod.Core
                 }
 
                 MeritModSubModule.LogInfo(string.Format(
-                    "[村庄驻军] 读档诊断：自定义部队 {0} 支（荣军院 {1}｜巡逻队 {2}｜骑士领 {3}｜普通村 {4}｜押送 {5}｜送兵 {6}｜★未被认领 {7}★｜★老家为空 {8}★｜★老家不是村 {9}★）｜全会话部队总数 {10}",
+                    "[村庄驻军] 读档诊断：自定义部队 {0} 支（荣军院 {1}｜护民队 {2}｜骑士领 {3}｜普通村 {4}｜押送 {5}｜送兵 {6}｜★未被认领 {7}★｜★老家为空 {8}★｜★老家不是村 {9}★）｜全会话部队总数 {10}",
                     custom, hall, patrol, estate, plain, convoy, delivery, orphan, homeNull, homeNotVillage, totalParties));
                 MeritModSubModule.LogInfo(string.Format(
                     "[村庄驻军] ★决定性指标★ quest_party_template_* 部队 {0} 支（编号区间 {1} ~ {2}）—— 与本次新建数对照即可判定老部队在不在",
