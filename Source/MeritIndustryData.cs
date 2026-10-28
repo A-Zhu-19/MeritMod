@@ -31,7 +31,7 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// 产业总表（18 个）。槽位数 = 等级（1/2/3），所以每级只是"可选池"变大。
+        /// 产业总表（31 个）。槽位数 = 等级（1/2/3），所以每级只是"可选池"变大。
         /// ⚠️ 所有 `ItemId` 都来自实测清单；`trash` / `stolen_goods` 这种莫名其妙的**不要**收进来。
         /// </summary>
         public static readonly List<Industry> All = new List<Industry>
@@ -41,6 +41,13 @@ namespace MeritMod.Core
             new Industry { Key = "lumber",    ItemId = "hardwood", DisplayName = "林场",   RequiredLevel = 1, Cost = 0,     BaseYield = 6 },
             new Industry { Key = "hunt",      ItemId = "meat",     DisplayName = "猎场",   RequiredLevel = 1, Cost = 0,     BaseYield = 5 },
             new Industry { Key = "vineyard",  ItemId = "grape",    DisplayName = "葡萄园", RequiredLevel = 1, Cost = 0,     BaseYield = 5 },
+            new Industry { Key = "flax",      ItemId = "flax",     DisplayName = "亚麻田", RequiredLevel = 1, Cost = 0,     BaseYield = 5 },
+            // ⚠️ 物品 id 是 `cotton`，但游戏里的名字是「生丝（Raw Silk）」——不是棉花，别按 id 望文生义
+            new Industry { Key = "cotton",    ItemId = "cotton",   DisplayName = "桑园",   RequiredLevel = 1, Cost = 0,     BaseYield = 4 },
+            new Industry { Key = "olives",    ItemId = "olives",   DisplayName = "橄榄园", RequiredLevel = 1, Cost = 0,     BaseYield = 5 },
+            new Industry { Key = "fur",       ItemId = "fur",      DisplayName = "毛皮猎场", RequiredLevel = 1, Cost = 0,   BaseYield = 4 },
+            new Industry { Key = "fish",      ItemId = "fish",     DisplayName = "渔场",   RequiredLevel = 1, Cost = 0,     BaseYield = 6 },
+            new Industry { Key = "datefruit", ItemId = "date_fruit", DisplayName = "枣椰园", RequiredLevel = 1, Cost = 0,   BaseYield = 5 },
 
             // ── 二级：原料初加工 ──
             new Industry { Key = "tannery",   ItemId = "hides",    DisplayName = "制皮坊", RequiredLevel = 2, Cost = 8000,  BaseYield = 6 },
@@ -48,6 +55,11 @@ namespace MeritMod.Core
             new Industry { Key = "saltworks", ItemId = "salt",     DisplayName = "盐场",   RequiredLevel = 2, Cost = 8000,  BaseYield = 4 },
             new Industry { Key = "claypit",   ItemId = "clay",     DisplayName = "黏土坑", RequiredLevel = 2, Cost = 8000,  BaseYield = 6 },
             new Industry { Key = "sheepfold", ItemId = "wool",     DisplayName = "牧羊场", RequiredLevel = 2, Cost = 8000,  BaseYield = 5 },
+            new Industry { Key = "butter",    ItemId = "butter",   DisplayName = "牧牛场", RequiredLevel = 2, Cost = 8000,  BaseYield = 4 },
+            new Industry { Key = "cheese",    ItemId = "cheese",   DisplayName = "奶酪坊", RequiredLevel = 2, Cost = 8000,  BaseYield = 4 },
+            new Industry { Key = "beer",      ItemId = "beer",     DisplayName = "啤酒坊", RequiredLevel = 2, Cost = 8000,  BaseYield = 4 },
+            new Industry { Key = "leather",   ItemId = "leather",  DisplayName = "鞣革坊", RequiredLevel = 2, Cost = 8000,  BaseYield = 4 },
+            new Industry { Key = "charcoal",  ItemId = "charcoal", DisplayName = "炭窑",   RequiredLevel = 2, Cost = 8000,  BaseYield = 5 },
 
             // ── 三级：精工与特产 ──
             new Industry { Key = "feltworks", ItemId = "felt",     DisplayName = "制毡坊", RequiredLevel = 3, Cost = 20000, BaseYield = 5 },
@@ -59,6 +71,8 @@ namespace MeritMod.Core
             new Industry { Key = "pottery",   ItemId = "pottery",  DisplayName = "陶窑",   RequiredLevel = 3, Cost = 20000, BaseYield = 4 },
             new Industry { Key = "spice",     ItemId = "spice",    DisplayName = "香料行", RequiredLevel = 3, Cost = 20000, BaseYield = 2 },
             new Industry { Key = "jewelry",   ItemId = "jewelry",  DisplayName = "首饰坊", RequiredLevel = 3, Cost = 20000, BaseYield = 2 },
+            new Industry { Key = "oil",       ItemId = "oil",      DisplayName = "榨油坊", RequiredLevel = 3, Cost = 20000, BaseYield = 3 },
+            new Industry { Key = "velvet",    ItemId = "velvet",   DisplayName = "丝织坊", RequiredLevel = 3, Cost = 20000, BaseYield = 3 },
         };
 
         /// <summary>按 id 解析物品（跨版本安全：查不到返回 null，由调用方跳过并记日志）</summary>
