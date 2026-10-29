@@ -265,27 +265,53 @@ namespace MeritMod.Core
         }
     }
 
-        /// 军团拦截：侍从是私兵，任何军团(玩家自建或AI领主发起)都不得将其部队拉入。
-    /// MobileParty.Army 的 setter 在 value!=null 时执行 OnAddPartyInternal，是所有入军路径的唯一下游，在此一处封死；退团放行。
+        /// 军团拦截：侍从是私兵，默认不加入任何军团；档位由 MCM「侍从部队加入军团」控制。
+    /// MobileParty.Army 的 setter 在 value!=null 时执行 OnAddPartyInternal，是所有入军路径的唯一下游，在此一处按档放行/拦截；退团放行。
+    /// 档位：0 = 不加入（拦所有）/ 1 = 玩家可以拉（只放行玩家自己当军团长的军团）/ 2 = 全部领主可以拉（全放行）。
+    /// ⚠️ 放行 ≠ 一定能拉：原生还有自己的门槛（玩家侧 40% 队伍比例、AI 侧比例/距离/影响力），那些不归我们改。
     /// </summary>
     [HarmonyPatch(typeof(MobileParty), "Army", MethodType.Setter)]
     public static class SquireArmyJoinBlockPatch
     {
         public static bool Prefix(MobileParty __instance, Army value)
         {
-            // 玩家主力永不拦截（主角不可能是侍从，冗余保险）
-            if (value != null && __instance != null && !__instance.IsMainParty
-                && __instance.LeaderHero != null
-                && SquireManager.IsSquire(__instance.LeaderHero))
+            try
             {
-                // 诊断日志：打印StringId前缀，实测可验证"被拦的只有squire_，原生同伴从不命中"
-                MeritDebug.Log("军团拦截", string.Format(
-                    "阻止侍从部队加入军团: {0} (id={1}), 军团长={2}",
-                    __instance.LeaderHero.Name, __instance.LeaderHero.StringId,
-                    value.LeaderParty?.LeaderHero?.Name?.ToString() ?? "null"));
+                // 退团 / 玩家主力 / 非侍从：一律放行（与旧行为一致）
+                if (value == null || __instance == null) return true;
+                if (__instance.IsMainParty) return true;
+                if (__instance.LeaderHero == null || !SquireManager.IsSquire(__instance.LeaderHero)) return true;
+
+                int mode = MeritModSettings.SquireArmyJoinModeIndex;
+                bool playerArmy = value.LeaderParty == MobileParty.MainParty;
+                bool allowed = mode >= 2 || (mode == 1 && playerArmy);
+                string leaderName = value.LeaderParty?.LeaderHero?.Name?.ToString() ?? "null";
+                if (allowed)
+                {
+                    // 入军本来就是低频事件，放行也留一行（否则"没拦"与"没跑到"同形）
+                    MeritDebug.LogPermanent("军团拦截", string.Format(
+                        "放行侍从部队加入军团（档位={0}, 玩家军团={1}）: {2} (id={3}), 军团长={4}",
+                        mode, playerArmy, __instance.LeaderHero.Name, __instance.LeaderHero.StringId, leaderName));
+                    return true;
+                }
+
+                // 玩家手动拉被拦时给屏幕提示；AI 军团被拦不打扰玩家
+                if (playerArmy)
+                {
+                    InformationManager.DisplayMessage(new InformationMessage(
+                        "侍从是私兵，当前设置不允许加入军团（MCM → 侍从带队功能 → 侍从部队加入军团）", Colors.Yellow));
+                }
+                MeritDebug.LogPermanent("军团拦截", string.Format(
+                    "阻止侍从部队加入军团（档位={0}, 玩家军团={1}）: {2} (id={3}), 军团长={4}",
+                    mode, playerArmy, __instance.LeaderHero.Name, __instance.LeaderHero.StringId, leaderName));
                 return false;
             }
-            return true;
+            catch (Exception ex)
+            {
+                // 异常放行原生：宁可让它加入，也不能因为拦截逻辑炸掉导致入军流程卡死
+                MeritModSubModule.LogError("SquireArmyJoinBlockPatch异常（放行原生）", ex);
+                return true;
+            }
         }
     }
 

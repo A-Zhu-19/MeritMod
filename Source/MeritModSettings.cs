@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using MCM.Abstractions.Attributes;
 using MCM.Abstractions.Attributes.v2;
 using MCM.Abstractions.Base.Global;
+using MCM.Common;
 using MeritMod.Core;
 using TaleWorlds.Library;
 
@@ -518,6 +520,22 @@ namespace MeritMod
             get { MeritModSettings s = Instance; return s == null || s.SquirePartySystemEnabled; }
         }
 
+        /// <summary>
+        /// 侍从部队入军团档位：0 = 不加入 / 1 = 玩家可以拉 / 2 = 全部领主可以拉。
+        /// ⚠️ 取不到设置对象时按 **1（玩家可以拉）** 处理 —— 跟随默认值：私兵只允许玩家自己的军团拉，AI 仍拉不进去。
+        /// ⚠️ 这是唯一读取口（业务代码别直接摸 `Instance.SquireArmyJoinMode`），与项目其它总开关同款。
+        /// </summary>
+        public static int SquireArmyJoinModeIndex
+        {
+            get
+            {
+                MeritModSettings s = Instance;
+                if (s == null || s.SquireArmyJoinMode == null) return 1;
+                int i = s.SquireArmyJoinMode.SelectedIndex;
+                return (i >= 0 && i <= 2) ? i : 1;
+            }
+        }
+
         /// <summary>附庸家族功能总开关。关闭 ⇒ 骑士领不再每日结算收入（家族与骑士领记录照旧保留）。</summary>
         public static bool VassalSystemOn
         {
@@ -655,6 +673,14 @@ namespace MeritMod
             HintText = "玩家部队中的侍从每日按等级领军饷，默认开启")]
         [SettingPropertyGroup("侍从带队功能")]
         public bool SquireWageEnabled { get; set; } = true;
+
+        [SettingPropertyDropdown(
+            "侍从部队加入军团",
+            RequireRestart = false,
+            HintText = "不加入：侍从是私兵，任何军团（玩家或 AI 领主）都拉不进去；玩家可以拉：只有你当军团长的军团能拉；全部领主可以拉：AI 领主的军团也能拉。默认玩家可以拉")]
+        [SettingPropertyGroup("侍从带队功能")]
+        public Dropdown<string> SquireArmyJoinMode { get; set; } = new Dropdown<string>(
+            new List<string> { "不加入", "玩家可以拉", "全部领主可以拉" }, 1);
 
         [SettingPropertyFloatingInteger(
             "独立行动速度倍率",
