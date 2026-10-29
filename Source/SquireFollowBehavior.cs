@@ -78,6 +78,8 @@ namespace MeritMod.Core
             // 原生建队/总督候选排除侍从：原为 Harmony 补丁，改用官方事件（语义完全等价，见 Hero.cs:1855/1982）
             CampaignEvents.CanHeroLeadPartyEvent.AddNonSerializedListener(this, OnCanHeroLeadParty);
             CampaignEvents.CanBeGovernorOrHavePartyRoleEvent.AddNonSerializedListener(this, OnCanBeGovernorOrHavePartyRole);
+            // 军团解散 ⇒ 侍从切自由状态（原生事件，先于成员清空派发）
+            CampaignEvents.ArmyDispersed.AddNonSerializedListener(this, OnArmyDispersed);
         }
 
         public override void SyncData(IDataStore dataStore) { }
@@ -106,18 +108,38 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// 原生"能否任总督/部队职务"判定回调：同上。
-        /// 原为 Harmony Postfix 补丁 Hero.CanBeGovernorOrHavePartyRole（Hero.cs:1982）。
+        /// 原生"能否任总督/部队职务/被家族调动"判定回调。
+        /// 维护者要求：侍从与原生领主一致 ⇒ 放开这三处候选限制（部队职位 / 总督 / 城镇滞留）。
+        /// 事件与回调保留（便于以后按需收紧），此处不再改 result。
         /// </summary>
         private void OnCanBeGovernorOrHavePartyRole(Hero hero, ref bool result)
         {
+            // 有意留空：不修改 result ⇒ 原生候选照常包含侍从。
+        }
+
+        /// <summary>
+        /// 军团解散 ⇒ 军团里的侍从切「自由状态」（Idle）。
+        /// ⚠️ 原生在清空 `Army.Parties` **之前**派发本事件（`Army.DisperseInternal`）⇒ 这里读得到完整成员。
+        /// </summary>
+        private void OnArmyDispersed(Army army, Army.ArmyDispersionReason reason, bool isPlayersArmy)
+        {
             try
             {
-                if (result && hero != null && SquireManager.IsSquire(hero)
-                    && !(hero.PartyBelongedTo != null && hero.PartyBelongedTo.LeaderHero == hero))
-                    result = false;
+                if (army == null || army.Parties == null) return;
+                int freed = 0;
+                foreach (MobileParty p in army.Parties)
+                {
+                    if (p == null || p.LeaderHero == null || !SquireManager.IsSquire(p.LeaderHero)) continue;
+                    SquireInfo info = SquireManager.GetSquireByHero(p.LeaderHero);
+                    if (info == null) continue;
+                    info.PartyMode = SquirePartyMode.Idle;
+                    p.SetMoveModeHold();
+                    freed++;
+                    MeritDebug.LogPermanent("侍从军团", string.Format(
+                        "军团解散（原因 {0}）⇒ {1} 切自由状态（Idle）", reason, p.LeaderHero.Name));
+                }
             }
-            catch (Exception ex) { MeritModSubModule.LogError("OnCanBeGovernorOrHavePartyRole异常", ex); }
+            catch (Exception ex) { MeritModSubModule.LogError("OnArmyDispersed异常", ex); }
         }
 
         private void OnSessionLaunched(CampaignGameStarter starter)
@@ -245,6 +267,8 @@ namespace MeritMod.Core
                         continue;
                     }
                     SquireNavalHelper.EnsureShipsForParty(mp); // 每小时兜底：扩员后运力不足自动补船（未装战帆内部跳过）
+                    // 在军团里：移动归军团，跳过本小时的全部自主指令（跟随/巡逻/募兵/劫掠…一律让位）
+                    if (mp.Army != null) { SquirePartyBrain.EnsureArmyMove(mp); continue; }
                     // 【2026-10-25 已移除「编制自检清退」】维护者拍板：募兵偏好权重**只管招什么人，不再丢弃任何士兵**。
                     //   原 `SquirePartyBrain.PurgeNonStandardTroops(mp, info)`（每小时把不在偏好树/任务树里的兵清退并记遣散）
                     //   整块归档 ⇒ `内部归档`。
@@ -287,6 +311,7 @@ namespace MeritMod.Core
                     if (info == null || info.PartyMode != SquirePartyMode.Raid) continue;
                     MobileParty mp = GetIndependentParty(info);
                     if (mp == null || !mp.IsActive) continue;
+                    if (mp.Army != null) continue; // 在军团里：不重发劫掠令
                     if (mp.MapEvent != null) continue; // 战斗中不干扰
                     // 正在劫掠中不重发（避免打断劫掠进度）
                     if (mp.ShortTermBehavior == AiBehavior.RaidSettlement) continue;

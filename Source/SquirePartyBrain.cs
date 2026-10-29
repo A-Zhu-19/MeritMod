@@ -468,9 +468,39 @@ namespace MeritMod.Core
         private static readonly Dictionary<string, int> _lastPinLogTick = new Dictionary<string, int>(StringComparer.Ordinal);
 
         /// <summary>按模式给部队下发一次移动指令（切换/读档/每小时兜底用）</summary>
+        /// <summary>侍从（含未合并的附属）是否已被拉进军团 —— 移动一律让给军团。</summary>
+        internal static bool IsInArmy(MobileParty mp)
+        {
+            return mp != null && mp.Army != null;
+        }
+
+        /// <summary>
+        /// 在军团里时唯一的「移动」动作：还没合并进军团 ⇒ 主动朝军团长靠拢（EscortParty），
+        /// 好让原生 `Army.Tick` 的合并判据（`ShortTermTargetParty == LeaderParty`）成立。
+        /// ⚠️ 已合并后什么都不做 —— 军团接管移动，我们再下指令就是抢方向。
+        /// </summary>
+        internal static void EnsureArmyMove(MobileParty mp)
+        {
+            try
+            {
+                if (mp == null) return;
+                Army army = mp.Army;
+                if (army == null || army.LeaderParty == null || army.LeaderParty == mp) return;
+                if (mp.AttachedTo != null) return;
+                if (mp.TargetParty == army.LeaderParty && mp.DefaultBehavior == AiBehavior.EscortParty) return;
+                mp.SetMoveEscortParty(army.LeaderParty, MobileParty.NavigationType.All, false);
+            }
+            catch (Exception ex)
+            {
+                MeritDebug.Log("侍从军团", "军团靠拢指令异常: " + ex.Message);
+            }
+        }
+
         public static void ApplyModeOrder(MobileParty mp, SquirePartyMode mode, SquireInfo info = null)
         {
             if (mp == null) return;
+            // 军团硬闸：在军团里不自我指挥（任何模式都一样），只确保朝军团长靠拢
+            if (mp.Army != null) { EnsureArmyMove(mp); return; }
             if (info == null) info = GetInfo(mp);
             ResetRaidFleeState(mp); // 每次下达新指令清掉避战滞回，避免沿用上一任务的逃离点
             try
@@ -2803,6 +2833,8 @@ namespace MeritMod.Core
         public static AiDirective DirectIndependentParty(MobileParty mp, SquireInfo info)
         {
             if (mp == null || info == null) return null;
+            // 军团硬闸：在军团里不出 directive（移动归军团）
+            if (mp.Army != null) { EnsureArmyMove(mp); return null; }
             // 战斗/攻城进行中不接管大地图移动
             if (mp.MapEvent != null || mp.SiegeEvent != null) { SetAiTrace(mp, "战斗/围城中"); return null; }
 
@@ -3744,6 +3776,7 @@ namespace MeritMod.Core
                 if (info == null) continue;
                 MobileParty mp = SquireFollowBehavior.GetIndependentParty(info);
                 if (mp == null || !mp.IsActive) continue;
+                if (mp.Army != null) continue; // 在军团里由军团长统一指挥，不单独逼退
                 MapEvent ev = mp.MapEvent;
                 if (ev == null) continue;
                 if (main != null && ev == main.MapEvent) continue;      // 玩家亲自参战的那场不干预

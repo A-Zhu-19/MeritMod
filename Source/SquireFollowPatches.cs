@@ -313,6 +313,23 @@ namespace MeritMod.Core
                 return true;
             }
         }
+
+        /// <summary>
+        /// 放行后补一步：立刻朝军团长靠拢，让原生 `Army.Tick` 的合并判据
+        /// （`ShortTermTargetParty == LeaderParty`）成立 ⇒ 侍从才会真正并入军团。
+        /// ⚠️ Prefix 返回 false（被拦）时本方法也可能执行 ⇒ 必须确认 `Army` 真的设上了。
+        /// </summary>
+        static void Postfix(MobileParty __instance, Army value)
+        {
+            try
+            {
+                if (value == null || __instance == null) return;
+                if (__instance.Army != value) return;   // 被 Prefix 拦掉 / 没设上
+                if (__instance.LeaderHero == null || !SquireManager.IsSquire(__instance.LeaderHero)) return;
+                SquirePartyBrain.EnsureArmyMove(__instance);
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("SquireArmyJoinBlockPatch.Postfix异常", ex); }
+        }
     }
 
     /// <summary>
@@ -368,6 +385,15 @@ namespace MeritMod.Core
             {
                 SquirePartyMode m0 = SquirePartyBrain.GetMode(mp.LeaderHero);
                 returnMode = m0 == SquirePartyMode.Returning || m0 == SquirePartyMode.ReturnHome;
+            }
+            // 军团保险闸：在军团里一律交还原生（原生 TickInternal 的军团闸本会挡住这条路，
+            // 这里再守一层，防止未来有别的路径直接调 GetBehaviors）
+            if (mp != null && mp.Army != null)
+            {
+                bestAiBehavior = AiBehavior.Hold;
+                behaviorObject = null;
+                bestTargetPoint = CampaignVec2.Zero;
+                return true;
             }
             // 跟随：完全接管，直奔玩家正后方扇形编队点
             if (SquireFollowBehavior.IsFollowingParty(mp) || returnMode)
