@@ -78,7 +78,7 @@ namespace MeritMod.Core
             // 原生建队/总督候选排除侍从：原为 Harmony 补丁，改用官方事件（语义完全等价，见 Hero.cs:1855/1982）
             CampaignEvents.CanHeroLeadPartyEvent.AddNonSerializedListener(this, OnCanHeroLeadParty);
             CampaignEvents.CanBeGovernorOrHavePartyRoleEvent.AddNonSerializedListener(this, OnCanBeGovernorOrHavePartyRole);
-            // 军团解散 ⇒ 侍从切自由状态（原生事件，先于成员清空派发）
+            // 军团解散 ⇒ 侍从切回跟随（原生事件，先于成员清空派发）
             CampaignEvents.ArmyDispersed.AddNonSerializedListener(this, OnArmyDispersed);
         }
 
@@ -118,7 +118,7 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// 军团解散 ⇒ 军团里的侍从切「自由状态」（Idle）。
+        /// 军团解散 ⇒ 军团里的侍从恢复「入军前的模式」（跟随/巡逻/驻守/…原样保留）。
         /// ⚠️ 原生在清空 `Army.Parties` **之前**派发本事件（`Army.DisperseInternal`）⇒ 这里读得到完整成员。
         /// </summary>
         private void OnArmyDispersed(Army army, Army.ArmyDispersionReason reason, bool isPlayersArmy)
@@ -132,11 +132,12 @@ namespace MeritMod.Core
                     if (p == null || p.LeaderHero == null || !SquireManager.IsSquire(p.LeaderHero)) continue;
                     SquireInfo info = SquireManager.GetSquireByHero(p.LeaderHero);
                     if (info == null) continue;
-                    info.PartyMode = SquirePartyMode.Idle;
+                    // 不改 PartyMode：入军团期间它一直保持入军前的值（军团硬闸只让位移动、不动模式）
+                    // ⇒ 这里只把移动交还给原模式的驱动，解散后自然回到入军前的状态。
                     p.SetMoveModeHold();
                     freed++;
                     MeritDebug.LogPermanent("侍从军团", string.Format(
-                        "军团解散（原因 {0}）⇒ {1} 切自由状态（Idle）", reason, p.LeaderHero.Name));
+                        "军团解散（原因 {0}）⇒ {1} 恢复入军前模式（{2}）", reason, p.LeaderHero.Name, info.PartyMode));
                 }
             }
             catch (Exception ex) { MeritModSubModule.LogError("OnArmyDispersed异常", ex); }
