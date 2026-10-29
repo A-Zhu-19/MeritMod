@@ -327,6 +327,7 @@ namespace MeritMod.Core
                 if (__instance.Army != value) return;   // 被 Prefix 拦掉 / 没设上
                 if (__instance.LeaderHero == null || !SquireManager.IsSquire(__instance.LeaderHero)) return;
                 SquirePartyBrain.EnsureArmyMove(__instance);
+                SquireFollowBehavior.MarkAwaitingMerge(__instance.LeaderHero);   // 真正并入那一刻打一行判据
             }
             catch (Exception ex) { MeritModSubModule.LogError("SquireArmyJoinBlockPatch.Postfix异常", ex); }
         }

@@ -132,6 +132,7 @@ namespace MeritMod.Core
                     if (p == null || p.LeaderHero == null || !SquireManager.IsSquire(p.LeaderHero)) continue;
                     SquireInfo info = SquireManager.GetSquireByHero(p.LeaderHero);
                     if (info == null) continue;
+                    _awaitingMerge.Remove(info);   // 解散时不再等「已并入」判据
                     // 不改 PartyMode：入军团期间它一直保持入军前的值（军团硬闸只让位移动、不动模式）
                     // ⇒ 这里只把移动交还给原模式的驱动，解散后自然回到入军前的状态。
                     p.SetMoveModeHold();
@@ -143,6 +144,59 @@ namespace MeritMod.Core
             catch (Exception ex) { MeritModSubModule.LogError("OnArmyDispersed异常", ex); }
         }
 
+        /// <summary>入军团后等待「真正并入」的侍从（`AttachedTo != null` 才算并入），用于打一条正面判据日志。</summary>
+        private static readonly HashSet<SquireInfo> _awaitingMerge = new HashSet<SquireInfo>();
+
+        /// <summary>放行入军团时登记：真正并入那一刻打一行判据（由 CheckAwaitingMerge 每帧轻量检查）。</summary>
+        public static void MarkAwaitingMerge(Hero hero)
+        {
+            try
+            {
+                SquireInfo info = SquireManager.GetSquireByHero(hero);
+                if (info != null) _awaitingMerge.Add(info);
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("MarkAwaitingMerge异常", ex); }
+        }
+
+        /// <summary>
+        /// 每帧轻量检查：集合空时零开销；只在「有待合并侍从」时遍历（通常 0~1 个）。
+        /// 判据 = `mp.AttachedTo != null`（原生 `Army.AddPartyToMergedParties` 里设的**合并**状态，
+        /// 与 `mp.Army != null` 的「已加入」不是同一件事）。
+        /// </summary>
+        private static void CheckAwaitingMerge()
+        {
+            if (_awaitingMerge.Count == 0) return;
+            List<SquireInfo> done = null;
+            foreach (SquireInfo info in _awaitingMerge)
+            {
+                try
+                {
+                    MobileParty mp = GetIndependentParty(info);
+                    if (mp == null || mp.Army == null)
+                    {
+                        if (done == null) done = new List<SquireInfo>();
+                        done.Add(info);   // 部队没了 / 已退团 ⇒ 不再等
+                        continue;
+                    }
+                    if (mp.AttachedTo == null) continue;   // 还没真正并入
+                    MeritDebug.LogPermanent("侍从军团", string.Format(
+                        "已并入军团：{0}（id={1}），军团长={2}",
+                        mp.LeaderHero != null ? mp.LeaderHero.Name.ToString() : "?", info.HeroStringId,
+                        mp.Army.LeaderParty != null && mp.Army.LeaderParty.LeaderHero != null
+                            ? mp.Army.LeaderParty.LeaderHero.Name.ToString() : "null"));
+                    if (done == null) done = new List<SquireInfo>();
+                    done.Add(info);
+                }
+                catch (Exception ex)
+                {
+                    if (done == null) done = new List<SquireInfo>();
+                    done.Add(info);
+                    MeritDebug.Log("侍从军团", "合并检查异常: " + ex.Message);
+                }
+            }
+            if (done != null) { for (int i = 0; i < done.Count; i++) _awaitingMerge.Remove(done[i]); }
+        }
+
         private void OnSessionLaunched(CampaignGameStarter starter)
         {
             // ⚠️⚠️ **顺序要紧：必须先恢复募兵任务，再跑 `RefreshAll`**（2026-09-17 实测踩到）。
@@ -150,6 +204,7 @@ namespace MeritMod.Core
             //   判定「任务已结束」并把侍从切回原模式的。若此时任务表还没加载（`_jobs` 是空的），
             //   读档就会把**正在跑的募兵任务**误判成已完成 ⇒ 侍从切回 Follow 跟着玩家跑，
             //   而任务行还在 ⇒ 对话仍显示募兵状态 —— 任务与行为对不上，实测就是这么来的。
+            _awaitingMerge.Clear();   // 换档/读档重建：等合并的登记不能跨档
             SquireRecruitPartyService.LoadJobs();
             RefreshAll();
             _lastReportCheck = CampaignTime.Now;
@@ -165,6 +220,7 @@ namespace MeritMod.Core
             try
             {
                 if (Campaign.Current == null) return;   // 主菜单/无战役：直接跳过
+                CheckAwaitingMerge();                   // 入军团后「真正并入」的正面判据（集合空时零开销）
                 // 晋升感谢紧急通道：不等待0.5h节流，晋升后立即尝试开对话
                 if (_promotionThanksUrgent)
                 {
