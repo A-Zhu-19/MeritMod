@@ -117,7 +117,7 @@ namespace MeritMod.Core
             }
         }
 
-        /// <summary>这支部队是不是某座普通玩家村的驻军（**唯一识别口径**：自定义部队 + 老家就是这座村）。</summary>
+        /// <summary>这支部队是不是某座普通玩家村的驻军（**唯一识别口径**：自定义部队 + 老家就是这座村 + 显示名是「村庄驻军」）。</summary>
         public static bool IsPlainVillageGarrison(MobileParty mp, Settlement s)
         {
             if (mp == null || s == null) return false;
@@ -125,12 +125,42 @@ namespace MeritMod.Core
             {
                 if (!mp.IsCustomParty) return false;
                 if (!ReferenceEquals(mp.HomeSettlement, s)) return false;
+                // ⛔ 只认**我们自己命名的**那支：原生任务队伍也是 `CustomPartyComponent`，也把
+                //   `HomeSettlement` 挂到任务村 ⇒ 光看「自定义队 + 老家」会把它当成村驻军。
+                //   实测：牧场任务的牧民队被 `RunDaily` 当旧驻军撤掉，任务当场失败。
+                if (!HasPlainGarrisonMark(mp)) return false;
                 // ⭐ **排除护民队** —— 普通村现在也有护民队，它同样是「自定义队 + 老家是这座村」，
                 //   不排除就会被当成村驻军（与 `IsHallGarrison` 排除护民队同一先例）。
                 //   ⚠️ 粮草豁免那边**单独**给护民队留了一条（`MeritMobilePartyFoodConsumptionModel` ⑦），
                 //     别因为这里的排除就让它被饿死。
                 if (MeritHallEscortService.HasEscortMark(mp)) return false;
                 return ShouldHavePlainGarrison(s);
+            }
+            catch { return false; }
+        }
+
+        /// <summary>
+        /// 这支部队是不是**我们建的**普通村驻军（正标记 = 建队时写死的显示名 `村庄驻军`）。
+        ///
+        /// ⚠️【为什么光靠 `IsCustomParty + HomeSettlement` 不够】原生任务队伍同样用
+        ///   `CustomPartyComponent.CreateCustomPartyWithTroopRoster(...)`，并把 `HomeSettlement`
+        ///   指向任务村（牧场任务 `LandlordNeedsAccessToVillageCommonsIssueBehavior.cs:722`、
+        ///   驱赶逃兵、黑帮武器、商队护送、走私等 7 处）⇒ 与本类锚点完全重合。
+        ///   实测（`rgl_log_24068` 20:05:22→20:05:30）：牧场任务的牧民队被
+        ///   `RunDaily` 当旧驻军 `DestroyPartyAction` 掉，原生 `OnMobilePartyDestroyed`
+        ///   立刻 `CompleteQuestWithFail()` ⇒ 玩家看到「村民队伍出现后突然失败消失」。
+        ///   ⇒ 识别必须带**只有我们会写的**特征：显示名（建队时就写死，老档一样有）。
+        /// </summary>
+        private static bool HasPlainGarrisonMark(MobileParty mp)
+        {
+            try
+            {
+                // ⚠️ 读**组件自己的名字**，不读 `mp.Name`：后者优先返回 `Party.CustomName`（别人可能改过），
+                //   而建队时写进 `CustomPartyComponent._name` 的那个才是我们的正标记。
+                CustomPartyComponent cc = mp.PartyComponent as CustomPartyComponent;
+                TextObject n = cc != null ? cc.Name : null;
+                if (n == null) return false;
+                return string.Equals(n.ToString(), GarrisonDisplayName, StringComparison.Ordinal);
             }
             catch { return false; }
         }
@@ -153,6 +183,9 @@ namespace MeritMod.Core
                     //     · `RunDaily` 的"该撤驻军了"分支还会把护民队 `DestroyPartyAction` 掉。
                     //   ⚠️ 识别口径与 `IsPlainVillageGarrison` 保持一致（同一先例：`IsHallGarrison` 排除护民队）。
                     if (MeritHallEscortService.HasEscortMark(mp)) continue;
+                    // ⛔ 同理排除**原生任务队伍**（牧场任务的牧民队等）：它们的 `HomeSettlement` 也挂在任务村，
+                    //   而本方法正是 `RunDaily`「该撤驻军了」分支的取数口 ⇒ 会被整支撤掉、任务当场失败。
+                    if (!HasPlainGarrisonMark(mp)) continue;
                     return mp;
                 }
             }
@@ -449,10 +482,13 @@ namespace MeritMod.Core
                                 continue;
                             }
 
+                            int staleMen = 0;
+                            try { staleMen = stale.MemberRoster != null ? stale.MemberRoster.TotalManCount : 0; } catch { }
+                            string staleInfo = SafePartyName(stale) + "(" + SafeText(stale.StringId) + "，" + staleMen + " 人)";
                             DestroyPartyAction.Apply(null, stale);
                             removed++;
                             MeritDebug.LogPermanent(LogTag, string.Format(
-                                "[村庄驻军] 已撤销：{0}（该村已是荣军院/骑士领，或不再是你的村）", SafeName(s)));
+                                "[村庄驻军] 已撤销：{0}（该村已是荣军院/骑士领，或不再是你的村）｜撤掉的是 {1}", SafeName(s), staleInfo));
                         }
                         continue;
                     }

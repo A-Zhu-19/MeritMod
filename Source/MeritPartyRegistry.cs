@@ -75,6 +75,11 @@ namespace MeritMod.Core
                 // 已被销毁的部队不参与分类：读 Active 之外的字段会拿到半拆状态
                 if (!mp.IsActive) return MeritPartyKind.None;
 
+                // ── ⓪ 原生任务队伍直接排除（`SetPartyUsedByQuest`）──
+                //    任务自建的 `CustomPartyComponent` 会把 `HomeSettlement` 挂到任务村，与我们的驻军锚点重合；
+                //    实测：牧场任务的牧民队被 `VillageGarrisonService` 当成村驻军撤掉，任务当场失败。
+                if (mp.IsCurrentlyUsedByAQuest) return MeritPartyKind.None;
+
                 // ── ① 侍从：唯一一支靠「hero 身份」而不是「部队标记」认的 ──
                 if (SquirePartyBrain.IsSquireParty(mp)) return MeritPartyKind.Squire;
 

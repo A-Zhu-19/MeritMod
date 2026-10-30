@@ -97,6 +97,8 @@ namespace MeritMod.Core
             try
             {
                 if (!mp.IsActive || !mp.IsCustomParty) return false;
+                // ⛔ 原生任务队伍（`SetPartyUsedByQuest`）不是我们的部队（牧场任务事故）
+                if (mp.IsCurrentlyUsedByAQuest) return false;
                 Settlement home = mp.HomeSettlement;
                 if (home == null) return false;
                 if (MeritHallManager.IsMeritHall(home)) return true;
@@ -118,10 +120,31 @@ namespace MeritMod.Core
             {
                 if (!mp.IsActive || !mp.IsCustomParty) return false;
                 if (mp.HomeSettlement != s) return false;
+                // ⛔ 原生任务队伍也挂在任务村上（牧场任务事故）⇒ 任务队 + 非本类命名都不认
+                if (mp.IsCurrentlyUsedByAQuest) return false;
+                if (!HasHallGarrisonMark(mp)) return false;
                 // ⚠️ 2026-09-16：同一座荣军院现在还有一支**同型**部队「巡逻队」，它同样是
                 //    custom party + 同一个老家。若不排除，粮草 / 军饷 / 拆队 / 面板 / 场景巡逻 /
                 //    人数上限模型等全部调用点都会把它当成驻军（串味）。巡逻队归 MeritHallEscortService 管。
                 return !MeritHallEscortService.HasEscortMark(mp);
+            }
+            catch { return false; }
+        }
+
+        /// <summary>
+        /// 是不是**我们建的**荣军院驻军（正标记 = 建队时写死的显示名 `荣军院驻军`）。
+        /// ⚠️ 原生任务队伍同样是 `CustomPartyComponent` + `HomeSettlement` 挂任务村
+        ///   （牧场任务牧民队被误撤、任务失败）⇒ 必须带只有我们会写的名字。
+        /// </summary>
+        private static bool HasHallGarrisonMark(MobileParty mp)
+        {
+            try
+            {
+                // 读组件自己的名字（`mp.Name` 优先返回 `Party.CustomName`，那可能被别人改过）
+                CustomPartyComponent cc = mp.PartyComponent as CustomPartyComponent;
+                TextObject n = cc != null ? cc.Name : null;
+                if (n == null) return false;
+                return string.Equals(n.ToString(), GarrisonDisplayName, StringComparison.Ordinal);
             }
             catch { return false; }
         }

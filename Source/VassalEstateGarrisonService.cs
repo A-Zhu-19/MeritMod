@@ -65,6 +65,9 @@ namespace MeritMod.Core
             {
                 if (!mp.IsActive || !mp.IsCustomParty) return false;
                 if (VassalClanManager.FindEstateByVillage(village.StringId) == null) return false;
+                // ⛔ 原生任务队伍也挂在任务村上（牧场任务事故）⇒ 任务队 + 非本类命名都不认
+                if (mp.IsCurrentlyUsedByAQuest) return false;
+                if (!HasEstateGarrisonMark(mp)) return false;
                 Settlement home = mp.HomeSettlement;
                 return home != null && home.StringId == village.StringId;
             }
@@ -78,8 +81,28 @@ namespace MeritMod.Core
             try
             {
                 if (!mp.IsActive || !mp.IsCustomParty) return false;
+                if (mp.IsCurrentlyUsedByAQuest) return false;   // 原生任务队伍不是我们的（牧场任务事故）
+                if (!HasEstateGarrisonMark(mp)) return false;   // 只认我们自己命名的「骑士领驻军」
                 Settlement home = mp.HomeSettlement;
                 return home != null && VassalClanManager.FindEstateByVillage(home.StringId) != null;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>
+        /// 是不是**我们建的**骑士领驻军（正标记 = 建队时写死的显示名 `骑士领驻军`）。
+        /// ⚠️ 原生任务队伍同样是 `CustomPartyComponent` + `HomeSettlement` 挂任务村
+        ///   （牧场任务牧民队被误撤、任务失败）⇒ 必须带只有我们会写的名字。
+        /// </summary>
+        private static bool HasEstateGarrisonMark(MobileParty mp)
+        {
+            try
+            {
+                // 读组件自己的名字（`mp.Name` 优先返回 `Party.CustomName`，那可能被别人改过）
+                CustomPartyComponent cc = mp.PartyComponent as CustomPartyComponent;
+                TextObject n = cc != null ? cc.Name : null;
+                if (n == null) return false;
+                return string.Equals(n.ToString(), GarrisonDisplayName, StringComparison.Ordinal);
             }
             catch { return false; }
         }
