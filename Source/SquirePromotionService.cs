@@ -215,6 +215,10 @@ namespace MeritMod.Core
                 }
                 catch (Exception ex) { MeritDebug.Log("晋升", string.Format("设置Culture异常: {0}", ex.Message)); }
 
+                // ⭐ 兜底日志（只报告、不改变行为）：这个兵种文化在「全部装备表」里有没有「贵族+儿童」模板？
+                //   没有 ⇒ 这位将来生孩子时原版会筛空（严重会 NRE；实际崩溃已由 `MeritChildbirthGuard` 接住）。
+                try { LogCultureChildRosterGap(hero, troopTemplate.Culture); } catch { }
+
                 // Step 8c: 设置出生地（优先招募定居点，无则本文化定居点随机）
                 try
                 {
@@ -1640,6 +1644,61 @@ namespace MeritMod.Core
             {
                 return null;
             }
+        }
+
+        /// <summary>
+        /// 【兜底日志】晋升时检查兵种模板的文化在「全部装备表」里有没有「贵族+儿童」模板。
+        /// 没有 ⇒ 这位将来生孩子时原版会筛出空集（v1.3 直接 NRE、v1.4 拿到 null 后在赋值处 NRE）。
+        /// ⚠️ 只报告、不改变行为：不改文化、不拦晋升；真正的崩溃由 `MeritChildbirthGuard` 兜住。
+        /// </summary>
+        private static void LogCultureChildRosterGap(Hero hero, CultureObject culture)
+        {
+            try
+            {
+                if (culture == null)
+                {
+                    MeritDebug.LogPermanent("晋升", string.Format(
+                        "[晋升] ★文化为空★ {0}：兵种模板没有文化 ⇒ 将来生育会走兜底（MeritChildbirthGuard）",
+                        SafeHeroName(hero)));
+                    return;
+                }
+
+                bool male = false, female = false;
+                var all = TaleWorlds.CampaignSystem.Extensions.MBEquipmentRosterExtensions.All;
+                if (all != null)
+                {
+                    for (int i = 0; i < all.Count; i++)
+                    {
+                        MBEquipmentRoster r = all[i];
+                        if (r == null || !ReferenceEquals(r.EquipmentCulture, culture)) continue;
+#if VERSION_1_3
+                        EquipmentFlags need = EquipmentFlags.IsNobleTemplate | EquipmentFlags.IsChildEquipmentTemplate;
+                        if (!r.HasEquipmentFlags(need)) continue;
+                        if (r.HasEquipmentFlags(EquipmentFlags.IsFemaleTemplate)) female = true;
+                        else male = true;
+#else
+                        EquipmentCategories need = EquipmentCategories.IsLordTemplate | EquipmentCategories.IsChildEquipmentTemplate;
+                        EquipmentCategories have = r.EquipmentCategories;
+                        if (have == need) male = true;
+                        else if (have == (need | EquipmentCategories.IsFemaleTemplate)) female = true;
+#endif
+                        if (male && female) break;
+                    }
+                }
+
+                if (!male || !female)
+                {
+                    MeritDebug.LogPermanent("晋升", string.Format(
+                        "[晋升] ★文化缺儿童装备表★ {0}｜文化={1}｜贵族+儿童表：男={2}/女={3} ⇒ 这位以后生孩子原版会筛空（已被生育兜底接住）",
+                        SafeHeroName(hero), culture.StringId, male ? "有" : "无", female ? "有" : "无"));
+                }
+            }
+            catch (Exception ex) { MeritDebug.Log("晋升", "文化装备表检查异常: " + ex.Message); }
+        }
+
+        private static string SafeHeroName(Hero h)
+        {
+            try { return h != null && h.Name != null ? h.Name.ToString() : "(无名)"; } catch { return "(取名失败)"; }
         }
 
         /// <summary>
