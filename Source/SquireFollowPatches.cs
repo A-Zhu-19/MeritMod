@@ -150,6 +150,7 @@ namespace MeritMod.Core
                 // ⭐【荣军院功能总开关】关闭时村民移速不再接管（走原生速度）
                 if (!MeritModSettings.HallSystemOn) return false;
                 if (!mp.IsVillager) return false;
+                if (MeritDataManager.IsFishingParty(mp)) return false; // 渔船队不是村庄贸易队（不靠港，别固定移速）
                 Settlement home = mp.HomeSettlement;
                 if (home == null || home.Village == null) return false;
                 if (!MeritHallManager.IsMeritHall(home)) return false;

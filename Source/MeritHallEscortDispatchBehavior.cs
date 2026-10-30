@@ -220,6 +220,9 @@ namespace MeritMod.Core
                 //   （⚠️ 每日巡检 OnDailySweep **照旧跑**：它只管把悬空登记收回/销账，关掉会让存档留脏账）
                 if (!MeritModSettings.HallSystemOn) return;
                 if (mp == null || !mp.IsActive || !mp.IsVillager) return;
+                // 渔船队继承 VillagerPartyComponent（IsVillager == true），但它是出海捕鱼/游荡、不靠港
+                // ⇒ 拨进去的兵收不回，必须当"不是村庄贸易队"处理。
+                if (MeritDataManager.IsFishingParty(mp)) return;
 
                 Settlement home = null;
                 try { home = mp.HomeSettlement; } catch { }

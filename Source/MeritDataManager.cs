@@ -3418,6 +3418,26 @@ namespace MeritMod.Core
             return leader.Clan == Clan.PlayerClan;
         }
 
+        /// <summary>
+        /// 是不是 NavalDLC 的「渔船队」。
+        /// ⚠️ 它继承 `VillagerPartyComponent` ⇒ `mp.IsVillager == true`，但行为是「出海捕鱼 / 游荡」，
+        ///    **不靠港、不跑村庄贸易** ⇒ 不能按普通村民队伍处理：
+        ///    护民外派会把兵拨进去却收不回（`Reclaim` 只在回村时触发），移速也不该固定成荣军院村民的 6。
+        /// ⚠️ 不硬引用 NavalDLC.dll（没装 DLC 的玩家加载不了）⇒ 按组件类型名判；没装时永远 false。
+        /// ⚠️ 先用 `IsVillager` 筛，避免对非村民队每帧做类型名比较。
+        /// </summary>
+        public static bool IsFishingParty(MobileParty mp)
+        {
+            try
+            {
+                if (mp == null || !mp.IsVillager) return false;
+                var component = mp.PartyComponent;
+                return component != null
+                    && string.Equals(component.GetType().Name, "FishingPartyComponent", StringComparison.Ordinal);
+            }
+            catch { return false; }
+        }
+
         /// <summary>locationId是否为定居点驻军位置（排除玩家主力/家族带队部队/other_party）</summary>
         public static bool IsGarrisonLocation(string loc)
         {
