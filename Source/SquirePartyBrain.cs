@@ -711,6 +711,7 @@ namespace MeritMod.Core
                 if (other == null || other == mp || !other.IsActive) continue;
                 if (other.MapFaction == null || !mp.MapFaction.IsAtWarWith(other.MapFaction)) continue;
                 if (other.IsVillager || other.IsCaravan || other.IsMilitia) continue; // 不追村民/商队/民兵
+                if (other.ShouldBeIgnored) continue; // 原生标记"请忽略"的任务队伍（任务给它们 IgnoreForHours）⇒ 不当目标
                 if (IsStationaryNonEngageable(other)) continue; // 不把藏身处驻守队当斩首/接敌目标
                 if (other.LeaderHero == null) continue; // 只打有领主的部队
                 if (other.Party.NumberOfAllMembers <= 0) continue;
@@ -880,6 +881,7 @@ namespace MeritMod.Core
                     IFaction mf = self.MapFaction;
                     if (mf == null || other.MapFaction == null || !mf.IsAtWarWith(other.MapFaction)) continue;
                     if (other.IsCaravan || other.IsVillager) continue; // 商队/村民不算战斗威胁
+                    if (other.ShouldBeIgnored) continue; // 任务队伍被原生标记忽略 ⇒ 不计入威胁
                     if (IsStationaryNonEngageable(other)) continue; // 藏身处驻守队不计入烧村强敌兵力
                     float dSq = self.Position.DistanceSquared(other.Position);
                     if (dSq > detectSq) continue;
@@ -3491,6 +3493,7 @@ namespace MeritMod.Core
                 if (o == null || o == mp || !o.IsActive || o.MapFaction == null) continue;
                 if (!mp.MapFaction.IsAtWarWith(o.MapFaction)) continue;
                 if (o.IsVillager || o.IsCaravan || o.IsMilitia) continue;
+                if (o.ShouldBeIgnored) continue; // 任务队伍（原生 IgnoreForHours）不当威胁
                 if (IsStationaryNonEngageable(o)) continue;
                 int oc = o.Party.NumberOfHealthyMembers;
                 if (oc <= 0) continue;
@@ -3647,6 +3650,7 @@ namespace MeritMod.Core
                 if (o == null || o == mp || !o.IsActive) continue;
                 if (o.MapFaction == null || !mp.MapFaction.IsAtWarWith(o.MapFaction)) continue;
                 if (o.IsVillager || o.IsCaravan || o.IsMilitia) continue; // 村民/商队/民兵不算战斗目标
+                if (o.ShouldBeIgnored) continue; // 任务队伍被原生标记忽略 ⇒ 不当战斗目标
                 if (IsStationaryNonEngageable(o)) continue; // 藏身处驻守队/驻点不出来的队不当野外目标
                 int oc = o.Party.NumberOfHealthyMembers;
                 if (oc <= 0) continue;
@@ -3687,6 +3691,7 @@ namespace MeritMod.Core
                 if (o == null || o == mp || !o.IsActive || o.MapFaction == null) continue;
                 if (!mp.MapFaction.IsAtWarWith(o.MapFaction)) continue;
                 if (o.IsVillager || o.IsCaravan || o.IsMilitia) continue;
+                if (o.ShouldBeIgnored) continue; // 任务队伍被原生标记忽略 ⇒ 不作撤离参照
                 if (IsStationaryNonEngageable(o)) continue; // 撤离方向也不以藏身处驻守队为参照
                 float dSq = pos.DistanceSquared(o.Position.ToVec2());
                 if (dSq < nd) { nd = dSq; nearest = o; }
