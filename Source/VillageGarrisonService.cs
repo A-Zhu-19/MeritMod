@@ -593,6 +593,15 @@ namespace MeritMod.Core
                 }
 
                 mp.MemberRoster.AddToCounts(troop, n);
+                // ⭐ 无损修：增长必须当场落账，否则下一次读档/每日对账会把差额
+                //   当"驻军产出"新建档案（玩家看到"驻军一直爆虚空新兵"）。
+                //   来源文案沿用现有的"（驻军产出）"，不改玩家可见文字。
+                try
+                {
+                    MeritDataManager.AddTroops(troop.StringId, n, s.StringId,
+                        string.Format("{0}（驻军产出）", SafeName(s)), MeritDataManager.GetCurrentDay());
+                }
+                catch (Exception lex) { MeritModSubModule.LogError("村庄驻军：增长落账异常", lex); }
                 MeritDebug.Log(LogTag, string.Format(
                     "[村庄驻军] {0} 今日增长 {1} 人（头人 {2} 人 × {3}｜{4}｜{5} → {6}/{7} 人）",
                     SafeName(s), n, notables.Count, GarrisonLocalRecruitService.RecruitPerNotableDaily,

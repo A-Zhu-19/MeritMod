@@ -2426,6 +2426,33 @@ namespace MeritMod.Core
         }
         public static void ClearPromotionConsume() { PendingPromotionConsume.Clear(); }
 
+        /// <summary>
+        /// 【无损修】判断面板内一笔升级发生在哪一侧：
+        /// 用"打开快照 vs 当前 roster"的净变化——该侧低阶减少且高阶增加，才判给该侧；两边都像/都不像时取低阶减少更多的一侧。
+        /// </summary>
+        private static string ResolveUpgradeLocation(CharacterObject from, CharacterObject to, int n,
+            Dictionary<string, int> leftFinal, Dictionary<string, int> rightFinal,
+            Dictionary<string, int> leftBase, Dictionary<string, int> rightBase,
+            string leftLoc, string rightLoc)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(leftLoc) || leftLoc == rightLoc) return rightLoc;
+                string fromId = from.StringId, toId = to.StringId;
+                int lf = DictGet(leftFinal, fromId) - DictGet(leftBase, fromId);
+                int rf = DictGet(rightFinal, fromId) - DictGet(rightBase, fromId);
+                int lt = DictGet(leftFinal, toId) - DictGet(leftBase, toId);
+                int rt = DictGet(rightFinal, toId) - DictGet(rightBase, toId);
+                bool leftLooks = lf < 0 && lt > 0;
+                bool rightLooks = rf < 0 && rt > 0;
+                if (leftLooks && !rightLooks) return leftLoc;
+                if (rightLooks && !leftLooks) return rightLoc;
+                if (lf < rf) return leftLoc;
+                return rightLoc;
+            }
+            catch { return rightLoc; }
+        }
+
         public static void ApplyPartyScreenPreciseTransfer(
             PartyScreenData currentData, SessionSnapshot snap,
             List<Tuple<CharacterObject, CharacterObject, int>> upgrades,
@@ -2461,10 +2488,20 @@ namespace MeritMod.Core
                 {
                     if (up == null || up.Item1 == null || up.Item2 == null || up.Item3 <= 0) continue;
                     string fromId = up.Item1.StringId, toId = up.Item2.StringId; int n = up.Item3;
-                    // 面板内升级恒发生在玩家主力侧（右侧）：此处统一改档案兵种并推演右侧基准
-                    OnTroopsUpgraded(up.Item1, up.Item2, n, rightLoc);
-                    DictAdd(rightBase, fromId, -n); DictAdd(rightBase, toId, n);
-                    MeritDebug.Log("精确转移", string.Format("升级 {0}->{1} x{2} @{3}", fromId, toId, n, rightLoc));
+                    // ⭐ 无损修：升级不一定发生在玩家侧（右侧）——玩家可以在驻军/家族队侧（左侧）升级。
+                    //   旧实现硬编码 rightLoc，会把左侧升级的档案改到玩家侧，读档对账再补成"虚空新兵"。
+                    string upLoc = ResolveUpgradeLocation(up.Item1, up.Item2, n,
+                        leftFinal, rightFinal, leftBase, rightBase, leftLoc, rightLoc);
+                    OnTroopsUpgraded(up.Item1, up.Item2, n, upLoc);
+                    if (upLoc == leftLoc)
+                    {
+                        DictAdd(leftBase, fromId, -n); DictAdd(leftBase, toId, n);
+                    }
+                    else
+                    {
+                        DictAdd(rightBase, fromId, -n); DictAdd(rightBase, toId, n);
+                    }
+                    MeritDebug.Log("精确转移", string.Format("升级 {0}->{1} x{2} @{3}", fromId, toId, n, upLoc));
                 }
             }
 
@@ -2898,6 +2935,140 @@ namespace MeritMod.Core
         }
 
         /// <summary>
+        /// 【无损修】驻军升级配对：同一次对账里，"低阶减少 + 高阶增加"且总数守恒时，
+        /// 把低阶档案直接改兵种（继承服役/战功/履历），不新建"虚空新兵"、也不标记遣散。
+        /// 只处理驻军位置（IsGarrisonLocation）；玩家主力/家族队/other 不碰（那些有 RosterChangeHook / 面板精确转移）。
+        /// 第一轮：UpgradeTargets 可达的精确配对；第二轮（仅总数守恒）：同文化 + 原生 Tier 更高 的近似配对。
+        /// </summary>
+        private static void TryPairGarrisonUpgrades(string locationId, Dictionary<string, int> actualCounts)
+        {
+            try
+            {
+                if (!IsGarrisonLocation(locationId) || actualCounts == null) return;
+                // 护民队 / 藏兵洞是"玩家容器"，不是定居点驻军；升级配对只服务真正的城镇/城堡/村庄驻军。
+                if (IsEscortLocation(locationId) || MeritHideoutManager.IsHideoutLocation(locationId)) return;
+
+                var ids = new HashSet<string>(actualCounts.Keys);
+                foreach (var v in Veterans.Where(v => v.IsAlive && !v.IsPromoted && v.LocationId == locationId))
+                    ids.Add(v.TroopId);
+
+                var deficits = new List<KeyValuePair<string, int>>();
+                var surpluses = new List<KeyValuePair<string, int>>();
+                int totalTracked = 0, totalActual = 0;
+                foreach (string id in ids)
+                {
+                    int actual = actualCounts.ContainsKey(id) ? actualCounts[id] : 0;
+                    int tracked = GetAliveTroopCount(id, locationId);
+                    totalTracked += tracked;
+                    totalActual += actual;
+                    if (tracked > actual) deficits.Add(new KeyValuePair<string, int>(id, tracked - actual));
+                    else if (actual > tracked) surpluses.Add(new KeyValuePair<string, int>(id, actual - tracked));
+                }
+                if (deficits.Count == 0 || surpluses.Count == 0) return;
+
+                var defMap = deficits.ToDictionary(x => x.Key, x => x.Value);
+                var surMap = surpluses.ToDictionary(x => x.Key, x => x.Value);
+
+                // 第一轮：精确升级树（UpgradeTargets 可达）
+                foreach (var def in deficits)
+                {
+                    int defN = defMap[def.Key];
+                    if (defN <= 0) continue;
+                    CharacterObject from = FindTroopObject(def.Key);
+                    if (from == null || from.IsHero) continue;
+                    foreach (var sur in surpluses)
+                    {
+                        int surN = surMap[sur.Key];
+                        if (surN <= 0) continue;
+                        CharacterObject to = FindTroopObject(sur.Key);
+                        if (to == null || to.IsHero) continue;
+                        if (!IsUpgradeDescendant(from, to)) continue;
+                        int n = Math.Min(defN, surN);
+                        if (n <= 0) continue;
+                        PairOne(locationId, from, to, n, false);
+                        defMap[def.Key] -= n; surMap[sur.Key] -= n;
+                        defN -= n; if (defN <= 0) break;
+                    }
+                }
+
+                // 第二轮：总数严格守恒 ⇒ 视为"整队换兵种"的升级（其它 mod / 原生的批量升级可能跨分支）。
+                if (totalTracked == totalActual)
+                {
+                    foreach (var def in deficits)
+                    {
+                        int defN = defMap[def.Key];
+                        if (defN <= 0) continue;
+                        CharacterObject from = FindTroopObject(def.Key);
+                        if (from == null || from.IsHero) continue;
+                        foreach (var sur in surpluses)
+                        {
+                            int surN = surMap[sur.Key];
+                            if (surN <= 0) continue;
+                            CharacterObject to = FindTroopObject(sur.Key);
+                            if (to == null || to.IsHero) continue;
+                            if (from.Culture != null && to.Culture != null && from.Culture != to.Culture) continue;
+                            if (to.Tier <= from.Tier) continue;
+                            int n = Math.Min(defN, surN);
+                            if (n <= 0) continue;
+                            PairOne(locationId, from, to, n, true);
+                            defMap[def.Key] -= n; surMap[sur.Key] -= n;
+                            defN -= n; if (defN <= 0) break;
+                        }
+                    }
+                }
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("对账：驻军升级配对异常", ex); }
+        }
+
+        private static void PairOne(string locationId, CharacterObject from, CharacterObject to, int n, bool approximate)
+        {
+            OnTroopsUpgraded(from, to, n, locationId);
+            string line = string.Format("[{0}] {1} -> {2} x{3}{4}（升级继承档案，不新建）",
+                locationId, from.StringId, to.StringId, n, approximate ? "（近似：同文化+高阶）" : "");
+            MeritDebug.LogPermanent("对账-升级", line);
+            MeritModSubModule.LogInfo("  对账-升级 " + line);
+        }
+
+        private static CharacterObject FindTroopObject(string troopId)
+        {
+            if (string.IsNullOrEmpty(troopId)) return null;
+            try
+            {
+                var om = TaleWorlds.ObjectSystem.MBObjectManager.Instance;
+                var c = om != null ? om.GetObject<CharacterObject>(troopId) : null;
+                if (c != null) return c;
+            }
+            catch { }
+            try { return CharacterObject.All != null ? CharacterObject.All.FirstOrDefault(x => x != null && x.StringId == troopId) : null; }
+            catch { return null; }
+        }
+
+        private static bool IsUpgradeDescendant(CharacterObject from, CharacterObject to)
+        {
+            if (from == null || to == null || from == to) return false;
+            try
+            {
+                var seen = new HashSet<string>(StringComparer.Ordinal);
+                var stack = new Stack<CharacterObject>();
+                stack.Push(from);
+                int guard = 0;
+                while (stack.Count > 0 && guard++ < 256)
+                {
+                    CharacterObject cur = stack.Pop();
+                    if (cur == null || cur.UpgradeTargets == null) continue;
+                    foreach (CharacterObject next in cur.UpgradeTargets)
+                    {
+                        if (next == null) continue;
+                        if (string.Equals(next.StringId, to.StringId, StringComparison.Ordinal)) return true;
+                        if (seen.Add(next.StringId)) stack.Push(next);
+                    }
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        /// <summary>
         /// 对单个位置进行对账
         /// </summary>
         private static void ReconcileLocation(
@@ -2905,6 +3076,12 @@ namespace MeritMod.Core
             string otherLocId, Dictionary<string, int> otherActualCounts, bool isGarrison)
         {
             if (locationId == null || locationId == "other_party") return;
+
+            // ⭐ 无损修：先做"升级配对" —— 驻军（含其它 mod/原生训练）只改兵种、不改总人数时，
+            //   旧口径会把"低阶减少"判遣散、"高阶增加"判新招募，玩家看到驻军一直爆虚空新兵。
+            //   这里只对"驻军位置"做配对：优先 UpgradeTargets 升级树；总数守恒时再按"同文化 + 等阶更高"近似配对。
+            //   ⛔ 只改档案（继承服役/战功/履历），绝不新建、绝不删除实际兵。
+            TryPairGarrisonUpgrades(locationId, actualCounts);
 
             // 获取我们跟踪的所有兵种
             var trackedTroopIds = new HashSet<string>(

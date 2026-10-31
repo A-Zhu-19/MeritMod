@@ -219,6 +219,16 @@ namespace MeritMod.Core
                 if (troop == null) return;
 
                 garrison.MemberRoster.AddToCounts(troop, n);
+                // ⭐ 无损修：补员必须当场落账，否则下一次读档/每日对账会把差额
+                //   当"驻军产出"新建档案（玩家看到"驻军一直爆虚空新兵"）。
+                //   来源文案沿用现有的"（驻军产出）"，不改玩家可见文字。
+                try
+                {
+                    MeritDataManager.AddTroops(troop.StringId, n, village.StringId,
+                        string.Format("{0}（驻军产出）", village.Name != null ? village.Name.ToString() : village.StringId),
+                        MeritDataManager.GetCurrentDay());
+                }
+                catch (Exception lex) { MeritModSubModule.LogError("驻军补员：落账异常", lex); }
                 MeritDebug.Log(LogTag, string.Format(
                     "[驻军补员] {0}（{1}）：户数 {2} ⇒ 基底 {3} 人 + 驻留头人 {4} 人×{5} = 共 {6} 人（{7}）｜驻军 {8}/{9}",
                     village.Name, who, hearths, baseN, headmen, RecruitPerHeadmanDaily, n, troop.Name,
