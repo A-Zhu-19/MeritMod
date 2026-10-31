@@ -831,11 +831,44 @@ namespace MeritMod.Core
                 if (rec == null) return;
                 KnightEstateRecord estate = VassalClanManager.FindEstateByClan(rec.ClanId);
                 int garrison = 0;
+                Settlement village = null;
                 if (estate != null)
                 {
-                    var village = VassalClanManager.ResolveVillage(estate.VillageId);
+                    village = VassalClanManager.ResolveVillage(estate.VillageId);
                     garrison = village != null ? VassalEstateGarrisonService.CountGarrison(village) : 0;
                 }
+
+                // 大定居点（城/堡）封地：与村庄骑士领分开取，口播也要分开
+                Settlement domain = null;
+                try
+                {
+                    List<Settlement> domains = SquireDomainGrantService.GetGrantedDomains(rec);
+                    if (domains != null && domains.Count > 0) domain = domains[0];
+                }
+                catch { }
+                int domainGarrison = 0;
+                bool isGovernor = false;
+                string domainKind = "封地";
+                string domainName = "（不明）";
+                if (domain != null)
+                {
+                    if (domain.Name != null) domainName = domain.Name.ToString();
+                    domainKind = domain.IsTown ? "城镇" : "城堡";
+                    try
+                    {
+                        var gp = domain.Town != null ? domain.Town.GarrisonParty : null;
+                        if (gp != null && gp.MemberRoster != null) domainGarrison = gp.MemberRoster.TotalManCount;
+                    }
+                    catch { }
+                    try
+                    {
+                        isGovernor = domain.Town != null && domain.Town.Governor != null
+                            && domain.Town.Governor.Clan != null
+                            && domain.Town.Governor.Clan.StringId == rec.ClanId;
+                    }
+                    catch { }
+                }
+
                 int gold = 0;
                 try
                 {
@@ -865,14 +898,34 @@ namespace MeritMod.Core
                     }
                     catch { }
 
-                    string said = string.Format("回{0}：{1}，驻军 {2} 人，金库 {3}，至今纳贡 {4}。",
-                        addrTitle, VassalFamilyRankService.GetRankName(rec.FamilyRank), garrison, gold, rec.TotalTribute);
+                    string said;
+                    if (domain != null)
+                    {
+                        said = string.Format("回{0}：{1}，封地「{2}」（{3}），总督：{4}，驻军 {5} 人，金库 {6}，至今纳贡 {7}。",
+                            addrTitle, VassalFamilyRankService.GetRankName(rec.FamilyRank),
+                            domainName, domainKind, isGovernor ? "是" : "否", domainGarrison, gold, rec.TotalTribute);
+                    }
+                    else if (estate != null)
+                    {
+                        string villageName = village != null && village.Name != null ? village.Name.ToString() : "（村庄不明）";
+                        said = string.Format("回{0}：{1}，封地「{2}」（骑士领），驻军 {3} 人，金库 {4}，至今纳贡 {5}。",
+                            addrTitle, VassalFamilyRankService.GetRankName(rec.FamilyRank),
+                            villageName, garrison, gold, rec.TotalTribute);
+                    }
+                    else
+                    {
+                        said = string.Format("回{0}：{1}，目前没有封地，金库 {2}，至今纳贡 {3}。",
+                            addrTitle, VassalFamilyRankService.GetRankName(rec.FamilyRank), gold, rec.TotalTribute);
+                    }
                     TaleWorlds.Core.GameTexts.SetVariable("VASSAL_ESTATE_INFO", said);
                 }
                 catch (Exception tex) { MeritModSubModule.LogError("附庸对话：设置封地台词变量失败", tex); }
 
-                MeritDebug.Log(LogTag, string.Format("[附庸对话] 查看封地：{0}（{1}）｜战功 {2}｜累计纳贡 {3}",
-                    rec.ClanNameSnapshot, VassalFamilyRankService.GetRankName(rec.FamilyRank), rec.FamilyMerit, rec.TotalTribute));
+                MeritDebug.Log(LogTag, string.Format(
+                    "[附庸对话] 查看封地：{0}（{1}）｜封地={2}｜战功 {3}｜累计纳贡 {4}",
+                    rec.ClanNameSnapshot, VassalFamilyRankService.GetRankName(rec.FamilyRank),
+                    domain != null ? string.Format("{0}({1})", domainName, domainKind) : (estate != null ? "村庄骑士领" : "无"),
+                    rec.FamilyMerit, rec.TotalTribute));
             }
             catch (Exception ex) { MeritModSubModule.LogError("VassalLordDialogBehavior.OnShowInfo异常", ex); }
         }
