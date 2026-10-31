@@ -37,7 +37,7 @@ namespace MeritMod.Core
                 // 入口：他有资格受封时才出现（条件里给出人话理由，写在日志里）
                 starter.AddPlayerLine(
                     "merit_enfeoff_entry", "squire_root", "merit_enfeoff_talk",
-                    "{=!}我有一件大事与你商议。", CanEnfeoffCondition, null);
+                    "{=!}我有一件大事与你商议。", CanEnfeoffAnyCondition, null);
 
                 // 他的回应
                 starter.AddDialogLine(
@@ -49,6 +49,11 @@ namespace MeritMod.Core
                     "merit_enfeoff_grant", "merit_enfeoff_choice", "close_window",
                     "{=!}你功勋卓著。我封你为骑士，替你在我的领地上择一处立骑士领。",
                     CanEnfeoffCondition, ShowVillagePicker);
+                // 玩家选项②：册封为封臣（大定居点；与村庄分封同一套话术，只是目标换成城/堡）
+                starter.AddPlayerLine(
+                    "merit_enfeoff_domain", "merit_enfeoff_choice", "close_window",
+                    "{=!}你功勋卓著。我封你为封臣，替你在我的领地上择一处城镇或城堡。",
+                    CanEnfeoffDomainCondition, ShowDomainPicker);
 
                 // 玩家选项②：再想想
                 // ⭐ 2026-10-04 深夜（维护者报）：原来目标写的是 `close_window` ⇒ 选它会**直接退出对话**；
@@ -58,7 +63,7 @@ namespace MeritMod.Core
                     "{=!}容我再想想。", null, null);
 
                 MeritDebug.Log(VassalClanService.LogTag,
-                    "[附庸] 分封对话入口已注册（squire_root：见习骑士 → 选村庄 → 二次确认 → 受封）");
+                    "[附庸] 分封对话入口已注册（squire_root：有一件大事 → 骑士=选村庄 / 封臣=选城镇或城堡 → 二次确认）");
             }
             catch (Exception ex)
             {
@@ -86,6 +91,43 @@ namespace MeritMod.Core
                 return ok;
             }
             catch { return false; }
+        }
+
+        /// <summary>「我有一件大事」根入口：村庄分封 **或** 大定居点分封任一可行</summary>
+        private static bool CanEnfeoffAnyCondition()
+        {
+            try
+            {
+                Hero hero = Hero.OneToOneConversationHero;
+                string reason;
+                // 先查大定居点：可行就直接放行，避免为"没有村"的骑士刷村庄失败日志
+                if (VassalClanService.CanEnfeoffDomain(hero, out reason)) return true;
+                return VassalClanService.CanEnfeoff(hero, out reason);
+            }
+            catch { return false; }
+        }
+
+        /// <summary>大定居点子选项的显示条件（无家族、军衔5、金币/名额/可封地）</summary>
+        private static bool CanEnfeoffDomainCondition()
+        {
+            try
+            {
+                Hero hero = Hero.OneToOneConversationHero;
+                string reason;
+                return VassalClanService.CanEnfeoffDomain(hero, out reason);
+            }
+            catch { return false; }
+        }
+
+        private static void ShowDomainPicker()
+        {
+            try
+            {
+                Hero hero = Hero.OneToOneConversationHero;
+                if (hero == null) return;
+                SquireDomainPickerUI.ShowEnfeoffNewFamily(hero, null);
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("附庸：打开大定居点分封弹窗异常", ex); }
         }
 
         // ══════════════════════ 村庄列表 → 二次确认 → 受封 ══════════════════════

@@ -154,10 +154,8 @@ namespace MeritMod.Core
                 "我想让你带领一支部队。", ConditionCanLeadPartyInTown, null);
             // ⭐ 2026-10-18（计划书 T7 · 维护者定案）：**传奇骑士可受领地级封地**（城镇/城堡）。
             //    ⚠️ 入口只在"军衔 ≥ 5 且已有自己的附庸家族"时出现；真正落地走 `SquireDomainGrantService`（唯一写入口）。
-            // T7 旧入口已退役：村庄受封后身份是 knight_，不再是侍从对话里的 squire；
-            // P0-1 的「有家族 -> 迁移/赐领地」在附庸领袖对话；P0-2 的「无家族 -> 先建家族」在下面这条。
-            starter.AddPlayerLine("squire_menu_domain_enfeoff", "squire_root", "close_window",
-                "册封为封臣（先建家族）。", ConditionCanEnfeoffDomain, DoEnfeoffDomain);
+            // 大定居点分封入口不单独放在根节点：已按维护者要求收进「我有一件大事与你商议」
+            // （`VassalEnfeoffDialogBehavior` 的 `merit_enfeoff_choice` 子选项，和村庄分封同一套话术）。
             starter.AddDialogLine("squire_rank_low_line", "squire_rank_low", "squire_root",
                 "{=!}{PLAYER_TITLE}，我这点战功还压不住弟兄们，等攒够资历、挣到见习侍从的名分，再为您独领一军吧。",
                 IsSquireConversation, null);
@@ -816,38 +814,7 @@ namespace MeritMod.Core
             return IsInMainParty() && SquireRank.GetRank(Hero.OneToOneConversationHero) < 1;
         }
 
-        /// <summary>【P0-2】无家族、军衔 5：能不能走「册封为封臣（先建家族）」</summary>
-        private bool ConditionCanEnfeoffDomain()
-        {
-            try
-            {
-                Hero h = Hero.OneToOneConversationHero;
-                string reason = null;
-                bool ok = IsSquireConversation() && VassalClanService.CanEnfeoffDomain(h, out reason);
-                if (!ok && h != null && SquireManager.IsSquire(h))
-                    MeritDebug.Log(VassalClanService.LogTag, "[附庸] 大定居点分封入口不显示："
-                        + (h.Name != null ? h.Name.ToString() : h.StringId) + "｜" + reason);
-                return ok;
-            }
-            catch { return false; }
-        }
-
-        /// <summary>【P0-2】打开「册封为封臣（先建家族）」弹窗（判据/落地都在 service）</summary>
-        private void DoEnfeoffDomain()
-        {
-            Hero h = Hero.OneToOneConversationHero;
-            if (h == null) return;
-            string reason;
-            if (!VassalClanService.CanEnfeoffDomain(h, out reason))
-            {
-                MeritModSubModule.LogInfo("[领地] 放弃：" + (reason ?? "未知"));
-                InformationManager.DisplayMessage(new InformationMessage(reason));
-                return;
-            }
-            OnSquireConversationLeave();
-            SquireDomainPickerUI.ShowEnfeoffNewFamily(h, null);
-        }
-
+        /// <summary>让侍从独立带队：先做支数上限检测，通过则打开原生"为该英雄建队"分兵界面（左新队/右主力，取消无副作用）</summary>
         private void DoCreateOwnParty()
         {
             Hero h = Hero.OneToOneConversationHero;
