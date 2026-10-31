@@ -773,7 +773,12 @@ namespace MeritMod.Core
                             try { s = Settlement.Find(id); } catch { }
                             // 解析不到 / 暂无归属 ⇒ 先保留，别在载入时序上误删；真正的失地由 owner-change 事件清
                             if (s == null || s.OwnerClan == null) { keptDomains.Add(id); continue; }
-                            if (s.OwnerClan.StringId != v.ClanId) { lostDomains++; continue; }
+                            if (s.OwnerClan.StringId != v.ClanId)
+                            {
+                                VassalGovernorService.ClearIfGovernorFrom(v, s);
+                                lostDomains++;
+                                continue;
+                            }
                             keptDomains.Add(id);
                         }
                         if (lostDomains > 0)

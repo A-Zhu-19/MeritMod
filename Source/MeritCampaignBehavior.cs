@@ -894,6 +894,8 @@ namespace MeritMod.Core
                     if (!rec.DomainSettlementIds.Contains(settlement.StringId)) continue;
                     if (newClanId == rec.ClanId) continue;
 
+                    // 城/堡丢了：先清他家的总督（若原生还没清）
+                    VassalGovernorService.ClearIfGovernorFrom(rec, settlement);
                     rec.DomainSettlementIds.Remove(settlement.StringId);
                     MeritDebug.LogPermanent(VassalClanManager.LogTag, string.Format(
                         "★领地失守★ {0} 失去「{1}」（新归属 {2}）⇒ 记录已清；不能再从敌人手里“收回”",
@@ -1146,6 +1148,8 @@ namespace MeritMod.Core
                 //   过滤一次，读档结束就不会再补 ⇒ 不在这里做，孩子要等下一次读档才能回百科。
                 MeritAiVassalService.HealAfterLoad();
                 VassalClanManager.AuditAfterLoad();
+                // 带队总督：读档后补一次（只认始祖本人、只限自己封地）
+                VassalGovernorService.ReassertAll();
                 VillageAllegianceManager.AuditAfterLoad();
                 // ⭐ 2026-10-24 晚：**村庄主权判据层**在这里才正式生效（V1）。
                 //   ⚠️ 必须在读档末尾（`Clan.All` / 记录 / 骑士领都装完）才 Arm：

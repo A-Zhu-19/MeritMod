@@ -504,6 +504,7 @@
     <Compile Include="..\Source\MeritPartySelfProtection.cs" />
     <Compile Include="..\Source\TerritoryPanelManager.cs" />
     <Compile Include="..\Source\TerritoryPanelVM.cs" />
+    <Compile Include="..\Source\VassalGovernorService.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="..\Source\app.config" />

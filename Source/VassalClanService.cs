@@ -397,6 +397,8 @@ namespace MeritMod.Core
                 }
 
                 FinalizeNewVassalParty(squire, created, domain);
+                try { VassalGovernorService.SetForDomain(rec, domain); }
+                catch (Exception gx) { MeritDebug.Log(LogTag, "[附庸] 大定居点设总督失败: " + gx.Message); }
 
                 detail = string.Format("{0} 已受封为封臣，家族以「{1}」为家", SafeName(squire), SafeSettlementName(domain));
                 MeritDebug.Log(LogTag, string.Format(

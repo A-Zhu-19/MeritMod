@@ -308,26 +308,46 @@ namespace MeritMod.Core
             string founderName = !string.IsNullOrEmpty(_rec.FounderNameSnapshot) ? _rec.FounderNameSnapshot : "（未记录）";
             if (founder != null && founder.Name != null) founderName = founder.Name.ToString();
 
-            // ── 左侧行：家族名（等级） / 驻军 k/上限 ──
+            // ── 左侧行：家族名（等级） / 驻军 k/上限（城/堡封地显示封地） ──
             NameText = string.Format("{0}（{1}）", clanName, rankName);
             int garrison = (_estate != null && village != null) ? VassalEstateGarrisonService.CountGarrison(village) : 0;
             int garrisonLimit = _estate != null ? _estate.GarrisonLimit : 0;
-            GarrisonText = string.Format("驻军 {0}/{1}", garrison, garrisonLimit);
+
+            List<Settlement> domains = null;
+            try { domains = SquireDomainGrantService.GetGrantedDomains(_rec); } catch { }
+            bool hasDomain = domains != null && domains.Count > 0;
+            Settlement domain = hasDomain ? domains[0] : null;
+            string domainName = domain != null && domain.Name != null ? domain.Name.ToString() : "（领地不明）";
+            GarrisonText = hasDomain
+                ? string.Format("封地：{0}", domainName)
+                : string.Format("驻军 {0}/{1}", garrison, garrisonLimit);
 
             // ── 详情 1/2 ──
             DetailNameText = string.Format("{0}（{1}）", clanName, rankName);
             DetailLeaderText = string.Format("领袖：{0}", founderName);
 
-            // ── 详情 3：骑士领 ──
-            if (_estate == null)
+            // ── 详情 3：封地（城/堡 or 村庄骑士领 or 尚未建立）──
+            if (hasDomain)
             {
-                DetailEstateText = "骑士领：尚未建立";
+                bool isGovernor = false;
+                try
+                {
+                    Town town = domain.Town;
+                    isGovernor = town != null && town.Governor != null && town.Governor.Clan != null
+                        && town.Governor.Clan.StringId == _rec.ClanId;
+                }
+                catch { }
+                DetailEstateText = string.Format("封臣｜封地：{0}｜总督：{1}", domainName, isGovernor ? "是" : "否");
+            }
+            else if (_estate == null)
+            {
+                DetailEstateText = "封地：尚未建立";
             }
             else
             {
                 string villageName = "（村庄不明）";
                 if (village != null && village.Name != null) villageName = village.Name.ToString();
-                DetailEstateText = string.Format("骑士领：{0}｜驻军 {1}/{2}",
+                DetailEstateText = string.Format("封臣｜封地：{0}（骑士领）｜驻军 {1}/{2}",
                     villageName, garrison, garrisonLimit);
             }
 

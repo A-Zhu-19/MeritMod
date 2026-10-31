@@ -300,6 +300,10 @@ namespace MeritMod.Core
                 }
                 catch (Exception hx) { MeritDebug.Log(LogTag, "[领地] SetInitialHomeSettlement 失败: " + hx.Message); }
 
+                // 带队总督：授予/迁移后直接设（只认始祖本人、只限自己封地）
+                try { VassalGovernorService.SetForDomain(rec, s); }
+                catch (Exception gx) { MeritDebug.Log(LogTag, "[领地] 设总督失败: " + gx.Message); }
+
                 MeritDebug.Log(LogTag, string.Format(
                     "[领地] {0} 受封领地「{1}」：归属 {2} ⇒ {3}（军衔 {4}；⚠️ 这是**真转移主权**，与村庄骑士领的「只绑定」不同）",
                     squire.Name, before,
@@ -509,6 +513,9 @@ namespace MeritMod.Core
             {
                 string name = SafeName(s);
                 Clan beforeClan = s.OwnerClan;
+
+                // 撤封先清总督（只清确实来自该家族的，避免误清别人）
+                VassalGovernorService.ClearIfGovernorFrom(owner, s);
 
                 ChangeOwnerOfSettlementAction.ApplyByGift(s, player);
 

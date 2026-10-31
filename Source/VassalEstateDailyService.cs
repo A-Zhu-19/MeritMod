@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.Library;
@@ -32,6 +32,9 @@ namespace MeritMod.Core
         {
             try
             {
+                // 带队总督：每日自己核对并补回（原生每日改派已被 Prefix 跳过）
+                VassalGovernorService.ReassertAll();
+
                 int day = 0;
                 try { day = (int)CampaignTime.Now.ToDays; } catch { }
 
