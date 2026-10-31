@@ -63,7 +63,7 @@ namespace MeritMod
         private int _buildRevision;
 
         // 读取实际归属而不只依赖夺城事件：分封、家族换国、王国颜色变化也必须触发重建。
-        // 每秒至多检查一次；不每帧重新计算 Voronoi，也不依赖游戏时间推进。
+        // 每 3 秒至多检查一次（全定居点快照 + 字符串拼接，没必要每秒跑）；不每帧重新计算 Voronoi，也不依赖游戏时间推进。
         public static string CaptureOwnershipSnapshot()
         {
             var snapshot = new System.Text.StringBuilder();
@@ -130,7 +130,7 @@ namespace MeritMod
             }
 
             _ownershipCheckElapsed += dt;
-            if (_ownershipSnapshot == null || _ownershipCheckElapsed >= 1f)
+            if (_ownershipSnapshot == null || _ownershipCheckElapsed >= 3f)
             {
                 _ownershipCheckElapsed = 0f;
                 string snapshot = CaptureOwnershipSnapshot();

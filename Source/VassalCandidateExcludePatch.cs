@@ -37,8 +37,12 @@ namespace MeritMod.Core
     {
         /// <summary>已报过"首次评估"的决议（每种一次，避免刷屏）</summary>
         private static readonly List<string> _firstReported = new List<string>();
-        /// <summary>上一次命中结果的签名（同一结果连续出现只打一次 —— 原生一次决议评估会反复调用本方法）</summary>
-        private static readonly Dictionary<string, string> _lastSignature = new Dictionary<string, string>();
+        /// <summary>
+        /// 已经打过日志的「候选数→保留数」签名，按决议类型分开。
+        /// ⚠️ 必须记住**全部**打过的签名：只记最近一个时，两种候选数交替出现（11→10 / 18→15 / 11→10 …）
+        ///    会让「同结果只打一次」失效、日志反复刷屏（原生一次决议评估会反复调用本方法）。
+        /// </summary>
+        private static readonly Dictionary<string, HashSet<string>> _reportedSignatures = new Dictionary<string, HashSet<string>>();
 
         public static void Apply(Harmony harmony)
         {
@@ -122,11 +126,15 @@ namespace MeritMod.Core
                     return all;
                 }
 
-                // ⭐ 同结果只打一次：原生一次决议评估会反复调用本方法（实测 1 秒内 13 次）
+                // ⭐ 同一签名只打一次：原生一次决议评估会反复调用本方法（实测 1 秒内 13 次）
                 string sig = string.Format("{0}->{1}", all.Count, kept.Count);
-                string lastSig;
-                if (_lastSignature.TryGetValue(what, out lastSig) && lastSig == sig) return kept;
-                _lastSignature[what] = sig;
+                HashSet<string> reported;
+                if (!_reportedSignatures.TryGetValue(what, out reported))
+                {
+                    reported = new HashSet<string>();
+                    _reportedSignatures[what] = reported;
+                }
+                if (!reported.Add(sig)) return kept;   // Add 返回 false = 这个签名已经打过
 
                 MeritModSubModule.LogInfo(string.Format(
                     "[附庸约束] ⭐ {0}：候选池已剔除 {1} 位附庸家族（不参与选举占位；他的投票权照旧）｜候选 {2} ⇒ {3}",

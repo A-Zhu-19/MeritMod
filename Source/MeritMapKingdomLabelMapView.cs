@@ -63,7 +63,8 @@ namespace MeritMod
         {
             if (Campaign.Current == null || _vm == null) return;
             _ownershipCheckElapsed += dt;
-            if (_ownershipSnapshot == null || _ownershipCheckElapsed >= 1f)
+            // 每 3 秒至多检查一次：全定居点快照 + 字符串拼接，没必要每秒跑（地图标签不需要秒级响应）
+            if (_ownershipSnapshot == null || _ownershipCheckElapsed >= 3f)
             {
                 _ownershipCheckElapsed = 0f;
                 string snapshot = SettlementPatrolRangeMapView.CaptureOwnershipSnapshot();
