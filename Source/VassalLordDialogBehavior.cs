@@ -899,23 +899,25 @@ namespace MeritMod.Core
                     catch { }
 
                     string said;
+                    string familyRankName = VassalFamilyRankService.GetRankName(rec.FamilyRank);
                     if (domain != null)
                     {
-                        said = string.Format("回{0}：{1}，封地「{2}」（{3}），总督：{4}，驻军 {5} 人，金库 {6}，至今纳贡 {7}。",
-                            addrTitle, VassalFamilyRankService.GetRankName(rec.FamilyRank),
-                            domainName, domainKind, isGovernor ? "是" : "否", domainGarrison, gold, rec.TotalTribute);
+                        string governorLine = isGovernor ? "城里的总督是我。" : "城里的总督暂时不是我。";
+                        said = string.Format("{0}，我现在是{1}，封地是「{2}」这座{3}。{4}眼下驻军 {5} 人；家族金库里还有 {6} 金币，至今一共向您纳贡 {7}。",
+                            addrTitle, familyRankName, domainName, domainKind, governorLine,
+                            domainGarrison, gold.ToString("N0"), rec.TotalTribute.ToString("N0"));
                     }
                     else if (estate != null)
                     {
                         string villageName = village != null && village.Name != null ? village.Name.ToString() : "（村庄不明）";
-                        said = string.Format("回{0}：{1}，封地「{2}」（骑士领），驻军 {3} 人，金库 {4}，至今纳贡 {5}。",
-                            addrTitle, VassalFamilyRankService.GetRankName(rec.FamilyRank),
-                            villageName, garrison, gold, rec.TotalTribute);
+                        said = string.Format("{0}，我现在是{1}，封地是「{2}」的骑士领，驻军 {3} 人；家族金库里还有 {4} 金币，至今一共向您纳贡 {5}。",
+                            addrTitle, familyRankName, villageName, garrison,
+                            gold.ToString("N0"), rec.TotalTribute.ToString("N0"));
                     }
                     else
                     {
-                        said = string.Format("回{0}：{1}，目前没有封地，金库 {2}，至今纳贡 {3}。",
-                            addrTitle, VassalFamilyRankService.GetRankName(rec.FamilyRank), gold, rec.TotalTribute);
+                        said = string.Format("{0}，我现在是{1}，还没有封地；家族金库里还有 {2} 金币，至今一共向您纳贡 {3}。",
+                            addrTitle, familyRankName, gold.ToString("N0"), rec.TotalTribute.ToString("N0"));
                     }
                     TaleWorlds.Core.GameTexts.SetVariable("VASSAL_ESTATE_INFO", said);
                 }
