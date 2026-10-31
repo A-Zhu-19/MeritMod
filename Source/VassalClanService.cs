@@ -680,10 +680,15 @@ namespace MeritMod.Core
                 if (rec == null || !rec.IsActive) { detail = "他不是你的附庸。"; return false; }
 
                 // 兜底①：已经有地就不必再安排（防"绕过对话直接调用"）
+                // ⭐ 一户一地：村庄与城/堡互斥；有城/堡时不能再加村，换地走迁移
                 if (!VassalClanManager.IsLandless(rec))
                 {
-                    detail = string.Format("{0} 已经有骑士领了。", SafeName(founder));
-                    MeritDebug.Log(LogTag, "[附庸] 重新安排封地被拦：" + SafeName(founder) + " 名下已有骑士领");
+                    bool hasVillage = VassalClanManager.FindEstateByClan(rec.ClanId) != null;
+                    detail = hasVillage
+                        ? string.Format("{0} 已经有骑士领了。", SafeName(founder))
+                        : string.Format("{0} 名下已有城镇/城堡封地；一户一地，要换村庄请走迁移。", SafeName(founder));
+                    MeritDebug.Log(LogTag, "[附庸] 重新安排封地被拦：" + SafeName(founder)
+                        + (hasVillage ? " 名下已有骑士领" : " 名下已有城/堡封地（需迁移）"));
                     return false;
                 }
 

@@ -70,6 +70,13 @@ namespace MeritMod.Core
         {
             reason = null;
             if (!IsEligible(squire, out reason)) return false;
+            // ⭐ 一户一地：村 / 城/堡只能有一处；有地时换地走迁移，不能直接再加
+            VassalClanRecord rec = VassalClanManager.FindByHero(squire);
+            if (rec != null && !VassalClanManager.IsLandless(rec))
+            {
+                reason = "他名下已有封地（村或城/堡）；一户一地，换地请走迁移。";
+                return false;
+            }
             if (s == null) { reason = "目标据点为空"; return false; }
 
             if (!s.IsFortification)
@@ -102,6 +109,9 @@ namespace MeritMod.Core
             var list = new List<Settlement>();
             string reason;
             if (!IsEligible(squire, out reason)) return list;
+            // 一户一地：已有村/城/堡 ⇒ 不能直接加，换地走迁移（P0-1）
+            var existing = VassalClanManager.FindByHero(squire);
+            if (existing != null && !VassalClanManager.IsLandless(existing)) return list;
             try
             {
                 Clan playerClan = Clan.PlayerClan;

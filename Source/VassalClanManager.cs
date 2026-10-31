@@ -322,7 +322,8 @@ namespace MeritMod.Core
         public static void LoadVassalsFromStrings(List<string> strings)
         {
             Vassals = new List<VassalClanRecord>();
-            int bad = 0;
+            int bad = 0, dupClan = 0, dupDomain = 0;
+            var seenClan = new HashSet<string>(StringComparer.Ordinal);
             if (strings != null)
             {
                 foreach (string s in strings)
@@ -333,6 +334,23 @@ namespace MeritMod.Core
                         if (rec != null && !string.IsNullOrEmpty(rec.ClanId))
                         {
                             rec.EnsureDefaults();
+                            // 同一家族的多个域记录去重（保第一条顺序，只留唯一 id）
+                            var distinctDomains = rec.DomainSettlementIds
+                                .Where(x => !string.IsNullOrEmpty(x))
+                                .Distinct(StringComparer.Ordinal)
+                                .ToList();
+                            if (distinctDomains.Count != rec.DomainSettlementIds.Count) dupDomain++;
+                            rec.DomainSettlementIds = distinctDomains;
+
+                            // ⭐ 一户一地：同一 ClanId 只保第一条（载入期只做去重，不在这里删/改实际家族）
+                            if (!seenClan.Add(rec.ClanId))
+                            {
+                                dupClan++;
+                                MeritDebug.LogPermanent(LogTag, string.Format(
+                                    "★附庸记录重复★ ClanId={0}（{1}）⇒ 保第一条，跳过后续",
+                                    rec.ClanId, rec.ClanNameSnapshot ?? "（无家族名）"));
+                                continue;
+                            }
                             Vassals.Add(rec);
                         }
                         else bad++;
@@ -340,13 +358,17 @@ namespace MeritMod.Core
                     catch { bad++; }
                 }
             }
-            MeritDebug.Log(LogTag, string.Format("内嵌附庸家族加载：{0} 个（坏条跳过 {1}）", Vassals.Count, bad));
+            MeritDebug.Log(LogTag, string.Format(
+                "内嵌附庸家族加载：{0} 个（坏条跳过 {1}｜重复家族跳过 {2}｜域记录去重 {3}）",
+                Vassals.Count, bad, dupClan, dupDomain));
         }
 
         public static void LoadEstatesFromStrings(List<string> strings)
         {
             Estates = new List<KnightEstateRecord>();
-            int bad = 0;
+            int bad = 0, dupClan = 0, dupVillage = 0;
+            var seenClan = new HashSet<string>(StringComparer.Ordinal);
+            var seenVillage = new HashSet<string>(StringComparer.Ordinal);
             if (strings != null)
             {
                 foreach (string s in strings)
@@ -354,9 +376,24 @@ namespace MeritMod.Core
                     try
                     {
                         var rec = JsonConvert.DeserializeObject<KnightEstateRecord>(s);
-                        if (rec != null && !string.IsNullOrEmpty(rec.VillageId))
+                        if (rec != null && !string.IsNullOrEmpty(rec.VillageId) && !string.IsNullOrEmpty(rec.VassalClanId))
                         {
                             rec.EnsureDefaults();
+                            // ⭐ 一户一地：一村只保第一条、一家族也只保第一条
+                            if (!seenVillage.Add(rec.VillageId))
+                            {
+                                dupVillage++;
+                                MeritDebug.LogPermanent(LogTag, string.Format(
+                                    "★骑士领重复村★ VillageId={0} ⇒ 保第一条，跳过后续", rec.VillageId));
+                                continue;
+                            }
+                            if (!seenClan.Add(rec.VassalClanId))
+                            {
+                                dupClan++;
+                                MeritDebug.LogPermanent(LogTag, string.Format(
+                                    "★骑士领重复家族★ ClanId={0} ⇒ 一户一地，保第一条，跳过后续", rec.VassalClanId));
+                                continue;
+                            }
                             Estates.Add(rec);
                         }
                         else bad++;
@@ -364,7 +401,9 @@ namespace MeritMod.Core
                     catch { bad++; }
                 }
             }
-            MeritDebug.Log(LogTag, string.Format("内嵌骑士领加载：{0} 个（坏条跳过 {1}）", Estates.Count, bad));
+            MeritDebug.Log(LogTag, string.Format(
+                "内嵌骑士领加载：{0} 个（坏条跳过 {1}｜重复村跳过 {2}｜重复家族跳过 {3}）",
+                Estates.Count, bad, dupVillage, dupClan));
         }
 
         /// <summary>开新战役时清空（照 `MeritHallManager` 的做法，必须挂到 `OnNewGame`）</summary>
@@ -420,21 +459,53 @@ namespace MeritMod.Core
             return Estates.FirstOrDefault(e => e != null && e.VassalClanId == clanId);
         }
 
+        /// <summary>该家族名下是否有**村庄骑士领**（`Estates` 是村这一侧的记录源）。</summary>
+        public static bool HasVillageEstate(VassalClanRecord rec)
+        {
+            if (rec == null) return false;
+            return FindEstateByClan(rec.ClanId) != null;
+        }
+
+        /// <summary>该家族名下的**城镇/城堡**封地数（去重；`DomainSettlementIds` 是域这一侧的记录源）。</summary>
+        public static int CountDomains(VassalClanRecord rec)
+        {
+            if (rec == null || rec.DomainSettlementIds == null) return 0;
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < rec.DomainSettlementIds.Count; i++)
+            {
+                string id = rec.DomainSettlementIds[i];
+                if (!string.IsNullOrEmpty(id)) seen.Add(id);
+            }
+            return seen.Count;
+        }
+
+        /// <summary>**一户一地**的唯一计数出口：村庄 1 + 城镇/城堡（去重）0..N。</summary>
+        public static int CountFiefsByClan(VassalClanRecord rec)
+        {
+            if (rec == null) return 0;
+            int n = HasVillageEstate(rec) ? 1 : 0;
+            return n + CountDomains(rec);
+        }
+
+        /// <summary>**一户一地**的唯一布尔出口：村 **或** 城/堡，任意一处即 true。</summary>
+        public static bool HasAnyFief(VassalClanRecord rec)
+        {
+            return CountFiefsByClan(rec) > 0;
+        }
+
         /// <summary>
-        /// **「这个附庸家族现在没有封地」的唯一判据**
-        /// （2026-10-03 维护者把"收回封地"改成**调动**之后才出现的概念：家族还在、只是没地了）。
+        /// **「这个附庸家族现在没有任何封地」的唯一判据**（村 + 城镇/城堡合计）。
         ///
         /// 调用点（**全部走这里，别在任何一侧另写一份** —— 同一概念两处判据 = 口径分裂）：
         /// · `VassalEstateDailyService.SettleMaintenanceForLandlessVassals` —— 无地 ⇒ 玩家付维系费；
         /// · `VassalClanService.TryGrantEstate` —— **执行前兜底**（有地就不能再安排）；
         /// · `VassalLordDialogBehavior.CanRegrantEstate` —— 附庸对话里「安排新封地」入口的显示条件。
         ///
-        /// ⚠️ 判据本体 = `Estates` 里没有属于该家族的记录（`Estates` 是唯一真源）⇒ 判据本身不另存字段。
+        /// ⚠️ 判据本体 = `Estates`（村）+ `DomainSettlementIds`（城/堡）两张记录表；⛔ 别在任何一侧另写一份。
         /// </summary>
         public static bool IsLandless(VassalClanRecord rec)
         {
-            if (rec == null) return false;
-            return FindEstateByClan(rec.ClanId) == null;
+            return !HasAnyFief(rec);
         }
 
         /// <summary>有效的**玩家**附庸家族数（"家族等级×2"上限判断、分封入口、日结算都用它）。
@@ -686,10 +757,19 @@ namespace MeritMod.Core
         {
             try
             {
-                int dead = 0;
+                int dead = 0, multiFief = 0;
                 foreach (var v in Vassals)
                 {
                     if (v == null || !v.IsActive) continue;
+                    int fiefs = CountFiefsByClan(v);
+                    if (fiefs > 1)
+                    {
+                        multiFief++;
+                        MeritDebug.LogPermanent(LogTag, string.Format(
+                            "★一户多地★ {0}（{1}）：村 {2} + 城/堡 {3} ⇒ 一户一地要求被破坏（只报告，不自动删）",
+                            v.ClanNameSnapshot ?? v.ClanId, v.ClanId,
+                            HasVillageEstate(v) ? 1 : 0, CountDomains(v)));
+                    }
                     bool clanAlive = ResolveClan(v.ClanId) != null;
                     bool villageAlive = string.IsNullOrEmpty(v.EstateVillageId) || ResolveVillage(v.EstateVillageId) != null;
 
@@ -717,11 +797,12 @@ namespace MeritMod.Core
                     }
                 }
 
-                if (dead > 0 || estateDead > 0)
-                    MeritDebug.Log(LogTag, string.Format("读档体检：附庸家族作废 {0} 个、骑士领失去归属 {1} 个（已打日志，未删除记录）", dead, estateDead));
+                if (dead > 0 || estateDead > 0 || multiFief > 0)
+                    MeritDebug.Log(LogTag, string.Format("读档体检：附庸家族作废 {0} 个、骑士领失去归属 {1} 个、一户多地 {2} 个（已打日志，未删除记录）", dead, estateDead, multiFief));
                 else
-                    MeritDebug.Log(LogTag, string.Format("读档体检通过：附庸家族 {0} 个（玩家 {1} / AI 附属 {2}，上限按玩家家族等级算）/ 骑士领 {3} 个",
-                        Vassals.Count, CountActive(), CountActiveAll() - CountActive(), Estates.Count));
+                    MeritDebug.Log(LogTag, string.Format("读档体检通过：附庸家族 {0} 个（玩家 {1} / AI 附属 {2}，上限按玩家家族等级算）/ 骑士领 {3} 个 / 域 {4} 个",
+                        Vassals.Count, CountActive(), CountActiveAll() - CountActive(), Estates.Count,
+                        Vassals.Sum(v => v != null && v.IsActive ? CountDomains(v) : 0)));
             }
             catch (Exception ex)
             {

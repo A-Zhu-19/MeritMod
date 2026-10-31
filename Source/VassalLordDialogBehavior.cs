@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
@@ -94,7 +94,7 @@ namespace MeritMod.Core
                 //    这条**只有他名下有骑士领时才出现**；无封地时根节点直接给「我想给你安排一处新的封地。」，
                 //    ⇒ 玩家一眼就能看出他到底有没有地，也不必让无地的人进子菜单后被问"还是收回去？"（他没地可收）。
                 starter.AddPlayerLine("merit_vassal_estate", "merit_vassal_root", "merit_vassal_estate_node",
-                    "{=!}我要调整你的封地。", CanRevokeEstate, null);
+                    "{=!}我要调整你的封地。", CanAdjustFief, null);
                 // ⚠️⚠️ 2026-10-04 补回（维护者报"忘了加这个导致无骑士领了"）：
                 //   「安排新封地」**必须留在根节点**——无封地的附庸（被收回后）要能**一眼看到**这条路，
                 //   而不该逼玩家进子菜单里翻。它与子菜单里的「我想给你重新安排一处封地。」
@@ -529,7 +529,7 @@ namespace MeritMod.Core
             {
                 Hero h; VassalClanRecord rec; bool landless;
                 if (!TryGetVassalContext(out h, out rec, out landless)) return false;
-                LogEstateGateProbe(h, landless);
+                LogEstateGateProbe(h, rec, landless);
                 return landless;
             }
             catch { return false; }
@@ -570,14 +570,27 @@ namespace MeritMod.Core
             }
         }
 
+        /// <summary>「我要调整你的封地」根入口 = 他名下**任意**封地（村或城/堡）；域-only 也能进子菜单收回领地。</summary>
+        private static bool CanAdjustFief()
+        {
+            try
+            {
+                Hero h; VassalClanRecord rec; bool landless;
+                if (!TryGetVassalContext(out h, out rec, out landless)) return false;
+                return !landless;
+            }
+            catch { return false; }
+        }
+
         private static bool CanRevokeEstate()
         {
             try
             {
                 Hero h; VassalClanRecord rec; bool landless;
                 if (!TryGetVassalContext(out h, out rec, out landless)) return false;
-                LogEstateGateProbe(h, landless);
-                return !landless;
+                LogEstateGateProbe(h, rec, landless);
+                // 只有**村庄骑士领**才能走"收回封地/换个地方"；域-only 走「收回你的领地」
+                return VassalClanManager.HasVillageEstate(rec);
             }
             catch { return false; }
         }
@@ -589,17 +602,19 @@ namespace MeritMod.Core
         /// ⚠️ 只在**状态变化**时打：对话条件每帧都算，直接打会刷屏（踩过的坑）。
         /// ⚠️ 两个条件都调它 ⇒ 同一状态只会打一行，结尾说明**当前会显示哪条入口**。
         /// </summary>
-        private static void LogEstateGateProbe(Hero h, bool landless)
+        private static void LogEstateGateProbe(Hero h, VassalClanRecord rec, bool landless)
         {
             try
             {
-                string probe = h.StringId + "|" + (landless ? "无地" : "有地");
+                bool hasVillage = !landless && VassalClanManager.HasVillageEstate(rec);
+                string state = landless ? "无地" : (hasVillage ? "有村" : "有城/堡");
+                string probe = h.StringId + "|" + state;
                 if (probe == _lastRegrantProbe) return;
                 _lastRegrantProbe = probe;
                 MeritDebug.Log(LogTag, string.Format(
                     "[附庸对话] 封地入口判定：{0}｜{1} ⇒ 显示「{2}」",
                     h.Name != null ? h.Name.ToString() : h.StringId,
-                    landless ? "现无封地" : "现已有骑士领",
+                    landless ? "现无封地" : (hasVillage ? "现有骑士领" : "现有城镇/城堡"),
                     landless ? "我想给你安排一处新的封地" : "我要调整你的封地"));
             }
             catch { }
