@@ -54,8 +54,8 @@ namespace MeritMod.Core
                 var data = new MultiSelectionInquiryData(
                     titleText: "赐予领地",
                     descriptionText: string.Format(
-                        "{0}（军衔 {1}）\n选一处城镇或城堡封给他。\n⚠️ 领地会真的转到他的家族名下（和原生同伴受封一样）；你随时可以在他那里的对话中收回。",
-                        who, SquireRank.GetRankName(SquireRank.GetRank(squire))),
+                        "{0}（军衔 {1}）\n选一处城镇或城堡封给他。\n费用 {2} 金币。\n⚠️ 领地会真的转到他的家族名下（和原生同伴受封一样）；你随时可以在他那里的对话中收回。",
+                        who, SquireRank.GetRankName(SquireRank.GetRank(squire)), VassalClanService.TotalCost),
                     inquiryElements: elements,
                     isExitShown: true,
                     minSelectableOptionCount: 1,
@@ -102,6 +102,78 @@ namespace MeritMod.Core
             }
         }
 
+        /// <summary>打开「册封为封臣（先建家族）」弹窗：无家族侍从选城/堡 → 建房 + 封城</summary>
+        public static void ShowEnfeoffNewFamily(Hero squire, Action onChanged)
+        {
+            try
+            {
+                string reason;
+                if (!VassalClanService.CanEnfeoffDomain(squire, out reason))
+                {
+                    MeritModSubModule.LogInfo("[领地] 大定居点分封被挡：" + (reason ?? "未知"));
+                    InformationManager.DisplayMessage(new InformationMessage(reason));
+                    return;
+                }
+                List<Settlement> list = VassalClanService.GetAvailableDomains();
+                if (list.Count == 0)
+                {
+                    InformationManager.DisplayMessage(new InformationMessage("你名下没有可封的城镇或城堡"));
+                    return;
+                }
+
+                var elements = new List<InquiryElement>();
+                for (int i = 0; i < list.Count; i++)
+                {
+                    Settlement s = list[i];
+                    if (s == null) continue;
+                    elements.Add(new InquiryElement(IdPrefix + s.StringId, SafeName(s), null, true,
+                        string.Format("{0}｜封后家族以它为首府", s.IsTown ? "城镇" : "城堡")));
+                }
+
+                string who = squire.Name != null ? squire.Name.ToString() : squire.StringId;
+                var data = new MultiSelectionInquiryData(
+                    titleText: "册封为封臣（先建家族）",
+                    descriptionText: string.Format(
+                        "{0}（军衔 {1}）\n选一处城镇或城堡：先按村庄分封同一套方法建家族（不建骑士领），再把城/堡迁给他。\n费用 {2} 金币。",
+                        who, SquireRank.GetRankName(SquireRank.GetRank(squire)), VassalClanService.TotalCost),
+                    inquiryElements: elements,
+                    isExitShown: true,
+                    minSelectableOptionCount: 1,
+                    maxSelectableOptionCount: 1,
+                    affirmativeText: "册封",
+                    negativeText: "取消",
+                    affirmativeAction: new Action<List<InquiryElement>>(chosen => OnEnfeoffNewFamilyPicked(squire, chosen, onChanged)),
+                    negativeAction: null,
+                    soundEventPath: "",
+                    isSeachAvailable: false);
+
+                MBInformationManager.ShowMultiSelectionInquiry(data, pauseGameActiveState: true, prioritize: false);
+                MeritModSubModule.LogInfo(string.Format("[领地] 打开「册封为封臣（先建家族）」：{0}｜可选 {1} 处", who, elements.Count));
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("SquireDomainPickerUI.ShowEnfeoffNewFamily异常", ex); }
+        }
+
+        private static void OnEnfeoffNewFamilyPicked(Hero squire, List<InquiryElement> chosen, Action onChanged)
+        {
+            try
+            {
+                if (chosen == null || chosen.Count == 0) return;
+                string id = chosen[0].Identifier as string;
+                if (string.IsNullOrEmpty(id) || !id.StartsWith(IdPrefix)) return;
+                Settlement s = Settlement.Find(id.Substring(IdPrefix.Length));
+                if (s == null) return;
+
+                string detail;
+                if (VassalClanService.TryEnfeoffDomain(squire, s, null, out detail))
+                {
+                    InformationManager.DisplayMessage(new InformationMessage(detail));
+                    if (onChanged != null) onChanged();
+                }
+                else InformationManager.DisplayMessage(new InformationMessage(detail ?? "册封未执行"));
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("SquireDomainPickerUI.OnEnfeoffNewFamilyPicked异常", ex); }
+        }
+
         /// <summary>打开「迁移领地」弹窗（村→城/堡 或 城/堡→城/堡；列表排除已占的）</summary>
         public static void ShowMigrate(Hero squire, Action onChanged)
         {
@@ -138,8 +210,8 @@ namespace MeritMod.Core
                 var data = new MultiSelectionInquiryData(
                     titleText: "迁移领地",
                     descriptionText: string.Format(
-                        "{0}（军衔 {1}）\n选一处城镇或城堡，把他的封地迁过去。\n⚠️ 旧封地会撤除（村庄骑士领连带旧村驻军）；他的家族与队伍原样不动。",
-                        who, SquireRank.GetRankName(SquireRank.GetRank(squire))),
+                        "{0}（军衔 {1}）\n选一处城镇或城堡，把他的封地迁过去。\n迁移费 {2} 金币。\n⚠️ 旧封地会撤除（村庄骑士领连带旧村驻军）；他的家族与队伍原样不动。",
+                        who, SquireRank.GetRankName(SquireRank.GetRank(squire)), VassalClanService.TotalCost),
                     inquiryElements: elements,
                     isExitShown: true,
                     minSelectableOptionCount: 1,

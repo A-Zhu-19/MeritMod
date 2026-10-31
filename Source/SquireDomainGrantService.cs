@@ -81,6 +81,12 @@ namespace MeritMod.Core
                 reason = "他名下已有封地（村或城/堡）；一户一地，换地请走迁移。";
                 return false;
             }
+            Hero player = Hero.MainHero;
+            if (player == null || player.Gold < VassalClanService.TotalCost)
+            {
+                reason = string.Format("金币不足（需要 {0} 才能封领地）", VassalClanService.TotalCost);
+                return false;
+            }
             return CanGrantDomainTarget(s, out reason);
         }
 
@@ -94,6 +100,12 @@ namespace MeritMod.Core
             if (VassalClanManager.CountFiefsByClan(rec) > 1)
             {
                 reason = "一户多地异常：他名下有多处封地，请先清理再迁移。";
+                return false;
+            }
+            Hero player = Hero.MainHero;
+            if (player == null || player.Gold < VassalClanService.TotalCost)
+            {
+                reason = string.Format("金币不足（需要 {0} 才能迁领地）", VassalClanService.TotalCost);
                 return false;
             }
             return CanGrantDomainTarget(s, out reason);
@@ -230,16 +242,49 @@ namespace MeritMod.Core
         /// </summary>
         public static bool GrantDomain(Hero squire, Settlement s, out string detail)
         {
+            return GrantDomainCore(squire, s, true, out detail);
+        }
+
+        /// <summary>领地迁移/回滚共用：`charge=false` 用于回滚旧领地（不二次收费）。</summary>
+        private static bool GrantDomainCore(Hero squire, Settlement s, bool charge, out string detail)
+        {
             detail = null;
             string reason;
-            if (!CanGrantDomain(squire, s, out reason)) { detail = reason; return false; }
+            if (charge)
+            {
+                if (!CanGrantDomain(squire, s, out reason)) { detail = reason; return false; }
+            }
+            else
+            {
+                if (!IsEligible(squire, out reason)) { detail = reason; return false; }
+                if (!CanGrantDomainTarget(s, out reason)) { detail = reason; return false; }
+            }
+
+            Hero player = Hero.MainHero;
+            bool paid = false;
             try
             {
                 VassalClanRecord rec = VassalClanManager.FindByHero(squire);
                 if (rec == null) { detail = "找不到他的附庸家族记录"; return false; }
+                if (charge && !VassalClanManager.IsLandless(rec))
+                {
+                    detail = "他名下已有封地（村或城/堡）；一户一地，换地请走迁移。";
+                    return false;
+                }
+                if (charge && (player == null || player.Gold < VassalClanService.TotalCost))
+                {
+                    detail = string.Format("金币不足（需要 {0}）", VassalClanService.TotalCost);
+                    return false;
+                }
 
                 string before = SafeName(s);
                 Clan beforeClan = s.OwnerClan;
+
+                if (charge)
+                {
+                    GiveGoldAction.ApplyBetweenCharacters(player, null, VassalClanService.TotalCost, true);
+                    paid = true;
+                }
 
                 // ⭐ 原生动作（与"同伴分封"同一个）：真的把据点主权转给他的家族
                 ChangeOwnerOfSettlementAction.ApplyByGift(s, squire);
@@ -266,7 +311,12 @@ namespace MeritMod.Core
             }
             catch (Exception ex)
             {
-                MeritModSubModule.LogError("SquireDomainGrantService.GrantDomain异常", ex);
+                if (paid)
+                {
+                    try { GiveGoldAction.ApplyBetweenCharacters(null, player, VassalClanService.TotalCost, true); }
+                    catch { }
+                }
+                MeritModSubModule.LogError("SquireDomainGrantService.GrantDomainCore异常", ex);
                 detail = "授予异常（已写日志）";
                 return false;
             }
@@ -319,7 +369,7 @@ namespace MeritMod.Core
                     }
 
                     string grantDetail;
-                    if (!GrantDomain(squire, target, out grantDetail))
+                    if (!GrantDomainCore(squire, target, true, out grantDetail))
                     {
                         RestoreEstate(rec, oldEstate, oldVillage);
                         detail = "迁到大定居点失败，旧骑士领已恢复（旧村驻军已撤）：" + grantDetail;
@@ -348,10 +398,10 @@ namespace MeritMod.Core
                 }
 
                 string grantDetail2;
-                if (!GrantDomain(squire, target, out grantDetail2))
+                if (!GrantDomainCore(squire, target, true, out grantDetail2))
                 {
                     string rollbackDetail;
-                    bool rollback = GrantDomain(squire, oldDomain, out rollbackDetail);
+                    bool rollback = GrantDomainCore(squire, oldDomain, false, out rollbackDetail);
                     MeritDebug.LogPermanent(LogTag, string.Format(
                         "★迁移回滚★ 城/堡换地失败：{0}；旧领地「{1}」重新封回={2}（{3}）",
                         grantDetail2, SafeName(oldDomain), rollback, rollbackDetail));
@@ -368,6 +418,12 @@ namespace MeritMod.Core
 
             if (target.IsVillage)
             {
+                Hero player = Hero.MainHero;
+                if (player == null || player.Gold < VassalClanService.TotalCost)
+                {
+                    detail = string.Format("金币不足（需要 {0} 才能换村庄）", VassalClanService.TotalCost);
+                    return false;
+                }
                 string villageReason;
                 if (!VassalClanService.CanEnfeoffVillage(target, out villageReason)) { detail = villageReason; return false; }
 
@@ -392,7 +448,7 @@ namespace MeritMod.Core
                 if (!VassalClanService.TryGrantEstate(squire, target, out grantDetail))
                 {
                     string rollbackDetail;
-                    bool rollback = GrantDomain(squire, oldDomain, out rollbackDetail);
+                    bool rollback = GrantDomainCore(squire, oldDomain, false, out rollbackDetail);
                     MeritDebug.LogPermanent(LogTag, string.Format(
                         "★迁移回滚★ 领地换村庄失败：{0}；旧领地「{1}」重新封回={2}（{3}）",
                         grantDetail, SafeName(oldDomain), rollback, rollbackDetail));

@@ -250,6 +250,240 @@ namespace MeritMod.Core
         ///   ⇒ ② 再建家族并把他转进新家族。⛔ 顺序反了会被换身份那一步拉回玩家家族。
         /// ⚠️ 任一步失败 ⇒ **退款**并返回 false（绝不留下"钱扣了、家族没建"）。
         /// </summary>
+        // ══════════════════════ 大定居点（P0-2）：无家族 → 建房 + 封城 ══════════════════════
+
+        /// <summary>可封的城镇/城堡（玩家家族名下、未封给任何附庸、非无主）</summary>
+        public static List<Settlement> GetAvailableDomains()
+        {
+            var result = new List<Settlement>();
+            try
+            {
+                Clan playerClan = Clan.PlayerClan;
+                if (playerClan == null) return result;
+                foreach (Settlement s in Settlement.All)
+                {
+                    if (s == null || !s.IsFortification) continue;
+                    if (s.OwnerClan != playerClan) continue;
+                    if (s.Town != null && s.Town.IsOwnerUnassigned) continue;
+                    if (SquireDomainGrantService.IsAlreadyGranted(s)) continue;
+                    result.Add(s);
+                }
+            }
+            catch (Exception ex) { MeritDebug.Log(LogTag, "取可封大定居点异常（按空处理）: " + ex.Message); }
+            return result;
+        }
+
+        /// <summary>无家族侍从能否走「册封为封臣（先建家族）」：军衔5、无家族、金币/名额/可封地都在</summary>
+        public static bool CanEnfeoffDomain(Hero squire, out string reason)
+        {
+            reason = "";
+            try
+            {
+                if (squire == null) { reason = "没有对话对象"; return false; }
+                if (!SquireManager.IsSquire(squire)) { reason = "他不在侍从体系内（已受封或已是家族成员）"; return false; }
+                if (!squire.IsAlive) { reason = "他已阵亡"; return false; }
+                if (squire.IsPrisoner) { reason = "他目前被俘"; return false; }
+                if (VassalClanManager.FindByHero(squire) != null) { reason = "他已有附庸家族"; return false; }
+
+                int rank = SquireRank.GetRank(squire);
+                if (rank < SquireDomainGrantService.MinRankForDomain)
+                {
+                    reason = string.Format("他的军衔只有「{0}」（需要「{1}」才能受领地级封地）",
+                        SquireRank.GetRankName(rank), SquireRank.GetRankName(SquireDomainGrantService.MinRankForDomain));
+                    return false;
+                }
+
+                Hero player = Hero.MainHero;
+                if (player == null) { reason = "找不到玩家"; return false; }
+                if (player.Gold < TotalCost)
+                {
+                    reason = string.Format("金币不足（需要 {0}，你现在 {1}）", TotalCost, player.Gold);
+                    return false;
+                }
+                if (VassalClanManager.CountActive() >= MaxVassals())
+                {
+                    reason = string.Format("附庸家族已达上限（家族等级 {0} × 2 = {1} 个）",
+                        Clan.PlayerClan != null ? Clan.PlayerClan.Tier : 0, MaxVassals());
+                    return false;
+                }
+                if (GetAvailableDomains().Count == 0)
+                {
+                    reason = "你名下没有可封的城镇或城堡";
+                    return false;
+                }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                reason = "可封性检查异常（已写日志）";
+                MeritModSubModule.LogError("VassalClanService.CanEnfeoffDomain异常", ex);
+                return false;
+            }
+        }
+
+        /// <summary>目标大定居点自身能不能封（无家族入口用；人侧判据见 `CanEnfeoffDomain(Hero, out)`）</summary>
+        public static bool CanEnfeoffDomain(Hero squire, Settlement s, out string reason)
+        {
+            if (!CanEnfeoffDomain(squire, out reason)) return false;
+            if (s == null) { reason = "目标据点为空"; return false; }
+            if (!s.IsFortification) { reason = "只能封城镇 / 城堡"; return false; }
+            if (s.OwnerClan == null) { reason = "该据点没有归属家族"; return false; }
+            if (s.OwnerClan != Clan.PlayerClan) { reason = string.Format("「{0}」不属于你的家族，不能拿来封", SafeSettlementName(s)); return false; }
+            if (s.Town != null && s.Town.IsOwnerUnassigned) { reason = "该据点当前处于无主状态，暂不能封"; return false; }
+            if (SquireDomainGrantService.IsAlreadyGranted(s)) { reason = "该据点已经封给某个附庸家族了"; return false; }
+            return true;
+        }
+
+        /// <summary>
+        /// ⭐ **无家族 → 大定居点**：照村庄分封同一套建家族方法，但**不建骑士领**；
+        /// 家族以城/堡为家，随后 `GrantDomain` 真迁主权（费用 8000，在 `GrantDomain` 扣）。
+        /// </summary>
+        public static bool TryEnfeoffDomain(Hero squire, Settlement domain, string clanName, out string detail)
+        {
+            detail = "";
+            try
+            {
+                if (!CanEnfeoffDomain(squire, domain, out detail)) return false;
+
+                Hero player = Hero.MainHero;
+                string displayClanName = string.IsNullOrWhiteSpace(clanName)
+                    ? (squire.Name != null ? squire.Name.ToString() : "无名") + "家族"
+                    : clanName.Trim();
+                if (displayClanName.Length > 8) displayClanName = displayClanName.Substring(0, 8);
+
+                int day = (int)CampaignTime.Now.ToDays;
+                MeritDebug.Log(LogTag, string.Format(
+                    "[附庸] 开始大定居点受封：{0}（军衔 {1}）⇒ {2}（{3}）｜家族名 {4}｜费用 {5}",
+                    SafeName(squire), SquireRank.GetRankName(SquireRank.GetRank(squire)),
+                    domain.Name, domain.StringId, displayClanName, TotalCost));
+
+                string swapDetail;
+                if (!HeroIdentitySwapService.TrySwap(squire, SquireManager.PromoteIdentity.Lord, out swapDetail))
+                {
+                    detail = "身份转换失败：" + swapDetail;
+                    return false;
+                }
+                MeritDebug.Log(LogTag, "[附庸] 已换身份（侍从 ⇒ 领主形态）：" + swapDetail);
+
+                Clan created = CreateVassalClan(squire, domain, displayClanName);
+                if (created == null) { detail = "创建附庸家族失败（已写日志）"; return false; }
+                MeritHeroProbe.Log("受封-建家族后", squire);
+
+                var rec = new VassalClanRecord
+                {
+                    ClanId = created.StringId,
+                    SuzerainClanId = Clan.PlayerClan != null ? Clan.PlayerClan.StringId : "",
+                    FounderHeroId = squire.StringId,
+                    EstateVillageId = "",
+                    TributeRatio = 0.1f,
+                    IsActive = true,
+                    EnfeoffDay = day,
+                    ClanNameSnapshot = displayClanName,
+                    FounderNameSnapshot = SafeName(squire),
+                    FamilyMerit = SquireRank.GetSquireMerit(squire)
+                };
+                rec.EnsureDefaults();
+                VassalClanManager.Vassals.Add(rec);
+
+                // 费用在 GrantDomain 里扣（8000）；失败会留一个无地家族，可从他对话里重试
+                string grantDetail;
+                if (!SquireDomainGrantService.GrantDomain(squire, domain, out grantDetail))
+                {
+                    detail = "建家族后封城失败：" + grantDetail;
+                    MeritDebug.LogPermanent(LogTag, string.Format(
+                        "★大定居点受封失败★ {0}｜家族已建但无地，可从他对话里重试：{1}",
+                        SafeName(squire), grantDetail));
+                    return false;
+                }
+
+                FinalizeNewVassalParty(squire, created, domain);
+
+                detail = string.Format("{0} 已受封为封臣，家族以「{1}」为家", SafeName(squire), SafeSettlementName(domain));
+                MeritDebug.Log(LogTag, string.Format(
+                    "[附庸] 大定居点受封完成：家族 {0}（{1}）｜领地 {2}（{3}）｜无骑士领｜始祖 {4}｜第 {5} 天",
+                    displayClanName, created.StringId, SafeSettlementName(domain), domain.StringId, SafeName(squire), day));
+                return true;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("VassalClanService.TryEnfeoffDomain异常", ex);
+                detail = "受封异常（详见运行日志）";
+                return false;
+            }
+        }
+
+        /// <summary>出列 / 建队 / 配偶随迁 / 装备体检（与村庄分封同一套口径；P0-2 复制，后续可抽公共）</summary>
+        private static void FinalizeNewVassalParty(Hero squire, Clan created, Settlement home)
+        {
+            try
+            {
+                var hisParty = squire.PartyBelongedTo;
+                if (hisParty == MobileParty.MainParty)
+                {
+                    MobileParty.MainParty.MemberRoster.AddToCounts(squire.CharacterObject, -1);
+                    hisParty = null;
+                    MeritDebug.Log(LogTag, string.Format("[附庸] {0} 已离开玩家队伍（从主队名册移除）", SafeName(squire)));
+                }
+                if (hisParty == null)
+                {
+                    var newParty = TaleWorlds.CampaignSystem.Party.PartyComponents.LordPartyComponent.CreateLordParty(
+                        squire.CharacterObject.StringId, squire, MobileParty.MainParty.Position, 3f, home, squire);
+                    if (newParty != null)
+                    {
+                        newParty.MemberRoster.AddToCounts(created.Culture.BasicTroop, MBRandom.RandomInt(12, 15));
+                        newParty.MemberRoster.AddToCounts(created.Culture.EliteBasicTroop, MBRandom.RandomInt(10, 15));
+                        MeritDebug.Log(LogTag, string.Format("[附庸] 已为 {0} 建立领主部队（{1}，初始兵力 {2}）",
+                            SafeName(squire), newParty.StringId, newParty.MemberRoster.TotalManCount));
+                    }
+                    else MeritDebug.Log(LogTag, "[附庸] 领主部队建立失败（他会以无部队领主身份存在，原生会自行处理）");
+                }
+                else
+                {
+                    hisParty.ActualClan = created;
+                    try { hisParty.Party.SetVisualAsDirty(); } catch { }
+                    MeritDebug.Log(LogTag, string.Format("[附庸] {0} 原有的部队已整支改归新家族（{1}，{2} 人）",
+                        SafeName(squire), hisParty.StringId, hisParty.MemberRoster != null ? hisParty.MemberRoster.TotalManCount : 0));
+                }
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("附庸：大定居点出列/建部队失败（分封本身已完成）", ex); }
+
+            try
+            {
+                Hero spouse = squire.Spouse;
+                if (spouse != null && spouse.IsAlive && spouse.Clan != created)
+                {
+                    try
+                    {
+                        if (spouse.PartyBelongedTo == MobileParty.MainParty)
+                        {
+                            MobileParty.MainParty.MemberRoster.AddToCounts(spouse.CharacterObject, -1);
+                            MeritModSubModule.LogInfo(string.Format("[附庸] {0} 的配偶 {1} 已一并离开玩家队伍",
+                                SafeName(squire), SafeName(spouse)));
+                        }
+                    }
+                    catch (Exception pex) { MeritModSubModule.LogError("附庸：大定居点配偶出列失败", pex); }
+
+                    string idDetail;
+                    bool idOk = HeroIdentitySwapService.TrySwap(spouse, SquireManager.PromoteIdentity.Lord, out idDetail);
+                    spouse.Clan = created;
+                    try { foreach (Hero m in created.Heroes) m.UpdateHomeSettlement(); } catch { }
+                    MeritModSubModule.LogInfo(string.Format(
+                        "[附庸] {0} 的配偶 {1} 已随迁入新家族并转为骑士身份｜身份转换：{2}",
+                        SafeName(squire), SafeName(spouse), idOk ? "成功" : ("失败：" + (idDetail ?? "原因未知"))));
+                    MeritEquipmentGuard.SanitizeHeroEquipment(spouse);
+                    MeritHeroProbe.Log("受封后-配偶", spouse);
+                }
+            }
+            catch (Exception sex) { MeritModSubModule.LogError("附庸：大定居点配偶随迁失败（分封本身已完成）", sex); }
+
+            try
+            {
+                MeritEquipmentGuard.SanitizeHeroEquipment(squire);
+                MeritHeroProbe.Log("受封后", squire);
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("附庸：大定居点装备体检失败", ex); }
+        }
+
         public static bool TryEnfeoff(Hero squire, Settlement village, string clanName, out string detail)
         {
             detail = "";
@@ -957,6 +1191,16 @@ private static void Refund(Hero player, bool paid)
                 return h.Name != null ? h.Name.ToString() : h.StringId;
             }
             catch { return "（名字读取失败）"; }
+        }
+
+        private static string SafeSettlementName(Settlement s)
+        {
+            try
+            {
+                if (s != null && s.Name != null) return s.Name.ToString();
+            }
+            catch { }
+            return "（未知据点）";
         }
     }
 }
