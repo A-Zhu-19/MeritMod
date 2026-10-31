@@ -102,6 +102,88 @@ namespace MeritMod.Core
             }
         }
 
+        /// <summary>打开「迁移领地」弹窗（村→城/堡 或 城/堡→城/堡；列表排除已占的）</summary>
+        public static void ShowMigrate(Hero squire, Action onChanged)
+        {
+            try
+            {
+                string reason;
+                if (!SquireDomainGrantService.IsEligible(squire, out reason))
+                {
+                    MeritModSubModule.LogInfo("[领地] 迁移弹窗被挡：" + (reason ?? "未知"));
+                    InformationManager.DisplayMessage(new InformationMessage(reason));
+                    return;
+                }
+
+                List<Settlement> list = SquireDomainGrantService.GetMigratableDomains(squire);
+                if (list.Count == 0)
+                {
+                    MeritModSubModule.LogInfo("[领地] 迁移弹窗被挡：没有可迁的据点");
+                    InformationManager.DisplayMessage(new InformationMessage("你名下没有可迁给他的城镇或城堡"));
+                    return;
+                }
+
+                var elements = new List<InquiryElement>();
+                for (int i = 0; i < list.Count; i++)
+                {
+                    Settlement s = list[i];
+                    if (s == null) continue;
+                    string kind = s.IsTown ? "城镇" : "城堡";
+                    elements.Add(new InquiryElement(IdPrefix + s.StringId, SafeName(s), null, true,
+                        string.Format("{0}｜{1}", kind, s.OwnerClan != null && s.OwnerClan.Name != null
+                            ? s.OwnerClan.Name.ToString() : "（无主）")));
+                }
+
+                string who = squire.Name != null ? squire.Name.ToString() : squire.StringId;
+                var data = new MultiSelectionInquiryData(
+                    titleText: "迁移领地",
+                    descriptionText: string.Format(
+                        "{0}（军衔 {1}）\n选一处城镇或城堡，把他的封地迁过去。\n⚠️ 旧封地会撤除（村庄骑士领连带旧村驻军）；他的家族与队伍原样不动。",
+                        who, SquireRank.GetRankName(SquireRank.GetRank(squire))),
+                    inquiryElements: elements,
+                    isExitShown: true,
+                    minSelectableOptionCount: 1,
+                    maxSelectableOptionCount: 1,
+                    affirmativeText: "迁到这里",
+                    negativeText: "取消",
+                    affirmativeAction: new Action<List<InquiryElement>>(chosen => OnMigratePicked(squire, chosen, onChanged)),
+                    negativeAction: null,
+                    soundEventPath: "",
+                    isSeachAvailable: false);
+
+                MBInformationManager.ShowMultiSelectionInquiry(data, pauseGameActiveState: true, prioritize: false);
+                MeritModSubModule.LogInfo(string.Format("[领地] 打开「迁移领地」：{0}｜可选 {1} 处", who, elements.Count));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquireDomainPickerUI.ShowMigrate异常", ex);
+            }
+        }
+
+        private static void OnMigratePicked(Hero squire, List<InquiryElement> chosen, Action onChanged)
+        {
+            try
+            {
+                if (chosen == null || chosen.Count == 0) return;
+                string id = chosen[0].Identifier as string;
+                if (string.IsNullOrEmpty(id) || !id.StartsWith(IdPrefix)) return;
+                Settlement s = Settlement.Find(id.Substring(IdPrefix.Length));
+                if (s == null) return;
+
+                string detail;
+                if (SquireDomainGrantService.TryMigrateFief(squire, s, out detail))
+                {
+                    InformationManager.DisplayMessage(new InformationMessage(detail));
+                    if (onChanged != null) onChanged();
+                }
+                else InformationManager.DisplayMessage(new InformationMessage(detail ?? "无法迁移"));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquireDomainPickerUI.OnMigratePicked异常", ex);
+            }
+        }
+
         /// <summary>打开「收回领地」弹窗（列出该家族名下的领地）</summary>
         public static void ShowRevoke(VassalClanRecord rec, Action onChanged)
         {

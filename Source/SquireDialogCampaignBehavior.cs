@@ -1,4 +1,4 @@
-﻿using HarmonyLib;
+using HarmonyLib;
 using Helpers;
 using MeritMod.UI;
 using System;
@@ -154,8 +154,11 @@ namespace MeritMod.Core
                 "我想让你带领一支部队。", ConditionCanLeadPartyInTown, null);
             // ⭐ 2026-10-18（计划书 T7 · 维护者定案）：**传奇骑士可受领地级封地**（城镇/城堡）。
             //    ⚠️ 入口只在"军衔 ≥ 5 且已有自己的附庸家族"时出现；真正落地走 `SquireDomainGrantService`（唯一写入口）。
-            starter.AddPlayerLine("squire_menu_domain_grant", "squire_root", "close_window",
-                "我赐你一处领地。", ConditionCanReceiveDomain, DoGrantDomain);
+            // T7 旧入口已退役：村庄受封后身份是 knight_，不再是侍从对话里的 squire；
+            // 大定居点分封改走附庸领袖对话（`VassalLordDialogBehavior`，P0-1）；
+            // 无家族侍从的大定居点入口 P0-2 另做（`ConditionCanReceiveDomain` / `DoGrantDomain` 保留供其复用）。
+            // starter.AddPlayerLine("squire_menu_domain_grant", "squire_root", "close_window",
+            //     "我赐你一处领地。", ConditionCanReceiveDomain, DoGrantDomain);
             starter.AddDialogLine("squire_rank_low_line", "squire_rank_low", "squire_root",
                 "{=!}{PLAYER_TITLE}，我这点战功还压不住弟兄们，等攒够资历、挣到见习侍从的名分，再为您独领一军吧。",
                 IsSquireConversation, null);

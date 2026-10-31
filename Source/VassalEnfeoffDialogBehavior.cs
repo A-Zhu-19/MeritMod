@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Conversation;
@@ -97,7 +97,7 @@ namespace MeritMod.Core
         /// · `Regrant` = **无封地**的附庸**重新安排**（`TryGrantEstate`：只立骑士领）
         /// · `Move`    = **有封地**的附庸**搬迁**（`TryMoveEstate`：拆旧 + 立新，驻军随迁）
         /// </summary>
-        public enum EnfeoffMode { Initial = 0, Regrant = 1, Move = 2 }
+        public enum EnfeoffMode { Initial = 0, Regrant = 1, Move = 2, MigrateFromDomain = 3 }
 
         private static void ShowVillagePicker()
         {
@@ -247,7 +247,8 @@ namespace MeritMod.Core
 
                 // ⚠️ 三种用途的标题 / 说明 / 按钮文案（2026-10-04 深夜按 mode 分流；费用口径同一个 `TotalCost`）
                 string titleText = mode == EnfeoffMode.Initial ? "择一处立骑士领"
-                    : (mode == EnfeoffMode.Move ? "把他的骑士领挪到哪一处" : "给他安排一处新的封地");
+                    : (mode == EnfeoffMode.Move ? "把他的骑士领挪到哪一处"
+                    : (mode == EnfeoffMode.MigrateFromDomain ? "把他的领地换成村庄" : "给他安排一处新的封地"));
                 string descText;
                 if (mode == EnfeoffMode.Initial)
                     descText = string.Format("封 {0} 为骑士，仪式与建设共需 {1} 金币。村庄归属不变，只是把该村作为他的骑士领。",
@@ -255,6 +256,9 @@ namespace MeritMod.Core
                 else if (mode == EnfeoffMode.Move)
                     descText = string.Format("把 {0} 的骑士领整座搬到新村庄，费用同样是 {1} 金币。他的家族、部队与身份都不变；旧村的驻军会一起搬过去。",
                         targetName, VassalClanService.TotalCost);
+                else if (mode == EnfeoffMode.MigrateFromDomain)
+                    descText = string.Format("把他名下的城镇/城堡领地换成村庄骑士领，建设费 {0} 金币。旧领地会回到你的家族；他的家族与队伍原样不动。",
+                        VassalClanService.TotalCost);
                 else
                     descText = string.Format("「{0}」的封地已经收回。现在重新给他安排一处骑士领，建设费同样是 {1} 金币（他的家族、部队与身份都不变）。",
                         targetName, VassalClanService.TotalCost);
@@ -310,13 +314,17 @@ namespace MeritMod.Core
                 string villageName = village.Name != null ? village.Name.ToString() : villageId;
 
                 string titleText = mode == EnfeoffMode.Initial ? "确认受封"
-                    : (mode == EnfeoffMode.Move ? "确认搬迁" : "确认安排");
+                    : (mode == EnfeoffMode.Move ? "确认搬迁"
+                    : (mode == EnfeoffMode.MigrateFromDomain ? "确认迁移" : "确认安排"));
                 string bodyText;
                 if (mode == EnfeoffMode.Initial)
                     bodyText = string.Format("将 {0} 封为骑士，在其上建立骑士领「{1}」，消耗 {2} 金币。",
                         squireName, villageName, VassalClanService.TotalCost);
                 else if (mode == EnfeoffMode.Move)
                     bodyText = string.Format("把 {0} 的骑士领迁到「{1}」，消耗 {2} 金币；旧村的驻军会一起搬过去。",
+                        squireName, villageName, VassalClanService.TotalCost);
+                else if (mode == EnfeoffMode.MigrateFromDomain)
+                    bodyText = string.Format("把 {0} 的城镇/城堡领地换成村庄骑士领「{1}」，消耗 {2} 金币；旧领地会回到你的家族。",
                         squireName, villageName, VassalClanService.TotalCost);
                 else
                     bodyText = string.Format("把「{0}」作为 {1} 的新骑士领，消耗 {2} 金币。",
@@ -345,6 +353,11 @@ namespace MeritMod.Core
                                 VassalClanRecord rec = VassalClanManager.FindByFounder(squire != null ? squire.StringId : null);
                                 if (rec == null) { detail = "找不到他的附庸档案。"; ok = false; }
                                 else ok = VassalClanService.TryMoveEstate(rec, village, out detail);
+                            }
+                            else if (mode == EnfeoffMode.MigrateFromDomain)
+                            {
+                                // ⭐ 城/堡 → 村：service 先撤旧领地，再走村庄授封（失败回滚旧领地）
+                                ok = SquireDomainGrantService.TryMigrateFief(squire, village, out detail);
                             }
                             else
                             {

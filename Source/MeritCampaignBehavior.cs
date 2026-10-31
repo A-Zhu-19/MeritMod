@@ -857,6 +857,9 @@ namespace MeritMod.Core
         {
             try
             {
+                // 附庸领地失守：先清记录（否则敌城还能被「收回领地」免费抢回）
+                PruneVassalDomains(settlement, newOwner);
+
                 // 只有当旧维护者是玩家时才清理（玩家失去驻军）
                 if (oldOwner == Hero.MainHero ||
                     (oldOwner?.Clan != null && oldOwner.Clan == Clan.PlayerClan))
@@ -873,6 +876,33 @@ namespace MeritMod.Core
             {
                 MeritModSubModule.LogError("OnSettlementOwnerChanged异常", ex);
             }
+        }
+
+        /// <summary>领地为城/堡且新归属不是该附庸家族 ⇒ 清 DomainSettlementIds（失败不静默）。</summary>
+        private static void PruneVassalDomains(Settlement settlement, Hero newOwner)
+        {
+            try
+            {
+                if (settlement == null || !settlement.IsFortification) return;
+                string newClanId = newOwner != null && newOwner.Clan != null ? newOwner.Clan.StringId : null;
+                List<VassalClanRecord> all = VassalClanManager.Vassals;
+                if (all == null) return;
+                for (int i = 0; i < all.Count; i++)
+                {
+                    VassalClanRecord rec = all[i];
+                    if (rec == null || !rec.IsActive || rec.DomainSettlementIds == null) continue;
+                    if (!rec.DomainSettlementIds.Contains(settlement.StringId)) continue;
+                    if (newClanId == rec.ClanId) continue;
+
+                    rec.DomainSettlementIds.Remove(settlement.StringId);
+                    MeritDebug.LogPermanent(VassalClanManager.LogTag, string.Format(
+                        "★领地失守★ {0} 失去「{1}」（新归属 {2}）⇒ 记录已清；不能再从敌人手里“收回”",
+                        rec.ClanNameSnapshot ?? rec.ClanId,
+                        settlement.Name != null ? settlement.Name.ToString() : settlement.StringId,
+                        newClanId ?? "（无主）"));
+                }
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("MeritCampaignBehavior.PruneVassalDomains异常", ex); }
         }
 
         private void OnTroopsDeserted(MobileParty party, TroopRoster desertedTroops)

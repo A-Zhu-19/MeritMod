@@ -35,12 +35,11 @@ namespace MeritMod.Core
 
         // ══════════════════════ 只读查询 ══════════════════════
 
-        /// <summary>该侍从是否够格接受领地级分封（军衔 ≥ 5 且已是附庸家族始祖）</summary>
+        /// <summary>该附庸领袖是否够格接受/迁移领地级分封（军衔 ≥ 5、已有附庸家族、玩家宗主、家族领袖）</summary>
         public static bool IsEligible(Hero squire, out string reason)
         {
             reason = null;
             if (squire == null) { reason = "找不到该侍从"; return false; }
-            if (!SquireManager.IsSquire(squire)) { reason = "他不是侍从"; return false; }
 
             int rank = SquireRank.GetRank(squire);
             if (rank < MinRankForDomain)
@@ -50,11 +49,16 @@ namespace MeritMod.Core
                 return false;
             }
 
-            // ⚠️ 必须是**已有附庸家族**的始祖：领地要落到他的家族上，而不是玩家家族
+            // ⚠️ 领地落到他的**附庸家族**，不是玩家家族；只认玩家宗主的封臣（AI 附属不参与）
             VassalClanRecord rec = VassalClanManager.FindByHero(squire);
             if (rec == null || !rec.IsActive)
             {
                 reason = "他还没有自己的附庸家族（先给他封一处村庄骑士领，再来谈领地）";
+                return false;
+            }
+            if (!VassalClanManager.IsPlayerSuzerain(rec))
+            {
+                reason = "他不是你的附庸（AI 附属家族不能拿你的领地）";
                 return false;
             }
             if (!squire.IsClanLeader)
@@ -65,7 +69,7 @@ namespace MeritMod.Core
             return true;
         }
 
-        /// <summary>指定据点能不能封给该侍从（主键判据，唯一出口）</summary>
+        /// <summary>指定据点能不能**直接授予**该附庸（无地才能走这里；有地请走迁移）</summary>
         public static bool CanGrantDomain(Hero squire, Settlement s, out string reason)
         {
             reason = null;
@@ -77,6 +81,27 @@ namespace MeritMod.Core
                 reason = "他名下已有封地（村或城/堡）；一户一地，换地请走迁移。";
                 return false;
             }
+            return CanGrantDomainTarget(s, out reason);
+        }
+
+        /// <summary>迁移目标判据：不看“当前有没有地”，只看目标本身（换地由调用方先撤旧）</summary>
+        public static bool CanMigrateDomain(Hero squire, Settlement s, out string reason)
+        {
+            reason = null;
+            if (!IsEligible(squire, out reason)) return false;
+            VassalClanRecord rec = VassalClanManager.FindByHero(squire);
+            if (rec == null) { reason = "找不到他的附庸家族记录"; return false; }
+            if (VassalClanManager.CountFiefsByClan(rec) > 1)
+            {
+                reason = "一户多地异常：他名下有多处封地，请先清理再迁移。";
+                return false;
+            }
+            return CanGrantDomainTarget(s, out reason);
+        }
+
+        private static bool CanGrantDomainTarget(Settlement s, out string reason)
+        {
+            reason = null;
             if (s == null) { reason = "目标据点为空"; return false; }
 
             if (!s.IsFortification)
@@ -127,6 +152,33 @@ namespace MeritMod.Core
             catch (Exception ex)
             {
                 MeritDebug.Log(LogTag, "取可封据点异常（按空处理）: " + ex.Message);
+            }
+            return list;
+        }
+
+        /// <summary>迁移可选的大定居点（不看当前封地；排除已封出的，含当前所在地则不在列表里）</summary>
+        public static List<Settlement> GetMigratableDomains(Hero squire)
+        {
+            var list = new List<Settlement>();
+            string reason;
+            if (!IsEligible(squire, out reason)) return list;
+            try
+            {
+                VassalClanRecord rec = VassalClanManager.FindByHero(squire);
+                if (rec == null || VassalClanManager.CountFiefsByClan(rec) > 1) return list;
+                Clan playerClan = Clan.PlayerClan;
+                if (playerClan == null) return list;
+                foreach (Settlement s in Settlement.All)
+                {
+                    if (s == null || !s.IsFortification) continue;
+                    if (s.OwnerClan != playerClan) continue;
+                    if (IsAlreadyGranted(s)) continue;
+                    list.Add(s);
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritDebug.Log(LogTag, "取可迁移据点异常（按空处理）: " + ex.Message);
             }
             return list;
         }
@@ -195,6 +247,14 @@ namespace MeritMod.Core
                 if (rec.DomainSettlementIds == null) rec.DomainSettlementIds = new List<string>();
                 if (!rec.DomainSettlementIds.Contains(s.StringId)) rec.DomainSettlementIds.Add(s.StringId);
 
+                // 家族首页指向新领地（与村庄骑士领的 `TryGrantEstate` 同口径；失败不拦授予）
+                try
+                {
+                    Clan clan = VassalClanManager.ResolveClan(rec.ClanId);
+                    if (clan != null) clan.SetInitialHomeSettlement(s);
+                }
+                catch (Exception hx) { MeritDebug.Log(LogTag, "[领地] SetInitialHomeSettlement 失败: " + hx.Message); }
+
                 MeritDebug.Log(LogTag, string.Format(
                     "[领地] {0} 受封领地「{1}」：归属 {2} ⇒ {3}（军衔 {4}；⚠️ 这是**真转移主权**，与村庄骑士领的「只绑定」不同）",
                     squire.Name, before,
@@ -210,6 +270,168 @@ namespace MeritMod.Core
                 detail = "授予异常（已写日志）";
                 return false;
             }
+        }
+
+        /// <summary>
+        /// ⭐ **迁移封地（唯一写入口）**：村→城/堡、城/堡→村、城/堡→城/堡。
+        /// ⚠️ 一户一地：迁移 = 先撤旧、再封新；只动记录/主权，**他的队伍原样不动**。
+        /// ⚠️ 失败回滚：村庄旧领记录放回（旧村驻军已撤）；领地旧主权尝试重新封回。
+        /// </summary>
+        public static bool TryMigrateFief(Hero squire, Settlement target, out string detail)
+        {
+            detail = null;
+            if (squire == null || target == null) { detail = "目标为空"; return false; }
+            string reason;
+            if (!IsEligible(squire, out reason)) { detail = reason; return false; }
+
+            VassalClanRecord rec = VassalClanManager.FindByHero(squire);
+            if (rec == null || !rec.IsActive) { detail = "找不到他的附庸家族记录"; return false; }
+
+            bool hasVillage = VassalClanManager.HasVillageEstate(rec);
+            int domainCount = VassalClanManager.CountDomains(rec);
+            if (!hasVillage && domainCount == 0)
+            {
+                detail = "他名下没有封地；直接授予即可。";
+                return false;
+            }
+            if (hasVillage && domainCount > 0)
+            {
+                detail = "一户多地异常：他名下同时有村和城/堡，请先清理再迁移。";
+                MeritDebug.LogPermanent(LogTag, "★迁移被拦：一户多地★ " + rec.ClanId);
+                return false;
+            }
+
+            if (target.IsFortification)
+            {
+                if (!CanMigrateDomain(squire, target, out reason)) { detail = reason; return false; }
+
+                if (hasVillage)
+                {
+                    KnightEstateRecord oldEstate = VassalClanManager.FindEstateByClan(rec.ClanId);
+                    Settlement oldVillage = oldEstate != null ? VassalClanManager.ResolveVillage(oldEstate.VillageId) : null;
+                    string oldName = oldEstate != null ? oldEstate.DisplayName : "旧骑士领";
+
+                    string revokeDetail;
+                    if (!VassalClanService.TryRevoke(rec, out revokeDetail, true))
+                    {
+                        detail = "拆旧骑士领失败：" + revokeDetail;
+                        return false;
+                    }
+
+                    string grantDetail;
+                    if (!GrantDomain(squire, target, out grantDetail))
+                    {
+                        RestoreEstate(rec, oldEstate, oldVillage);
+                        detail = "迁到大定居点失败，旧骑士领已恢复（旧村驻军已撤）：" + grantDetail;
+                        return false;
+                    }
+
+                    detail = string.Format("已把「{0}」迁到「{1}」；旧村驻军已撤，他的队伍与家族未动。",
+                        oldName, SafeName(target));
+                    MeritDebug.Log(LogTag, string.Format(
+                        "[领地] 迁移完成（村→城/堡）：{0}｜{1} 撤销 ⇒ {2} 受封",
+                        SquireName(squire), oldName, SafeName(target)));
+                    return true;
+                }
+
+                List<Settlement> domains = GetGrantedDomains(rec);
+                if (domains.Count == 0) { detail = "他名下没有可撤的领地"; return false; }
+                if (domains.Count > 1) { detail = string.Format("一户多地异常：他名下有 {0} 处领地", domains.Count); return false; }
+                Settlement oldDomain = domains[0];
+                if (oldDomain.StringId == target.StringId) { detail = "新旧据点相同，不用迁。"; return false; }
+
+                string revokeDetail2;
+                if (!RevokeDomain(oldDomain, out revokeDetail2))
+                {
+                    detail = "撤旧领地失败：" + revokeDetail2;
+                    return false;
+                }
+
+                string grantDetail2;
+                if (!GrantDomain(squire, target, out grantDetail2))
+                {
+                    string rollbackDetail;
+                    bool rollback = GrantDomain(squire, oldDomain, out rollbackDetail);
+                    MeritDebug.LogPermanent(LogTag, string.Format(
+                        "★迁移回滚★ 城/堡换地失败：{0}；旧领地「{1}」重新封回={2}（{3}）",
+                        grantDetail2, SafeName(oldDomain), rollback, rollbackDetail));
+                    detail = "换领地失败，已尝试回滚旧领地：" + grantDetail2;
+                    return false;
+                }
+
+                detail = string.Format("已把「{0}」换成「{1}」；旧领地已回你的家族。", SafeName(oldDomain), SafeName(target));
+                MeritDebug.Log(LogTag, string.Format(
+                    "[领地] 迁移完成（城/堡→城/堡）：{0}｜{1} 撤销 ⇒ {2} 受封",
+                    SquireName(squire), SafeName(oldDomain), SafeName(target)));
+                return true;
+            }
+
+            if (target.IsVillage)
+            {
+                string villageReason;
+                if (!VassalClanService.CanEnfeoffVillage(target, out villageReason)) { detail = villageReason; return false; }
+
+                if (hasVillage)
+                {
+                    return VassalClanService.TryMoveEstate(rec, target, out detail);
+                }
+
+                List<Settlement> domains = GetGrantedDomains(rec);
+                if (domains.Count == 0) { detail = "他名下没有可撤的领地"; return false; }
+                if (domains.Count > 1) { detail = string.Format("一户多地异常：他名下有 {0} 处领地", domains.Count); return false; }
+                Settlement oldDomain = domains[0];
+
+                string revokeDetail;
+                if (!RevokeDomain(oldDomain, out revokeDetail))
+                {
+                    detail = "撤旧领地失败：" + revokeDetail;
+                    return false;
+                }
+
+                string grantDetail;
+                if (!VassalClanService.TryGrantEstate(squire, target, out grantDetail))
+                {
+                    string rollbackDetail;
+                    bool rollback = GrantDomain(squire, oldDomain, out rollbackDetail);
+                    MeritDebug.LogPermanent(LogTag, string.Format(
+                        "★迁移回滚★ 领地换村庄失败：{0}；旧领地「{1}」重新封回={2}（{3}）",
+                        grantDetail, SafeName(oldDomain), rollback, rollbackDetail));
+                    detail = "换成村庄失败，已尝试回滚旧领地：" + grantDetail;
+                    return false;
+                }
+
+                detail = string.Format("已把「{0}」换成村庄骑士领「{1}」（建设费按村庄规则）。", SafeName(oldDomain), SafeName(target));
+                MeritDebug.Log(LogTag, string.Format(
+                    "[领地] 迁移完成（城/堡→村）：{0}｜{1} 撤销 ⇒ 村庄 {2}",
+                    SquireName(squire), SafeName(oldDomain), SafeName(target)));
+                return true;
+            }
+
+            detail = "目标既不是村庄也不是城镇/城堡";
+            return false;
+        }
+
+        private static void RestoreEstate(VassalClanRecord rec, KnightEstateRecord estate, Settlement village)
+        {
+            if (rec == null || estate == null) return;
+            try
+            {
+                if (VassalClanManager.Estates == null) return;
+                if (!VassalClanManager.Estates.Contains(estate)) VassalClanManager.Estates.Add(estate);
+                rec.EstateVillageId = estate.VillageId;
+                Clan clan = VassalClanManager.ResolveClan(rec.ClanId);
+                if (clan != null && village != null) clan.SetInitialHomeSettlement(village);
+                MeritDebug.LogPermanent(LogTag, string.Format(
+                    "★迁移回滚★ 旧骑士领已恢复：{0}｜{1}（旧村驻军已撤，兵未回补）",
+                    rec.ClanNameSnapshot ?? rec.ClanId, estate.DisplayName ?? estate.VillageId));
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("SquireDomainGrantService.RestoreEstate异常", ex); }
+        }
+
+        private static string SquireName(Hero h)
+        {
+            try { return h != null && h.Name != null ? h.Name.ToString() : "（他）"; }
+            catch { return "（他）"; }
         }
 
         /// <summary>

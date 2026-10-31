@@ -101,6 +101,15 @@ namespace MeritMod.Core
                 //   **同条件（`CanRegrantEstate`）、同目标节点（`merit_vassal_regrant_node`）** ⇒ 一份实现。
                 starter.AddPlayerLine("merit_vassal_regrant", "merit_vassal_root", "merit_vassal_regrant_node",
                     "{=!}我想给你安排一处新的封地。", CanRegrantEstate, null);
+                // ⭐ P0-1：有家族、无地 ⇒ 可以直接赐一处城镇/城堡（大定居点路径；T7 旧入口在侍从对话里已退役）
+                starter.AddPlayerLine("merit_vassal_domain_grant_entry", "merit_vassal_root", "merit_vassal_domain_grant_node",
+                    "{=!}我赐你一处城镇或城堡。", CanGrantDomainToLandless, null);
+                starter.AddDialogLine("merit_vassal_domain_grant_prompt", "merit_vassal_domain_grant_node", "merit_vassal_domain_grant_node",
+                    "{=!}您指哪儿，我就去哪儿。", null, null);
+                starter.AddPlayerLine("merit_vassal_domain_grant_yes", "merit_vassal_domain_grant_node", "close_window",
+                    "{=!}我这就给你挑一处。", CanGrantDomainToLandless, OnGrantDomain);
+                starter.AddPlayerLine("merit_vassal_domain_grant_no", "merit_vassal_domain_grant_node", "merit_vassal_root",
+                    "{=!}再想想。", null, null);
                 starter.AddPlayerLine("merit_vassal_leave", "merit_vassal_root", "close_window",
                     "{=!}就这样吧。", null, OnLeaveConversation);
 
@@ -108,6 +117,9 @@ namespace MeritMod.Core
                 //    台词按状态分两句：有地 ⇒ 问"换个地方 / 收回"；无地 ⇒ 问"重新安排到哪里"。
                 starter.AddDialogLine("merit_vassal_estate_prompt_has", "merit_vassal_estate_node", "merit_vassal_estate_node",
                     "{=!}您说，是要给我换个地方，还是收回去？", CanRevokeEstate, null);
+                // 域-only 的封地调整提示（村-only 由上面那句负责；两句条件互斥）
+                starter.AddDialogLine("merit_vassal_estate_prompt_domain", "merit_vassal_estate_node", "merit_vassal_estate_node",
+                    "{=!}您说，是要换一处领地，还是换成村庄？", CanChangeDomain, null);
                 starter.AddDialogLine("merit_vassal_estate_prompt_none", "merit_vassal_estate_node", "merit_vassal_estate_node",
                     "{=!}您说，要给我重新安排到哪里？", CanRegrantEstate, null);
                 // ⭐⭐ 2026-10-04 深夜（维护者报"调整封地里只有收回、没移动"）：**「换个地方」从这里接上了** ——
@@ -134,6 +146,14 @@ namespace MeritMod.Core
                     "{=!}我这就收回。", CanRevokeDomain, OnRevokeDomain);
                 starter.AddPlayerLine("merit_vassal_domain_revoke_no", "merit_vassal_domain_revoke_node", "merit_vassal_estate_node",
                     "{=!}再想想。", null, null);
+
+                // ── P0-1：迁移封地（村↔城/堡；旧封地撤除，队伍不动）──
+                starter.AddPlayerLine("merit_vassal_migrate_domain", "merit_vassal_estate_node", "merit_vassal_estate_node",
+                    "{=!}我想把封地迁到一处城镇或城堡。", CanMigrateToDomainFromVillage, OnMigrateToDomain);
+                starter.AddPlayerLine("merit_vassal_change_domain", "merit_vassal_estate_node", "merit_vassal_estate_node",
+                    "{=!}我想换一处城镇或城堡。", CanChangeDomain, OnMigrateToDomain);
+                starter.AddPlayerLine("merit_vassal_migrate_village", "merit_vassal_estate_node", "merit_vassal_estate_node",
+                    "{=!}我想把封地换成一处村庄。", CanMigrateToVillage, OnMigrateToVillage);
 
                 // ── ⭐ 2026-10-04 深夜：**搬迁（换个地方）** —— 有封地时的"一步换地" ──
                 starter.AddDialogLine("merit_vassal_move_prompt", "merit_vassal_move_node", "merit_vassal_move_node",
@@ -580,6 +600,95 @@ namespace MeritMod.Core
                 return !landless;
             }
             catch { return false; }
+        }
+
+        /// <summary>无地附庸能不能直接受一处城镇/城堡（军衔 ≥ 5、玩家宗主的家族领袖）</summary>
+        private static bool CanGrantDomainToLandless()
+        {
+            try
+            {
+                Hero h; VassalClanRecord rec; bool landless;
+                if (!TryGetVassalContext(out h, out rec, out landless)) return false;
+                if (!landless) return false;
+                string reason;
+                return SquireDomainGrantService.IsEligible(h, out reason);
+            }
+            catch { return false; }
+        }
+
+        /// <summary>有村的附庸能不能迁到大定居点（村→城/堡）</summary>
+        private static bool CanMigrateToDomainFromVillage()
+        {
+            try
+            {
+                Hero h; VassalClanRecord rec; bool landless;
+                if (!TryGetVassalContext(out h, out rec, out landless)) return false;
+                if (landless || !VassalClanManager.HasVillageEstate(rec)) return false;
+                string reason;
+                return SquireDomainGrantService.IsEligible(h, out reason);
+            }
+            catch { return false; }
+        }
+
+        /// <summary>有城/堡的附庸能不能换一处城/堡</summary>
+        private static bool CanChangeDomain()
+        {
+            try
+            {
+                Hero h; VassalClanRecord rec; bool landless;
+                if (!TryGetVassalContext(out h, out rec, out landless)) return false;
+                if (VassalClanManager.CountDomains(rec) <= 0) return false;
+                string reason;
+                return SquireDomainGrantService.IsEligible(h, out reason);
+            }
+            catch { return false; }
+        }
+
+        /// <summary>有城/堡的附庸能不能迁到村庄（城/堡→村）</summary>
+        private static bool CanMigrateToVillage()
+        {
+            try
+            {
+                Hero h; VassalClanRecord rec; bool landless;
+                if (!TryGetVassalContext(out h, out rec, out landless)) return false;
+                if (VassalClanManager.CountDomains(rec) <= 0) return false;
+                string reason;
+                return SquireDomainGrantService.IsEligible(h, out reason);
+            }
+            catch { return false; }
+        }
+
+        private static void OnGrantDomain()
+        {
+            try
+            {
+                Hero h = Hero.OneToOneConversationHero;
+                if (h == null) return;
+                SquireDomainPickerUI.ShowGrant(h, null);
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("VassalLordDialogBehavior.OnGrantDomain异常", ex); }
+        }
+
+        private static void OnMigrateToDomain()
+        {
+            try
+            {
+                Hero h = Hero.OneToOneConversationHero;
+                if (h == null) return;
+                SquireDomainPickerUI.ShowMigrate(h, null);
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("VassalLordDialogBehavior.OnMigrateToDomain异常", ex); }
+        }
+
+        private static void OnMigrateToVillage()
+        {
+            try
+            {
+                Hero h = Hero.OneToOneConversationHero;
+                if (h == null) return;
+                VassalEnfeoffDialogBehavior.ShowVillagePickerFor(h, VassalEnfeoffDialogBehavior.EnfeoffMode.MigrateFromDomain);
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("VassalLordDialogBehavior.OnMigrateToVillage异常", ex); }
         }
 
         private static bool CanRevokeEstate()

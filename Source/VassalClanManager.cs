@@ -761,6 +761,29 @@ namespace MeritMod.Core
                 foreach (var v in Vassals)
                 {
                     if (v == null || !v.IsActive) continue;
+                    // 读档自愈：城/堡已不归该家族 ⇒ 清记录（事件漏掉的兜底；敌城不能再“收回”）
+                    if (v.DomainSettlementIds != null && v.DomainSettlementIds.Count > 0)
+                    {
+                        var keptDomains = new List<string>();
+                        int lostDomains = 0;
+                        foreach (string id in v.DomainSettlementIds)
+                        {
+                            if (string.IsNullOrEmpty(id)) continue;
+                            Settlement s = null;
+                            try { s = Settlement.Find(id); } catch { }
+                            // 解析不到 / 暂无归属 ⇒ 先保留，别在载入时序上误删；真正的失地由 owner-change 事件清
+                            if (s == null || s.OwnerClan == null) { keptDomains.Add(id); continue; }
+                            if (s.OwnerClan.StringId != v.ClanId) { lostDomains++; continue; }
+                            keptDomains.Add(id);
+                        }
+                        if (lostDomains > 0)
+                        {
+                            v.DomainSettlementIds = keptDomains;
+                            MeritDebug.LogPermanent(LogTag, string.Format(
+                                "★领地失守（读档清理）★ {0}：清掉 {1} 处已不归他的城/堡",
+                                v.ClanNameSnapshot ?? v.ClanId, lostDomains));
+                        }
+                    }
                     int fiefs = CountFiefsByClan(v);
                     if (fiefs > 1)
                     {
