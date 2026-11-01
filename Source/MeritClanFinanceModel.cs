@@ -277,9 +277,6 @@ namespace MeritMod.Core
                     // ⚠️ 同上：只在数值变化时打日志
                     if (ShouldLog(_lastTavernLogged, s.StringId, income))
                     {
-                        // ⭐ 侍女职位也算 1 名工作人员（+10%）⇒ 日志里点名，方便一眼核对
-                        string maidNote = "";
-                        try { if (MeritHallMaidService.IsMaidPostActive(s)) maidNote = "（含侍女 1 位）"; } catch { }
                         // ⚠️ 倍率必须写出来：只写「户数 × 1 + 工作人员 ×10%」时，
                         //    老板那 15% 与每位 10% 都藏在结果里 ⇒ 读起来像"只是按户数给钱"。
                         float keeperMult = 1f;
@@ -300,8 +297,8 @@ namespace MeritMod.Core
                         catch { }
                         float totalMult = (1f + 0.10f * workers) * keeperMult * wenchMult;
                         MeritDebug.Log("酒馆", string.Format(
-                            "[酒馆] {0} 日收入 {1} = 户数 {2} × 倍率 {3:F2}（工作人员 {4} 人 ×10%{5}{6}{7}）| 计入后本家族收支合计={8}",
-                            s.StringId, income, hearths, totalMult, workers, maidNote, keeperNote, wenchNote, result.ResultNumber));
+                            "[酒馆] {0} 日收入 {1} = 户数 {2} × 倍率 {3:F2}（工作人员 {4} 人 ×10%{5}{6}）| 计入后本家族收支合计={7}",
+                            s.StringId, income, hearths, totalMult, workers, keeperNote, wenchNote, result.ResultNumber));
                     }
                 }
             }
