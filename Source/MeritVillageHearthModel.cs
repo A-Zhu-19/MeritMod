@@ -29,6 +29,10 @@ namespace MeritMod.Core
     {
         [ThreadStatic] private static int _chainDepth;
 
+        /// <summary>每村最后一次打「乐师加成」日志的游戏日（防每帧刷屏）</summary>
+        private static readonly System.Collections.Generic.Dictionary<string, int> LoggedDay =
+            new System.Collections.Generic.Dictionary<string, int>();
+
         private SettlementProsperityModel Prev()
         {
             try
@@ -69,7 +73,31 @@ namespace MeritMod.Core
                 if (village != null)
                 {
                     int bonus = MeritTavernRoleService.GetMusicianHearthBonus(village.Settlement);
-                    if (bonus > 0) result.Add(bonus, MusicianHearthText);
+                    if (bonus > 0)
+                    {
+                        result.Add(bonus, MusicianHearthText);
+                        // ⚠️ 本方法**每帧**都会被 UI / 日结调用 ⇒ 日志必须按天去重，
+                        //    否则一秒钟能刷几十行。每天第一次算到这个村时打一条，维护者能直接看到 +2 在不在。
+                        try
+                        {
+                            int day = 0;
+                            try { day = MeritDataManager.GetCurrentDay(); } catch { }
+                            string sid = village.Settlement != null ? village.Settlement.StringId : null;
+                            if (day > 0 && !string.IsNullOrEmpty(sid))
+                            {
+                                int prev;
+                                if (!LoggedDay.TryGetValue(sid, out prev) || prev != day)
+                                {
+                                    LoggedDay[sid] = day;
+                                    string vname = village.Name != null ? village.Name.ToString() : sid;
+                                    MeritModSubModule.LogInfo(string.Format(
+                                        "[乐师] {0} 户数 +{1}/天（当前 {2} 户）—— 已并入村庄繁荣度模型",
+                                        vname, bonus, village.Hearth));
+                                }
+                            }
+                        }
+                        catch { }
+                    }
                 }
             }
             catch (Exception ex)
