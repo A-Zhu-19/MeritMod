@@ -16,16 +16,15 @@ namespace MeritMod.Core
     ///
     /// 【公式（维护者拍板）】
     ///   · 基础：村庄户数（`Village.Hearth`）× 1 第纳尔/户
-    ///   · 加成：每名**工作人员 +10%** —— 工作人员 = **全部驻留者**
-    ///     （占头人栏位的头人 + 只当酒馆岗位的岗位人员，走 `CountStationedAll`）
-    ///   · 日收入 = 户数 × 1 × (1 + 0.1 × 工作人员数)
-    ///   例：500 户 + 3 名驻留头人 + 1 位侍女 ⇒ 500 × 1.4 = 700 第纳尔/天
+    ///   · 人头加成：每名**工作人员 +10%** —— 工作人员 = 驻留者**去掉侍女岗那个人**
+    ///     （占头人栏位的头人 + 只当别的酒馆岗位的岗位人员，走 `CountStationedAll`）
+    ///   · 岗位加成（各自独立乘数，只乘一次）：老板 **+15%**、侍女 **+10%**
+    ///   · 日收入 = 户数 × 1 × (1 + 0.1 × 工作人员数) × 老板倍率 × 侍女倍率
+    ///   例：500 户 + 3 名驻留头人 + 1 位当侍女的驻留者 ⇒ 500 × 1.3 × 1.1 = 715 第纳尔/天
     ///   · 村庄状态非正常（被劫掠/烧毁）⇒ **归零**（与原生村庄收入口径一致）
     ///   · **不参与**原生的收入平滑（`RevenueSmoothenFraction`），数字直观
-    /// ⚠️ 2026-10-15 维护者定案**彻底解耦**后，这里不再有"侍女"专属分支：
-    ///    她**只当岗位**（不占头人栏位）⇒ `CountStationedAll` 会把她算进去，**一人一份**。
-    ///    解耦前是"`CountStationed` 排除她 + 显式 +1 补回"，数值完全等价，只是不再靠特判拼出来。
-    ///    ⚠️ 因此**不要再往这里加侍女相关的加项**（会变成一人两份）。
+    /// ⚠️ 侍女走**独立乘数**这条路，所以必须从「工作人员」里摘出她（`w--`）——
+    ///    否则她既拿人头那份 +10%、又拿岗位那份 +10%，变成一人两份。
     /// </summary>
     internal static class MeritTavernIncomeService
     {
@@ -54,19 +53,22 @@ namespace MeritMod.Core
             if (h <= 0) return 0;
 
             int w = 0;
-            // ⭐ 2026-10-15 解耦后：**所有驻留者**都算 1 名工作人员（占头人栏位的 + 只当岗位的）。
-            //    以前这里是 `CountStationed`（排除侍女），再对侍女 **显式 +1** 补回来 ——
-            //    两条合起来是"一人一份"，与现在的 `CountStationedAll` 结果**完全相同**，
-            //    但不再需要"先排除再补加"这种容易漏的写法。
+            // 工作人员 = **驻留者里除「侍女岗」以外的人**：侍女已改为独立的 +10% 乘数，
+            //   若还算进工作人员就会一人两份（一份乘数 + 一份人头）。
             try { w = MeritHallStationService.CountStationedAll(s); } catch { }
+            bool wenchPost = false;
+            try { wenchPost = MeritTavernRoleService.HasRole(s, MeritHallTavernRole.Wench); } catch { }
+            if (wenchPost && w > 0) w--;
 
             hearths = h;
             workers = w;
 
             float mult = 1f + BonusPerWorker * w;
-            // ⭐ 老板岗位：日收入 +15%（唯一出口在 MeritTavernRoleService，这里只乘一次）。
-            //   ⚠️ 别在这里再写一遍岗位判据 —— 岗位占用只认 `MeritHallTavernService.GetRoleHolder`。
+            // ⭐ 老板 +15%、侍女 +10%：两个岗位各给一个**独立乘数**，都只在这里乘一次。
+            //   ⚠️ 岗位占用只认 `MeritHallTavernService.GetRoleHolder`（经 MeritTavernRoleService），
+            //      别在这里另写一套遍历。
             try { mult *= MeritTavernRoleService.GetTavernkeeperMultiplier(s); } catch { }
+            try { mult *= MeritTavernRoleService.GetWenchMultiplier(s); } catch { }
             int income = (int)Math.Round(h * (float)GoldPerHearth * mult);
             return income > 0 ? income : 0;
         }

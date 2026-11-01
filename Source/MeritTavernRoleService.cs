@@ -19,7 +19,7 @@ namespace MeritMod.Core
     ///     与忠诚度同一套「模型接链 + Add 一行」的做法）
     ///   · **佣兵**：**按角色等级、每级 10 第纳尔/天**（进家族财务，一条「佣兵津贴」）
     ///   · **赌客**：**每天随机一次 −100 ~ +100 第纳尔**（进家族财务，一条「赌桌盈亏」），当天结果**缓存**
-    ///   · **侍女**：⚠️ 不加 —— 她作为驻留者已经贡献了「每工作人员 +10%」那一份，再加会一人两份
+    ///   · **侍女**：该院酒馆日收入 **+10%**（与老板同一种**独立乘数**）；她从「工作人员」里摘出，免得一人两份
     ///   · **顾客**：不加（纯人气）
     ///
     /// 【三条硬约束（改之前必读）】
@@ -36,6 +36,9 @@ namespace MeritMod.Core
 
         /// <summary>老板：该院酒馆日收入加成（百分比，维护者定 15）</summary>
         public const int TavernkeeperIncomeBonusPct = 15;
+
+        /// <summary>侍女：该院酒馆日收入加成（百分比，与老板同一种乘数）</summary>
+        public const int WenchIncomeBonusPct = 10;
 
         /// <summary>佣兵：每级角色等级每天给多少第纳尔（维护者定 10）</summary>
         public const int MercenaryGoldPerLevel = 10;
@@ -157,6 +160,13 @@ namespace MeritMod.Core
             return 1f + TavernkeeperIncomeBonusPct / 100f;
         }
 
+        /// <summary>侍女带来的酒馆收入倍率：有人当值 1.10，否则 1.00（**唯一出口，调用方只乘一次**）。</summary>
+        public static float GetWenchMultiplier(Settlement hall)
+        {
+            if (!HasRole(hall, MeritHallTavernRole.Wench)) return 1f;
+            return 1f + WenchIncomeBonusPct / 100f;
+        }
+
         /// <summary>该院佣兵当值者的日津贴（等级 × 10）；没人当值 ⇒ 0。</summary>
         public static int GetMercenaryDailyGold(Settlement hall)
         {
@@ -244,7 +254,7 @@ namespace MeritMod.Core
                 case MeritHallTavernRole.Tavernkeeper:
                     return "老板：该荣军院酒馆日收入 +" + TavernkeeperIncomeBonusPct + "%";
                 case MeritHallTavernRole.Wench:
-                    return "侍女：驻留即计入「每人 +10%」酒馆收入";
+                    return "侍女：该荣军院酒馆日收入 +" + WenchIncomeBonusPct + "%";
                 case MeritHallTavernRole.Musician:
                     return "乐师：荣军院所在村庄每天多长 " + MusicianHearthPerDay + " 户";
                 case MeritHallTavernRole.Mercenary:

@@ -290,10 +290,18 @@ namespace MeritMod.Core
                             if (keeperMult > 1.0001f) keeperNote = "｜老板 +" + MeritTavernRoleService.TavernkeeperIncomeBonusPct + "%";
                         }
                         catch { }
-                        float totalMult = (1f + 0.10f * workers) * keeperMult;
+                        float wenchMult = 1f;
+                        string wenchNote = "";
+                        try
+                        {
+                            wenchMult = MeritTavernRoleService.GetWenchMultiplier(s);
+                            if (wenchMult > 1.0001f) wenchNote = "｜侍女 +" + MeritTavernRoleService.WenchIncomeBonusPct + "%";
+                        }
+                        catch { }
+                        float totalMult = (1f + 0.10f * workers) * keeperMult * wenchMult;
                         MeritDebug.Log("酒馆", string.Format(
-                            "[酒馆] {0} 日收入 {1} = 户数 {2} × 倍率 {3:F2}（工作人员 {4} 人 ×10%{5}{6}）| 计入后本家族收支合计={7}",
-                            s.StringId, income, hearths, totalMult, workers, maidNote, keeperNote, result.ResultNumber));
+                            "[酒馆] {0} 日收入 {1} = 户数 {2} × 倍率 {3:F2}（工作人员 {4} 人 ×10%{5}{6}{7}）| 计入后本家族收支合计={8}",
+                            s.StringId, income, hearths, totalMult, workers, maidNote, keeperNote, wenchNote, result.ResultNumber));
                     }
                 }
             }
