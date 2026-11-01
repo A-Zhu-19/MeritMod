@@ -396,8 +396,11 @@ namespace MeritMod.Core
                 // ⚠️ 必须用带 "_settlement" 后缀的骨架：定居点的动作集（含手持道具）是绑在这个骨架上的，
                 //    不设 Monster 就没有酒壶/乐器、动作也不对（原生同款见 TavernEmployeesCampaignBehavior.cs:140）。
                 Monster monster = FaceGen.GetMonsterWithSuffix(hero.CharacterObject.Race, "_settlement");
+                // ⚠️ NoHorses 必须显式给：原生给英雄也是这么做的（LocationCharacter.CreateBodyguardHero:94 与
+                //    HeroAgentSpawnCampaignBehavior.SetAgentDataProperties:90）。漏了它会骑着马进酒馆。
                 AgentData agentData = new AgentData(new PartyAgentOrigin(null, hero.CharacterObject))
-                    .Monster(monster);
+                    .Monster(monster)
+                    .NoHorses(noHorses: true);
                 var lc = new LocationCharacter(
                     agentData,
                     SandBoxManager.Instance.AgentBehaviorManager.AddFixedCharacterBehaviors,
@@ -459,6 +462,7 @@ namespace MeritMod.Core
                     : ActionSetCode.GenerateActionSetNameWithSuffix(
                         agentData.AgentMonster, agentData.AgentIsFemale, actionSuffix);
 
+                agentData.NoHorses(noHorses: true);   // 同 AddHeroToTavern：酒馆里不骑马
                 var lc = new LocationCharacter(
                     agentData,
                     SandBoxManager.Instance.AgentBehaviorManager.AddWandererBehaviors,
