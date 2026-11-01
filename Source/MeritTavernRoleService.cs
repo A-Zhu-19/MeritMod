@@ -225,7 +225,7 @@ namespace MeritMod.Core
                 List<MeritHallRecord> halls = MeritHallManager.Halls;
                 if (halls == null || halls.Count == 0) return;
 
-                int hallCount = 0, commoner = 0, noble = 0, stationed = 0, keeper = 0, musician = 0, merc = 0, gambler = 0;
+                int hallCount = 0, commoner = 0, noble = 0, stationed = 0, workers = 0, keeper = 0, musician = 0, merc = 0, gambler = 0;
                 int day = 0;
                 try { day = MeritDataManager.GetCurrentDay(); } catch { }
 
@@ -239,7 +239,13 @@ namespace MeritMod.Core
                     hallCount++;
                     commoner += MeritHallManager.CountCommonerHeadmen(s);
                     noble += MeritHallManager.CountNobleHeadmen(s);
-                    stationed += MeritHallStationService.CountStationedAll(s);   // 酒馆「每人 +10%」的来源（含只当岗位的人）
+                    int allStationed = MeritHallStationService.CountStationedAll(s);
+                    int roleHolders = CountRoleHolders(s);
+                    stationed += allStationed;
+                    // ⚠️ 酒馆人头倍率要**扣掉当岗位的人**（与 MeritTavernIncomeService 同一算法）——
+                    //    否则同一个倍率在这里和 [酒馆] 日志里会算出两个数（同一数值两套算法 = 没出处的差异）。
+                    int eff = allStationed - roleHolders;
+                    workers += eff > 0 ? eff : 0;
                     if (HasRole(s, MeritHallTavernRole.Tavernkeeper)) keeper++;
                     if (HasRole(s, MeritHallTavernRole.Musician)) musician++;
                     merc += GetMercenaryDailyGold(s);
@@ -250,11 +256,11 @@ namespace MeritMod.Core
                 if (commoner == 0 && noble == 0 && stationed == 0 && keeper == 0 && musician == 0 && merc == 0 && gambler == 0) return;
 
                 float mult = commoner > 0 ? 1f + 0.10f * commoner : 1f;
-                float tavernMult = 1f + 0.10f * stationed;
+                float tavernMult = 1f + 0.10f * workers;
                 MeritModSubModule.LogInfo(string.Format(
-                    "[{0}] {1} 院｜驻留 {2} 人 ⇒ 酒馆 ×{3:F2}｜平民头人 {4} ⇒ 产业 ×{5:F2}｜贵族 {6} ⇒ 练兵 {7} 经验/天｜老板 {8} 院｜乐师 {9} 院（户数 +{10}/天）｜佣兵 {11} 金/天｜赌客今日 {12:+0;-0;-0}",
+                    "[{0}] {1} 院｜驻留 {2} 人、工作人员 {13} 人 ⇒ 酒馆 ×{3:F2}｜平民头人 {4} ⇒ 产业 ×{5:F2}｜贵族 {6} ⇒ 练兵 {7} 经验/天｜老板 {8} 院｜乐师 {9} 院（户数 +{10}/天）｜佣兵 {11} 金/天｜赌客今日 {12:+#;-#;0}",
                     LogTag, hallCount, stationed, tavernMult, commoner, mult, noble, noble * MeritHallTroopTraining.XpPerNobleDaily,
-                    keeper, musician, musician * MusicianHearthPerDay, merc, gambler));
+                    keeper, musician, musician * MusicianHearthPerDay, merc, gambler, workers));
             }
             catch (Exception ex)
             {
