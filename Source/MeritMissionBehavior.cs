@@ -359,7 +359,6 @@ namespace MeritMod.Core
         public override void OnEndMissionInternal()
         {
             base.OnEndMissionInternal();
-            MeritHallTavernService.PreparingTavern = false;   // 酒馆场景结束：清标记（否则会泄漏到下一个场景）
             FlushSession("OnEndMissionInternal");
             LogAgentStateProbeSummary("OnEndMissionInternal");
             MeritBattleNotification.LogSummary("OnEndMissionInternal");
