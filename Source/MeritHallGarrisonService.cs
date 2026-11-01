@@ -69,14 +69,20 @@ namespace MeritMod.Core
             return 300;
         }
 
-        /// <summary>每多一位**贵族头人**，驻军上限 +100（平民头人不加，他们管生产）</summary>
-        public const int NobleHeadmanPartySizeBonus = 100;
-
-        /// <summary>驻军人数上限 = 等级基础（100/200/300） + 贵族头人数 × 100</summary>
-        public static int GetPartySizeLimit(int hallLevel, int nobleHeadmen)
+        /// <summary>
+        /// 驻军人数上限 = **只看院等级**（100 / 200 / 300）。
+        ///
+        /// 【为什么不再加贵族头人】**贵族头人不加士兵上限**。旧口径是「等级基础 + 贵族头人数 × 100」，
+        ///   病在它把等级的意义架空了 —— 1 级院 + 2 个贵族头人 = 300，直接追平 3 级院；
+        ///   而头人数只受村里原生 notable 数量限制，养得久的村会把驻军喂到任何数字。
+        ///   贵族头人现在的价值只剩两条：**练兵经验**（`MeritHallTroopTraining`，每人 500/天）与**巡逻队队长**。
+        ///
+        /// ⚠️ **上限调小不裁现役**：补员按新上限卡，已经超编的兵等自然损耗，绝不因为口径变化减员
+        ///   （与护民队同一纪律，见 `MeritHallEscortService` §7.2「超编不裁现役」）。
+        /// </summary>
+        public static int GetPartySizeLimit(int hallLevel)
         {
-            int bonus = nobleHeadmen > 0 ? nobleHeadmen * NobleHeadmanPartySizeBonus : 0;
-            return GetBasePartySizeLimit(hallLevel) + bonus;
+            return GetBasePartySizeLimit(hallLevel);
         }
 
         // ───────────────────────────── 查询 ─────────────────────────────
@@ -198,8 +204,7 @@ namespace MeritMod.Core
 
                 MeritHallRecord rec = MeritHallManager.FindHall(home);
                 if (rec == null) return 0;
-                int nobles = MeritHallManager.CountNobleHeadmen(home);
-                return GetPartySizeLimit(rec.Level, nobles);
+                return GetPartySizeLimit(rec.Level);
             }
             catch { return 0; }
         }
@@ -258,8 +263,7 @@ namespace MeritMod.Core
 
                 MeritDebug.Log("荣军院", string.Format("{0} 已建立荣军院驻军（{1}，custom party，人数上限 {2}）",
                     s.StringId, party.StringId,
-                    GetPartySizeLimit(MeritHallManager.FindHall(s) != null ? MeritHallManager.FindHall(s).Level : 1,
-                                      MeritHallManager.CountNobleHeadmen(s))));
+                    GetPartySizeLimit(MeritHallManager.FindHall(s) != null ? MeritHallManager.FindHall(s).Level : 1)));
                 return party;
             }
             catch (Exception ex)

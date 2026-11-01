@@ -516,7 +516,52 @@ namespace MeritMod.Core
                 return;
             }
 
-            int moved = MoveAllTroops(party, target);
+            // 交付前先问**目标还剩多少位置**（上限唯一出口 `GetMeritPartyCap`）。
+            //    ⛔ 别直接全搬 —— 送兵队上限 200，一旦无脑卸进 100 人上限的驻军，
+            //    「按院等级给上限」这条约束就形同虚设（这是上限的第 4 条绕过路径）。
+            //    ⚠️ 满了 / 只装得下一部分时：**兵留在送兵队、队伍不拆**（绝不为了让队伍消失而丢兵）。
+            int moved = 0;
+            int room = int.MaxValue;
+            int cap = 0;
+            try
+            {
+                cap = MeritPartySizeLimitModel.GetMeritPartyCap(target);
+                if (cap > 0)
+                {
+                    int have = target.MemberRoster != null ? target.MemberRoster.TotalManCount : 0;
+                    room = cap - have;
+                }
+            }
+            catch { }
+
+            if (room <= 0)
+            {
+                MeritModSubModule.LogInfo(string.Format(
+                    "[送兵] {0} 目标{1}已满（上限 {2}）⇒ 不卸兵、不拆队，人先留在送兵队",
+                    hall.StringId, toEscort ? "护民队" : "驻军", cap));
+                InformationManager.DisplayMessage(new InformationMessage(string.Format(
+                    "「{0}」的{1}已经满了（上限 {2} 人），送兵队暂不卸兵。",
+                    hall.Name != null ? hall.Name.ToString() : hall.StringId,
+                    toEscort ? "护民队" : "驻军", cap)));
+                return;
+            }
+
+            moved = MoveTroops(party, target, room);
+            int left = 0;
+            try { left = party.MemberRoster != null ? party.MemberRoster.TotalManCount : 0; } catch { }
+
+            if (left > 0)
+            {
+                // 只装得下一部分 ⇒ 队伍保留，剩下的兵跟着它等下一轮
+                MeritModSubModule.LogInfo(string.Format(
+                    "[送兵] {0} {1}只装得下 {2} 人（上限 {3}）⇒ 已并入 {2} 人，剩余 {4} 人留在送兵队",
+                    hall.StringId, toEscort ? "护民队" : "驻军", moved, cap, left));
+                InformationManager.DisplayMessage(new InformationMessage(string.Format(
+                    "「{0}」的{1}只装得下 {2} 名士兵，其余 {3} 人仍在送兵队里。",
+                    hall.Name != null ? hall.Name.ToString() : hall.StringId,
+                    toEscort ? "护民队" : "驻军", moved, left)));
+                return;
+            }
 
             DestroyDelivery(party, "交付完成");
             _firstSeen.Remove(party.StringId);
@@ -529,8 +574,12 @@ namespace MeritMod.Core
                 moved, toEscort ? "护民队" : "驻军")));
         }
 
-        /// <summary>车队里的兵全部搬进目标（**先加后扣**，与项目跨队搬兵纪律一致）</summary>
-        private static int MoveAllTroops(MobileParty src, MobileParty dst)
+        /// <summary>
+        /// 车队里的兵搬进目标（**先加后扣**，与项目跨队搬兵纪律一致）。
+        /// `maxCount` = 目标还能装多少，由调用方按上限算好；超出的部分**留在送兵队**（不丢、不硬塞），
+        /// 上限才对送兵路径真的生效。
+        /// </summary>
+        private static int MoveTroops(MobileParty src, MobileParty dst, int maxCount)
         {
             int moved = 0;
             TroopRoster s, d;
@@ -551,8 +600,11 @@ namespace MeritMod.Core
 
             for (int i = 0; i < snap.Count; i++)
             {
+                if (moved >= maxCount) break;              // 目标装满了，剩下的留在送兵队
                 CharacterObject c = snap[i].Key;
                 int n = snap[i].Value;
+                if (n > maxCount - moved) n = maxCount - moved;
+                if (n <= 0) break;
                 try
                 {
                     d.AddToCounts(c, n);       // 先加

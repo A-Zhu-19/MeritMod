@@ -191,7 +191,7 @@ namespace MeritMod.UI
                             vm.StatText = string.Format("等级 {0} 驻军 {1}/{2} 护民队 {3}/{4}",
                                 rec.Level,
                                 SafeInt(() => MeritHallGarrisonService.CountGarrison(s)),
-                                SafeInt(() => MeritHallGarrisonService.GetPartySizeLimit(rec.Level, MeritHallManager.CountNobleHeadmen(s))),
+                                SafeInt(() => MeritHallGarrisonService.GetPartySizeLimit(rec.Level)),
                                 SafeInt(() => MeritHallEscortService.CountEscortTotal(s)),
                                 SafeInt(() => MeritHallEscortService.GetEscortTroopCap(rec.Level)));
                             Estates.Add(vm);
@@ -307,8 +307,8 @@ namespace MeritMod.UI
             sb.AppendLine("驻留头人：" + (noble + common) + " 人（贵族 " + noble + "、平民 " + common + "）");
 
             int garrison = SafeInt(() => MeritHallGarrisonService.CountGarrison(s));
-            int gLimit = SafeInt(() => MeritHallGarrisonService.GetPartySizeLimit(rec.Level, noble));
-            sb.AppendLine("驻军：" + garrison + "/" + gLimit + " （上限 = 等级基础 + 贵族头人×100）");
+            int gLimit = SafeInt(() => MeritHallGarrisonService.GetPartySizeLimit(rec.Level));
+            sb.AppendLine("驻军：" + garrison + "/" + gLimit + " （上限 = 院等级基础；贵族头人不加上限）");
 
 
             int escort = SafeInt(() => MeritHallEscortService.CountEscortTotal(s));
