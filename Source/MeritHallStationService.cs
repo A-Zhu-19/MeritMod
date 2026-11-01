@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.Party;
@@ -176,6 +176,21 @@ namespace MeritMod.Core
             if (hero.PartyBelongedTo != MobileParty.MainParty)
             {
                 reason = "该侍从正带着自己的部队。请先解除带队（让他回到你的队伍）再驻留。";
+                return false;
+            }
+
+            // ⭐ **栏位校验（唯一出口）**：驻留即占头人栏位 ⇒ 满了不能再派。
+            // ⚠️ 此前的坑：`GetSquireSlots`(5/10/15) 只在面板 / 村庄菜单 / 日志里**显示**，
+            //    派驻路径一路放行 ⇒ 1 级院能被塞进任意多个平民头人（贵族栏位另有
+            //    `CanBeNobleHeadman` 把关，所以只有"平民头人数"失守）。
+            // ⚠️ 存量超编不动：只挡新增，不赶人（与驻军上限、护民队超编同一纪律）。
+            MeritHallRecord hallRec = MeritHallManager.FindHall(hall);
+            if (hallRec == null) { reason = "找不到这座荣军院的记录"; return false; }
+            int hallSlots = MeritHallManager.GetSquireSlots(hallRec.Level);
+            int hallStationed = MeritHallManager.GetStationedHeadmen(hall).Count;
+            if (hallStationed >= hallSlots)
+            {
+                reason = string.Format("头人栏位已满（{0}/{1}），先扩建荣军院才能再安排人", hallStationed, hallSlots);
                 return false;
             }
             return true;
