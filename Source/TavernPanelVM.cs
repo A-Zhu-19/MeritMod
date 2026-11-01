@@ -197,8 +197,12 @@ namespace MeritMod.UI
             set { if (_rows != value) { _rows = value; OnPropertyChangedWithValue(value, "Rows"); } }
         }
 
-        public TavernPanelVM()
+        /// <summary>本面板服务的那座院（打开时传入）。⚠️ 面板只列这座院的驻留者。</summary>
+        private readonly Settlement _hall;
+
+        public TavernPanelVM(Settlement hall)
         {
+            _hall = hall;
             Current = this;
             Refresh();
         }
@@ -239,10 +243,12 @@ namespace MeritMod.UI
                     {
                         MeritHallRecord hall = MeritHallManager.Halls[i];
                         if (hall == null) continue;
+                        // ⚠️ 归属过滤：面板是从**某座院**打开的，就只列这座院的人。
+                        //    漏掉这一句会让"在 A 院的面板里改到 B 院的岗位"（历史 bug）。
+                        if (_hall != null && hall.SettlementId != _hall.StringId) continue;
                         halls++;
 
-                        // ⭐ 2026-10-15 维护者定案**彻底解耦**：本面板列**全部驻留者**，任何一位都能任岗位
-                        //   （解耦前列的是 `GetStationedHeadmen`，等于"只有头人能任岗位"）。
+                        // 解耦口径：本院**全部驻留者**都能任岗位（不限头人；解耦前只列 `GetStationedHeadmen`）。
                         List<SquireInfo> staff = MeritHallManager.GetStationedStaff(
                             Settlement.Find(hall.SettlementId));
                         for (int j = 0; j < staff.Count; j++)
@@ -271,7 +277,9 @@ namespace MeritMod.UI
                 // ⚠️ 分隔符用 **ASCII `|`**：全角 `｜`(U+FF5C) 在游戏字体里是**方框**
                 //    （`TerritoryPanelVM` 已经踩过一次，见 `内部资料` §2.0s B）。
                 //    （日志里的 `｜` 不受影响 —— 日志是写文件给维护者用编辑器看的。）
-                SummaryText = string.Format("荣军院 {0} 座 | 驻留侍从 {1} 人", halls, stationed);
+                SummaryText = _hall != null
+                    ? string.Format("{0} | 驻留侍从 {1} 人", _hall.Name != null ? _hall.Name.ToString() : _hall.StringId, stationed)
+                    : string.Format("荣军院 {0} 座 | 驻留侍从 {1} 人", halls, stationed);
                 FooterText = "点选左侧侍从 → 右侧指派岗位（老板/侍女/乐师/佣兵/赌客）；顾客由系统随机安排";
 
                 _selectedRow = null;
@@ -357,7 +365,14 @@ namespace MeritMod.UI
                     return;
                 }
 
-                // ⭐ 2026-10-15 维护者定案**彻底解耦**：酒馆岗位**任何人都能改派**（包括侍女）——
+                // 防御：只改本院的人（万一将来又有新入口传错院，这里兜住）。
+                if (_hall != null && info.StationedHallId != _hall.StringId)
+                {
+                    InformationManager.DisplayMessage(new InformationMessage("这位侍从不在本院，无法在这里改派岗位。"));
+                    return;
+                }
+
+                // 解耦口径：岗位**任何人都能改派**（包括侍女）——
                 //    "岗位"与"占不占头人栏位"是两件独立的事，所以这里不再有"侍女的岗位锁死"特判。
                 //    改派只动 `TavernRoleRaw`，**绝不碰** `IsStaffOnly` / `IsNobleHeadman`
                 //    （那两位是"是不是头人"的口径，由 `MeritHallStationService` 那一侧管）。

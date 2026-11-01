@@ -779,10 +779,12 @@ namespace MeritMod.UI
         [DataSourceMethod]
         public void ExecuteHallStaff()
         {
-            WithHall("荣军院人手", _ =>
+            WithHall("荣军院人手", s =>
             {
                 TerritoryPanelManager.Close();
-                TavernPanelManager.Open();
+                // ⚠️ 必须把当前院传进去：不传的话面板会列所有院的驻留者、
+                //    从而出现"在 A 院的人手面板里改到 B 院的岗位"。
+                TavernPanelManager.Open(s);
             });
         }
 

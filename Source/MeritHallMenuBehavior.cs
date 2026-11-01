@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using Helpers;
 using TaleWorlds.CampaignSystem;
@@ -227,7 +227,7 @@ namespace MeritMod.Core
 
                 // 【第三步】荣军院面板（汇总）：Layer 叠加显示，不切换场景（用全限定名避免额外 using）
                 starter.AddGameMenuOption(TavernMenuId, "merit_hall_panel", "查看荣军院人手",
-                    args => true, args => { MeritMod.UI.TavernPanelManager.Open(); });
+                    args => true, args => { MeritMod.UI.TavernPanelManager.Open(TaleWorlds.CampaignSystem.Settlements.Settlement.CurrentSettlement); });
 
                 // 【第四步】招募侍女（2026-09-27 维护者要求）：建一位**强制女性**的正式侍从，
                 //    模板 = 本院村庄文化的基础平民兵，熟练度 = 下三路九项共 600（三档 50/30/20），

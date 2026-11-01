@@ -19,7 +19,10 @@ namespace MeritMod.UI
 
         public static bool IsOpen { get { return _layer != null; } }
 
-        public static void Open()
+        /// <summary>打开「荣军院人手」面板。⚠️ 必须传**打开它的那一座院** ——
+        /// 面板只列这座院的驻留者、只改这座院的岗位；不传院就没法界定范围（历史上因此出现过
+        /// "在新院的面板里改到另一座院的岗位"）。</summary>
+        public static void Open(TaleWorlds.CampaignSystem.Settlements.Settlement hall)
         {
             if (IsOpen) return;
             try
@@ -31,7 +34,7 @@ namespace MeritMod.UI
                     return;
                 }
 
-                _vm = new TavernPanelVM();
+                _vm = new TavernPanelVM(hall);
                 _layer = new GauntletLayer("TavernPanelLayer", 101, false);
                 _layer.LoadMovie("TavernPanel", _vm);
                 _layer.IsFocusLayer = true;
