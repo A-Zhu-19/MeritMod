@@ -295,7 +295,7 @@ namespace MeritMod.Core
                             if (wenchMult > 1.0001f) wenchNote = "｜侍女 +" + MeritTavernRoleService.WenchIncomeBonusPct + "%";
                         }
                         catch { }
-                        float totalMult = (1f + 0.10f * workers) * keeperMult * wenchMult;
+                        float totalMult = keeperMult * wenchMult;   // 人头增益已取消：只有职位增益
                         MeritDebug.Log("酒馆", string.Format(
                             "[酒馆] {0} 日收入 {1} = 户数 {2} × 倍率 {3:F2}（{4}{5}）| 计入后本家族收支合计={6}",
                             s.StringId, income, hearths, totalMult, keeperNote, wenchNote, result.ResultNumber));
