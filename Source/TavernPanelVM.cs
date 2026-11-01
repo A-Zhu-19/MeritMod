@@ -152,7 +152,7 @@ namespace MeritMod.UI
                 return "老板 酒馆收入 +" + MeritTavernRoleService.TavernkeeperIncomeBonusPct + "%｜乐师 村庄户数 +"
                      + MeritTavernRoleService.MusicianHearthPerDay + "/天｜佣兵 等级×" + MeritTavernRoleService.MercenaryGoldPerLevel + " 金/天"
                      + Environment.NewLine
-                     + "赌客 每天随机 ±" + MeritTavernRoleService.GamblerMaxAbsGold + " 金｜侍女 已计入驻留（酒馆 +10%）";
+                     + "赌客 每天随机 ±" + MeritTavernRoleService.GamblerMaxAbsGold + " 金｜侍女 驻留 +10%";
             }
         }
 

@@ -244,7 +244,7 @@ namespace MeritMod.Core
                 case MeritHallTavernRole.Tavernkeeper:
                     return "老板：该荣军院酒馆日收入 +" + TavernkeeperIncomeBonusPct + "%";
                 case MeritHallTavernRole.Wench:
-                    return "侍女：作为驻留人员已计入「每人 +10%」酒馆收入，岗位本身不再额外加成";
+                    return "侍女：驻留即计入「每人 +10%」酒馆收入";
                 case MeritHallTavernRole.Musician:
                     return "乐师：荣军院所在村庄每天多长 " + MusicianHearthPerDay + " 户";
                 case MeritHallTavernRole.Mercenary:
