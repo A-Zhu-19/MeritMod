@@ -179,12 +179,63 @@ namespace MeritMod.Core
             return HasRole(hall, MeritHallTavernRole.Musician) ? MusicianHearthPerDay : 0;
         }
 
+        /// <summary>
+        /// 【每日增益汇总】把当天**真实生效**的头人与岗位增益打一行永久日志（不受调试开关门控）。
+        /// 目的：维护者能一眼对照「我派了人，增益到底吃到了没有」——
+        /// 平民头人 ⇒ 产业倍率 / 贵族头人 ⇒ 练兵经验 / 四个岗位各自的贡献。
+        /// ⚠️ 全零时**不打**（没派人的院不该每天刷一条空话）。
+        /// </summary>
+        public static void LogDailyBenefits()
+        {
+            try
+            {
+                List<MeritHallRecord> halls = MeritHallManager.Halls;
+                if (halls == null || halls.Count == 0) return;
+
+                int hallCount = 0, commoner = 0, noble = 0, stationed = 0, keeper = 0, musician = 0, merc = 0, gambler = 0;
+                int day = 0;
+                try { day = MeritDataManager.GetCurrentDay(); } catch { }
+
+                for (int i = 0; i < halls.Count; i++)
+                {
+                    MeritHallRecord rec = halls[i];
+                    if (rec == null || string.IsNullOrEmpty(rec.SettlementId)) continue;
+                    Settlement s = null;
+                    try { s = Settlement.Find(rec.SettlementId); } catch { }
+                    if (s == null || s.Village == null) continue;
+                    hallCount++;
+                    commoner += MeritHallManager.CountCommonerHeadmen(s);
+                    noble += MeritHallManager.CountNobleHeadmen(s);
+                    stationed += MeritHallStationService.CountStationedAll(s);   // 酒馆「每人 +10%」的来源（含只当岗位的人）
+                    if (HasRole(s, MeritHallTavernRole.Tavernkeeper)) keeper++;
+                    if (HasRole(s, MeritHallTavernRole.Musician)) musician++;
+                    merc += GetMercenaryDailyGold(s);
+                    gambler += GetGamblerDailyResult(rec.SettlementId, day);
+                }
+
+                if (hallCount == 0) return;
+                if (commoner == 0 && noble == 0 && stationed == 0 && keeper == 0 && musician == 0 && merc == 0 && gambler == 0) return;
+
+                float mult = commoner > 0 ? 1f + 0.10f * commoner : 1f;
+                float tavernMult = 1f + 0.10f * stationed;
+                MeritModSubModule.LogInfo(string.Format(
+                    "[{0}] {1} 院｜驻留 {2} 人 ⇒ 酒馆 ×{3:F2}｜平民头人 {4} ⇒ 产业 ×{5:F2}｜贵族 {6} ⇒ 练兵 {7} 经验/天｜老板 {8} 院｜乐师 {9} 院（户数 +{10}/天）｜佣兵 {11} 金/天｜赌客今日 {12:+0;-0;-0}",
+                    LogTag, hallCount, stationed, tavernMult, commoner, mult, noble, noble * MeritHallTroopTraining.XpPerNobleDaily,
+                    keeper, musician, musician * MusicianHearthPerDay, merc, gambler));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritTavernRoleService.LogDailyBenefits异常", ex);
+            }
+        }
+
         // ───────────────────────── 面板悬浮说明 ─────────────────────────
 
         /// <summary>
-        /// 岗位按钮的悬浮说明（⚠️ 玩家可见文本，禁 Markdown 记号）。
-        /// 与 `TavernPanel.v1.3/v1.4.xml` 里按钮的 `HintText` **必须逐字一致** ——
-        /// 改了这里就要同步母本（两版都要改），否则面板上的字和这里对不上。
+        /// 岗位的增益说明文本（玩家可见，禁 Markdown 记号）。
+        /// ⚠️ **面板当前不使用它**：Gauntlet 的 `Widget` 没有 `HintText` 属性（悬浮提示做不了），
+        ///    面板实际显示的是 `TavernPanelVM.RoleBenefitHint` 那块固定文字。
+        ///    本方法保留给对话 / 后续 UI 复用 —— 改数字时两处要一起改。
         /// </summary>
         public static string GetRoleHint(MeritHallTavernRole role)
         {

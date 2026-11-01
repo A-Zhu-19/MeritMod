@@ -136,20 +136,25 @@ namespace MeritMod.UI
             set { if (_footerText != value) { _footerText = value; OnPropertyChangedWithValue(value, "FooterText"); } }
         }
 
-        // ── 四个岗位按钮的悬浮说明（文本口径唯一出口 = MeritTavernRoleService.GetRoleHint）──
-        //    XML 里绑在 ButtonWidget 的 HintText 上（TavernPanel.v1.3 / v1.4 两版都要有）。
-        //    ⚠️ 没显示就是没绑上（Gauntlet 对未知绑定是静默的，不报错）。
+        /// <summary>
+        /// 岗位增益说明（**画在面板上**，不是悬浮提示）。
+        /// ⚠️ 为什么不用悬停：Gauntlet 的 `Widget` **没有** `HintText` 属性
+        ///    （`Widget.cs` 的 string 属性只有 Id / HoveredCursorState / CurrentState，
+        ///    原生 XML 里也没有 `<ButtonWidget HintText=...>` 的先例）⇒ 写了会被静默忽略、界面上什么也不显示。
+        ///    所以这里用一块固定文字的 TextWidget，**保证看得见**。
+        /// ⚠️ 数字口径与 `MeritTavernRoleService` 的常量保持一致；改常量要同步改这里。
+        /// </summary>
         [DataSourceProperty]
-        public string KeeperHint { get { return MeritTavernRoleService.GetRoleHint(MeritHallTavernRole.Tavernkeeper); } }
-
-        [DataSourceProperty]
-        public string WenchHint { get { return MeritTavernRoleService.GetRoleHint(MeritHallTavernRole.Wench); } }
-
-        [DataSourceProperty]
-        public string MusicianHint { get { return MeritTavernRoleService.GetRoleHint(MeritHallTavernRole.Musician); } }
-
-        [DataSourceProperty]
-        public string MercenaryHint { get { return MeritTavernRoleService.GetRoleHint(MeritHallTavernRole.Mercenary); } }
+        public string RoleBenefitHint
+        {
+            get
+            {
+                return "老板 酒馆收入 +" + MeritTavernRoleService.TavernkeeperIncomeBonusPct + "%｜乐师 村庄户数 +"
+                     + MeritTavernRoleService.MusicianHearthPerDay + "/天｜佣兵 等级×" + MeritTavernRoleService.MercenaryGoldPerLevel + " 金/天"
+                     + Environment.NewLine
+                     + "赌客 每天随机 ±" + MeritTavernRoleService.GamblerMaxAbsGold + " 金｜侍女 已计入驻留（酒馆 +10%）";
+            }
+        }
 
         [DataSourceProperty]
         public string SelectedNameText
@@ -267,7 +272,7 @@ namespace MeritMod.UI
                 //    （`TerritoryPanelVM` 已经踩过一次，见 `内部资料` §2.0s B）。
                 //    （日志里的 `｜` 不受影响 —— 日志是写文件给维护者用编辑器看的。）
                 SummaryText = string.Format("荣军院 {0} 座 | 驻留侍从 {1} 人", halls, stationed);
-                FooterText = "点选左侧侍从 → 右侧指派岗位（老板/侍女/乐师/佣兵）；赌客与顾客由系统随机安排";
+                FooterText = "点选左侧侍从 → 右侧指派岗位（老板/侍女/乐师/佣兵/赌客）；顾客由系统随机安排";
 
                 _selectedRow = null;
                 if (!string.IsNullOrEmpty(keepSelected))
@@ -331,6 +336,8 @@ namespace MeritMod.UI
         public void ExecuteSetWench() { SetRole(MeritHallTavernRole.Wench); }
         public void ExecuteSetMusician() { SetRole(MeritHallTavernRole.Musician); }
         public void ExecuteSetMercenary() { SetRole(MeritHallTavernRole.Mercenary); }
+        /// <summary>赌客：此前只在“场景随机站位”里出现、从不写回岗位 ⇒ 面板没有这个按钮，赌客观测不到。现并入手动岗位。</summary>
+        public void ExecuteSetGambler() { SetRole(MeritHallTavernRole.Gambler); }
         public void ExecuteClearRole() { SetRole(MeritHallTavernRole.None); }
 
         private void SetRole(MeritHallTavernRole role)

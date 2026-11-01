@@ -593,6 +593,8 @@ namespace MeritMod.Core
                 MeritHallManager.ProduceDaily();
                 // 🎲 赌客岗位：每院每天掷一次赌桌盈亏（结果**按天缓存**，家族财务那边只读缓存）
                 MeritTavernRoleService.RollGamblerDaily(MeritDataManager.GetCurrentDay());
+                // 当日增益汇总（头人 + 四个岗位），一行永久日志；全零时自己不打
+                MeritTavernRoleService.LogDailyBenefits();
                 // 模块H：荣军院驻军**不吃粮**（与全 mod 口径一致）—— 每天只把口粮百分比顶满，防原生判饿
                 MeritHallGarrisonService.KeepGarrisonFedDaily();
                 // 模块H：荣军院驻军的每日军饷（原生不给村庄驻军结算工资，本 mod 从家族金库扣；不够只告警）

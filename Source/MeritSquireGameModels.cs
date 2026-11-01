@@ -582,6 +582,7 @@ namespace MeritMod.Core
                 Add(models, typeof(MobilePartyFoodConsumptionModel), "粮草", sb);
                 Add(models, typeof(ClanFinanceModel), "家族财务", sb);
                 Add(models, typeof(SettlementLoyaltyModel), "忠诚度", sb);
+                Add(models, typeof(TaleWorlds.CampaignSystem.ComponentInterfaces.SettlementProsperityModel), "村庄繁荣度", sb);
 
                 MeritDebug.LogPermanent("模型链", string.Format(
                     "生效={0}｜(共N个)=本机还有别人插了同一个模型｜触发={1}", sb.ToString(), when));

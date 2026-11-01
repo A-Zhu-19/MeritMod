@@ -199,6 +199,7 @@ namespace MeritMod.Core
             MeritHallTavernRole.Wench,
             MeritHallTavernRole.Musician,
             MeritHallTavernRole.Mercenary,
+            MeritHallTavernRole.Gambler,
         };
 
         // ═══════════════ 岗位口径的唯一出口（2026-10-15 收口）═══════════════
@@ -215,6 +216,7 @@ namespace MeritMod.Core
                 MeritHallTavernRole.Wench,
                 MeritHallTavernRole.Musician,
                 MeritHallTavernRole.Mercenary,
+            MeritHallTavernRole.Gambler,
             };
         }
 
