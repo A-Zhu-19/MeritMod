@@ -19,7 +19,7 @@ namespace MeritMod
     ///   `.CivilianEquipment(locationCharacter.UseCivilianEquipment)` —— 这个开关此时还没被消费，
     ///   所以 Postfix 把它翻成 true 是生效的。
     ///
-    /// 【范围】只在**酒馆场景**里翻（判 Mission.SceneName 含 "tavern"，与我们的开启日志同源），
+    /// 【范围】只在**我们正在摆酒馆**时翻（`MeritHallTavernService.PreparingTavern`），
     ///   村庄街道等其它场景维持原生行为 —— 不越界改全局。
     /// </summary>
     [HarmonyPatch(typeof(HeroAgentSpawnCampaignBehavior))]
@@ -59,10 +59,9 @@ namespace MeritMod
             {
                 if (__result == null || __result.UseCivilianEquipment) return;
 
-                TaleWorlds.MountAndBlade.Mission mission = TaleWorlds.MountAndBlade.Mission.Current;
-                if (mission == null) return;
-                string scene = mission.SceneName;
-                if (string.IsNullOrEmpty(scene) || scene.IndexOf("tavern", StringComparison.OrdinalIgnoreCase) < 0) return;
+                // 判据用「正在为酒馆布置场景」这个动作，不用 Mission.Current / SceneName：
+                // 本函数在 LocationCharactersAreReadyToSpawn 期间被调，那时 Mission 还没建。
+                if (!MeritHallTavernService.PreparingTavern) return;
 
                 if (_useCivilianField == null)
                 {
@@ -76,8 +75,8 @@ namespace MeritMod
 
                 _useCivilianField.SetValue(__result, true);
                 MeritDebug.Log("酒馆", string.Format(
-                    "酒馆内跟随者改民用：{0}（场景 {1}）—— 原生按村庄规则会给军用",
-                    __result.Character != null ? __result.Character.Name.ToString() : "?", scene));
+                    "酒馆内英雄改民用：{0} —— 原生按村庄规则会给作战装备",
+                    __result.Character != null ? __result.Character.Name.ToString() : "?"));
             }
             catch (Exception ex)
             {

@@ -303,9 +303,19 @@ namespace MeritMod.Core
         /// 【装备】侍从与顶班 NPC **都用民用装备**（`useCivilianEquipment: true`，维护者 2026-09-13 指定）。
         ///   注：原生日程对"无队英雄"自动生成时给的也是便装（HeroAgentSpawnCampaignBehavior.cs:203-213）。
         /// </summary>
+        /// <summary>
+        /// **正在为酒馆布置场景**。只有 `AddStationedHeroes`（开酒馆时）会置真，
+        /// 由 `MeritMissionBehavior.OnEndMissionInternal` 清假。
+        /// ⚠️ 为什么需要它：`HeroAgentSpawnCampaignBehavior` 在
+        /// `LocationCharactersAreReadyToSpawn`（**Mission 创建之前**）就生成英雄了，
+        /// 那时 `Mission.Current == null`、也拿不到场景名 ⇒ 只能靠我们自己的动作当信号。
+        /// </summary>
+        internal static bool PreparingTavern;
+
         private static void AddStationedHeroes(Location loc, Settlement hall)
         {
             if (loc == null || hall == null) return;
+            PreparingTavern = true;   // 本次酒馆场景标记：供 MeritHeroTavernEquipmentPatch 判据
 
             // ── 收集驻留在该荣军院的侍从 ──
             var stationed = new List<SquireInfo>();
