@@ -327,6 +327,11 @@ namespace MeritMod
                     //    它读的就是 SettlementLoyaltyModel.CalculateLoyaltyChange ⇒ 明细自动多一行。
                     campaignStarter.AddModel<TaleWorlds.CampaignSystem.ComponentInterfaces.SettlementLoyaltyModel>(
                         new MeritSettlementLoyaltyModel());
+                    // 乐师岗位：荣军院所在村庄每天多长「2 户」（走 SettlementProsperityModel.CalculateHearthChange）。
+                    // ⚠️ 走模型而非自己 `Hearth += 2`：原生每日就是 `Hearth += HearthChange`，且村庄界面读的是
+                    //    `HearthChangeExplanation` ⇒ 模型里 Add 一行，数值真进结算、界面上也能看见这一行。
+                    campaignStarter.AddModel<TaleWorlds.CampaignSystem.ComponentInterfaces.SettlementProsperityModel>(
+                        new MeritVillageHearthModel());
                     // 注：荣军院**不再**替换遭遇菜单（原 MeritEncounterGameMenuModel 已归档到 内部归档）。
                     //     现行走 B 方案——荣军院直接进原生 village 菜单，只在其上追加专属选项并改写文案，
                     //     这样原生村庄的招募 / 补给等功能全部天然保留（详见 MeritHallMenuBehavior.cs）。

@@ -100,17 +100,17 @@
 
                 <ListPanel WidthSizePolicy="Fixed" SuggestedWidth="!Column.Width" HeightSizePolicy="Fixed" SuggestedHeight="40" VerticalAlignment="Top" MarginTop="176" StackLayout.LayoutMethod="HorizontalLeftToRight">
                   <Children>
-                    <ButtonWidget DoNotPassEventsToChildren="true" IsEnabled="@HasSelected" WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="160" MarginRight="10" Command.Click="ExecuteSetKeeper" Brush="ButtonBrush3">
+                    <ButtonWidget DoNotPassEventsToChildren="true" IsEnabled="@HasSelected" WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="160" MarginRight="10" Command.Click="ExecuteSetKeeper" Brush="ButtonBrush3" HintText="@KeeperHint">
                       <Children>
                         <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="17" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="老板" />
                       </Children>
                     </ButtonWidget>
-                    <ButtonWidget DoNotPassEventsToChildren="true" IsEnabled="@HasSelected" WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="160" MarginRight="10" Command.Click="ExecuteSetWench" Brush="ButtonBrush3">
+                    <ButtonWidget DoNotPassEventsToChildren="true" IsEnabled="@HasSelected" WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="160" MarginRight="10" Command.Click="ExecuteSetWench" Brush="ButtonBrush3" HintText="@WenchHint">
                       <Children>
                         <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="17" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="侍女" />
                       </Children>
                     </ButtonWidget>
-                    <ButtonWidget DoNotPassEventsToChildren="true" IsEnabled="@HasSelected" WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="160" Command.Click="ExecuteSetMusician" Brush="ButtonBrush3">
+                    <ButtonWidget DoNotPassEventsToChildren="true" IsEnabled="@HasSelected" WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="160" Command.Click="ExecuteSetMusician" Brush="ButtonBrush3" HintText="@MusicianHint">
                       <Children>
                         <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="17" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="乐师" />
                       </Children>
@@ -120,7 +120,7 @@
 
                 <ListPanel WidthSizePolicy="Fixed" SuggestedWidth="!Column.Width" HeightSizePolicy="Fixed" SuggestedHeight="40" VerticalAlignment="Top" MarginTop="224" StackLayout.LayoutMethod="HorizontalLeftToRight">
                   <Children>
-                    <ButtonWidget DoNotPassEventsToChildren="true" IsEnabled="@HasSelected" WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="160" MarginRight="10" Command.Click="ExecuteSetMercenary" Brush="ButtonBrush3">
+                    <ButtonWidget DoNotPassEventsToChildren="true" IsEnabled="@HasSelected" WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="160" MarginRight="10" Command.Click="ExecuteSetMercenary" Brush="ButtonBrush3" HintText="@MercenaryHint">
                       <Children>
                         <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="17" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="佣兵" />
                       </Children>

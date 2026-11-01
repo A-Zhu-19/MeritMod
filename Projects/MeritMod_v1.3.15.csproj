@@ -506,6 +506,8 @@
     <Compile Include="..\Source\TerritoryPanelVM.cs" />
     <Compile Include="..\Source\VassalGovernorService.cs" />
     <Compile Include="..\Source\MeritPartyRosterGuard.cs" />
+    <Compile Include="..\Source\MeritTavernRoleService.cs" />
+    <Compile Include="..\Source\MeritVillageHearthModel.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="..\Source\app.config" />

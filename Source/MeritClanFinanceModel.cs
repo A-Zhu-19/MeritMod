@@ -121,6 +121,7 @@ namespace MeritMod.Core
         {
             ExplainedNumber result = FwdCalculateClanIncome(clan, includeDescriptions, applyWithdrawals, includeDetails);
             AddTavernIncome(clan, result);
+            AddTavernRoleIncome(clan, result);
             AddVassalTribute(clan, result);
             AddVillageAllegianceIncome(clan, result);
             return result;
@@ -142,9 +143,58 @@ namespace MeritMod.Core
         {
             ExplainedNumber result = FwdCalculateClanGoldChange(clan, includeDescriptions, applyWithdrawals, includeDetails);
             AddTavernIncome(clan, result);
+            AddTavernRoleIncome(clan, result);
             AddVassalTribute(clan, result);
             AddVillageAllegianceIncome(clan, result);
             return result;
+        }
+
+        /// <summary>
+        /// **酒馆岗位收入**接进家族财务（佣兵津贴 + 赌桌盈亏），维护者定案。
+        ///
+        /// ⚠️ **本方法被 UI 每帧调用** ⇒ 两条数字都必须是"当天确定值"：
+        ///   · 佣兵：`等级 × 每级 10` 是确定值 ✓
+        ///   · 赌客：`GetGamblerDailyResult` **只读缓存**、当天没掷过就是 0（掷骰在每日 tick，
+        ///     见 `MeritTavernRoleService.RollGamblerDaily`）。⛔ 绝不在本方法里掷骰子 ——
+        ///     否则家族面板每刷新一次，金额就变一次。
+        ///
+        /// ⚠️ 与 `AddTavernIncome` 不重复：那一条算的是「户数 × 倍率」（含老板 +15% 与每人 +10%），
+        ///   本方法只加**岗位专属**的两笔（佣兵/赌客），老板的加成已经在酒馆收入里乘过了。
+        /// </summary>
+        private void AddTavernRoleIncome(Clan clan, ExplainedNumber result)
+        {
+            try
+            {
+                if (clan == null || clan != Clan.PlayerClan) return;
+                System.Collections.Generic.List<MeritHallRecord> halls = MeritHallManager.Halls;
+                if (halls == null || halls.Count == 0) return;
+
+                int mercTotal = 0;
+                int gamblerTotal = 0;
+                int day = 0;
+                try { day = MeritDataManager.GetCurrentDay(); } catch { }
+
+                for (int i = 0; i < halls.Count; i++)
+                {
+                    MeritHallRecord rec = halls[i];
+                    if (rec == null || string.IsNullOrEmpty(rec.SettlementId)) continue;
+                    Settlement s = null;
+                    try { s = Settlement.Find(rec.SettlementId); } catch { }
+                    if (s == null || s.Village == null) continue;
+
+                    mercTotal += MeritTavernRoleService.GetMercenaryDailyGold(s);
+                    gamblerTotal += MeritTavernRoleService.GetGamblerDailyResult(rec.SettlementId, day);
+                }
+
+                if (mercTotal != 0)
+                    result.Add(mercTotal, new TextObject(MeritTavernRoleService.MercenaryIncomeText));
+                if (gamblerTotal != 0)
+                    result.Add(gamblerTotal, new TextObject(MeritTavernRoleService.GamblerIncomeText));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("MeritClanFinanceModel.AddTavernRoleIncome异常", ex);
+            }
         }
 
         /// <summary>

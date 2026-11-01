@@ -64,6 +64,9 @@ namespace MeritMod.Core
             workers = w;
 
             float mult = 1f + BonusPerWorker * w;
+            // ⭐ 老板岗位：日收入 +15%（唯一出口在 MeritTavernRoleService，这里只乘一次）。
+            //   ⚠️ 别在这里再写一遍岗位判据 —— 岗位占用只认 `MeritHallTavernService.GetRoleHolder`。
+            try { mult *= MeritTavernRoleService.GetTavernkeeperMultiplier(s); } catch { }
             int income = (int)Math.Round(h * (float)GoldPerHearth * mult);
             return income > 0 ? income : 0;
         }

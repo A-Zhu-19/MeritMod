@@ -136,6 +136,21 @@ namespace MeritMod.UI
             set { if (_footerText != value) { _footerText = value; OnPropertyChangedWithValue(value, "FooterText"); } }
         }
 
+        // ── 四个岗位按钮的悬浮说明（文本口径唯一出口 = MeritTavernRoleService.GetRoleHint）──
+        //    XML 里绑在 ButtonWidget 的 HintText 上（TavernPanel.v1.3 / v1.4 两版都要有）。
+        //    ⚠️ 没显示就是没绑上（Gauntlet 对未知绑定是静默的，不报错）。
+        [DataSourceProperty]
+        public string KeeperHint { get { return MeritTavernRoleService.GetRoleHint(MeritHallTavernRole.Tavernkeeper); } }
+
+        [DataSourceProperty]
+        public string WenchHint { get { return MeritTavernRoleService.GetRoleHint(MeritHallTavernRole.Wench); } }
+
+        [DataSourceProperty]
+        public string MusicianHint { get { return MeritTavernRoleService.GetRoleHint(MeritHallTavernRole.Musician); } }
+
+        [DataSourceProperty]
+        public string MercenaryHint { get { return MeritTavernRoleService.GetRoleHint(MeritHallTavernRole.Mercenary); } }
+
         [DataSourceProperty]
         public string SelectedNameText
         {

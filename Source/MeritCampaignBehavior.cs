@@ -591,6 +591,8 @@ namespace MeritMod.Core
                 MeritHallStationService.SweepExternalRecalled();
                 // 模块B：荣军院田地的每日产出（进 Settlement.Stash，即荣军院自己的库房）
                 MeritHallManager.ProduceDaily();
+                // 🎲 赌客岗位：每院每天掷一次赌桌盈亏（结果**按天缓存**，家族财务那边只读缓存）
+                MeritTavernRoleService.RollGamblerDaily(MeritDataManager.GetCurrentDay());
                 // 模块H：荣军院驻军**不吃粮**（与全 mod 口径一致）—— 每天只把口粮百分比顶满，防原生判饿
                 MeritHallGarrisonService.KeepGarrisonFedDaily();
                 // 模块H：荣军院驻军的每日军饷（原生不给村庄驻军结算工资，本 mod 从家族金库扣；不够只告警）
@@ -1081,6 +1083,7 @@ namespace MeritMod.Core
                 MeritDataManager.ClearAll();
                 RosterChangeTracker.ClearSession();
                 MeritPartyRosterGuard.ResetSession();   // 兵员闸门：换档/读档必须清零拦截计数与限流表
+                MeritTavernRoleService.ClearSession();  // 酒馆赌客：换档清掉当天的随机结果缓存
                 // SquireManager.Squires 是静态列表，新开战役必须显式清空，
                 // 否则上一战役的侍从会残留并在首次保存时被写进新档（跨战役串档）
                 SquireManager.Clear();
@@ -1140,6 +1143,7 @@ namespace MeritMod.Core
                 // 读档清理底层兵变会话，杜绝跨档残留
                 RosterChangeTracker.ClearSession();
                 MeritPartyRosterGuard.ResetSession();   // 兵员闸门：换档/读档必须清零拦截计数与限流表
+                MeritTavernRoleService.ClearSession();  // 酒馆赌客：换档清掉当天的随机结果缓存
                 // 兵种树索引：CharacterObject 由对象管理器持有、每次读档都会重建 ⇒ 缓存必须作废
                 MeritTroopTreeService.Invalidate();
                 // 首次加载时扫描玩家部队
