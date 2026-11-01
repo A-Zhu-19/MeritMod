@@ -4,6 +4,7 @@ using HarmonyLib;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Settlements.Locations;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
+using MeritMod.Core;   // MeritHallTavernService / MeritDebug 都在这个命名空间
 
 namespace MeritMod
 {
@@ -63,13 +64,19 @@ namespace MeritMod
                 // 本函数在 LocationCharactersAreReadyToSpawn 期间被调，那时 Mission 还没建。
                 if (!MeritHallTavernService.PreparingTavern) return;
 
+                // 入口证据：只要进了酒馆场景，每人打一条 —— 用来区分「patch 没挂上」和
+                // 「英雄本来就民用、不需要改」。少了这一条，上一版就只能靠猜。
+                MeritDebug.Log("酒馆", string.Format("酒馆场景英雄：{0}（民用={1}）",
+                    __result.Character != null ? __result.Character.Name.ToString() : "?",
+                    __result.UseCivilianEquipment));
+
                 if (_useCivilianField == null)
                 {
                     _useCivilianField = FindUseCivilianField();
                 }
                 if (_useCivilianField == null)
                 {
-                    MeritModSubModule.LogError("[酒馆] 改民用失败：找不到 UseCivilianEquipment 的 backing field");
+                    MeritDebug.LogPermanent("酒馆", "改民用失败：找不到 UseCivilianEquipment 的 backing field");
                     return;
                 }
 
