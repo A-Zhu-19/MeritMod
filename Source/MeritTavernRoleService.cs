@@ -146,29 +146,6 @@ namespace MeritMod.Core
 
         // ───────────────────────── 各岗位的查询 ─────────────────────────
 
-        /// <summary>
-        /// 本院**有几个岗位有人当值**（每个岗位最多 1 人）。
-        /// ⚠️ 用途：算酒馆收入的「工作人员」时要**把这些人扣掉** ——
-        ///    维护者定：**当岗位的人只拿职位增益，不再算工作人员人头**。五个岗位一视同仁，
-        ///    不能只有某一个岗位特殊（差异必须处处一致，否则就是没出处的错）。
-        /// </summary>
-        public static int CountRoleHolders(Settlement hall)
-        {
-            if (hall == null) return 0;
-            int n = 0;
-            try
-            {
-                MeritHallTavernRole[] roles = MeritHallTavernService.GetManualRoles();
-                if (roles == null) return 0;
-                for (int i = 0; i < roles.Length; i++)
-                {
-                    if (HasRole(hall, roles[i])) n++;
-                }
-            }
-            catch { }
-            return n;
-        }
-
         /// <summary>该院该岗位现在有没有人当值。唯一判据转调 `MeritHallTavernService`。</summary>
         public static bool HasRole(Settlement hall, MeritHallTavernRole role)
         {
@@ -225,7 +202,7 @@ namespace MeritMod.Core
                 List<MeritHallRecord> halls = MeritHallManager.Halls;
                 if (halls == null || halls.Count == 0) return;
 
-                int hallCount = 0, commoner = 0, noble = 0, stationed = 0, workers = 0, keeper = 0, musician = 0, merc = 0, gambler = 0;
+                int hallCount = 0, commoner = 0, noble = 0, stationed = 0, keeper = 0, musician = 0, merc = 0, gambler = 0;
                 int day = 0;
                 try { day = MeritDataManager.GetCurrentDay(); } catch { }
 
@@ -239,13 +216,7 @@ namespace MeritMod.Core
                     hallCount++;
                     commoner += MeritHallManager.CountCommonerHeadmen(s);
                     noble += MeritHallManager.CountNobleHeadmen(s);
-                    int allStationed = MeritHallStationService.CountStationedAll(s);
-                    int roleHolders = CountRoleHolders(s);
-                    stationed += allStationed;
-                    // ⚠️ 酒馆人头倍率要**扣掉当岗位的人**（与 MeritTavernIncomeService 同一算法）——
-                    //    否则同一个倍率在这里和 [酒馆] 日志里会算出两个数（同一数值两套算法 = 没出处的差异）。
-                    int eff = allStationed - roleHolders;
-                    workers += eff > 0 ? eff : 0;
+                    stationed += MeritHallStationService.CountStationedAll(s);
                     if (HasRole(s, MeritHallTavernRole.Tavernkeeper)) keeper++;
                     if (HasRole(s, MeritHallTavernRole.Musician)) musician++;
                     merc += GetMercenaryDailyGold(s);
@@ -256,11 +227,11 @@ namespace MeritMod.Core
                 if (commoner == 0 && noble == 0 && stationed == 0 && keeper == 0 && musician == 0 && merc == 0 && gambler == 0) return;
 
                 float mult = commoner > 0 ? 1f + 0.10f * commoner : 1f;
-                float tavernMult = 1f + 0.10f * workers;
+                float tavernMult = 1f;   // 只由职位增益构成（人头增益已被维护者取消）
                 MeritModSubModule.LogInfo(string.Format(
-                    "[{0}] {1} 院｜驻留 {2} 人、工作人员 {13} 人 ⇒ 酒馆 ×{3:F2}｜平民头人 {4} ⇒ 产业 ×{5:F2}｜贵族 {6} ⇒ 练兵 {7} 经验/天｜老板 {8} 院｜乐师 {9} 院（户数 +{10}/天）｜佣兵 {11} 金/天｜赌客今日 {12:+#;-#;0}",
+                    "[{0}] {1} 院｜驻留 {2} 人 ⇒ 酒馆 ×{3:F2}｜平民头人 {4} ⇒ 产业 ×{5:F2}｜贵族 {6} ⇒ 练兵 {7} 经验/天｜老板 {8} 院｜乐师 {9} 院（户数 +{10}/天）｜佣兵 {11} 金/天｜赌客今日 {12:+#;-#;0}",
                     LogTag, hallCount, stationed, tavernMult, commoner, mult, noble, noble * MeritHallTroopTraining.XpPerNobleDaily,
-                    keeper, musician, musician * MusicianHearthPerDay, merc, gambler, workers));
+                    keeper, musician, musician * MusicianHearthPerDay, merc, gambler));
             }
             catch (Exception ex)
             {

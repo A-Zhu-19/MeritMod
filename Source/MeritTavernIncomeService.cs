@@ -16,23 +16,21 @@ namespace MeritMod.Core
     ///
     /// 【公式（维护者拍板）】
     ///   · 基础：村庄户数（`Village.Hearth`）× 1 第纳尔/户
-    ///   · 人头加成：每名**工作人员 +10%** —— 工作人员 = `CountStationedAll` **减去所有当岗位的人**
-    ///     （维护者定：当岗位的人只拿职位增益，不算人头；五个岗位一视同仁）
+    ///   · ⚠️ **没有「工作人员人头加成」**：维护者定「取消工作人员的增益」——
+    ///     住几个人不影响酒馆收入（`workers` 只作日志统计）。
     ///   · 职位增益（各自独立，只乘/加一次）：老板 **+15%**、侍女 **+10%**、乐师 户数+2、佣兵 等级×10、赌客 ±100
-    ///   · 日收入 = 户数 × 1 × (1 + 0.1 × 工作人员数) × 老板倍率 × 侍女倍率
-    ///   例：500 户 + 6 名驻留（其中 3 人当岗位）⇒ 工作人员 3 ⇒ 500 × 1.3 × 1.15 × 1.1 ≈ 822 第纳尔/天
+    ///   · 日收入 = 户数 × 1 × 老板倍率 × 侍女倍率
+    ///   例：500 户、有老板有侍女 ⇒ 500 × 1.15 × 1.10 ≈ 633 第纳尔/天
     ///   · 村庄状态非正常（被劫掠/烧毁）⇒ **归零**（与原生村庄收入口径一致）
     ///   · **不参与**原生的收入平滑（`RevenueSmoothenFraction`），数字直观
-    /// ⚠️ **所有**当岗位的人都不算工作人员（不只侍女）：他们的贡献走职位增益，
-    ///    人头那份只给"住着但没当岗位"的驻留者。这样五个岗位口径一致。
+    /// ⚠️ 别在这里恢复"每工作人员 +10%"：那条已被维护者明确取消。
     /// </summary>
     internal static class MeritTavernIncomeService
     {
         /// <summary>每户人家的基础日收入（第纳尔）</summary>
         public const int GoldPerHearth = 1;
 
-        /// <summary>每名工作人员的加成（10%）</summary>
-        public const float BonusPerWorker = 0.10f;
+        /// <summary>~~每名工作人员的加成~~（维护者已取消「工作人员增益」整条机制，故不设此常量）</summary>
 
         /// <summary>算该荣军院酒馆的日收入（0 表示没有收入 / 村庄状态异常）</summary>
         public static int GetDailyIncomeFor(Settlement s, out int hearths, out int workers)
@@ -53,19 +51,16 @@ namespace MeritMod.Core
             if (h <= 0) return 0;
 
             int w = 0;
-            // 工作人员 = **驻留者里没当岗位的那些人**。
-            // 维护者定（口径）：**当岗位的人只拿「职位增益」，不再算工作人员人头** —— 五个岗位一视同仁，
-            //   不能只有某一个特殊（差异没有出处就是错）。⇒ 用 CountRoleHolders 一次性扣掉所有岗位持有者。
+            // ⚠️ 维护者定（口径）：**取消工作人员的增益** —— 不是"职位不算工作人员"。
+            //    「每工作人员 +10%」这条整个不再参与计算；酒馆收入只由**职位增益**决定
+            //    （老板 +15% / 侍女 +10%；乐师走户数、佣兵与赌客走家族财务）。
+            //    `workers` 现在只是**统计信息**（日志里显示本院住了几个人），不进倍率。
             try { w = MeritHallStationService.CountStationedAll(s); } catch { }
-            int roleHolders = 0;
-            try { roleHolders = MeritTavernRoleService.CountRoleHolders(s); } catch { }
-            if (roleHolders > w) roleHolders = w;
-            w -= roleHolders;
 
             hearths = h;
             workers = w;
 
-            float mult = 1f + BonusPerWorker * w;
+            float mult = 1f;
             // ⭐ 老板 +15%、侍女 +10%：两个岗位各给一个**独立乘数**，都只在这里乘一次。
             //   ⚠️ 岗位占用只认 `MeritHallTavernService.GetRoleHolder`（经 MeritTavernRoleService），
             //      别在这里另写一套遍历。
