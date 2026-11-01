@@ -16,15 +16,15 @@ namespace MeritMod.Core
     ///
     /// 【公式（维护者拍板）】
     ///   · 基础：村庄户数（`Village.Hearth`）× 1 第纳尔/户
-    ///   · 人头加成：每名**工作人员 +10%** —— 工作人员 = 驻留者**去掉侍女岗那个人**
-    ///     （占头人栏位的头人 + 只当别的酒馆岗位的岗位人员，走 `CountStationedAll`）
-    ///   · 岗位加成（各自独立乘数，只乘一次）：老板 **+15%**、侍女 **+10%**
+    ///   · 人头加成：每名**工作人员 +10%** —— 工作人员 = `CountStationedAll` **减去所有当岗位的人**
+    ///     （维护者定：当岗位的人只拿职位增益，不算人头；五个岗位一视同仁）
+    ///   · 职位增益（各自独立，只乘/加一次）：老板 **+15%**、侍女 **+10%**、乐师 户数+2、佣兵 等级×10、赌客 ±100
     ///   · 日收入 = 户数 × 1 × (1 + 0.1 × 工作人员数) × 老板倍率 × 侍女倍率
-    ///   例：500 户 + 3 名驻留头人 + 1 位当侍女的驻留者 ⇒ 500 × 1.3 × 1.1 = 715 第纳尔/天
+    ///   例：500 户 + 6 名驻留（其中 3 人当岗位）⇒ 工作人员 3 ⇒ 500 × 1.3 × 1.15 × 1.1 ≈ 822 第纳尔/天
     ///   · 村庄状态非正常（被劫掠/烧毁）⇒ **归零**（与原生村庄收入口径一致）
     ///   · **不参与**原生的收入平滑（`RevenueSmoothenFraction`），数字直观
-    /// ⚠️ 侍女走**独立乘数**这条路，所以必须从「工作人员」里摘出她（`w--`）——
-    ///    否则她既拿人头那份 +10%、又拿岗位那份 +10%，变成一人两份。
+    /// ⚠️ **所有**当岗位的人都不算工作人员（不只侍女）：他们的贡献走职位增益，
+    ///    人头那份只给"住着但没当岗位"的驻留者。这样五个岗位口径一致。
     /// </summary>
     internal static class MeritTavernIncomeService
     {
@@ -53,12 +53,14 @@ namespace MeritMod.Core
             if (h <= 0) return 0;
 
             int w = 0;
-            // 工作人员 = **驻留者里除「侍女岗」以外的人**：侍女已改为独立的 +10% 乘数，
-            //   若还算进工作人员就会一人两份（一份乘数 + 一份人头）。
+            // 工作人员 = **驻留者里没当岗位的那些人**。
+            // 维护者定（口径）：**当岗位的人只拿「职位增益」，不再算工作人员人头** —— 五个岗位一视同仁，
+            //   不能只有某一个特殊（差异没有出处就是错）。⇒ 用 CountRoleHolders 一次性扣掉所有岗位持有者。
             try { w = MeritHallStationService.CountStationedAll(s); } catch { }
-            bool wenchPost = false;
-            try { wenchPost = MeritTavernRoleService.HasRole(s, MeritHallTavernRole.Wench); } catch { }
-            if (wenchPost && w > 0) w--;
+            int roleHolders = 0;
+            try { roleHolders = MeritTavernRoleService.CountRoleHolders(s); } catch { }
+            if (roleHolders > w) roleHolders = w;
+            w -= roleHolders;
 
             hearths = h;
             workers = w;

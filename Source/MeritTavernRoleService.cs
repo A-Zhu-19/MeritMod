@@ -146,6 +146,29 @@ namespace MeritMod.Core
 
         // ───────────────────────── 各岗位的查询 ─────────────────────────
 
+        /// <summary>
+        /// 本院**有几个岗位有人当值**（每个岗位最多 1 人）。
+        /// ⚠️ 用途：算酒馆收入的「工作人员」时要**把这些人扣掉** ——
+        ///    维护者定：**当岗位的人只拿职位增益，不再算工作人员人头**。五个岗位一视同仁，
+        ///    不能只有某一个岗位特殊（差异必须处处一致，否则就是没出处的错）。
+        /// </summary>
+        public static int CountRoleHolders(Settlement hall)
+        {
+            if (hall == null) return 0;
+            int n = 0;
+            try
+            {
+                MeritHallTavernRole[] roles = MeritHallTavernService.GetManualRoles();
+                if (roles == null) return 0;
+                for (int i = 0; i < roles.Length; i++)
+                {
+                    if (HasRole(hall, roles[i])) n++;
+                }
+            }
+            catch { }
+            return n;
+        }
+
         /// <summary>该院该岗位现在有没有人当值。唯一判据转调 `MeritHallTavernService`。</summary>
         public static bool HasRole(Settlement hall, MeritHallTavernRole role)
         {
