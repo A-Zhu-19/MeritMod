@@ -20,15 +20,39 @@ namespace MeritMod.UI
     ///   而本 mod 的 dll 由加载器延后加载、晚于引擎建表 ⇒ 必须自己补登记，
     ///   见 `MeritTextureProviderRegistry`（漏了就是"什么都没画 + 零日志"）。
     ///
+    /// ==================== ⚠️ 为什么要先镜像到用户目录（实机踩过） ====================
+    /// 第一版图件是**全不对的**：金框变蓝框、深棕底变深蓝底、六张卡还全显示成同一张。
+    /// 根因不是贴图本身，是**载图走错了路，而且三条路全静默**：
+    ///   · `PlatformFileType.Application` 的基准是 **`C:\ProgramData\Mount and Blade II Bannerlord\`**，
+    ///     **不是游戏根目录**（`PlatformFileHelperPC.GetDirectoryFullPath`）⇒
+    ///     `Application + "Modules/MeritMod/…"` 指向一个**不存在**的路径 ⇒ `CreateTextureFromPath` 返回 **null**
+    ///     （它失败只返回 null、**不抛异常**，所以连我们写的 catch 日志都不会响）⇒ 静默落到下一条；
+    ///   · `CreateFromMemory(PNG 字节)` 能出图，但它是"无名纹理"：**R/B 通道颠倒**（金→蓝、棕→深蓝），
+    ///     且**同尺寸的多张会互相顶替**（六张 680x300 的卡只剩最后一张、六张卡全显示成领地管理那张）。
+    ///     ⇒ 只在单个控件时能用（WorkshopMod 的图标就是这条路，它一个按钮只挂一张图，所以没暴露）。
+    /// ⇒ **正解：把 PNG 镜像进用户目录，再用原生 `CreateTextureFromPath` 读**。
+    ///   `PlatformFileType.User` 的基准是 `Documents\Mount and Blade II Bannerlord\`（可写），
+    ///   而这条路径正是原生 `OnlineImageTextureProvider` 显示联网图片用的路 —— 通道、纹理标识都由引擎保证。
+    ///   镜像只在"大小不一致"时重拷一次（8 张 ≈ 1.4 MB，首次一次，之后零成本）。
+    /// ⚠️ 镜像写的是**游戏自己的用户目录**（`Documents\Mount and Blade II Bannerlord\MeritMod\Sprites\MeritHub\`），
+    ///   不碰存档、不碰游戏安装目录；删掉也会自动重建。
+    ///
     /// ==================== 兜底与量具 ====================
-    /// · 三种载图方式依次尝试（原生 `OnlineImageTextureProvider` 同款 + 两条退路），全失败才放弃；
+    /// · 三条路依次尝试，**每一步都打日志**（路径 / 文件在不在 / 返回 null 还是尺寸）——
+    ///   上一版只打"就绪"，结果"走错了路"这件事在日志里完全看不出来，白让维护者重启一次；
     /// · 失败后**不再重试**（`_failed` 闸），只留一条 Error ⇒ 不会每帧刷日志；
     /// · `SetTargetSize` 在尺寸变化时打一行（只在变化时打）—— 这是"控件到底有没有被排版、排成多大"的量具。
     /// </summary>
     public abstract class MeritHubArtProviderBase : TextureProvider
     {
-        /// <summary>模块内相对目录（`PlatformFileType.Application` 的基准 = 游戏根）。</summary>
-        private const string FolderRelative = "Modules/MeritMod/GUI/Sprites/MeritHub";
+        /// <summary>模块内目录（模块根之下）。镜像的**源**。</summary>
+        private const string ModuleSubDir = "GUI/Sprites/MeritHub";
+
+        /// <summary>
+        /// 镜像目录（相对 `Documents\Mount and Blade II Bannerlord\`）。
+        /// ⚠️ 必须是 `PlatformFileType.User` 能解析到的相对路径，且**不带盘符**。
+        /// </summary>
+        private const string UserSubDir = "MeritMod/Sprites/MeritHub";
 
         private TaleWorlds.Engine.Texture _engineTexture;
         private TaleWorlds.TwoDimension.Texture _wrapped;
@@ -72,19 +96,33 @@ namespace MeritMod.UI
 
                 TaleWorlds.Engine.Texture tex = null;
 
-                // ① 首选：原生 OnlineImageTextureProvider 同款（游戏根 + 相对目录 + 文件名）
+                // ① 正路：先镜像到用户目录，再用原生 CreateTextureFromPath 读。
+                //    原生这条是 OnlineImageTextureProvider 显示联网图片用的路 —— 通道与纹理标识都由引擎保证。
                 try
                 {
-                    PlatformFilePath path = new PlatformFilePath(
-                        new PlatformDirectoryPath(PlatformFileType.Application, FolderRelative), FileName);
-                    tex = TaleWorlds.Engine.Texture.CreateTextureFromPath(path);
+                    string mirrorAbs;
+                    string mirrorErr;
+                    if (EnsureUserMirror(FileName, out mirrorAbs, out mirrorErr))
+                    {
+                        PlatformFilePath path = new PlatformFilePath(
+                            new PlatformDirectoryPath(PlatformFileType.User, UserSubDir), FileName);
+                        tex = TaleWorlds.Engine.Texture.CreateTextureFromPath(path);
+                        MeritModSubModule.LogInfo(string.Format(
+                            "[军务台贴图] {0} ①原生路径 => {1}（{2}，文件字节={3}）",
+                            Tag, Describe(tex), path.FileFullPath, SafeLength(mirrorAbs)));
+                    }
+                    else
+                    {
+                        MeritModSubModule.LogError("[军务台贴图] " + Tag + " ①镜像失败：" + mirrorErr, null);
+                    }
                 }
                 catch (Exception ex)
                 {
-                    MeritModSubModule.LogError("[军务台贴图] " + Tag + " CreateTextureFromPath 失败", ex);
+                    MeritModSubModule.LogError("[军务台贴图] " + Tag + " ①原生路径异常（改走兜底）", ex);
                 }
 
-                // ② 兜底：把 PNG 字节直接交给引擎
+                // ② 兜底：把 PNG 字节直接交给引擎。
+                //    ⚠️ 这条路**只适合单张图**：多张同尺寸时会互相顶替，且通道可能颠倒（实机踩过）。
                 if (tex == null)
                 {
                     try
@@ -94,6 +132,9 @@ namespace MeritMod.UI
                         {
                             byte[] bytes = File.ReadAllBytes(abs);
                             tex = TaleWorlds.Engine.Texture.CreateFromMemory(bytes);
+                            MeritModSubModule.LogInfo(string.Format(
+                                "[军务台贴图] {0} ②内存直读 => {1}（{2} 字节；⚠️此路可能通道颠倒/同尺寸串图）",
+                                Tag, Describe(tex), bytes.Length));
                         }
                         else
                         {
@@ -106,12 +147,14 @@ namespace MeritMod.UI
                     }
                 }
 
-                // ③ 兜底：按"文件夹 + 文件名"载
+                // ③ 兜底：按"文件夹 + 文件名"载（全源码 0 调用点的冷门入口，只作最后一条）
                 if (tex == null)
                 {
                     try
                     {
-                        tex = TaleWorlds.Engine.Texture.LoadTextureFromPath(FileName, FolderRelative);
+                        tex = TaleWorlds.Engine.Texture.LoadTextureFromPath(
+                            FileName, "Modules/MeritMod/GUI/Sprites/MeritHub");
+                        MeritModSubModule.LogInfo("[军务台贴图] " + Tag + " ③LoadTextureFromPath => " + Describe(tex));
                     }
                     catch (Exception ex)
                     {
@@ -142,6 +185,72 @@ namespace MeritMod.UI
                 _failed = true;
                 MeritModSubModule.LogError("[军务台贴图] " + Tag + " OnGetTextureForRender 异常", ex);
                 return null;
+            }
+        }
+
+        /// <summary>
+        /// 把模块里的 PNG 镜像到用户目录（`Documents\Mount and Blade II Bannerlord\MeritMod\Sprites\MeritHub\`）。
+        /// 只在"目标不存在"或"大小不一致"时拷贝 ⇒ 稳态零写盘。
+        ///
+        /// ⚠️ 为什么不能直接读模块目录：`PlatformFileType.Application` 的基准是
+        ///    `C:\ProgramData\Mount and Blade II Bannerlord\`，不是游戏根 ⇒ 模块目录读不到（返回 null、不抛异常）。
+        /// ⚠️ 用 `FileHelper.GetFileFullPath` 算目标绝对路径，**不要自己拼 Documents** ——
+        ///    基准目录由引擎给，自己拼会在换了用户目录配置的机器上错位。
+        /// </summary>
+        private static bool EnsureUserMirror(string fileName, out string targetAbs, out string error)
+        {
+            targetAbs = null;
+            error = null;
+            try
+            {
+                string moduleRoot = GetModuleRoot();
+                if (string.IsNullOrEmpty(moduleRoot))
+                {
+                    error = "拿不到模块根（Assembly.Location 为空）";
+                    return false;
+                }
+
+                string src = IOPath.Combine(moduleRoot, "GUI", "Sprites", "MeritHub", fileName);
+                if (!File.Exists(src))
+                {
+                    error = "模块内没有源文件：" + src;
+                    return false;
+                }
+
+                PlatformDirectoryPath dir = new PlatformDirectoryPath(PlatformFileType.User, UserSubDir);
+                targetAbs = TaleWorlds.Library.FileHelper.GetFileFullPath(new PlatformFilePath(dir, fileName));
+
+                string folder = IOPath.GetDirectoryName(targetAbs);
+                if (!string.IsNullOrEmpty(folder) && !Directory.Exists(folder)) Directory.CreateDirectory(folder);
+
+                long srcLen = new FileInfo(src).Length;
+                FileInfo dst = new FileInfo(targetAbs);
+                if (!dst.Exists || dst.Length != srcLen)
+                {
+                    File.Copy(src, targetAbs, true);
+                    MeritModSubModule.LogInfo(string.Format(
+                        "[军务台贴图] 镜像拷贝 {0}（{1} 字节）=> {2}", fileName, srcLen, targetAbs));
+                }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = ex.GetType().Name + ": " + ex.Message;
+                return false;
+            }
+        }
+
+        /// <summary>量具：目标文件多少字节（打日志用，绝不抛）。</summary>
+        private static string SafeLength(string absPath)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(absPath)) return "null";
+                return File.Exists(absPath) ? new FileInfo(absPath).Length.ToString() : "不存在";
+            }
+            catch
+            {
+                return "读取失败";
             }
         }
 
