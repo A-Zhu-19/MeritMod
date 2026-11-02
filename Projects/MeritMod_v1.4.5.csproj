@@ -381,6 +381,8 @@
     <Compile Include="..\Source\SquireArchivePanelVM.cs" />
     <Compile Include="..\Source\SquireArchivePanelManager.cs" />
     <Compile Include="..\Source\MeritHubPanelManager.cs" />
+    <Compile Include="..\Source\MeritHubArtProvider.cs" />
+    <Compile Include="..\Source\MeritTextureProviderRegistry.cs" />
     <Compile Include="..\Source\MeritHubPanelVM.cs" />
     <Compile Include="..\Source\SquireCommandPanelManager.cs" />
     <Compile Include="..\Source\SquireCommandPanelVM.cs" />
