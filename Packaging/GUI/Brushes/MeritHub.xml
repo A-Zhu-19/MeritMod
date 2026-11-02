@@ -52,4 +52,30 @@
         <BrushLayer Name="Default" AlphaFactor="0.0" />
       </Style>
     </Styles>
-  </Brush></Brushes>
+  </Brush>
+  <!-- 关闭按钮：X 已经画进 hub_panel.png 右上角（与 prefab 的 40x40 / 右12 / 上12 完全对齐），
+       这里只要一个**全透明**的按钮底，避免贴图没画时露出生硬的 ButtonBrush3。
+       ⚠️ 四态 + Selected 必须齐全：缺 Disabled 的 Brush 一置灰就「整块不渲染且点不到」。 -->
+  <Brush Name="MeritHub.CloseButton">
+    <Layers>
+      <BrushLayer Name="Default" Sprite="BlankWhiteSquare_9" Color="#00000000" AlphaFactor="0.0" />
+    </Layers>
+    <Styles>
+      <Style Name="Default">
+        <BrushLayer Name="Default" AlphaFactor="0.0" />
+      </Style>
+      <Style Name="Hovered">
+        <BrushLayer Name="Default" AlphaFactor="0.0" />
+      </Style>
+      <Style Name="Pressed">
+        <BrushLayer Name="Default" AlphaFactor="0.0" />
+      </Style>
+      <Style Name="Disabled">
+        <BrushLayer Name="Default" AlphaFactor="0.0" />
+      </Style>
+      <Style Name="Selected">
+        <BrushLayer Name="Default" AlphaFactor="0.0" />
+      </Style>
+    </Styles>
+  </Brush>
+</Brushes>
