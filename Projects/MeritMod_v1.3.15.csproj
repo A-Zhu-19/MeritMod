@@ -473,6 +473,7 @@
     <Compile Include="..\Source\MeritHallIssueBlocker.cs" />
     <Compile Include="..\Source\MeritHallTavernService.cs" />
     <Compile Include="..\Source\MeritTavernEquipmentProbe.cs" />
+    <Compile Include="..\Source\MeritTavernSpawnEquipmentFix.cs" />
     <Compile Include="..\Source\MeritHallMaidService.cs" />
     <Compile Include="..\Source\TavernPanelVM.cs" />
     <Compile Include="..\Source\TavernPanelManager.cs" />

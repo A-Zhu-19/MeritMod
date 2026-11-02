@@ -187,6 +187,8 @@ namespace MeritMod
                 catch (Exception ex) { LogError("装备变更审计探针注册失败", ex); }
                 // 装备守卫（检测 + 修正）：挂在场景 agent 装备的**唯一出口** `Equipment.GetRandomEquipmentElements` 上
                 // ⚠️ 2026-10-04 维护者拍板（方案 A）—— 原生"逐槽随机抽套且无兜底"是"衣服透明偶尔出现"的机制来源
+                try { MeritTavernSpawnEquipmentFix.Apply(HarmonyInstance); }
+                catch (Exception exTavernFix) { LogError("Tavern spawn equipment fix failed", exTavernFix); }
                 try { MeritTavernEquipmentProbe.Apply(HarmonyInstance); }
                 catch (Exception exTavernProbe) { LogError("Tavern equipment probe failed", exTavernProbe); }
                 try { MeritEquipmentGuard.Apply(HarmonyInstance); }

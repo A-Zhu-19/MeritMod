@@ -41,7 +41,8 @@ namespace MeritMod.Core
         private static void Install(Harmony harmony, System.Reflection.MethodInfo target, string before, string after)
         {
             if (target == null) throw new MissingMethodException(before);
-            harmony.Patch(target, prefix: new HarmonyMethod(typeof(MeritTavernEquipmentProbe), before),
+            harmony.Patch(target,
+                prefix: new HarmonyMethod(typeof(MeritTavernEquipmentProbe), before) { priority = Priority.Low },
                 postfix: new HarmonyMethod(typeof(MeritTavernEquipmentProbe), after));
             var info = Harmony.GetPatchInfo(target);
             bool foundBefore = false, foundAfter = false;
