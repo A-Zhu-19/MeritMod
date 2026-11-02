@@ -116,7 +116,7 @@ namespace MeritMod.Core
                 Hero hero = character.HeroObject;
                 MeritModSubModule.LogInfo(string.Format(
                     "[酒馆民用] {0}｜民用=True（原 False）｜不骑马={1}（原 {2}）⇒ 装备走 FirstCivilianEquipment、马与马具槽清空",
-                    SafeName(hero, character), true, !noHorsesBefore));
+                    SafeName(hero, character), true, noHorsesBefore));
             }
             catch (Exception ex)
             {
