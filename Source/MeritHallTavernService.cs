@@ -138,7 +138,10 @@ namespace MeritMod.Core
                     return false;
                 }
 
+                MeritModSubModule.LogInfo("[酒馆装备取证] 请求打开 scene=" + scene + " Location=" + loc.StringId);
                 CampaignMission.OpenIndoorMission(scene, 1, loc, null);
+                MeritModSubModule.LogInfo("[酒馆装备取证] 打开返回 Current=" + (CampaignMission.Current != null)
+                    + " Location=" + (CampaignMission.Current == null || CampaignMission.Current.Location == null ? "null" : CampaignMission.Current.Location.StringId));
 
                 MeritDebug.Log("荣军院", string.Format("打开荣军院酒馆：文化={0} 场景={1}",
                     ResolveNativeCultureId(hall) ?? "(未知)", scene));

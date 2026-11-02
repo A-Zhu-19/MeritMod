@@ -187,6 +187,8 @@ namespace MeritMod
                 catch (Exception ex) { LogError("装备变更审计探针注册失败", ex); }
                 // 装备守卫（检测 + 修正）：挂在场景 agent 装备的**唯一出口** `Equipment.GetRandomEquipmentElements` 上
                 // ⚠️ 2026-10-04 维护者拍板（方案 A）—— 原生"逐槽随机抽套且无兜底"是"衣服透明偶尔出现"的机制来源
+                try { MeritTavernEquipmentProbe.Apply(HarmonyInstance); }
+                catch (Exception exTavernProbe) { LogError("Tavern equipment probe failed", exTavernProbe); }
                 try { MeritEquipmentGuard.Apply(HarmonyInstance); }
                 catch (Exception ex) { LogError("MeritEquipmentGuard注册失败", ex); }
                 // 生育兜底：把「孩子出生时装备数据不可用」的硬崩降级成空/默认装备 + 永久日志（不改变正常路径）
