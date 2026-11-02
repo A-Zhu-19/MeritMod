@@ -29,4 +29,27 @@
       </Style>
     </Styles>
   </Brush>
-</Brushes>
+
+  <!-- 卡片贴图之上的悬停/按下反馈：贴图不透明，所以提亮只能靠这一层叠加 -->
+  <Brush Name="MeritHub.CardHover">
+    <Layers>
+      <BrushLayer Name="Default" Sprite="BlankWhiteSquare_9" Color="#FFE0B0FF" AlphaFactor="0.0" />
+    </Layers>
+    <Styles>
+      <Style Name="Default">
+        <BrushLayer Name="Default" AlphaFactor="0.0" />
+      </Style>
+      <Style Name="Hovered">
+        <BrushLayer Name="Default" AlphaFactor="0.14" />
+      </Style>
+      <Style Name="Pressed">
+        <BrushLayer Name="Default" AlphaFactor="0.26" />
+      </Style>
+      <Style Name="Disabled">
+        <BrushLayer Name="Default" AlphaFactor="0.0" />
+      </Style>
+      <Style Name="Selected">
+        <BrushLayer Name="Default" AlphaFactor="0.0" />
+      </Style>
+    </Styles>
+  </Brush></Brushes>

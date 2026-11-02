@@ -41,6 +41,13 @@ namespace MeritMod.UI
                 if (table != null)
                 {
                     Register(table, typeof(MeritHubArtPanelProvider));
+                    Register(table, typeof(MeritHubArtCardHeroProvider));
+                    Register(table, typeof(MeritHubArtCardMeritProvider));
+                    Register(table, typeof(MeritHubArtCardArchiveProvider));
+                    Register(table, typeof(MeritHubArtCardCommandProvider));
+                    Register(table, typeof(MeritHubArtCardCombatProvider));
+                    Register(table, typeof(MeritHubArtCardTerritoryProvider));
+                    Register(table, typeof(MeritHubArtCloseProvider));
                     return;
                 }
 
@@ -49,7 +56,15 @@ namespace MeritMod.UI
                 MeritModSubModule.LogError(
                     "[军务台贴图] 找不到 TextureProvider 私有登记表（字段结构可能变了）⇒ 退回 WidgetInfo.Refresh() 兜底", null);
                 WidgetInfo.Refresh();
-                Register(GetProviderTable(), typeof(MeritHubArtPanelProvider));
+                Dictionary<string, Type> t2 = GetProviderTable();
+                Register(t2, typeof(MeritHubArtPanelProvider));
+                Register(t2, typeof(MeritHubArtCardHeroProvider));
+                Register(t2, typeof(MeritHubArtCardMeritProvider));
+                Register(t2, typeof(MeritHubArtCardArchiveProvider));
+                Register(t2, typeof(MeritHubArtCardCommandProvider));
+                Register(t2, typeof(MeritHubArtCardCombatProvider));
+                Register(t2, typeof(MeritHubArtCardTerritoryProvider));
+                Register(t2, typeof(MeritHubArtCloseProvider));
                 MeritModSubModule.LogInfo("[军务台贴图] 已用 WidgetInfo.Refresh() 重建登记表（兜底路径）");
             }
             catch (Exception ex)
