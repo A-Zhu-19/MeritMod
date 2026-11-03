@@ -198,17 +198,16 @@ namespace MeritMod.Core
                 if (room <= 0) return;                       // 已满 ⇒ 不补（也不打日志）
 
                 // ── ① 头人数量：唯一的补员来源（⛔ 不再吃户数）──
-                //   · 荣军院：驻留侍从头人（`HasHeadmanSlot` 占栏位）⇒ 只当岗位的侍女不算；
-                //   · 骑士领：始祖 1 名（它的兵源就是始祖那条线，没有"村里头人"这一层）。
-                int headmen = 0;
+                //   · 荣军院 = **驻留侍从头人**（`HasHeadmanSlot` 占栏位，侍女不算）+ **该村原生头人**：
+                //     原生头人是"一个侍从都没派来也不会断供"的那一半 ⇒ 不会因为没派侍从而降到 0。
+                //   · 骑士领 = **该村原生头人**（与荣军院同源；兵种仍走始祖那条线）。
+                int stationed = 0, notables = 0;
                 if (rec != null)
                 {
-                    try { headmen = GetStationedHeadmenSafe(village).Count; } catch { }
+                    try { stationed = GetStationedHeadmenSafe(village).Count; } catch { }
                 }
-                else if (estateFounder != null)
-                {
-                    headmen = 1;
-                }
+                try { notables = GetVillageNotables(village).Count; } catch { }
+                int headmen = stationed + notables;
 
                 int n = headmen * RecruitPerHeadmanDaily;
                 if (n <= 0)
@@ -238,8 +237,8 @@ namespace MeritMod.Core
                 }
                 catch (Exception lex) { MeritModSubModule.LogError("驻军补员：落账异常", lex); }
                 MeritDebug.Log(LogTag, string.Format(
-                    "[驻军补员] {0}（{1}）：头人 {2} 人 × {3} = 共 {4} 人（{5}）｜驻军 {6}/{7}",
-                    village.Name, who, headmen, RecruitPerHeadmanDaily, n, troop.Name,
+                    "[驻军补员] {0}（{1}）：侍从头人 {2} + 原生头人 {3} = {4} 人 × {5} = 共 {6} 人（{7}）｜驻军 {8}/{9}",
+                    village.Name, who, stationed, notables, headmen, RecruitPerHeadmanDaily, n, troop.Name,
                     current + n, limit));
             }
             catch (Exception ex)
@@ -268,19 +267,21 @@ namespace MeritMod.Core
         // ══════════════════ 通用：超编裁减（上限是真天花板）══════════════════
 
         /// <summary>
-        /// 人数**超过**上限时裁到上限（维护者定「驻军要受上限控制」）。
+        /// 人数**超过**上限时一次裁到上限（维护者定「驻军和护民队都受上限控制、一次裁到上限」）。
         ///
         /// ⚠️ 裁的顺序 = **从最低等级的兵开始**，保住玩家手动放进去的强兵。
         /// ⚠️ **只裁健康兵**（`Number - WoundedNumber`）：伤员不能裁成负数，等归队后下一次再裁。
         /// ⚠️ 不碰英雄（`IsHero`）、不整队解散；走**永久级**日志留证据。
-        /// ⚠️ 唯一出口：荣军院 / 骑士领 / 普通村驻军都调它（⛔ 别各自再写一份）。
+        /// ⚠️ 唯一出口：三支驻军 + 两种护民队都调它（⛔ 别各自再写一份）。
         /// </summary>
-        public static int TrimToLimit(MobileParty mp, int limit, string tag)
+        /// <param name="countTotal">算"现有多少人"用的口径：&lt;0 = 就用本队 roster；
+        ///   护民队必须传 `CountEscortTotal`（留守 + 外派）—— 外派出去的兵也在编制内。</param>
+        public static int TrimToLimit(MobileParty mp, int limit, string tag, int countTotal = -1)
         {
             try
             {
                 if (mp == null || mp.MemberRoster == null || limit <= 0) return 0;
-                int have = mp.MemberRoster.TotalManCount;
+                int have = (countTotal >= 0) ? countTotal : mp.MemberRoster.TotalManCount;
                 if (have <= limit) return 0;
 
                 int toCut = have - limit;
@@ -330,7 +331,7 @@ namespace MeritMod.Core
                     MeritDebug.LogPermanent(tag, string.Format(
                         "[超编裁减] {0}｜{1} → {2} 人（上限 {3}）{4}",
                         DescribeForLog(mp), have, have - cut, limit,
-                        toCut > 0 ? "｜⚠️ 还有 " + toCut + " 人裁不掉（都是伤员，等归队后下次再裁）" : ""));
+                        toCut > 0 ? "｜⚠️ 还有 " + toCut + " 人裁不掉（伤员等归队；护民队外派的那部分不在本队）" : ""));
                 }
                 return cut;
             }
@@ -516,6 +517,10 @@ namespace MeritMod.Core
                         if (escort == null) continue;
 
                         int limit = MeritHallEscortService.GetEscortTroopCap(rec.Level);
+                        // ⭐ 上限是真天花板（维护者定「护民队也裁现役」）：按"留守 + 外派"总数先裁到上限，再补。
+                        int total = 0;
+                        try { total = MeritHallEscortService.CountEscortTotal(village); } catch { }
+                        TrimToLimit(escort, limit, LogTag, total);
                         RecruitIntoEscort(village, escort, limit, rec);
                     }
                     catch (Exception ex) { MeritDebug.Log(LogTag, "护民队补员单院异常: " + ex.Message); }
@@ -540,9 +545,11 @@ namespace MeritMod.Core
                 int room = limit - current;
                 if (room <= 0) return;
 
-                // ⭐ 口径 = 驻留侍从头人数 × 1 人/天（统一口径，⛔ 不再吃户数）
-                int headmen = 0;
-                try { headmen = GetStationedHeadmenSafe(village).Count; } catch { }
+                // ⭐ 口径 = 驻留侍从头人 + 该村原生头人，各 1 人/天（统一口径，⛔ 不再吃户数）
+                int stationed = 0, notables = 0;
+                try { stationed = GetStationedHeadmenSafe(village).Count; } catch { }
+                try { notables = GetVillageNotables(village).Count; } catch { }
+                int headmen = stationed + notables;
                 int n = headmen * RecruitPerHeadmanDaily;
                 if (n <= 0) return;
                 if (n > room) n = room;
@@ -552,8 +559,9 @@ namespace MeritMod.Core
 
                 escort.MemberRoster.AddToCounts(troop, n);
                 MeritDebug.Log(LogTag, string.Format(
-                    "[护民队补员] {0}：头人 {1} 人 × {2} ⇒ 补 {3} 人（{4}）｜护民队 {5}/{6}（留守 {7} + 外派 {8}）",
-                    village.Name, headmen, RecruitPerHeadmanDaily, n, troop.Name, current + n, limit, here, current - here));
+                    "[护民队补员] {0}：侍从头人 {1} + 原生头人 {2} = {3} 人 × {4} ⇒ 补 {5} 人（{6}）｜护民队 {7}/{8}（留守 {9} + 外派 {10}）",
+                    village.Name, stationed, notables, headmen, RecruitPerHeadmanDaily, n, troop.Name,
+                    current + n, limit, here, current - here));
             }
             catch (Exception ex)
             {
@@ -591,6 +599,10 @@ namespace MeritMod.Core
                         if (escort == null) escort = MeritHallEscortService.EnsureEscort(s);
                         if (escort == null) continue;
 
+                        // ⭐ 上限是真天花板（维护者定「护民队也裁现役」）：按"留守 + 外派"总数先裁到上限，再补。
+                        int total = 0;
+                        try { total = MeritHallEscortService.CountEscortTotal(s); } catch { }
+                        TrimToLimit(escort, limit, LogTag, total);
                         RecruitIntoPlainEscort(s, escort, limit);
                     }
                     catch (Exception ex) { MeritDebug.Log(LogTag, "普通村护民队补员单村异常: " + ex.Message); }
