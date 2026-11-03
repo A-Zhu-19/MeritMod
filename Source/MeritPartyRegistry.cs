@@ -25,11 +25,11 @@ namespace MeritMod.Core
         Escort = 4,
         /// <summary>送兵队（标签 `0.0003f` 送驻军 / `0.0004f` 送护民队）。</summary>
         Delivery = 5,
-        /// <summary>荣军院驻军（自定义队 + 老家是荣军院村）。</summary>
+        /// <summary>荣军院驻军（自定义队 + 老家是荣军院村 + 组件名「荣军院驻军」）。</summary>
         HallGarrison = 6,
         /// <summary>骑士领驻军（自定义队 + 老家是骑士领村）。
-        /// ⚠️ **必须与 `HallGarrison` 分开**：两者的身份判据可以合并（`IsHallParty` 就合并了），
-        /// 但**人数上限口径不同**（荣军院按院等级 100/200/300 + 头人，骑士领按领等级 50/100/150）
+        /// ⚠️ **必须与 `HallGarrison` 分开**：两者的身份判据形状相同（自定义队 + 老家 + 正标记），
+        /// 但**人数上限口径不同**（荣军院按院等级 100/200/300，骑士领按领等级 50/100/150）
         /// ⇒ 分类粒度必须能区分，否则"按类型查上限"这一步就没法做。</summary>
         EstateGarrison = 9,
         /// <summary>普通玩家村驻军。</summary>
@@ -48,9 +48,11 @@ namespace MeritMod.Core
     /// 只能各处自己写一串 <c>if (HasXxxMark(mp))</c>。本类把这些串起来，给全项目一个单点答案。</para>
     ///
     /// <para>【顺序铁律 —— 改之前必读】必须按 **「独有标签 / 显示名」→「老家地点」→「Clan」** 的顺序判：
-    /// <see cref="MeritHallGarrisonService.IsHallParty"/> 只判「自定义队 + 老家是荣军院或骑士领」，
     /// 而**押送车队 / 送兵队 / 专属募兵队的老家同样是荣军院村** ⇒ 若先判驻军，这四支会被当成驻军
     /// （历史上能不出错，是因为各自调用点恰好只关心自己那一支，不是因为有谁避开了）。
+    /// ⚠️ 两类驻军那一环用的是**各自的严格判定**（`IsHallGarrison` / `IsEstateGarrison`：
+    /// 自定义队 + 老家 + 组件名正标记）。⛔ **别退回 `IsHallParty`** —— 它只判「自定义队 + 老家」，
+    /// 原生民兵队 / 任务队同样会命中（实测误拦过一支民兵队的增兵）。
     /// ⛔ 别调换顺序，也别在中间插一条「更宽松」的判定。</para>
     ///
     /// <para>【本类不做的事 —— 别往里加】
@@ -89,14 +91,18 @@ namespace MeritMod.Core
                 if (MeritConvoyService.HasConvoyMark(mp)) return MeritPartyKind.Convoy;
                 if (MeritTroopDeliveryService.HasDeliveryMark(mp)) return MeritPartyKind.Delivery;
 
-                // ── ⑥ 两类驻军：只有「自定义队 + 老家在那」两条，没有自己的标签 ──
+                // ── ⑥ 两类驻军：自定义队 + 我们建队时写死的显示名，两条都要 ──
                 //    ⚠️ 必须**分开判**（先院后领），因为两者上限口径不同 —— 见 `EstateGarrison` 的注释。
                 //    两者互斥（一个村不能既是荣军院又是骑士领），所以先后无歧义。
+                //    ⚠️ 光看「老家在那」不够：原生的民兵队 / 任务队同样把 `HomeSettlement` 挂到本村，
+                //       只看老家会把它们当成我们的驻军 —— 实测一支原生民兵队被判成 HallGarrison 后，
+                //       它的增兵被闸门误拦 29 次、人数上限模型还给它返回 0。
+                //    ⇒ 一律转交两个服务各自的**严格判定**（含 `IsCustomParty` + 组件名正标记）。
                 Settlement homeForGarrison = mp.HomeSettlement;
                 if (homeForGarrison != null && homeForGarrison.Village != null)
                 {
-                    if (MeritHallManager.FindHall(homeForGarrison) != null) return MeritPartyKind.HallGarrison;
-                    if (VassalClanManager.FindEstateByVillage(homeForGarrison.StringId) != null) return MeritPartyKind.EstateGarrison;
+                    if (MeritHallGarrisonService.IsHallGarrison(mp, homeForGarrison)) return MeritPartyKind.HallGarrison;
+                    if (VassalEstateGarrisonService.IsEstateGarrison(mp, homeForGarrison)) return MeritPartyKind.EstateGarrison;
                 }
 
                 // ── ⑦ 普通玩家村驻军（判据里已含「这座村该不该有驻军」，荣军院 / 骑士领村会被排除）──
