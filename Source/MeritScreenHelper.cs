@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Encounters;
@@ -68,6 +69,22 @@ namespace MeritMod.Core
         ///   => 凡是 接下来要主动开界面 的路径，除了撤销待拦标记，**还必须中止这条重试链**。
         /// </summary>
         private static bool _retryAborted;
+        private static readonly HashSet<GameState> _closingOverlays = new HashSet<GameState>();
+        private static readonly HashSet<GameState> _suppressedOverlays = new HashSet<GameState>();
+        private static int _suppressGeneration;
+
+        // Bind cleanup to existing state objects, never to the next state of the same type.
+        private static void CaptureOverlays(HashSet<GameState> targets)
+        {
+            targets.Clear();
+            GameState state = Game.Current?.GameStateManager?.ActiveState;
+            while (state != null)
+            {
+                if (state is TaleWorlds.CampaignSystem.GameState.PartyState || IsClanState(state))
+                    targets.Add(state);
+                state = state.Predecessor;
+            }
+        }
 
         /// <summary>「等场景退干净」的等待上限（帧）。600 帧 ≈ 10 秒；到点**照常执行**，绝不丢弃。</summary>
         /// ⚠️ 2026-10-04 深夜从 300 提到 600：`forCutscene` 现在要等**两段**
@@ -88,6 +105,7 @@ namespace MeritMod.Core
 
         public static void CloseMapOverlays()
         {
+            CaptureOverlays(_closingOverlays);
             _retryAborted = false;   // 新的一轮收尾 => 复位中止标志
             _retryDeadlineUtc = DateTime.UtcNow.AddSeconds(RetryDeadlineSeconds);
             Run(firstAttempt: true, attempt: 0);
@@ -270,19 +288,6 @@ namespace MeritMod.Core
             //   （实测：建队界面打开 361ms 后被关；详见 _retryAborted 的说明）。
             if (_retryAborted) return;
 
-            // ── ① 部队界面（每次尝试都调，幂等；只有首次打日志）──
-            try
-            {
-                PartyScreenClosePatch.ForceClosePartyPresentation(true, false);
-                if (firstAttempt)
-                    MeritModSubModule.LogInfo("[界面] 已请求关闭部队界面（走晋升同款：ForceClosePartyPresentation）");
-            }
-            catch (Exception ex)
-            {
-                if (firstAttempt)
-                    MeritModSubModule.LogError("界面收尾：关闭部队界面失败（可能仍停留在部队界面）", ex);
-            }
-
             // ── ② 安全闸：**只有"正在打仗"和"在定居点内"才不动** ──
             //   ⚠️⚠️ 2026-10-04 深夜修正（维护者报「两个界面一个都没解决」）：原来写的是
             //     `PlayerEncounter.Current != null ⇒ 跳过`，这个判据**太宽** ——
@@ -341,7 +346,15 @@ namespace MeritMod.Core
                     return;
                 }
 
-                // ⭐ 白名单：**只有家族界面**才弹（部队界面已由 ① 负责；别的一律不动）
+                if (active == null || !_closingOverlays.Remove(active)) return;
+                if (active is TaleWorlds.CampaignSystem.GameState.PartyState)
+                {
+                    PartyScreenClosePatch.ForceClosePartyPresentation(true, false);
+                    MeritModSubModule.LogInfo("[界面] 已请求关闭收尾开始时存在的部队界面");
+                    return;
+                }
+
+                // Only close the captured old clan state after the scene is clear.
                 if (active != null && IsClanState(active))
                 {
                     gsm.PopState();
@@ -413,10 +426,17 @@ namespace MeritMod.Core
         {
             try
             {
-                _suppressNextOverlay = true;
+                ++_suppressGeneration;
+                CaptureOverlays(_suppressedOverlays);
+                _suppressNextOverlay = _suppressedOverlays.Count > 0;
+                if (!_suppressNextOverlay)
+                {
+                    MeritDebug.Log("界面", "[界面] 对话结束时无旧家族/部队界面，本次不设置恢复拦截");
+                    return;
+                }
                 _suppressDeadlineUtc = DateTime.UtcNow.AddSeconds(SuppressDeadlineSeconds);
                 MeritModSubModule.LogInfo(string.Format(
-                    "[界面] 已标记：我方对话结束 ⇒ 下一次「家族/部队界面」被激活时当场拦掉（兜底 {0} 秒）",
+                    "[界面] 已标记现有家族/部队界面对象：仅拦同一对象恢复（兜底 {0} 秒）",
                     SuppressDeadlineSeconds));
             }
             catch (Exception ex) { MeritModSubModule.LogError("界面：标记待拦异常", ex); }
@@ -445,7 +465,10 @@ namespace MeritMod.Core
         {
             try
             {
-                _retryAborted = true;   // ⭐ 不只撤标记：收尾重试链也必须停（否则下一帧会把刚开的界面关掉）
+                ++_suppressGeneration;
+                _suppressedOverlays.Clear();
+                _closingOverlays.Clear();
+                _retryAborted = true;   // Cancel queued cleanup as well as the marker.
                 if (!_suppressNextOverlay) return;   // 幂等：本来就没标记 ⇒ 静默（不刷屏）
                 _suppressNextOverlay = false;
                 MeritModSubModule.LogInfo(
@@ -498,6 +521,11 @@ namespace MeritMod.Core
                 bool isClan = n.IndexOf("ClanState", StringComparison.OrdinalIgnoreCase) >= 0;
                 bool isParty = n.IndexOf("PartyState", StringComparison.OrdinalIgnoreCase) >= 0;
                 if (!isClan && !isParty) return;
+                if (!_suppressedOverlays.Contains(activated))
+                {
+                    MeritDebug.Log("界面", "[界面] 放行新建界面：与对话结束时的旧对象不同");
+                    return;
+                }
 
                 GameStateManager gsm = (Game.Current != null) ? Game.Current.GameStateManager : null;
                 if (gsm == null || gsm.ActiveState != activated) return;
@@ -513,14 +541,15 @@ namespace MeritMod.Core
                 //   ⇒ 改成**延后一帧**再弹：`MeritDeferredAction` 每帧驱动（Campaign.Tick / Mission tick 两条），
                 //     等 `OnActivate` 跑完再关，避开"层未装配"的窗口。
                 string target = n;
+                int generation = _suppressGeneration;
                 MeritDeferredAction.Enqueue(() =>
                 {
                     try
                     {
                         GameStateManager g2 = (Game.Current != null) ? Game.Current.GameStateManager : null;
-                        if (g2 == null) return;
+                        if (g2 == null || generation != _suppressGeneration) return;
                         GameState cur = g2.ActiveState;
-                        if (cur == null) return;
+                        if (!ReferenceEquals(cur, activated)) return;
                         string cn = cur.GetType().Name;
                         bool stillClan = cn.IndexOf("ClanState", StringComparison.OrdinalIgnoreCase) >= 0;
                         bool stillParty = cn.IndexOf("PartyState", StringComparison.OrdinalIgnoreCase) >= 0;

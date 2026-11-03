@@ -37,7 +37,7 @@
             <!-- ⑤ 关闭：贴图自带金色 X，所以不再放 X 文字控件；Brush 留原生作兜底 -->
             <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="!CloseButton.Size" SuggestedHeight="!CloseButton.Size" HorizontalAlignment="Right" VerticalAlignment="Top" MarginTop="12" MarginRight="12" Command.Click="ExecuteClose" Brush="MeritHub.CloseButton" UpdateChildrenStates="true">
               <Children>
-                <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="MeritHub.CardHover" />
+                <BrushWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="MeritHub.CardHover" />
               </Children>
             </ButtonWidget>
 
@@ -57,7 +57,7 @@
                     <ButtonWidget Id="MhHeroMeritButton" DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="!Card.Width" SuggestedHeight="!Card.Height" MarginRight="12" Command.Click="ExecuteOpenHeroMerit" Brush="MeritHub.Card" UpdateChildrenStates="true">
                       <Children>
                         <TextureWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" TextureProviderName="MeritHubArtCardHeroProvider" />
-                        <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="MeritHub.CardHover" />
+                        <BrushWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="MeritHub.CardHover" />
                         <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" MarginLeft="100" MarginRight="16" MarginTop="12" MarginBottom="12" StackLayout.LayoutMethod="VerticalTopToBottom">
                           <Children>
                             <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="34" Brush.FontSize="26" Brush.TextVerticalAlignment="Center" Text="英雄功勋" Brush.FontColor="#FFD27FFF" />
@@ -70,7 +70,7 @@
                     <ButtonWidget Id="MhMeritPanelButton" DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="!Card.Width" SuggestedHeight="!Card.Height" Command.Click="ExecuteOpenMeritPanel" Brush="MeritHub.Card" UpdateChildrenStates="true">
                       <Children>
                         <TextureWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" TextureProviderName="MeritHubArtCardMeritProvider" />
-                        <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="MeritHub.CardHover" />
+                        <BrushWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="MeritHub.CardHover" />
                         <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" MarginLeft="100" MarginRight="16" MarginTop="12" MarginBottom="12" StackLayout.LayoutMethod="VerticalTopToBottom">
                           <Children>
                             <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="34" Brush.FontSize="26" Brush.TextVerticalAlignment="Center" Text="士兵功勋" Brush.FontColor="#FFD27FFF" />
@@ -89,7 +89,7 @@
                     <ButtonWidget Id="MhSquireArchiveButton" DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="!Card.Width" SuggestedHeight="!Card.Height" MarginRight="12" Command.Click="ExecuteOpenSquireArchive" Brush="MeritHub.Card" UpdateChildrenStates="true">
                       <Children>
                         <TextureWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" TextureProviderName="MeritHubArtCardArchiveProvider" />
-                        <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="MeritHub.CardHover" />
+                        <BrushWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="MeritHub.CardHover" />
                         <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" MarginLeft="100" MarginRight="16" MarginTop="12" MarginBottom="12" StackLayout.LayoutMethod="VerticalTopToBottom">
                           <Children>
                             <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="34" Brush.FontSize="26" Brush.TextVerticalAlignment="Center" Text="侍从档案" Brush.FontColor="#FFD27FFF" />
@@ -102,7 +102,7 @@
                     <ButtonWidget Id="MhSquireCommandButton" DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="!Card.Width" SuggestedHeight="!Card.Height" Command.Click="ExecuteOpenSquireCommand" Brush="MeritHub.Card" UpdateChildrenStates="true">
                       <Children>
                         <TextureWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" TextureProviderName="MeritHubArtCardCommandProvider" />
-                        <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="MeritHub.CardHover" />
+                        <BrushWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="MeritHub.CardHover" />
                         <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" MarginLeft="100" MarginRight="16" MarginTop="12" MarginBottom="12" StackLayout.LayoutMethod="VerticalTopToBottom">
                           <Children>
                             <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="34" Brush.FontSize="26" Brush.TextVerticalAlignment="Center" Text="侍从调度" Brush.FontColor="#90EE90FF" />
@@ -121,7 +121,7 @@
                     <ButtonWidget Id="MhCombatRoleButton" DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="!Card.Width" SuggestedHeight="!Card.Height" MarginRight="12" Command.Click="ExecuteOpenCombatRole" Brush="MeritHub.Card" UpdateChildrenStates="true">
                       <Children>
                         <TextureWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" TextureProviderName="MeritHubArtCardCombatProvider" />
-                        <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="MeritHub.CardHover" />
+                        <BrushWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="MeritHub.CardHover" />
                         <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" MarginLeft="100" MarginRight="16" MarginTop="12" MarginBottom="12" StackLayout.LayoutMethod="VerticalTopToBottom">
                           <Children>
                             <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="34" Brush.FontSize="26" Brush.TextVerticalAlignment="Center" Text="战斗职位" Brush.FontColor="#FFD27FFF" />
@@ -134,7 +134,7 @@
                     <ButtonWidget Id="MhTerritoryButton" DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="!Card.Width" SuggestedHeight="!Card.Height" Command.Click="ExecuteOpenTerritory" Brush="MeritHub.Card" UpdateChildrenStates="true">
                       <Children>
                         <TextureWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" TextureProviderName="MeritHubArtCardTerritoryProvider" />
-                        <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="MeritHub.CardHover" />
+                        <BrushWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="MeritHub.CardHover" />
                         <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" MarginLeft="100" MarginRight="16" MarginTop="12" MarginBottom="12" StackLayout.LayoutMethod="VerticalTopToBottom">
                           <Children>
                             <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="34" Brush.FontSize="26" Brush.TextVerticalAlignment="Center" Text="领地管理" Brush.FontColor="#90EE90FF" />
