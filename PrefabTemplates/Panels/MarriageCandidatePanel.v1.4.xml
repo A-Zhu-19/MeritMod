@@ -84,7 +84,7 @@
                                   <Children>
 
                                     <!-- 头像（宽 97 × 高 64 = 两次实测宽度的平均；比例要再调就改 Constants 里的常量） -->
-                                    <Widget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="!Avatar.Width" SuggestedHeight="!Avatar.Height" HorizontalAlignment="Left" VerticalAlignment="Center" MarginLeft="8" Sprite="BlankWhiteSquare_9" Color="#FF1A1A1A">
+                                    <Widget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="!Avatar.Width" SuggestedHeight="!Avatar.Height" HorizontalAlignment="Left" VerticalAlignment="Center" MarginLeft="8" Sprite="BlankWhiteSquare_9" Color="#1A1A1AFF">
                                       <Children>
                                         <ImageIdentifierWidget DataSource="{Visual}" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" MarginLeft="2" MarginRight="2" MarginTop="2" MarginBottom="2" AdditionalArgs="@AdditionalArgs" ImageId="@Id" TextureProviderName="@TextureProviderName" />
                                       </Children>
@@ -123,7 +123,7 @@
               <Children>
                 <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="26" Brush.FontSize="18" Brush.TextVerticalAlignment="Center" Text="对方情况" Brush.FontColor="#CCCCCCFF" />
 
-                <Widget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="!Avatar.Big.Width" SuggestedHeight="!Avatar.Big.Height" HorizontalAlignment="Center" VerticalAlignment="Top" MarginTop="40" Sprite="BlankWhiteSquare_9" Color="#FF1A1A1A">
+                <Widget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="!Avatar.Big.Width" SuggestedHeight="!Avatar.Big.Height" HorizontalAlignment="Center" VerticalAlignment="Top" MarginTop="40" Sprite="BlankWhiteSquare_9" Color="#1A1A1AFF">
                   <Children>
                     <ImageIdentifierWidget DataSource="{SelectedVisual}" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" MarginLeft="2" MarginRight="2" MarginTop="2" MarginBottom="2" AdditionalArgs="@AdditionalArgs" ImageId="@Id" TextureProviderName="@TextureProviderName" />
                   </Children>
