@@ -57,20 +57,20 @@ namespace MeritMod.Core
         /// </summary>
         public string MaidHeroStringId { get; set; }
 
-        // ── 2026-10-15 新增：驻军 / 护民队的自动招募开关与兵源（维护者要求"分开调控"）──
-        // ⚠️ 新增字段 ⇒ 旧档 JSON 里没有这些键 ⇒ 反序列化取默认值，**天然兼容、不需要迁移代码**。
+        // 驻军与护民队使用独立开关；新键统一默认开启，之后的手动设置正常存档。
+        // JSON 缺少新键时保留属性初始化值；已保存的新键 false 仍应还原为关闭。
 
         /// <summary>
-        /// 驻军自动招募开关（默认 **true** = 保持改造前的既有行为）。
+        /// 驻军自动招募开关，默认开启；新键缺失时使用初始化值，旧键不再读取。
         /// 关掉后 `GarrisonLocalRecruitService.RecruitDailyForHalls` 对这座院不再补员。
         /// </summary>
-        public bool GarrisonAutoRecruit { get; set; } = true;
+        public bool GarrisonAutoRecruitEnabled { get; set; } = true;
 
         /// <summary>
-        /// 护民队自动招募开关（默认 **false** = 保持既有行为：护民队只能手动拨兵）。
-        /// 开启后 `EscortLocalRecruitService` 每天给护民队补员到编制上限。
+        /// 护民队自动招募开关，默认开启；新键缺失时使用初始化值，旧键不再读取。
+        /// 开启后由 GarrisonLocalRecruitService.RecruitDailyForEscorts 按头人数逐日补员。
         /// </summary>
-        public bool EscortAutoRecruit { get; set; } = false;
+        public bool EscortAutoRecruitEnabled { get; set; } = true;
 
         /// <summary>
         /// 驻军兵源：空/null = **本地自然增长**（该村文化基础兵，= 原有口径）；

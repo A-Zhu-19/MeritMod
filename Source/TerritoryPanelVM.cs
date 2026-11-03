@@ -105,10 +105,10 @@ namespace MeritMod.UI
         }
 
         /// <summary>招募设置子菜单里：驻军是否开着自动招募（按钮文字用）</summary>
-        [DataSourceProperty] public string HallRecruitToggleText => RecOf(_selectedHall) != null && RecOf(_selectedHall).GarrisonAutoRecruit ? "驻军自动招募：开" : "驻军自动招募：关";
+        [DataSourceProperty] public string HallRecruitToggleText => RecOf(_selectedHall) != null && RecOf(_selectedHall).GarrisonAutoRecruitEnabled ? "驻军自动招募：开" : "驻军自动招募：关";
 
         /// <summary>招募设置子菜单里：护民队是否开着自动招募</summary>
-        [DataSourceProperty] public string EscortRecruitToggleText => RecOf(_selectedHall) != null && RecOf(_selectedHall).EscortAutoRecruit ? "护民队自动招募：开" : "护民队自动招募：关";
+        [DataSourceProperty] public string EscortRecruitToggleText => RecOf(_selectedHall) != null && RecOf(_selectedHall).EscortAutoRecruitEnabled ? "护民队自动招募：开" : "护民队自动招募：关";
 
         /// <summary>招募设置子菜单里：驻军兵源（多选摘要）</summary>
         [DataSourceProperty] public string HallSourceText
@@ -810,8 +810,8 @@ namespace MeritMod.UI
             {
                 MeritHallRecord rec = MeritHallManager.FindHall(s);
                 if (rec == null) return;
-                rec.GarrisonAutoRecruit = !rec.GarrisonAutoRecruit;
-                FeedbackText = "驻军自动招募已" + (rec.GarrisonAutoRecruit ? "开启" : "关闭") + "。";
+                rec.GarrisonAutoRecruitEnabled = !rec.GarrisonAutoRecruitEnabled;
+                FeedbackText = "驻军自动招募已" + (rec.GarrisonAutoRecruitEnabled ? "开启" : "关闭") + "。";
                 RebuildDetail();
             });
         }
@@ -823,8 +823,8 @@ namespace MeritMod.UI
             {
                 MeritHallRecord rec = MeritHallManager.FindHall(s);
                 if (rec == null) return;
-                rec.EscortAutoRecruit = !rec.EscortAutoRecruit;
-                FeedbackText = "护民队自动招募已" + (rec.EscortAutoRecruit ? "开启" : "关闭") + "。";
+                rec.EscortAutoRecruitEnabled = !rec.EscortAutoRecruitEnabled;
+                FeedbackText = "护民队自动招募已" + (rec.EscortAutoRecruitEnabled ? "开启" : "关闭") + "。";
                 RebuildDetail();
             });
         }

@@ -98,8 +98,8 @@ namespace MeritMod.Core
 
                         // ⚠️ 2026-10-15 新增：**每座院各自一个开关**（维护者要求"驻军与护民队招募分开调控"）。
                         //   面板「领地管理 → 荣军院 → 招募设置」里可单独关掉这一座院的驻军自动招募。
-                        //   默认 true ⇒ 老档行为不变。
-                        if (!rec.GarrisonAutoRecruit) continue;
+                        //   默认开启；新键缺失的旧档同样开启，之后仍可单独关闭。
+                        if (!rec.GarrisonAutoRecruitEnabled) continue;
                         Settlement village = Settlement.Find(rec.SettlementId);
                         if (village == null || village.Village == null) continue;
 
@@ -451,7 +451,7 @@ namespace MeritMod.Core
         /// 护民队自动招募（由 `MeritCampaignBehavior` 的荣军院日流程调用）。
         ///
         /// ⚠️ 口径（维护者 2026-10-15 定）：**与驻军分开调控** —— 每座院自己一个开关
-        ///   （`MeritHallRecord.EscortAutoRecruit`，默认 **false** = 保持改造前的行为：护民队只能手动拨兵）。
+        ///   （MeritHallRecord.EscortAutoRecruitEnabled，默认开启；新键缺失的旧档同样开启）。
         /// 速度与驻军**同一口径**（本院驻留侍从头人数 × 1 人/天），只在**未满编制**时补，
         /// 上限 = `MeritHallEscortService.GetEscortTroopCap(level)`（一级 25 / 二级 50 / 三级 100）。
         /// </summary>
@@ -468,7 +468,7 @@ namespace MeritMod.Core
                     {
                         MeritHallRecord rec = halls[i];
                         if (rec == null || string.IsNullOrEmpty(rec.SettlementId)) continue;
-                        if (!rec.EscortAutoRecruit) continue;      // 开关关着 ⇒ 完全不碰
+                        if (!rec.EscortAutoRecruitEnabled) continue;      // 开关关着 ⇒ 完全不碰
 
                         Settlement village = Settlement.Find(rec.SettlementId);
                         if (village == null || village.Village == null) continue;
