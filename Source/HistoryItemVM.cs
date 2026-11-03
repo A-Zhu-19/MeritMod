@@ -38,21 +38,21 @@ namespace MeritMod.UI
         private static string GetColorForEntry(VeteranHistoryEntry entry)
         {
             if (entry.EntryType == 0)
-                return "#FFFF5555"; // 战斗：红色
+                return "#FF5555FF"; // 战斗：红色
 
             if (entry.EntryType == 2)
-                return "#FFFFD700"; // 赐名：金色
+                return "#FFD700FF"; // 赐名：金色
 
             if (entry.EntryType == 1)
             {
                 // 晋升为侍从 → 白色；普通兵种晋升 → 绿色
                 if (entry.PromotionToTroop == "侍从")
                     return "#FFFFFFFF";
-                return "#FF55FF55"; // 晋升：绿色
+                return "#55FF55FF"; // 晋升：绿色
             }
 
             if (entry.EntryType == 5)
-                return "#FF9AD8FF"; // 英灵殿召唤：淡青蓝
+                return "#9AD8FFFF"; // 英灵殿召唤：淡青蓝
 
             return "#FFFFFFFF"; // 兜底：白色
         }

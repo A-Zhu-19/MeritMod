@@ -35,8 +35,8 @@
                                 </BrushWidget>
                                 <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" MarginLeft="144" MarginRight="8" VerticalAlignment="Center" StackLayout.LayoutMethod="VerticalTopToBottom">
                                  <Children>
-                                   <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="25" Brush.FontSize="17" Brush.FontColor="#FFFFE8C0" Brush.TextVerticalAlignment="Center" Text="@TitleText" />
-                                   <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="22" MarginTop="6" Brush.FontSize="14" Brush.FontColor="#FFAAAAAA" Brush.TextVerticalAlignment="Center" Text="@InfoText" />
+                                   <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="25" Brush.FontSize="17" Brush.FontColor="#FFE8C0FF" Brush.TextVerticalAlignment="Center" Text="@TitleText" />
+                                   <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="22" MarginTop="6" Brush.FontSize="14" Brush.FontColor="#AAAAAAFF" Brush.TextVerticalAlignment="Center" Text="@InfoText" />
                                  </Children>
                                </ListPanel>
                               </Children>
@@ -56,7 +56,7 @@
               </Children>
             </Widget>
             <TextWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="635" SuggestedHeight="310" MarginLeft="515" MarginTop="105" Brush.FontSize="18" Brush.TextVerticalAlignment="Top" Text="@DetailText" />
-            <TextWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="635" SuggestedHeight="30" MarginLeft="515" MarginTop="425" Brush.FontSize="22" Text="@MenuTitle" Brush.FontColor="#FFDAA520" />
+            <TextWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="635" SuggestedHeight="30" MarginLeft="515" MarginTop="425" Brush.FontSize="22" Text="@MenuTitle" Brush.FontColor="#DAA520FF" />
             <Widget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="635" SuggestedHeight="150" MarginLeft="515" MarginTop="465" IsVisible="@IsMainMenu">
               <Children>
                 <ButtonWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="145" SuggestedHeight="42" Brush="MeritHub.ActionButton" DoNotPassEventsToChildren="true" Command.Click="ExecuteFollow" UpdateChildrenStates="true"><Children><TextureWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" DoNotAcceptEvents="true" Brush="MeritHub.PaintedButton" TextureProviderName="MeritButtonArtWideProvider" /><TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="18" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="跟随玩家" /></Children></ButtonWidget>

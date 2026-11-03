@@ -268,7 +268,7 @@ namespace MeritMod.Core
 
         /// <summary>未解锁的产业名称置灰（Prefab 里用 Brush.FontColor="@NameColor"）</summary>
         [DataSourceProperty]
-        public string NameColor { get { return _locked ? "#FF777777" : "#FFFFFFFF"; } }
+        public string NameColor { get { return _locked ? "#777777FF" : "#FFFFFFFF"; } }
 
         [DataSourceProperty]
         public bool IsSelected

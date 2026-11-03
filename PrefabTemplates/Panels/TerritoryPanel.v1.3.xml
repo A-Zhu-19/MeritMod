@@ -32,10 +32,10 @@
                                 <Widget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="4" HorizontalAlignment="Left" Sprite="BlankWhiteSquare_9" Color="#FFD700FF" IsVisible="@IsSelected" />
                                 <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" MarginLeft="12" MarginRight="8" VerticalAlignment="Center" StackLayout.LayoutMethod="VerticalTopToBottom">
                                   <Children>
-                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="22" Brush.FontSize="15" Brush.TextVerticalAlignment="Center" Brush.FontColor="#FFDAA520" Text="@TypeText" />
-                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="25" Brush.FontSize="17" Brush.TextVerticalAlignment="Center" Brush.FontColor="#FFFFE8C0" Text="@NameText" />
-                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="22" Brush.FontSize="13" Brush.TextVerticalAlignment="Center" Brush.FontColor="#FFAAAAAA" Text="@SubText" />
-                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="22" Brush.FontSize="13" Brush.TextVerticalAlignment="Center" Brush.FontColor="#FF999999" Text="@StatText" />
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="22" Brush.FontSize="15" Brush.TextVerticalAlignment="Center" Brush.FontColor="#DAA520FF" Text="@TypeText" />
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="25" Brush.FontSize="17" Brush.TextVerticalAlignment="Center" Brush.FontColor="#FFE8C0FF" Text="@NameText" />
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="22" Brush.FontSize="13" Brush.TextVerticalAlignment="Center" Brush.FontColor="#AAAAAAFF" Text="@SubText" />
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="22" Brush.FontSize="13" Brush.TextVerticalAlignment="Center" Brush.FontColor="#999999FF" Text="@StatText" />
                                   </Children>
                                 </ListPanel>
                               </Children>
@@ -55,7 +55,7 @@
               </Children>
             </Widget>
             <TextWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="635" SuggestedHeight="300" MarginLeft="515" MarginTop="105" Brush.FontSize="16" Brush.TextVerticalAlignment="Top" Text="@DetailText" />
-            <TextWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="635" SuggestedHeight="30" MarginLeft="515" MarginTop="412" Brush.FontSize="22" Brush.FontColor="#FFDAA520" Text="@MenuTitle" />
+            <TextWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="635" SuggestedHeight="30" MarginLeft="515" MarginTop="412" Brush.FontSize="22" Brush.FontColor="#DAA520FF" Text="@MenuTitle" />
             <Widget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="635" SuggestedHeight="100" MarginLeft="515" MarginTop="448" IsVisible="@IsHallSelected">
               <Children>
                 <ButtonWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="145" SuggestedHeight="42" Brush="MeritHub.ActionButton" DoNotPassEventsToChildren="true" Command.Click="ExecuteManageGarrison" UpdateChildrenStates="true"><Children><TextureWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" DoNotAcceptEvents="true" Brush="MeritHub.PaintedButton" TextureProviderName="MeritButtonArtWideProvider" /><TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="17" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="管理驻军" /></Children></ButtonWidget>
@@ -122,7 +122,7 @@
             </Widget>
             <Widget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="635" SuggestedHeight="250" MarginLeft="515" MarginTop="442" IsVisible="@IsHeadmenMenu">
               <Children>
-                <TextWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="635" SuggestedHeight="44" MarginLeft="0" MarginTop="0" Brush.FontSize="15" Brush.TextVerticalAlignment="Center" Text="@HeadmenHintText" Brush.FontColor="#FFCCCCCC" />
+                <TextWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="635" SuggestedHeight="44" MarginLeft="0" MarginTop="0" Brush.FontSize="15" Brush.TextVerticalAlignment="Center" Text="@HeadmenHintText" Brush.FontColor="#CCCCCCFF" />
                 <Widget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="635" SuggestedHeight="150" MarginLeft="0" MarginTop="48" Sprite="scrollable_field_9">
                   <Children>
                     <ScrollablePanel Id="HeadmanScroll" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" MarginRight="6" ClipRect="HeadmanClip" InnerPanel="HeadmanClip\HeadmanList" AutoHideScrollBars="true" MouseScrollAxis="Vertical" VerticalScrollbar="..\HeadmanScrollbar">
@@ -135,8 +135,8 @@
                                   <Children>
                                     <Widget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="4" HorizontalAlignment="Left" Sprite="BlankWhiteSquare_9" Color="#FFD700FF" IsVisible="@IsPicked" />
                                     <TextWidget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="250" MarginLeft="12" Brush.FontSize="15" Brush.TextVerticalAlignment="Center" Text="@NameText" />
-                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="14" Brush.TextVerticalAlignment="Center" Text="@TroopText" Brush.FontColor="#FFAAAAAA" />
-                                    <TextWidget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="60" HorizontalAlignment="Right" Brush.FontSize="14" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="@PickMarkText" Brush.FontColor="#FFFFD27F" />
+                                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="14" Brush.TextVerticalAlignment="Center" Text="@TroopText" Brush.FontColor="#AAAAAAFF" />
+                                    <TextWidget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="60" HorizontalAlignment="Right" Brush.FontSize="14" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="@PickMarkText" Brush.FontColor="#FFD27FFF" />
                                   </Children>
                                 </ButtonWidget>
                               </ItemTemplate>
@@ -162,7 +162,7 @@
                 </Widget>
               </Children>
             </Widget>
-            <TextWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="635" SuggestedHeight="24" MarginLeft="515" MarginTop="700" Brush.FontSize="14" Brush.FontColor="#FFAAAAAA" Text="@FeedbackText" />
+            <TextWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="635" SuggestedHeight="24" MarginLeft="515" MarginTop="700" Brush.FontSize="14" Brush.FontColor="#AAAAAAFF" Text="@FeedbackText" />
           </Children>
         </Widget>
       </Children>

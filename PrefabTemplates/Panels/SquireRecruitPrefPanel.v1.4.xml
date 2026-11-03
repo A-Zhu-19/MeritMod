@@ -37,8 +37,8 @@
             <Widget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="2" HorizontalAlignment="Right" MarginRight="8" MarginTop="10" MarginBottom="10" Sprite="BlankWhiteSquare_9" Color="#D8B878FF" AlphaFactor="0.30" />
 
             <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginTop="14" HorizontalAlignment="Center" Brush.FontSize="30" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="自动募兵 · 兵种与比例" />
-            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="24" MarginTop="66" HorizontalAlignment="Center" Brush.FontSize="16" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="@SummaryText" Brush.FontColor="#FFF0C060" />
-            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="22" MarginTop="92" HorizontalAlignment="Center" Brush.FontSize="14" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="@SquireNameText" Brush.FontColor="#FF90EE90" />
+            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="24" MarginTop="66" HorizontalAlignment="Center" Brush.FontSize="16" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="@SummaryText" Brush.FontColor="#F0C060FF" />
+            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="22" MarginTop="92" HorizontalAlignment="Center" Brush.FontSize="14" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="@SquireNameText" Brush.FontColor="#90EE90FF" />
             <ImageWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="26" MarginTop="118" MarginLeft="-10" MarginRight="-10" Sprite="StdAssets\Popup\divider" />
 
             <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="!CloseButton.Size" SuggestedHeight="!CloseButton.Size" HorizontalAlignment="Right" VerticalAlignment="Top" MarginTop="12" MarginRight="12" Command.Click="ExecuteClose" Brush="MeritHub.CloseButton" UpdateChildrenStates="true">
@@ -50,7 +50,7 @@
             <!-- ==================== 左栏：已设置的兵种（可点选，选中后可调权重 / 移除） ==================== -->
             <Widget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="!Column.Width" HorizontalAlignment="Left" VerticalAlignment="Top" MarginLeft="24" MarginTop="150" MarginBottom="86">
               <Children>
-                <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="26" Brush.FontSize="18" Brush.TextVerticalAlignment="Center" Text="已设置的兵种" Brush.FontColor="#FFCCCCCC" />
+                <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="26" Brush.FontSize="18" Brush.TextVerticalAlignment="Center" Text="已设置的兵种" Brush.FontColor="#CCCCCCFF" />
 
                 <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" VerticalAlignment="Top" MarginTop="34" MarginBottom="52" Sprite="scrollable_field_9">
                   <Children>
@@ -64,7 +64,7 @@
                                   <Children>
 
                                     <TextWidget WidthSizePolicy="Fixed" SuggestedWidth="252" HeightSizePolicy="Fixed" SuggestedHeight="28" HorizontalAlignment="Left" MarginLeft="16" MarginTop="10" Brush.FontSize="19" Brush.TextVerticalAlignment="Center" Text="@NameText" Brush.FontColor="@NameColor" />
-                                    <TextWidget WidthSizePolicy="Fixed" SuggestedWidth="212" HeightSizePolicy="Fixed" SuggestedHeight="28" HorizontalAlignment="Left" MarginLeft="270" MarginTop="12" Brush.FontSize="17" Brush.TextVerticalAlignment="Center" Text="@WeightText" Brush.FontColor="#FFF0C060" />
+                                    <TextWidget WidthSizePolicy="Fixed" SuggestedWidth="212" HeightSizePolicy="Fixed" SuggestedHeight="28" HorizontalAlignment="Left" MarginLeft="270" MarginTop="12" Brush.FontSize="17" Brush.TextVerticalAlignment="Center" Text="@WeightText" Brush.FontColor="#F0C060FF" />
                                   </Children>
                                 </ButtonWidget>
                               </ItemTemplate>
@@ -113,7 +113,7 @@
             <!-- ==================== 右栏：可加入的兵种（**点一下即加入左栏**） ==================== -->
             <Widget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="!Column.Width" HorizontalAlignment="Right" VerticalAlignment="Top" MarginRight="24" MarginTop="150" MarginBottom="86">
               <Children>
-                <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="26" Brush.FontSize="18" Brush.TextVerticalAlignment="Center" Text="可加入的兵种" Brush.FontColor="#FFCCCCCC" />
+                <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="26" Brush.FontSize="18" Brush.TextVerticalAlignment="Center" Text="可加入的兵种" Brush.FontColor="#CCCCCCFF" />
 
                 <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" VerticalAlignment="Top" MarginTop="34" MarginBottom="52" Sprite="scrollable_field_9">
                   <Children>
@@ -127,7 +127,7 @@
                                   <Children>
 
                                     <TextWidget WidthSizePolicy="Fixed" SuggestedWidth="252" HeightSizePolicy="Fixed" SuggestedHeight="28" HorizontalAlignment="Left" MarginLeft="16" MarginTop="10" Brush.FontSize="19" Brush.TextVerticalAlignment="Center" Text="@NameText" Brush.FontColor="@NameColor" />
-                                    <TextWidget WidthSizePolicy="Fixed" SuggestedWidth="212" HeightSizePolicy="Fixed" SuggestedHeight="22" HorizontalAlignment="Left" MarginLeft="270" MarginTop="12" Brush.FontSize="14" Brush.TextVerticalAlignment="Center" Text="@DetailText" Brush.FontColor="#FFAAAAAA" />
+                                    <TextWidget WidthSizePolicy="Fixed" SuggestedWidth="212" HeightSizePolicy="Fixed" SuggestedHeight="22" HorizontalAlignment="Left" MarginLeft="270" MarginTop="12" Brush.FontSize="14" Brush.TextVerticalAlignment="Center" Text="@DetailText" Brush.FontColor="#AAAAAAFF" />
                                   </Children>
                                 </ButtonWidget>
                               </ItemTemplate>
@@ -145,11 +145,11 @@
                   </Children>
                 </Widget>
 
-                <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="40" VerticalAlignment="Bottom" Brush.FontSize="14" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="点一下兵种即加入左栏" Brush.FontColor="#FF888888" />
+                <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="40" VerticalAlignment="Bottom" Brush.FontSize="14" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="点一下兵种即加入左栏" Brush.FontColor="#888888FF" />
               </Children>
             </Widget>
 
-            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="30" VerticalAlignment="Bottom" MarginBottom="54" MarginLeft="24" MarginRight="24" Brush.FontSize="13" Brush.TextVerticalAlignment="Center" Brush.TextHorizontalAlignment="Center" Text="@HintText" Brush.FontColor="#FF888888" />
+            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="30" VerticalAlignment="Bottom" MarginBottom="54" MarginLeft="24" MarginRight="24" Brush.FontSize="13" Brush.TextVerticalAlignment="Center" Brush.TextHorizontalAlignment="Center" Text="@HintText" Brush.FontColor="#888888FF" />
 
             <ListPanel WidthSizePolicy="CoverChildren" HeightSizePolicy="Fixed" SuggestedHeight="40" VerticalAlignment="Bottom" MarginBottom="10" HorizontalAlignment="Center" StackLayout.LayoutMethod="HorizontalLeftToRight">
               <Children>

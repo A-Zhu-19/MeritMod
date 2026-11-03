@@ -37,7 +37,7 @@
             <Widget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="2" HorizontalAlignment="Right" MarginRight="8" MarginTop="10" MarginBottom="10" Sprite="BlankWhiteSquare_9" Color="#D8B878FF" AlphaFactor="0.30" />
 
             <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginTop="14" HorizontalAlignment="Center" Brush.FontSize="30" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="@TitleText" />
-            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="24" MarginTop="66" HorizontalAlignment="Center" Brush.FontSize="16" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="@SummaryText" Brush.FontColor="#FFF0C060" />
+            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="24" MarginTop="66" HorizontalAlignment="Center" Brush.FontSize="16" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="@SummaryText" Brush.FontColor="#F0C060FF" />
             <ImageWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="26" MarginTop="94" MarginLeft="-10" MarginRight="-10" Sprite="StdAssets\Popup\divider" />
 
             <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="!CloseButton.Size" SuggestedHeight="!CloseButton.Size" HorizontalAlignment="Right" VerticalAlignment="Top" MarginTop="12" MarginRight="12" Command.Click="ExecuteClose" Brush="MeritHub.CloseButton" UpdateChildrenStates="true">
@@ -49,7 +49,7 @@
             <!-- ==================== 左栏：驻留侍从列表 ==================== -->
             <Widget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="!Column.Width" HorizontalAlignment="Left" VerticalAlignment="Top" MarginLeft="24" MarginTop="126" MarginBottom="86">
               <Children>
-                <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="26" Brush.FontSize="18" Brush.TextVerticalAlignment="Center" Text="驻留侍从" Brush.FontColor="#FFCCCCCC" />
+                <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="26" Brush.FontSize="18" Brush.TextVerticalAlignment="Center" Text="驻留侍从" Brush.FontColor="#CCCCCCFF" />
 
                 <!-- ★ 容器底：容纳列表的容器（照 MeritIndustryPanel 的 scrollable_field_9） -->
                 <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" VerticalAlignment="Top" MarginTop="34" Sprite="scrollable_field_9">
@@ -66,10 +66,10 @@
                                     <ImageWidget ImageId="@Portrait" WidthSizePolicy="Fixed" SuggestedWidth="64" HeightSizePolicy="Fixed" SuggestedHeight="72" HorizontalAlignment="Left" VerticalAlignment="Top" MarginLeft="8" MarginTop="2" />
                                     <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="26" MarginLeft="80" MarginRight="16" MarginTop="8" Brush.FontSize="20" Brush.TextVerticalAlignment="Center" Text="@NameText" />
                                     <!-- 第二行：所在荣军院 + 当前岗位 -->
-                                    <TextWidget WidthSizePolicy="Fixed" SuggestedWidth="180" HeightSizePolicy="Fixed" SuggestedHeight="22" HorizontalAlignment="Left" MarginLeft="80" MarginTop="38" Brush.FontSize="14" Brush.TextVerticalAlignment="Center" Text="@HallText" Brush.FontColor="#FFAAAAAA" />
-                                    <TextWidget WidthSizePolicy="Fixed" SuggestedWidth="110" HeightSizePolicy="Fixed" SuggestedHeight="22" HorizontalAlignment="Left" MarginLeft="264" MarginTop="38" Brush.FontSize="14" Brush.TextVerticalAlignment="Center" Text="@RoleText" Brush.FontColor="#FFF0C060" />
+                                    <TextWidget WidthSizePolicy="Fixed" SuggestedWidth="180" HeightSizePolicy="Fixed" SuggestedHeight="22" HorizontalAlignment="Left" MarginLeft="80" MarginTop="38" Brush.FontSize="14" Brush.TextVerticalAlignment="Center" Text="@HallText" Brush.FontColor="#AAAAAAFF" />
+                                    <TextWidget WidthSizePolicy="Fixed" SuggestedWidth="110" HeightSizePolicy="Fixed" SuggestedHeight="22" HorizontalAlignment="Left" MarginLeft="264" MarginTop="38" Brush.FontSize="14" Brush.TextVerticalAlignment="Center" Text="@RoleText" Brush.FontColor="#F0C060FF" />
                                     <!-- 右侧：状态 -->
-                                    <TextWidget WidthSizePolicy="Fixed" SuggestedWidth="100" HeightSizePolicy="Fixed" SuggestedHeight="22" HorizontalAlignment="Right" MarginRight="16" MarginTop="38" Brush.FontSize="14" Brush.TextHorizontalAlignment="Right" Brush.TextVerticalAlignment="Center" Text="@StatusText" Brush.FontColor="#FF90EE90" />
+                                    <TextWidget WidthSizePolicy="Fixed" SuggestedWidth="100" HeightSizePolicy="Fixed" SuggestedHeight="22" HorizontalAlignment="Right" MarginRight="16" MarginTop="38" Brush.FontSize="14" Brush.TextHorizontalAlignment="Right" Brush.TextVerticalAlignment="Center" Text="@StatusText" Brush.FontColor="#90EE90FF" />
                                   </Children>
                                 </ButtonWidget>
                               </ItemTemplate>
@@ -95,15 +95,15 @@
             <!-- ==================== 右栏：选中者详情 + 岗位按钮 ==================== -->
             <Widget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="!Column.Width" HorizontalAlignment="Right" VerticalAlignment="Top" MarginRight="24" MarginTop="126" MarginBottom="86">
               <Children>
-                <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="26" Brush.FontSize="18" Brush.TextVerticalAlignment="Center" Text="选中侍从" Brush.FontColor="#FFCCCCCC" />
+                <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="26" Brush.FontSize="18" Brush.TextVerticalAlignment="Center" Text="选中侍从" Brush.FontColor="#CCCCCCFF" />
 
-                <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="40" MarginTop="32" MarginLeft="6" Brush.FontSize="22" Brush.TextVerticalAlignment="Center" Text="@SelectedNameText" Brush.FontColor="#FFF0C060" />
+                <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="40" MarginTop="32" MarginLeft="6" Brush.FontSize="22" Brush.TextVerticalAlignment="Center" Text="@SelectedNameText" Brush.FontColor="#F0C060FF" />
 
-                <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="22" MarginTop="76" MarginLeft="6" Brush.FontSize="15" Brush.TextVerticalAlignment="Center" Text="@SelectedStatusText" Brush.FontColor="#FFAAAAAA" />
+                <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="22" MarginTop="76" MarginLeft="6" Brush.FontSize="15" Brush.TextVerticalAlignment="Center" Text="@SelectedStatusText" Brush.FontColor="#AAAAAAFF" />
 
                 <ImageWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="26" MarginTop="104" MarginLeft="-10" MarginRight="-10" Sprite="StdAssets\Popup\divider" />
 
-                <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="24" MarginTop="140" Brush.FontSize="18" Brush.TextVerticalAlignment="Center" Text="指派酒馆岗位" Brush.FontColor="#FFCCCCCC" />
+                <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="24" MarginTop="140" Brush.FontSize="18" Brush.TextVerticalAlignment="Center" Text="指派酒馆岗位" Brush.FontColor="#CCCCCCFF" />
 
                 <ListPanel WidthSizePolicy="Fixed" SuggestedWidth="!Column.Width" HeightSizePolicy="Fixed" SuggestedHeight="44" VerticalAlignment="Top" MarginTop="176" StackLayout.LayoutMethod="HorizontalLeftToRight">
                   <Children>
@@ -151,7 +151,7 @@
                   </Children>
                 </ListPanel>
 
-                <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" VerticalAlignment="Top" MarginTop="276" MarginLeft="10" MarginRight="10" Brush.FontSize="13" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="@RoleBenefitHint" Brush.FontColor="#FFE8C878" />
+                <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" VerticalAlignment="Top" MarginTop="276" MarginLeft="10" MarginRight="10" Brush.FontSize="13" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="@RoleBenefitHint" Brush.FontColor="#E8C878FF" />
 
                 <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="160" SuggestedHeight="40" HorizontalAlignment="Center" VerticalAlignment="Bottom" Command.Click="ExecuteClose" Brush="MeritHub.ActionButton" UpdateChildrenStates="true">
                   <Children>
@@ -162,7 +162,7 @@
               </Children>
             </Widget>
 
-            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="46" VerticalAlignment="Bottom" MarginBottom="12" MarginLeft="24" MarginRight="24" Brush.FontSize="13" Brush.TextVerticalAlignment="Center" Brush.TextHorizontalAlignment="Center" Text="@FooterText" Brush.FontColor="#FF888888" />
+            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="46" VerticalAlignment="Bottom" MarginBottom="12" MarginLeft="24" MarginRight="24" Brush.FontSize="13" Brush.TextVerticalAlignment="Center" Brush.TextHorizontalAlignment="Center" Text="@FooterText" Brush.FontColor="#888888FF" />
 
           </Children>
         </Widget>

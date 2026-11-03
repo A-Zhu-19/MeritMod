@@ -76,7 +76,7 @@ namespace MeritMod.Core
                 MeritDebug.Log(VassalClanManager.LogTag, "附庸成员格子构建异常: " + ex.Message);
                 if (string.IsNullOrEmpty(NameText)) NameText = "（未知）";
                 if (string.IsNullOrEmpty(StateText)) StateText = "";
-                if (string.IsNullOrEmpty(NameColor)) NameColor = "#FFE0E0E0";
+                if (string.IsNullOrEmpty(NameColor)) NameColor = "#E0E0E0FF";
             }
         }
 
@@ -123,14 +123,14 @@ namespace MeritMod.Core
         {
             try
             {
-                if (h == null) return "#FFE0E0E0";
-                if (h.IsDead) return "#FF8A8A8A";                       // 阵亡：灰
-                if (h.Clan != null && h.Clan.Leader == h) return "#FFF0C060";   // 族长：金
+                if (h == null) return "#E0E0E0FF";
+                if (h.IsDead) return "#8A8A8AFF";                       // 阵亡：灰
+                if (h.Clan != null && h.Clan.Leader == h) return "#F0C060FF";   // 族长：金
                 if (h.Spouse != null && h.Clan != null && h.Clan.Leader != null
-                    && h.Clan.Leader.Spouse == h) return "#FFB0E0FF";   // 族长的配偶：淡蓝（一眼找到她）
+                    && h.Clan.Leader.Spouse == h) return "#B0E0FFFF";   // 族长的配偶：淡蓝（一眼找到她）
             }
             catch { }
-            return "#FFE0E0E0";
+            return "#E0E0E0FF";
         }
 
         private static string Name(Hero h)

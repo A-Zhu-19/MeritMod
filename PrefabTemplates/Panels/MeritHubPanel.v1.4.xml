@@ -106,7 +106,7 @@
                         <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" MarginLeft="100" MarginRight="16" MarginTop="12" MarginBottom="12" StackLayout.LayoutMethod="VerticalTopToBottom">
                           <Children>
                             <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="34" Brush.FontSize="26" Brush.TextVerticalAlignment="Center" Text="侍从调度" Brush.FontColor="#90EE90FF" />
-                            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="22" MarginTop="6" Brush.FontSize="15" Brush.TextVerticalAlignment="Center" Text="指挥独立部队（新增）" Brush.FontColor="#CCCCCCFF" />
+                            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="22" MarginTop="6" Brush.FontSize="15" Brush.TextVerticalAlignment="Center" Text="指挥独立部队" Brush.FontColor="#CCCCCCFF" />
                             <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="13" Brush.TextVerticalAlignment="Top" Text="看态势、下指令、管编制，与对话同一套出口" Brush.FontColor="#999999FF" />
                           </Children>
                         </ListPanel>
@@ -138,7 +138,7 @@
                         <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" MarginLeft="100" MarginRight="16" MarginTop="12" MarginBottom="12" StackLayout.LayoutMethod="VerticalTopToBottom">
                           <Children>
                             <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="34" Brush.FontSize="26" Brush.TextVerticalAlignment="Center" Text="领地管理" Brush.FontColor="#90EE90FF" />
-                            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="22" MarginTop="6" Brush.FontSize="15" Brush.TextVerticalAlignment="Center" Text="荣军院与骑士领（新增）" Brush.FontColor="#CCCCCCFF" />
+                            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="22" MarginTop="6" Brush.FontSize="15" Brush.TextVerticalAlignment="Center" Text="荣军院与骑士领" Brush.FontColor="#CCCCCCFF" />
                             <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="13" Brush.TextVerticalAlignment="Top" Text="看主城与归属、管驻军与护民队、取货与押送" Brush.FontColor="#999999FF" />
                           </Children>
                         </ListPanel>

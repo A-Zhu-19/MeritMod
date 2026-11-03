@@ -59,7 +59,7 @@ namespace MeritMod.Core
         private string _selectedKingdomText = "";
         private string _selectedAgeText = "";
         private string _selectedDowryText = "";
-        private string _selectedDowryColor = "#FFF0C060";
+        private string _selectedDowryColor = "#F0C060FF";
         private string _playerGoldText = "";
         private string _emptyHintText = "";
         private bool _hasCandidates;
@@ -330,12 +330,12 @@ namespace MeritMod.Core
                 if (dowry <= 0)
                 {
                     SelectedDowryText = "本族亲事，无需彩礼";
-                    SelectedDowryColor = "#FF90EE90";
+                    SelectedDowryColor = "#90EE90FF";
                 }
                 else
                 {
                     SelectedDowryText = string.Format("彩礼 {0} 金币（你们不在同一家族）", dowry);
-                    SelectedDowryColor = gold >= dowry ? "#FFF0C060" : "#FFE0A0A0";
+                    SelectedDowryColor = gold >= dowry ? "#F0C060FF" : "#E0A0A0FF";
                 }
                 RefreshGoldLine();
 

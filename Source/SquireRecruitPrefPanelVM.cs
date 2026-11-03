@@ -558,11 +558,11 @@ namespace MeritMod.Core
         /// <summary>
         /// 行名颜色（**零 XML 改动**：`Brush.FontColor="@NameColor"` 这个绑定本来就在 ItemTemplate 里，
         /// 这里只是多返回几种值）。四态：
-        ///   · 文化组头 / 「显示全部」开关行 → 金色 `#FFF0C060`（与顶部 SummaryText 同色）；
+        ///   · 文化组头 / 「显示全部」开关行 → 金色 `#F0C060FF`（与顶部 SummaryText 同色）；
         ///   · **可招**兵（此刻真的躺在某个权贵的池里）→ 白色 `#FFFFFFFF`；
-        ///   · **只能升级**的高级兵（池里某个兵沿升级链能长到它）→ 浅绿 `#FF90EE90`
+        ///   · **只能升级**的高级兵（池里某个兵沿升级链能长到它）→ 浅绿 `#90EE90FF`
         ///     （与顶部 SquireNameText 同色，**本项目已在这个 panel 里验证可显示**，不赌未验证色值）；
-        ///   · **无来源**（只在「显示全部」模式里才出现的百科全量兵）→ 灰 `#FFAAAAAA`
+        ///   · **无来源**（只在「显示全部」模式里才出现的百科全量兵）→ 灰 `#AAAAAAFF`
         ///     （与 DetailText 同色，同样是本 panel 已验证色值）。
         /// </summary>
         [DataSourceProperty]
@@ -574,10 +574,10 @@ namespace MeritMod.Core
                 {
                     case SquireRecruitPrefRowKind.GroupHeader:
                     case SquireRecruitPrefRowKind.ShowAllToggle:
-                        return "#FFF0C060";
+                        return "#F0C060FF";
                     case SquireRecruitPrefRowKind.Troop:
-                        if (_isNoSource) return "#FFAAAAAA";
-                        return _isUpgradeOnly ? "#FF90EE90" : "#FFFFFFFF";
+                        if (_isNoSource) return "#AAAAAAFF";
+                        return _isUpgradeOnly ? "#90EE90FF" : "#FFFFFFFF";
                     default:
                         return "#FFFFFFFF";
                 }
