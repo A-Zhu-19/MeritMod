@@ -78,4 +78,32 @@
       </Style>
     </Styles>
   </Brush>
+
+  <!-- 列表行底座（2026-11-03 产业面板样板）：深棕半透明，选中/悬停靠状态提亮 -->
+  <Brush Name="MeritHub.ListRow">
+    <Layers>
+      <BrushLayer Name="Default" Sprite="BlankWhiteSquare_9" Color="#1A130EFF" AlphaFactor="0.45" />
+    </Layers>
+    <Styles>
+      <Style Name="Default"><BrushLayer Name="Default" /></Style>
+      <Style Name="Hovered"><BrushLayer Name="Default" ColorFactor="1.7" AlphaFactor="0.62" /></Style>
+      <Style Name="Pressed"><BrushLayer Name="Default" ColorFactor="0.85" AlphaFactor="0.72" /></Style>
+      <Style Name="Disabled"><BrushLayer Name="Default" ColorFactor="0.7" AlphaFactor="0.30" /></Style>
+      <Style Name="Selected"><BrushLayer Name="Default" ColorFactor="1.55" AlphaFactor="0.80" /></Style>
+    </Styles>
+  </Brush>
+
+  <!-- 动作按钮（替掉原生 ButtonBrush3）：深棕实底 + 悬停提亮 -->
+  <Brush Name="MeritHub.ActionButton">
+    <Layers>
+      <BrushLayer Name="Default" Sprite="BlankWhiteSquare_9" Color="#2A1D13FF" AlphaFactor="0.88" />
+    </Layers>
+    <Styles>
+      <Style Name="Default"><BrushLayer Name="Default" /></Style>
+      <Style Name="Hovered"><BrushLayer Name="Default" ColorFactor="1.65" AlphaFactor="0.96" /></Style>
+      <Style Name="Pressed"><BrushLayer Name="Default" ColorFactor="0.82" AlphaFactor="1.0" /></Style>
+      <Style Name="Disabled"><BrushLayer Name="Default" ColorFactor="0.7" AlphaFactor="0.42" /></Style>
+      <Style Name="Selected"><BrushLayer Name="Default" /></Style>
+    </Styles>
+  </Brush>
 </Brushes>
