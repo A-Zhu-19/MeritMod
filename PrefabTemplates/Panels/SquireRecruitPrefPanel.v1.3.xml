@@ -28,15 +28,22 @@
           <Children>
             <ImageWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Sprite="StdAssets\Popup\canvas" />
             <ImageWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Sprite="StdAssets\Popup\canvas_gradient" />
+            <!-- 自绘底图（2026-11-03 UI 统一）：这行贴图没读到就退到上面的原生画布 -->
+            <TextureWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" TextureProviderName="MeritPanelArt1100x720Provider" />
+            <!-- 内描金线：上亮下暗、左右两条竖线，做出“一块嵌在框里的板”的层次（与军务台同构） -->
+            <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="2" VerticalAlignment="Top" MarginTop="8" MarginLeft="8" MarginRight="8" Sprite="BlankWhiteSquare_9" Color="#D8B878FF" AlphaFactor="0.55" />
+            <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="2" VerticalAlignment="Bottom" MarginBottom="8" MarginLeft="8" MarginRight="8" Sprite="BlankWhiteSquare_9" Color="#D8B878FF" AlphaFactor="0.30" />
+            <Widget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="2" HorizontalAlignment="Left" MarginLeft="8" MarginTop="10" MarginBottom="10" Sprite="BlankWhiteSquare_9" Color="#D8B878FF" AlphaFactor="0.30" />
+            <Widget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="2" HorizontalAlignment="Right" MarginRight="8" MarginTop="10" MarginBottom="10" Sprite="BlankWhiteSquare_9" Color="#D8B878FF" AlphaFactor="0.30" />
 
             <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="52" MarginTop="14" HorizontalAlignment="Center" Brush.FontSize="30" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="自动募兵 · 兵种与比例" />
             <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="24" MarginTop="66" HorizontalAlignment="Center" Brush.FontSize="16" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="@SummaryText" Brush.FontColor="#FFF0C060" />
             <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="22" MarginTop="92" HorizontalAlignment="Center" Brush.FontSize="14" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="@SquireNameText" Brush.FontColor="#FF90EE90" />
             <ImageWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="26" MarginTop="118" MarginLeft="-10" MarginRight="-10" Sprite="StdAssets\Popup\divider" />
 
-            <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="!CloseButton.Size" SuggestedHeight="!CloseButton.Size" HorizontalAlignment="Right" VerticalAlignment="Top" MarginTop="12" MarginRight="12" Command.Click="ExecuteClose" Brush="ButtonBrush3">
+            <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="!CloseButton.Size" SuggestedHeight="!CloseButton.Size" HorizontalAlignment="Right" VerticalAlignment="Top" MarginTop="12" MarginRight="12" Command.Click="ExecuteClose" Brush="MeritHub.CloseButton" UpdateChildrenStates="true">
               <Children>
-                <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="22" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="X" />
+                <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="MeritHub.CardHover" />
               </Children>
             </ButtonWidget>
 

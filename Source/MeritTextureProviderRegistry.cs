@@ -48,6 +48,15 @@ namespace MeritMod.UI
                     Register(table, typeof(MeritHubArtCardCombatProvider));
                     Register(table, typeof(MeritHubArtCardTerritoryProvider));
                     Register(table, typeof(MeritHubArtCloseProvider));
+                    // 其它自建面板的底图（按尺寸：一张图被多个面板共用）
+                    Register(table, typeof(MeritPanelArt1100x720Provider));
+                    Register(table, typeof(MeritPanelArt1180x740Provider));
+                    Register(table, typeof(MeritPanelArt700x680Provider));
+                    Register(table, typeof(MeritPanelArt440x250Provider));
+                    Register(table, typeof(MeritPanelArt680x580Provider));
+                    Register(table, typeof(MeritPanelArt520x420Provider));
+                    Register(table, typeof(MeritPanelArt600x600Provider));
+                    Register(table, typeof(MeritPanelArt800x680Provider));
                     return;
                 }
 
@@ -65,6 +74,14 @@ namespace MeritMod.UI
                 Register(t2, typeof(MeritHubArtCardCombatProvider));
                 Register(t2, typeof(MeritHubArtCardTerritoryProvider));
                 Register(t2, typeof(MeritHubArtCloseProvider));
+                Register(t2, typeof(MeritPanelArt1100x720Provider));
+                Register(t2, typeof(MeritPanelArt1180x740Provider));
+                Register(t2, typeof(MeritPanelArt700x680Provider));
+                Register(t2, typeof(MeritPanelArt440x250Provider));
+                Register(t2, typeof(MeritPanelArt680x580Provider));
+                Register(t2, typeof(MeritPanelArt520x420Provider));
+                Register(t2, typeof(MeritPanelArt600x600Provider));
+                Register(t2, typeof(MeritPanelArt800x680Provider));
                 MeritModSubModule.LogInfo("[军务台贴图] 已用 WidgetInfo.Refresh() 重建登记表（兜底路径）");
             }
             catch (Exception ex)

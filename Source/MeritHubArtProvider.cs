@@ -45,14 +45,24 @@ namespace MeritMod.UI
     /// </summary>
     public abstract class MeritHubArtProviderBase : TextureProvider
     {
-        /// <summary>模块内目录（模块根之下）。镜像的**源**。</summary>
-        private const string ModuleSubDir = "GUI/Sprites/MeritHub";
+        /// <summary>
+        /// 模块内目录（模块根之下）。镜像的**源**。
+        /// 默认 = 军务台的 `MeritHub` 目录；其它面板的子类覆盖成自己的子目录
+        /// （见 `MeritPanelArtProviders` 的 `Panels`）。
+        /// </summary>
+        protected virtual string ModuleSubDir { get { return "GUI/Sprites/MeritHub"; } }
 
         /// <summary>
         /// 镜像目录（相对 `Documents\Mount and Blade II Bannerlord\`）。
         /// ⚠️ 必须是 `PlatformFileType.User` 能解析到的相对路径，且**不带盘符**。
         /// </summary>
-        private const string UserSubDir = "MeritMod/Sprites/MeritHub";
+        protected virtual string UserSubDir { get { return "MeritMod/Sprites/MeritHub"; } }
+
+        /// <summary>
+        /// 日志前缀。军务台的 7 张图沿用「[军务台贴图]」（既有判据不改）；
+        /// 其它面板的底图由子类覆盖成「[面板贴图]」，免得日志里把别的面板也叫成军务台。
+        /// </summary>
+        protected virtual string LogPrefix { get { return "[军务台贴图]"; } }
 
         private TaleWorlds.Engine.Texture _engineTexture;
         private TaleWorlds.TwoDimension.Texture _wrapped;
@@ -77,7 +87,7 @@ namespace MeritMod.UI
                     _lastLoggedW = width;
                     _lastLoggedH = height;
                     MeritModSubModule.LogInfo(string.Format(
-                        "[军务台贴图] {0} 控件尺寸 = {1}x{2}（纹理原生 {3}）", Tag, width, height, Describe(_engineTexture)));
+                        LogPrefix + " {0} 控件尺寸 = {1}x{2}（纹理原生 {3}）", Tag, width, height, Describe(_engineTexture)));
                 }
             }
             catch
@@ -108,17 +118,17 @@ namespace MeritMod.UI
                             new PlatformDirectoryPath(PlatformFileType.User, UserSubDir), FileName);
                         tex = TaleWorlds.Engine.Texture.CreateTextureFromPath(path);
                         MeritModSubModule.LogInfo(string.Format(
-                            "[军务台贴图] {0} ①原生路径 => {1}（{2}，文件字节={3}）",
+                            LogPrefix + " {0} ①原生路径 => {1}（{2}，文件字节={3}）",
                             Tag, Describe(tex), path.FileFullPath, SafeLength(mirrorAbs)));
                     }
                     else
                     {
-                        MeritModSubModule.LogError("[军务台贴图] " + Tag + " ①镜像失败：" + mirrorErr, null);
+                        MeritModSubModule.LogError(LogPrefix + " " + Tag + " ①镜像失败：" + mirrorErr, null);
                     }
                 }
                 catch (Exception ex)
                 {
-                    MeritModSubModule.LogError("[军务台贴图] " + Tag + " ①原生路径异常（改走兜底）", ex);
+                    MeritModSubModule.LogError(LogPrefix + " " + Tag + " ①原生路径异常（改走兜底）", ex);
                 }
 
                 // ② 兜底：把 PNG 字节直接交给引擎。
@@ -133,17 +143,17 @@ namespace MeritMod.UI
                             byte[] bytes = File.ReadAllBytes(abs);
                             tex = TaleWorlds.Engine.Texture.CreateFromMemory(bytes);
                             MeritModSubModule.LogInfo(string.Format(
-                                "[军务台贴图] {0} ②内存直读 => {1}（{2} 字节；⚠️此路可能通道颠倒/同尺寸串图）",
+                                LogPrefix + " {0} ②内存直读 => {1}（{2} 字节；⚠️此路可能通道颠倒/同尺寸串图）",
                                 Tag, Describe(tex), bytes.Length));
                         }
                         else
                         {
-                            MeritModSubModule.LogError("[军务台贴图] " + Tag + " 找不到文件：" + abs, null);
+                            MeritModSubModule.LogError(LogPrefix + " " + Tag + " 找不到文件：" + abs, null);
                         }
                     }
                     catch (Exception ex)
                     {
-                        MeritModSubModule.LogError("[军务台贴图] " + Tag + " CreateFromMemory 失败", ex);
+                        MeritModSubModule.LogError(LogPrefix + " " + Tag + " CreateFromMemory 失败", ex);
                     }
                 }
 
@@ -154,18 +164,18 @@ namespace MeritMod.UI
                     {
                         tex = TaleWorlds.Engine.Texture.LoadTextureFromPath(
                             FileName, "Modules/MeritMod/GUI/Sprites/MeritHub");
-                        MeritModSubModule.LogInfo("[军务台贴图] " + Tag + " ③LoadTextureFromPath => " + Describe(tex));
+                        MeritModSubModule.LogInfo(LogPrefix + " " + Tag + " ③LoadTextureFromPath => " + Describe(tex));
                     }
                     catch (Exception ex)
                     {
-                        MeritModSubModule.LogError("[军务台贴图] " + Tag + " LoadTextureFromPath 失败", ex);
+                        MeritModSubModule.LogError(LogPrefix + " " + Tag + " LoadTextureFromPath 失败", ex);
                     }
                 }
 
                 if (tex == null)
                 {
                     _failed = true;
-                    MeritModSubModule.LogError("[军务台贴图] " + Tag + " 三种载图方式全失败（这张图不会显示，面板退回原生画布）", null);
+                    MeritModSubModule.LogError(LogPrefix + " " + Tag + " 三种载图方式全失败（这张图不会显示，面板退回原生画布）", null);
                     return null;
                 }
 
@@ -176,14 +186,14 @@ namespace MeritMod.UI
                 if (!_loggedReady)
                 {
                     _loggedReady = true;
-                    MeritModSubModule.LogInfo("[军务台贴图] " + Tag + " 就绪：" + Describe(tex));
+                    MeritModSubModule.LogInfo(LogPrefix + " " + Tag + " 就绪：" + Describe(tex));
                 }
                 return _wrapped;
             }
             catch (Exception ex)
             {
                 _failed = true;
-                MeritModSubModule.LogError("[军务台贴图] " + Tag + " OnGetTextureForRender 异常", ex);
+                MeritModSubModule.LogError(LogPrefix + " " + Tag + " OnGetTextureForRender 异常", ex);
                 return null;
             }
         }
@@ -197,7 +207,7 @@ namespace MeritMod.UI
         /// ⚠️ 用 `FileHelper.GetFileFullPath` 算目标绝对路径，**不要自己拼 Documents** ——
         ///    基准目录由引擎给，自己拼会在换了用户目录配置的机器上错位。
         /// </summary>
-        private static bool EnsureUserMirror(string fileName, out string targetAbs, out string error)
+        private bool EnsureUserMirror(string fileName, out string targetAbs, out string error)
         {
             targetAbs = null;
             error = null;
@@ -210,7 +220,7 @@ namespace MeritMod.UI
                     return false;
                 }
 
-                string src = IOPath.Combine(moduleRoot, "GUI", "Sprites", "MeritHub", fileName);
+                string src = IOPath.Combine(moduleRoot, ModuleSubDir, fileName);
                 if (!File.Exists(src))
                 {
                     error = "模块内没有源文件：" + src;
@@ -229,7 +239,7 @@ namespace MeritMod.UI
                 {
                     File.Copy(src, targetAbs, true);
                     MeritModSubModule.LogInfo(string.Format(
-                        "[军务台贴图] 镜像拷贝 {0}（{1} 字节）=> {2}", fileName, srcLen, targetAbs));
+                        LogPrefix + " 镜像拷贝 {0}（{1} 字节）=> {2}", fileName, srcLen, targetAbs));
                 }
                 return true;
             }
