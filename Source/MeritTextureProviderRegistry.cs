@@ -57,6 +57,8 @@ namespace MeritMod.UI
                     Register(table, typeof(MeritPanelArt520x420Provider));
                     Register(table, typeof(MeritPanelArt600x600Provider));
                     Register(table, typeof(MeritPanelArt800x680Provider));
+                    Register(table, typeof(MeritButtonArtWideProvider));
+                    Register(table, typeof(MeritButtonArtSquareProvider));
                     return;
                 }
 
@@ -82,6 +84,8 @@ namespace MeritMod.UI
                 Register(t2, typeof(MeritPanelArt520x420Provider));
                 Register(t2, typeof(MeritPanelArt600x600Provider));
                 Register(t2, typeof(MeritPanelArt800x680Provider));
+                    Register(t2, typeof(MeritButtonArtWideProvider));
+                    Register(t2, typeof(MeritButtonArtSquareProvider));
                 MeritModSubModule.LogInfo("[军务台贴图] 已用 WidgetInfo.Refresh() 重建登记表（兜底路径）");
             }
             catch (Exception ex)

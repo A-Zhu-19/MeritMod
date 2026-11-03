@@ -81,8 +81,9 @@
                   </Children>
                 </Widget>
 
-                <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="200" SuggestedHeight="44" HorizontalAlignment="Center" VerticalAlignment="Bottom" Command.Click="ExecuteRemove" Brush="MeritHub.ActionButton">
+                <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="200" SuggestedHeight="44" HorizontalAlignment="Center" VerticalAlignment="Bottom" Command.Click="ExecuteRemove" Brush="MeritHub.ActionButton" UpdateChildrenStates="true">
                   <Children>
+                    <TextureWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" DoNotAcceptEvents="true" Brush="MeritHub.PaintedButton" TextureProviderName="MeritButtonArtWideProvider" />
                     <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="18" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="拆除（返还一半）" />
                   </Children>
                 </ButtonWidget>
@@ -129,8 +130,9 @@
                   </Children>
                 </Widget>
 
-                <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="200" SuggestedHeight="44" HorizontalAlignment="Center" VerticalAlignment="Bottom" Command.Click="ExecuteBuild" Brush="MeritHub.ActionButton">
+                <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="200" SuggestedHeight="44" HorizontalAlignment="Center" VerticalAlignment="Bottom" Command.Click="ExecuteBuild" Brush="MeritHub.ActionButton" UpdateChildrenStates="true">
                   <Children>
+                    <TextureWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" DoNotAcceptEvents="true" Brush="MeritHub.PaintedButton" TextureProviderName="MeritButtonArtWideProvider" />
                     <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="18" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="建造" />
                   </Children>
                 </ButtonWidget>
@@ -141,8 +143,9 @@
 
             <ListPanel WidthSizePolicy="CoverChildren" HeightSizePolicy="Fixed" SuggestedHeight="40" VerticalAlignment="Bottom" MarginBottom="10" HorizontalAlignment="Center" StackLayout.LayoutMethod="HorizontalLeftToRight">
               <Children>
-                <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="200" Command.Click="ExecuteClose" Brush="MeritHub.ActionButton">
+                <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="200" Command.Click="ExecuteClose" Brush="MeritHub.ActionButton" UpdateChildrenStates="true">
                   <Children>
+                    <TextureWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" DoNotAcceptEvents="true" Brush="MeritHub.PaintedButton" TextureProviderName="MeritButtonArtWideProvider" />
                     <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="18" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="关闭" />
                   </Children>
                 </ButtonWidget>

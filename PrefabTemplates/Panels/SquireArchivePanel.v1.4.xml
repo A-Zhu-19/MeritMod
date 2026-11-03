@@ -45,8 +45,9 @@
                       <Children>
                         <Widget Id="SqFilterBtnContainer" WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="30" HorizontalAlignment="Center" VerticalAlignment="Center">
                           <Children>
-                            <ButtonWidget Id="SqFilterButton" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" DoNotPassEventsToChildren="true" Brush="MeritHub.ActionButton">
+                            <ButtonWidget Id="SqFilterButton" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" DoNotPassEventsToChildren="true" Brush="MeritHub.ActionButton" UpdateChildrenStates="true">
                               <Children>
+                                <TextureWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" DoNotAcceptEvents="true" Brush="MeritHub.PaintedButton" TextureProviderName="MeritButtonArtWideProvider" />
                                 <ScrollingRichTextWidget Id="SqFilterSelectedText" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" HorizontalAlignment="Center" VerticalAlignment="Center" MarginLeft="7" MarginRight="7" PositionYOffset="1" Brush="SPOptions.Dropdown.Center.Text" IsAutoScrolling="false" ScrollOnHoverWidget="..\..\SqFilterButton" />
                               </Children>
                             </ButtonWidget>
@@ -101,8 +102,9 @@
                       <Children>
                         <Widget Id="SqSortBtnContainer" WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="30" HorizontalAlignment="Center" VerticalAlignment="Center">
                           <Children>
-                            <ButtonWidget Id="SqSortButton" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" DoNotPassEventsToChildren="true" Brush="MeritHub.ActionButton">
+                            <ButtonWidget Id="SqSortButton" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" DoNotPassEventsToChildren="true" Brush="MeritHub.ActionButton" UpdateChildrenStates="true">
                               <Children>
+                                <TextureWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" DoNotAcceptEvents="true" Brush="MeritHub.PaintedButton" TextureProviderName="MeritButtonArtWideProvider" />
                                 <ScrollingRichTextWidget Id="SqSortSelectedText" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" HorizontalAlignment="Center" VerticalAlignment="Center" MarginLeft="7" MarginRight="7" PositionYOffset="1" Brush="SPOptions.Dropdown.Center.Text" IsAutoScrolling="false" ScrollOnHoverWidget="..\..\SqSortButton" />
                               </Children>
                             </ButtonWidget>
@@ -244,18 +246,21 @@
 
                     <ListPanel WidthSizePolicy="CoverChildren" HeightSizePolicy="Fixed" SuggestedHeight="44" VerticalAlignment="Bottom" HorizontalAlignment="Center" MarginBottom="6" StackLayout.LayoutMethod="HorizontalLeftToRight">
                       <Children>
-                        <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="140" MarginRight="20" Command.Click="ExecuteShowHistory" Brush="MeritHub.ActionButton">
+                        <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="140" MarginRight="20" Command.Click="ExecuteShowHistory" Brush="MeritHub.ActionButton" UpdateChildrenStates="true">
                           <Children>
+                            <TextureWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" DoNotAcceptEvents="true" Brush="MeritHub.PaintedButton" TextureProviderName="MeritButtonArtWideProvider" />
                             <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="18" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="服役记录" />
                           </Children>
                         </ButtonWidget>
-                        <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="140" MarginRight="20" Command.Click="ExecuteChangeCombatRole" Brush="MeritHub.ActionButton">
+                        <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="140" MarginRight="20" Command.Click="ExecuteChangeCombatRole" Brush="MeritHub.ActionButton" UpdateChildrenStates="true">
                           <Children>
+                            <TextureWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" DoNotAcceptEvents="true" Brush="MeritHub.PaintedButton" TextureProviderName="MeritButtonArtWideProvider" />
                             <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="18" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="战斗职位" />
                           </Children>
                         </ButtonWidget>
-                        <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="140" Command.Click="ExecuteChangeTitle" Brush="MeritHub.ActionButton">
+                        <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="140" Command.Click="ExecuteChangeTitle" Brush="MeritHub.ActionButton" UpdateChildrenStates="true">
                           <Children>
+                            <TextureWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" DoNotAcceptEvents="true" Brush="MeritHub.PaintedButton" TextureProviderName="MeritButtonArtWideProvider" />
                             <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="18" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="赐名" />
                           </Children>
                         </ButtonWidget>

@@ -106,4 +106,15 @@
       <Style Name="Selected"><BrushLayer Name="Default" /></Style>
     </Styles>
   </Brush>
+  <!-- White modulation preserves painted texture colours; states propagate from ButtonWidget. -->
+  <Brush Name="MeritHub.PaintedButton">
+    <Layers><BrushLayer Name="Default" Color="#FFFFFFFF" AlphaFactor="1.0" /></Layers>
+    <Styles>
+      <Style Name="Default"><BrushLayer Name="Default" /></Style>
+      <Style Name="Hovered"><BrushLayer Name="Default" ColorFactor="1.2" /></Style>
+      <Style Name="Pressed"><BrushLayer Name="Default" ColorFactor="0.72" /></Style>
+      <Style Name="Disabled"><BrushLayer Name="Default" ColorFactor="0.48" /></Style>
+      <Style Name="Selected"><BrushLayer Name="Default" ColorFactor="1.12" /></Style>
+    </Styles>
+  </Brush>
 </Brushes>
