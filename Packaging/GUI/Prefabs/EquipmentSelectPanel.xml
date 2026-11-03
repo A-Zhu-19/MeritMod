@@ -18,7 +18,7 @@
             <ImageWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Sprite="StdAssets\Popup\canvas_gradient" />
 
             <!-- 标题 -->
-            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="50" MarginTop="8" HorizontalAlignment="Center" Brush.FontSize="26" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="选择装备" Brush.FontColor="#FFDAA520" />
+            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="50" MarginTop="8" HorizontalAlignment="Center" Brush.FontSize="26" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="选择装备" Brush.FontColor="#DAA520FF" />
 
             <!-- 分割线 -->
             <ImageWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="26" MarginTop="55" MarginLeft="-10" MarginRight="-10" Sprite="StdAssets\Popup\divider" />
@@ -74,7 +74,7 @@
                 </ButtonWidget>
                 <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="120" Command.Click="ExecuteConfirm" Brush="ButtonBrush3">
                   <Children>
-                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="18" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="确认" Brush.FontColor="#FF90EE90" />
+                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="18" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="确认" Brush.FontColor="#90EE90FF" />
                   </Children>
                 </ButtonWidget>
               </Children>

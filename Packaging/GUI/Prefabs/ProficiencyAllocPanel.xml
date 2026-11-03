@@ -18,10 +18,10 @@
             <ImageWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Sprite="StdAssets\Popup\canvas_gradient" />
 
             <!-- 标题 -->
-            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="50" MarginTop="8" HorizontalAlignment="Center" Brush.FontSize="26" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="@TitleText" Brush.FontColor="#FFDAA520" />
+            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="50" MarginTop="8" HorizontalAlignment="Center" Brush.FontSize="26" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="@TitleText" Brush.FontColor="#DAA520FF" />
 
             <!-- 左上角剩余熟练度 -->
-            <TextWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="200" SuggestedHeight="30" HorizontalAlignment="Left" VerticalAlignment="Top" MarginTop="18" MarginLeft="20" Brush.FontSize="18" Brush.TextVerticalAlignment="Center" Text="@RemainingText" Brush.FontColor="#FF90EE90" />
+            <TextWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="200" SuggestedHeight="30" HorizontalAlignment="Left" VerticalAlignment="Top" MarginTop="18" MarginLeft="20" Brush.FontSize="18" Brush.TextVerticalAlignment="Center" Text="@RemainingText" Brush.FontColor="#90EE90FF" />
 
             <!-- 分割线 -->
             <ImageWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="26" MarginTop="55" MarginLeft="-10" MarginRight="-10" Sprite="StdAssets\Popup\divider" />
@@ -52,7 +52,7 @@
                                       <Children>
                                         <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Sprite="frame_9" ExtendLeft="2" ExtendTop="2" ExtendRight="2" ExtendBottom="2" AlphaFactor="0.3" />
                                         <!-- 技能名 + 当前总熟练度 -->
-                                        <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="28" HorizontalAlignment="Center" VerticalAlignment="Top" MarginTop="6" Brush.FontSize="16" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="@SkillNameWithCurrent" Brush.FontColor="#FFDAA520" />
+                                        <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="28" HorizontalAlignment="Center" VerticalAlignment="Top" MarginTop="6" Brush.FontSize="16" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="@SkillNameWithCurrent" Brush.FontColor="#DAA520FF" />
                                         <!-- [-][已分配][+] 按钮行 -->
                                         <ListPanel WidthSizePolicy="CoverChildren" HeightSizePolicy="Fixed" SuggestedHeight="32" HorizontalAlignment="Center" VerticalAlignment="Bottom" MarginBottom="8" StackLayout.LayoutMethod="HorizontalLeftToRight">
                                           <Children>
@@ -87,7 +87,7 @@
             </Widget>
 
             <!-- 提示 -->
-            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="20" VerticalAlignment="Bottom" MarginBottom="70" HorizontalAlignment="Center" Brush.FontSize="12" Brush.TextHorizontalAlignment="Center" Text="按住Shift一次调整5点" Brush.FontColor="#FFAAAAAA" />
+            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="20" VerticalAlignment="Bottom" MarginBottom="70" HorizontalAlignment="Center" Brush.FontSize="12" Brush.TextHorizontalAlignment="Center" Text="按住Shift一次调整5点" Brush.FontColor="#AAAAAAFF" />
 
             <!-- 底部按钮 -->
             <ListPanel WidthSizePolicy="CoverChildren" HeightSizePolicy="Fixed" SuggestedHeight="40" VerticalAlignment="Bottom" MarginBottom="20" HorizontalAlignment="Center" StackLayout.LayoutMethod="HorizontalLeftToRight">
@@ -99,7 +99,7 @@
                 </ButtonWidget>
                 <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="120" Command.Click="ExecuteConfirm" Brush="ButtonBrush3">
                   <Children>
-                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="18" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="确认" Brush.FontColor="#FF90EE90" />
+                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="18" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="确认" Brush.FontColor="#90EE90FF" />
                   </Children>
                 </ButtonWidget>
               </Children>
