@@ -318,6 +318,9 @@ namespace MeritMod.Core
         ///   ⇒ 玩家看到的就是「升级荣军院后驻军清空」。
         ///
         /// ⛔ 铁律：**只有在兵真的搬过去之后才销毁旧队**；荣军院驻军建不出来就**原样保留旧队**（宁可不合，绝不丢兵）。
+        /// ⭐ 搬走的那部分必须**逐项从旧队扣减**：本方法会被 `RunDaily` 每天重试（「已是荣军院却还有普通村驻军」
+        ///   这个条件在迁移完成前一直成立），不扣减就会把同一批兵反复复制过去。
+        ///   旧队扣空才销毁；还剩超编兵（`dropped`）就保留，下一轮自然搬不动（新队已满）。
         /// </summary>
         public static int MigrateToHall(Settlement s)
         {
@@ -377,6 +380,14 @@ namespace MeritMod.Core
                     {
                         hall.MemberRoster.AddToCounts(kv.Key, take);
                         moved += take;
+                        // ⭐ 搬走的必须**从旧队扣掉** —— 不扣的话旧队人数一直不变，
+                        //   而 `RunDaily` 每天都会对「已是荣军院、却还有普通村驻军」的村再调一次
+                        //   本方法 ⇒ 同一批兵被反复复制荣军院驻军（实测一支 39 人的旧驻军
+                        //   连续多天被搬，驻军因此涨到远超编制）。
+                        //   ⚠️ 用 `AddToCounts` 负数（= 减员）：兵员闸门对减员是放行的，不会误拦。
+                        //   ⚠️ 扣减失败只记错误、不回滚新队（宁可多一份，也不能把兵弄丢）。
+                        try { old.MemberRoster.AddToCounts(kv.Key, -take); }
+                        catch (Exception dex) { MeritModSubModule.LogError("驻军迁移：从旧队扣减异常", dex); }
                     }
                     catch (Exception aex)
                     {
