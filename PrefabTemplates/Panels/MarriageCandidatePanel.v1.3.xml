@@ -80,7 +80,7 @@
                           <Children>
                             <NavigatableListPanel Id="CandList" DataSource="{CandidateRows}" WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" StackLayout.LayoutMethod="VerticalTopToBottom">
                               <ItemTemplate>
-                                <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="!Row.Height" MarginTop="2" MarginBottom="2" Brush="Popup.SelectionElement.Tuple" IsSelected="@IsSelected" Command.Click="ExecuteSelect">
+                                <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="!Row.Height" MarginTop="3" MarginBottom="3" Brush="MeritHub.ListRow" IsSelected="@IsSelected" Command.Click="ExecuteSelect">
                                   <Children>
 
                                     <!-- 头像（宽 97 × 高 64 = 两次实测宽度的平均；比例要再调就改 Constants 里的常量） -->
@@ -90,7 +90,7 @@
                                       </Children>
                                     </Widget>
 
-                                    <TextWidget WidthSizePolicy="Fixed" SuggestedWidth="350" HeightSizePolicy="Fixed" SuggestedHeight="26" HorizontalAlignment="Left" MarginLeft="117" MarginTop="12" Brush="Popup.Tuple.Text" Brush.FontSize="19" Brush.TextVerticalAlignment="Center" Text="@NameText" />
+                                    <TextWidget WidthSizePolicy="Fixed" SuggestedWidth="350" HeightSizePolicy="Fixed" SuggestedHeight="26" HorizontalAlignment="Left" MarginLeft="117" MarginTop="12" Brush.FontSize="19" Brush.TextVerticalAlignment="Center" Text="@NameText" />
                                     <TextWidget WidthSizePolicy="Fixed" SuggestedWidth="350" HeightSizePolicy="Fixed" SuggestedHeight="22" HorizontalAlignment="Left" MarginLeft="117" MarginTop="40" Brush.FontSize="14" Brush.TextVerticalAlignment="Center" Text="@DetailText" Brush.FontColor="#FFAAAAAA" />
                                   </Children>
                                 </ButtonWidget>
@@ -142,12 +142,12 @@
 
             <ListPanel WidthSizePolicy="CoverChildren" HeightSizePolicy="Fixed" SuggestedHeight="40" VerticalAlignment="Bottom" MarginBottom="10" HorizontalAlignment="Center" StackLayout.LayoutMethod="HorizontalLeftToRight">
               <Children>
-                <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="180" MarginRight="10" Command.Click="ExecuteConfirm" Brush="ButtonBrush3">
+                <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="180" MarginRight="10" Command.Click="ExecuteConfirm" Brush="MeritHub.ActionButton">
                   <Children>
                     <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="18" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="完成（安排亲事）" />
                   </Children>
                 </ButtonWidget>
-                <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="140" Command.Click="ExecuteClose" Brush="ButtonBrush3">
+                <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="140" Command.Click="ExecuteClose" Brush="MeritHub.ActionButton">
                   <Children>
                     <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="18" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="关闭" />
                   </Children>
