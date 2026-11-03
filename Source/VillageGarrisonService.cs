@@ -320,7 +320,8 @@ namespace MeritMod.Core
         /// ⛔ 铁律：**只有在兵真的搬过去之后才销毁旧队**；荣军院驻军建不出来就**原样保留旧队**（宁可不合，绝不丢兵）。
         /// ⭐ 搬走的那部分必须**逐项从旧队扣减**：本方法会被 `RunDaily` 每天重试（「已是荣军院却还有普通村驻军」
         ///   这个条件在迁移完成前一直成立），不扣减就会把同一批兵反复复制过去。
-        ///   旧队扣空才销毁；还剩超编兵（`dropped`）就保留，下一轮自然搬不动（新队已满）。
+        /// ⭐ **一次性全搬、不按上限截断**：荣军院驻军与普通村驻军是**升级关系，一个村只能留一种**
+        ///   ⇒ 截断会留下"旧队销毁不掉"的共存态。超编交给次日 `TrimToLimit`（上限是真天花板）。
         /// </summary>
         public static int MigrateToHall(Settlement s)
         {
@@ -366,16 +367,13 @@ namespace MeritMod.Core
                 }
                 catch (Exception rex) { MeritModSubModule.LogError("驻军迁移：读取旧名册异常", rex); }
 
-                int limit = 0;
-                try { limit = MeritHallGarrisonService.GetGarrisonPartySizeLimit(hall); } catch { }
-                if (limit <= 0) limit = int.MaxValue;   // 取不到上限就不截断（宁多勿丢）
-
-                int moved = 0, dropped = 0;
+                // ⭐ **一次性全搬，不按上限截断**：上限约束的是"每天补员"，不是"改造时的一次性搬迁"。
+                //   截断会把超编兵留在旧队 ⇒ 旧队销毁不掉 ⇒ **一个村同时有两支驻军**（违反"升级后只留一种"）。
+                //   实测不会真的超编：普通村编制 20/40/60，荣军院 1 级就是 100；真超了由次日 `TrimToLimit` 处理。
+                int moved = 0, failed = 0;
                 foreach (KeyValuePair<CharacterObject, int> kv in troops)
                 {
-                    int room = limit - moved;
-                    if (room <= 0) { dropped += kv.Value; continue; }
-                    int take = kv.Value < room ? kv.Value : room;   // ⚠️ 手写 min（本框架无 Math.Clamp）
+                    int take = kv.Value;
                     try
                     {
                         hall.MemberRoster.AddToCounts(kv.Key, take);
@@ -392,9 +390,8 @@ namespace MeritMod.Core
                     catch (Exception aex)
                     {
                         MeritModSubModule.LogError("驻军迁移：写入荣军院驻军异常", aex);
-                        dropped += take;
+                        failed += take;
                     }
-                    dropped += kv.Value - take;
                 }
 
                 // 只有**真的搬走了**才销毁旧队
@@ -406,10 +403,12 @@ namespace MeritMod.Core
                     catch (Exception dex) { MeritModSubModule.LogError("驻军迁移：销毁旧队异常", dex); }
                 }
 
+                int limit = 0;
+                try { limit = MeritHallGarrisonService.GetGarrisonPartySizeLimit(hall); } catch { }
                 MeritDebug.LogPermanent(LogTag, string.Format(
-                    "[村庄驻军] ★驻军已随改造转移★ {0} ⇒ 荣军院驻军：{1} 人（上限 {2}{3}）",
+                    "[村庄驻军] ★驻军已随改造转移★ {0} ⇒ 荣军院驻军：{1} 人（改造后上限 {2}）{3}",
                     SafeName(s), moved, limit,
-                    dropped > 0 ? string.Format("，{0} 人超编仍留在旧队", dropped) : ""));
+                    failed > 0 ? string.Format("，⚠️ {0} 人写入失败仍留在旧队", failed) : ""));
                 return moved;
             }
             catch (Exception ex)
@@ -627,78 +626,13 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// 人数**超过**当前编制上限时裁到上限（2026-10-24 晚·十四：上限从固定 50 改成"按家族等级"之后加的）。
-        /// ⚠️ 裁的顺序 = **从最低等级的兵开始裁**，保住玩家手动放进去的强兵。
-        /// ⚠️ **只裁健康兵**（`Number - WoundedNumber`）：伤员不能裁成负数，等他们归队后下一次维护再裁。
-        /// ⚠️ 只有"人数真的超上限"才会发生（数值下调 / 家族等级下降）⇒ 所以走**永久级**日志留证据。
-        /// ⛔ 不因为超限就整队解散；⛔ 不碰英雄（`IsHero`）。
+        /// 人数**超过**当前编制上限时裁到上限。
+        /// ⚠️ 唯一实现在 `GarrisonLocalRecruitService.TrimToLimit`（荣军院 / 骑士领 / 普通村三处共用）
+        ///   ⇒ ⛔ 别在这里再写一份实现（两套裁减 = 两套口径）。
         /// </summary>
         private static int TrimToLimit(MobileParty mp)
         {
-            try
-            {
-                if (mp == null || mp.MemberRoster == null) return 0;
-                int limit = GetPlainGarrisonLimit();
-                int have = mp.MemberRoster.TotalManCount;
-                if (have <= limit) return 0;
-
-                int toCut = have - limit;
-                int cut = 0;
-
-                var picks = new System.Collections.Generic.List<TaleWorlds.CampaignSystem.Roster.TroopRosterElement>();
-                try
-                {
-                    var elements = mp.MemberRoster.GetTroopRoster();
-                    for (int i = 0; i < elements.Count; i++)
-                    {
-                        TaleWorlds.CampaignSystem.Roster.TroopRosterElement el = elements[i];
-                        if (el.Character == null || el.Character.IsHero) continue;
-                        if (el.Number <= 0) continue;
-                        picks.Add(el);
-                    }
-                }
-                catch { return 0; }
-
-                // 等级升序：先裁最弱的（保住玩家手动放进去的强兵）
-                picks.Sort(delegate (TaleWorlds.CampaignSystem.Roster.TroopRosterElement a,
-                                     TaleWorlds.CampaignSystem.Roster.TroopRosterElement b)
-                {
-                    int ta = 0, tb = 0;
-                    try { ta = a.Character.Tier; } catch { }
-                    try { tb = b.Character.Tier; } catch { }
-                    return ta.CompareTo(tb);
-                });
-
-                for (int i = 0; i < picks.Count && toCut > 0; i++)
-                {
-                    TaleWorlds.CampaignSystem.Roster.TroopRosterElement el = picks[i];
-                    int healthy = el.Number - el.WoundedNumber;
-                    if (healthy <= 0) continue;
-                    int take = healthy < toCut ? healthy : toCut;
-                    try
-                    {
-                        mp.MemberRoster.AddToCounts(el.Character, -take);
-                        cut += take;
-                        toCut -= take;
-                    }
-                    catch { }
-                }
-
-                if (cut > 0)
-                {
-                    MeritDebug.LogPermanent(LogTag, string.Format(
-                        "[村庄驻军] 超编裁减：{0}｜{1} → {2} 人（当前编制上限 {3}｜家族 {4} 级）{5}",
-                        SafeName(mp.HomeSettlement), have, have - cut, limit,
-                        Clan.PlayerClan != null ? Clan.PlayerClan.Tier : -1,
-                        toCut > 0 ? "｜⚠️ 还有 " + toCut + " 人裁不掉（都是伤员，等归队后下次维护再裁）" : ""));
-                }
-                return cut;
-            }
-            catch (Exception ex)
-            {
-                MeritModSubModule.LogError("村庄驻军：超编裁减异常", ex);
-                return 0;
-            }
+            return GarrisonLocalRecruitService.TrimToLimit(mp, GetPlainGarrisonLimit(), LogTag);
         }
 
         // ══════════════════════ 读档诊断（2026-10-25 · 纯只读） ══════════════════════
