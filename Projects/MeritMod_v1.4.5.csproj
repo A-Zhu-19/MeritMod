@@ -508,6 +508,8 @@
     <Compile Include="..\Source\VassalGovernorService.cs" />
     <Compile Include="..\Source\MeritTavernRoleService.cs" />
     <Compile Include="..\Source\MeritVillageHearthModel.cs" />
+    <Compile Include="..\Source\SquireNativeRecruitBlocker.cs" />
+    <Compile Include="..\Source\SquireSettlementRecruitPatch.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="..\Source\app.config" />

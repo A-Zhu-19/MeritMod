@@ -1055,6 +1055,71 @@ namespace MeritMod.Core
             return TryAutoRecruit(mp, info, null);
         }
 
+
+        /// <summary>
+        /// 进村触发：侍从队**进入定居点时**用本方的募兵逻辑招一次（由 `SquireSettlementRecruitPatch` 调用，
+        /// 原生同一条进村路径已被跳过）。
+        /// <para>**为什么需要单独一个入口**：`TryAutoRecruit` 是"主动赶路"模型，且对
+        /// `Follow` / `Raid` / `ReturnHome` 直接排除；跟随状态跟着玩家进城时，原生 `OnBeforeSettlementEntered`
+        /// 会跑 7 轮随机招募，而我们一个兵都不招 ⇒ 表现为"进村也不募兵"。</para>
+        /// <para>口径与 `TryAutoRecruit` 的村内分支一致：目标 = 上限 × `SquireRecruitTargetRatio`、
+        /// 偏好只做**编制裁剪**（不筛选招募）、从队长金库扣钱。⚠️ 不限制地盘：这是"被动进村"，
+        /// 与主动赶路的 `recruitScope` 不同口径。</para>
+        /// </summary>
+        /// <returns>本次招到的人数（0 = 没招，原生路径同样已被跳过）</returns>
+        public static int RecruitOnSettlementEntered(MobileParty mp, Settlement settlement)
+        {
+            try
+            {
+                if (mp == null || settlement == null || settlement.Notables == null) return 0;
+                if (!MeritModSettings.SquireSystemOn) return 0;
+                Hero leader = mp.LeaderHero;
+                if (leader == null || !SquireManager.IsSquire(leader)) return 0;
+                SquireInfo info = SquireManager.GetSquireByHero(leader);
+                if (info == null) return 0;
+
+                bool jobDriven = info.PartyMode == SquirePartyMode.Recruit;
+                if (!info.AutoRecruit && !jobDriven) return 0;   // 开关关 = 不招（任务模式例外，与 TryAutoRecruit 一致）
+
+                int limit = mp.Party.PartySizeLimit;
+                float targetRatio = MeritModSettings.Instance?.SquireRecruitTargetRatio ?? 0.8f;
+                int target = (int)(limit * targetRatio);
+                int current = mp.Party.NumberOfAllMembers;
+                if (current >= target) return 0;
+
+                int maxCount = target - current;
+                if (jobDriven)
+                {
+                    int left = SquireRecruitPartyService.GetRecruitingLeft(info.HeroStringId);
+                    if (left <= 0) return 0;
+                    if (left < maxCount) maxCount = left;
+                }
+
+                int recruited = RecruitFromSettlement(mp, info, settlement, maxCount, null, leader);
+                if (recruited <= 0)
+                {
+                    MeritDebug.Log("募兵", string.Format("[募兵] 进村触发：{0} 在{1}没招到（钱不够/池子空/已达上限）",
+                        leader.Name?.ToString() ?? "?", settlement.Name?.ToString() ?? "?"));
+                    return 0;
+                }
+
+                List<KeyValuePair<string, int>> prefs = SquireRecruitPrefStore.Get(info.HeroStringId);
+                int trimmed = TrimToRatio(mp, info, prefs, recruited);
+                if (jobDriven) SquireRecruitPartyService.ReportRecruited(info.HeroStringId, recruited);
+
+                MeritDebug.Log("募兵", string.Format("[募兵] 进村触发：{0} 在{1}招 {2} 人{3}",
+                    leader.Name?.ToString() ?? "?", settlement.Name?.ToString() ?? "?",
+                    recruited,
+                    trimmed > 0 ? string.Format("（编制裁剪 {0} 人，净人数不变）", trimmed) : ""));
+                return recruited;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquirePartyBrain.RecruitOnSettlementEntered异常", ex);
+                return 0;
+            }
+        }
+
         /// <summary>
         /// 自动募兵：非跟随状态下、AutoRecruit开启、人数不足时，就近前往友方/中立定居点招募。
         /// 返回 true 表示已接管移动（正在前往募兵或正在招募），调用方不应再 ApplyModeOrder 覆盖。
