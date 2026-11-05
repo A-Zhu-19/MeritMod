@@ -794,6 +794,16 @@ namespace MeritMod.Core
                     lid, hero != null, hero != null && SquireManager.IsSquire(hero)));
                 if (hero == null || !SquireManager.IsSquire(hero)) return;
 
+                // ⭐ 维护者定：建队后默认把「自动募兵」打开（新队默认就是要募兵的）。
+                //   只在真的建了队（fromCancel=false + 建队流程）且原来关着时才改 ⇒ 打一行转换日志。
+                SquireInfo info = SquireManager.GetSquireByHero(hero);
+                if (info != null && !info.AutoRecruit)
+                {
+                    info.AutoRecruit = true;
+                    MeritModSubModule.LogInfo(string.Format(
+                        "[募兵] 建队收尾：{0} 的自动募兵开关已默认打开（建队后默认募兵开）", hero.Name));
+                }
+
                 VeteranRecord rec = HeroMeritArchiveService.FindRecord(hero);
                 MeritCombatRoleKind had = rec != null ? MeritCombatRoleService.GetKind(rec) : null;
                 MeritModSubModule.LogInfo(string.Format("[职位] 建队收尾判据：有档案={0}｜当前战斗职位={1}",

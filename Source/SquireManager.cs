@@ -176,8 +176,10 @@ namespace MeritMod.Core
         /// <summary>本次劫掠任务中被驱赶放弃的村庄id（被赶一次就永久放弃，不再回头）</summary>
         public List<string> RaidAbortedTargets { get; set; } = new List<string>();
 
-        /// <summary>自动募兵开关：非跟随状态下就近前往定居点招募，招满即走</summary>
-        public bool AutoRecruit { get; set; }
+        /// <summary>自动募兵开关：非跟随状态下就近前往定居点招募，招满即走。
+        /// ⚠️ **默认开启**（维护者定：建队后默认部队募兵开关是开着的）。
+        ///   旧档里显式存过 false 的保持 false（尊重玩家关掉的开关），只有缺字段的新对象取默认 true。</summary>
+        public bool AutoRecruit { get; set; } = true;
 
         /// <summary>【专属募兵队】进入 `SquirePartyMode.Recruit` 之前的原模式（`(int)SquirePartyMode`）。
         /// -1 = 当前不在募兵模式（或没有记录）。募兵队任务结束后由
