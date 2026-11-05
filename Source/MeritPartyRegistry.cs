@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using System.Runtime.CompilerServices;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
@@ -69,9 +70,32 @@ namespace MeritMod.Core
         /// 给一支部队归类。返回 <see cref="MeritPartyKind.None"/> = 不是我们的部队。
         /// 异常一律按 <see cref="MeritPartyKind.None"/> 处理（绝不让分类失败影响原生 AI）。
         /// </summary>
+        private sealed class KindCacheEntry
+        {
+            public MeritPartyKind Kind;
+            public int Tick;
+        }
+
+ // 同一毫秒内对同一队伍重复分类直接复用（Deep 实测 5.4 万次/局、单次峰值 12.6 ms）。
+        // 窗口只有 1 ms，同一帧内队伍状态不会变化；跨毫秒自动失效。
+        private static readonly ConditionalWeakTable<MobileParty, KindCacheEntry> _kindCache =
+            new ConditionalWeakTable<MobileParty, KindCacheEntry>();
+
         public static MeritPartyKind Classify(MobileParty mp)
         {
             if (mp == null) return MeritPartyKind.None;
+            int tick = Environment.TickCount;
+            KindCacheEntry entry;
+            if (_kindCache.TryGetValue(mp, out entry) && entry.Tick == tick) return entry.Kind;
+            MeritPartyKind kind = ClassifyCore(mp);
+            entry = _kindCache.GetOrCreateValue(mp);
+            entry.Kind = kind;
+            entry.Tick = tick;
+            return kind;
+        }
+
+        private static MeritPartyKind ClassifyCore(MobileParty mp)
+        {
             try
             {
                 // 已被销毁的部队不参与分类：读 Active 之外的字段会拿到半拆状态

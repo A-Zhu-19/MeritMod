@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.GameComponents;
@@ -38,21 +39,31 @@ namespace MeritMod.Core
         public static void Postfix(MobileParty __instance, ref float __result)
         {
             if (_recursing || __instance == null) return;
-            // 【荣军院村民】必须最先判：村民队**无队长**，不在这里接管就会掉到下面的募兵队分支去（判据完全不同）。
-            if (PostfixForHallVillager(__instance, ref __result)) return;
-            // 【送兵队】同样**无队长**，也走独立分支（判据 = 队上的送兵哨兵值）。放在 LeaderHero 判空之前。
-            if (PostfixForDeliveryParty(__instance, ref __result)) return;
+ // 快速分流（Deep 实测本补丁 313 万次/5 分钟、16.4 s）：
+            //   ① 村民队只可能走「荣军院村」分支；
+            //   ② 无队长队里只有 custom party 可能是送兵/募兵队（村民队/商队/民兵/巡逻队直接放行）；
+            //   ③ 有队长队交给 IsSquire 判断。⚠️ 侍从队是 LordPartyComponent（不是 custom party），不能按 custom 过滤
+ // —— 第一次分流因此把侍从队速度修正全挡掉了（真机实测确认）。
+            if (__instance.IsVillager)
+            {
+                PostfixForHallVillager(__instance, ref __result);
+                return;
+            }
             Hero leader0 = __instance.LeaderHero;
             // 【专属募兵队】它**无队长**，所以下面那条侍从判据一句话就把它挡回去了；
             // 而它跟随用的 `SetMoveEscortParty` 只是原生护送指令、**本身不带任何速度**
             // ⇒ 必然被要跟的队伍甩开。单独走一条分支（判据是它身上的募兵队标记，不看队长）。
             // ⭐【侍从带队功能总开关】关闭时侍从队/专属募兵队一律不吃速度接管（走原生速度）
-            if (!MeritModSettings.SquireSystemOn) return;
             if (leader0 == null)
             {
+                // 【送兵队】同样**无队长**，也走独立分支（判据 = 队上的送兵哨兵值）。
+                if (!__instance.IsCustomParty) return;
+                if (PostfixForDeliveryParty(__instance, ref __result)) return;
+                if (!MeritModSettings.SquireSystemOn) return;
                 PostfixForRecruitParty(__instance, ref __result);
                 return;
             }
+            if (!MeritModSettings.SquireSystemOn) return;
             if (!SquireManager.IsSquire(leader0)) return;
             MobileParty main = MobileParty.MainParty;
             if (main == null || main == __instance) return;
@@ -150,10 +161,12 @@ namespace MeritMod.Core
                 // ⭐【荣军院功能总开关】关闭时村民移速不再接管（走原生速度）
                 if (!MeritModSettings.HallSystemOn) return false;
                 if (!mp.IsVillager) return false;
-                if (MeritDataManager.IsFishingParty(mp)) return false; // 渔船队不是村庄贸易队（不靠港，别固定移速）
                 Settlement home = mp.HomeSettlement;
                 if (home == null || home.Village == null) return false;
                 if (!MeritHallManager.IsMeritHall(home)) return false;
+ // IsFishingParty 移到"确认荣军院村"之后 —— 只有真会改速度的分支才判。
+                // Deep 实测原调用 122 万次/局（每帧每队伍），调整后只剩荣军院村村民队。
+                if (MeritDataManager.IsFishingParty(mp)) return false; // 渔船队不是村庄贸易队（不靠港，别固定移速）
 
                 __result = HallVillagerSpeed;
                 return true;
@@ -367,6 +380,15 @@ namespace MeritMod.Core
             }
 
             MobileParty mp = SquireAiFieldCache.GetParty(__instance);
+ // 非侍从队直接放行（原逻辑对它们也走到尾路，但中间会做诊断日志/多次判断；
+            // Deep 实测本 Prefix 41 万次/5 分钟 3.3 s）。侍从队以外的最终结果本来就是放行原生。
+            if (mp == null || mp.LeaderHero == null || !SquireManager.IsSquire(mp.LeaderHero))
+            {
+                bestAiBehavior = AiBehavior.Hold;
+                behaviorObject = null;
+                bestTargetPoint = CampaignVec2.Zero;
+                return true;
+            }
             // 【募兵诊断】每帧路过这里的证据，并**当场把后面分流要用的判据全打出来**
             //（只对正在跑募兵任务的侍从输出；节流按阶段独立，不会被后续分支日志吞掉）
             if (mp != null)
@@ -521,12 +543,20 @@ namespace MeritMod.Core
     {
         private static FieldInfo _partyField;
         private static FieldInfo _nextCheckField;
+ // 反射读 _mobileParty 是每帧热点（Deep 实测两处 AI 钩子合计 433 万次调用），
+        // 用弱引用表缓存 AI→Party 映射（字段在 AI 创建时设置，之后不变）。
+        private static readonly ConditionalWeakTable<MobilePartyAi, MobileParty> _partyCache =
+            new ConditionalWeakTable<MobilePartyAi, MobileParty>();
 
         public static MobileParty GetParty(MobilePartyAi ai)
         {
             if (ai == null) return null;
+            MobileParty cached;
+            if (_partyCache.TryGetValue(ai, out cached)) return cached;
             if (_partyField == null) _partyField = AccessTools.Field(typeof(MobilePartyAi), "_mobileParty");
-            return _partyField != null ? _partyField.GetValue(ai) as MobileParty : null;
+            MobileParty p = _partyField != null ? _partyField.GetValue(ai) as MobileParty : null;
+            if (p == null) return null;
+            return _partyCache.GetValue(ai, delegate (MobilePartyAi k) { return p; });
         }
 
         public static void SetNextCheckNow(MobilePartyAi ai)

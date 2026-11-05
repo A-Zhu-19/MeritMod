@@ -389,17 +389,34 @@ namespace MeritMod.Core
         ///    战功不够的持有职位者按面板口径已经算「老兵」（见 `MeritPanelVM.IsVeteranColumn`），
         ///    若还进这份炮灰名单，他阵亡后档案可能被销毁（"授过衔的人凭空消失"）。
         /// </summary>
+ // Deep 实测本方法 124 次/局、单次 70 ms —— 每次都在全量 Veterans 上排序后才判上限。
+        // 改为：2 秒节流 + 先计数（无排序），只有超限才排序。
+        private static long _lastTrimTicks = long.MinValue;
+
         private static void TrimCannonFodderMemorial()
         {
             try
             {
+                long now = Environment.TickCount;
+                if (now - _lastTrimTicks < 2000) return;
+                _lastTrimTicks = now;
+
+                int candidateCount = 0;
+                for (int i = 0; i < Veterans.Count; i++)
+                {
+                    VeteranRecord v = Veterans[i];
+                    if (v == null || v.IsVeteran || v.IsNamed || v.IsPromoted || v.IsAlive) continue;
+                    if (!string.IsNullOrEmpty(v.TitleKindId)) continue;
+                    candidateCount++;
+                }
+                if (candidateCount <= CannonFodderMemorialMax) return;
+
                 var pool = Veterans
                     .Where(v => !v.IsVeteran && !v.IsNamed && !v.IsPromoted && !v.IsAlive)
                     .Where(v => string.IsNullOrEmpty(v.TitleKindId))
                     .OrderByDescending(v => v.MeritScore)
                     .ThenByDescending(v => v.TotalKills)
                     .ToList();
-                if (pool.Count <= CannonFodderMemorialMax) return;
                 var toRemove = pool.Skip(CannonFodderMemorialMax).ToList();
                 foreach (var v in toRemove) Veterans.Remove(v);
                 MeritDebug.Log("炮灰纪念裁剪", string.Format(

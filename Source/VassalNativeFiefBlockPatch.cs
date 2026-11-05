@@ -22,7 +22,7 @@ namespace MeritMod.Core
     /// ⚠️ **故意不封的另一条**：`KingdomManager.cs:289` 的 `ApplyByGift`（**王国正常分封**：玩家当国王时
     ///   给家族封地）。那是原生政治机制本身，封了会让"国王分封"整体失效 ⇒ **保持原样**。
     ///
-    /// 【挂载】`[HarmonyPatch]` 特性式，由 `MeritModSubModule.cs:108` 的 `PatchAll` 自动扫描（同 `SquireNativeRecruitBlocker`）。
+    /// 【挂载】`[HarmonyPatch]` 特性式，由 `MeritModSubModule.cs:108` 的 `PatchAll` 自动扫描。
     ///
     /// ⚠️ **可控开关**：`Enabled` 置 false 即恢复原生那条路（排查用，不必改代码）。
     /// </summary>

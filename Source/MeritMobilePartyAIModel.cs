@@ -315,6 +315,11 @@ namespace MeritMod.Core
             // ⭐【侍从带队功能总开关】关闭时不接管主动性行为（原生的 out 参数已由 base 填好，直接返回）
             if (!MeritModSettings.SquireSystemOn) return;
 
+ // 非侍从队直接返回（本段只接管侍从队）。Deep 实测本方法 30 万次/5 分钟、9.9 s，
+            // 原逻辑对全部队伍跑 IsRecruiting / IsSquireSafe / GetSquireByHero。
+            if (mobileParty == null || mobileParty.LeaderHero == null || !SquireManager.IsSquire(mobileParty.LeaderHero))
+                return;
+
             // 【领地清剿】「有敌军→战斗，没敌军→原生巡逻」，并带「强锁定」兜底。
             // 规则（2026-09-12 维护者定稿）：
             //   · 只打领地内的敌人；追出领地就暂时返回；

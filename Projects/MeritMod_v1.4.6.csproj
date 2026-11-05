@@ -295,8 +295,6 @@
     <Compile Include="..\Source\MeritBattleNotification.cs" />
     <Compile Include="..\Source\MeritBannerLibrary.cs" />
     <Compile Include="..\Source\MeritModSubModule.cs" />
-    <Compile Include="..\Source\MeritNavigationElement.cs" />
-    <Compile Include="..\Source\MapNavigationButtonPatch.cs" />
     <Compile Include="..\Source\SettlementPatrolRangeMapView.cs" />
     <Compile Include="..\Source\MeritMapKingdomLabelVM.cs" />
     <Compile Include="..\Source\MeritMapKingdomLabelMapView.cs" />
@@ -399,10 +397,7 @@
     <Compile Include="..\Source\MeritAiVassalService.cs" />
     <Compile Include="..\Source\MeritAiVassalProbe.cs" />
     <Compile Include="..\Source\HeroNameWatchPatch.cs" />
-    <Compile Include="..\Source\ClanRecordsPrefabExtensions.cs" />
     <Compile Include="..\Source\MeritViewModelGuard.cs" />
-    <Compile Include="..\Source\ClanServiceRecordsVM.cs" />
-    <Compile Include="..\Source\ServiceRecordItemVM.cs" />
     <Compile Include="..\Source\MeritFactionService.cs" />
     <Compile Include="..\Source\ValhallaHero.cs" />
     <Compile Include="..\Source\ValhallaSnapshotService.cs" />
@@ -495,7 +490,6 @@
     <Compile Include="..\Source\SquireRecruitSourcePool.cs" />
     <Compile Include="..\Source\SquireRecruitPrefPanelManager.cs" />
     <Compile Include="..\Source\SquireRecruitPartyService.cs" />
-    <Compile Include="..\Source\SquireNativeRecruitBlocker.cs" />
     <Compile Include="..\Source\MeritHallNobleVolunteerService.cs" />
     <Compile Include="..\Source\HeroDeveloperPatch.cs" />
     <Compile Include="..\Source\EncyclopediaHeroPagePatch.cs" />
@@ -512,7 +506,6 @@
     <Compile Include="..\Source\TerritoryPanelManager.cs" />
     <Compile Include="..\Source\TerritoryPanelVM.cs" />
     <Compile Include="..\Source\VassalGovernorService.cs" />
-    <Compile Include="..\Source\MeritPartyRosterGuard.cs" />
     <Compile Include="..\Source\MeritTavernRoleService.cs" />
     <Compile Include="..\Source\MeritVillageHearthModel.cs" />
   </ItemGroup>

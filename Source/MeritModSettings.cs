@@ -465,19 +465,6 @@ namespace MeritMod
         }
 
         // ── 界面显示──
-        //
-        // ⭐ 维护者 2026-10-19 要求：「上次家族界面的 UI 修改给个 MCM 开关，默认关闭」。
-        //   被开关控制的是**服役记录四页**（家族界面顶层第 6~9 个标签：士兵 / 侍从 / 骑士 / 封臣，
-        //   `CommandParameter.Click` = 5/6/7/8）。关掉时那 4 个标签**不显示**、`SetSelectedCategory`
-        //   也不接管 5~8 ⇒ 家族界面回到原生四个子页 + 我们已有的「附庸家族」页。
-        //   ⚠️ 「附庸家族」页（Click=4，2026-10-03 上线）**不受本开关影响**。
-        //   ⚠️ 默认 **关闭**：这是新 UI，没真机验收过 ⇒ 先不上屏，验完再让维护者自己打开。
-        [SettingPropertyBool(
-            "家族界面：服役记录四页",
-            RequireRestart = false,
-            HintText = "开启后家族界面顶层多出「士兵 / 侍从 / 骑士 / 封臣」四个标签页（只读清点你的兵与封臣）。默认关闭；改完重开一次家族界面即可生效，不用重启游戏")]
-        [SettingPropertyGroup("基础功能/界面显示")]
-        public bool ClanRecordsTabsEnabled { get; set; } = false;
 
         /// <summary>
         /// 战功横幅通知总开关（2026-10-24 晚·九 维护者要求加）。
@@ -499,14 +486,6 @@ namespace MeritMod
             get { MeritModSettings s = Instance; return s == null || s.BattleBannerEnabled; }
         }
 
-        /// <summary>
-        /// 家族界面「服役记录四页」开关。**取不到设置对象时按关闭处理（保守）** ——
-        /// 与其它总开关相反，因为这个是**新 UI**：默认值就是"不显示"，取不到时更不能自己冒出来。
-        /// </summary>
-        public static bool ClanRecordsTabsOn
-        {
-            get { MeritModSettings s = Instance; return s != null && s.ClanRecordsTabsEnabled; }
-        }
 
         /// <summary>荣军院功能总开关。关闭 ⇒ 荣军院每日产出/驻军维护/练兵/巡逻队/护民队/村民移速/菜单入口全部停用。</summary>
         public static bool HallSystemOn

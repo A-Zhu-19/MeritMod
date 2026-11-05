@@ -524,7 +524,9 @@ namespace MeritMod.Core
                 RosterChangeTracker.FlushPendingLoss();
                 MeritDataManager.OnDailyTick();
                 // 每日对账，修正任何遗漏的数据不一致
-                MeritDataManager.ReconcileOnLoad();
+ // 全量对账从每日降为每 3 天一次（Deep 实测单次 127 ms；读档路径 OnGameLoaded 仍每次跑）
+                if (MeritDataManager.GetCurrentDay() % 3 == 0)
+                    MeritDataManager.ReconcileOnLoad();
                 // 兜底：补激活旧版本遗留的NotSpawned侍从
                 SquireManager.EnsureSquiresActive();
                 // ⭐ 2026-10-18（计划书 T5 绝对忠诚）：把侍从与主家族的关系**每日纠回满值**。
@@ -564,12 +566,7 @@ namespace MeritMod.Core
                 //      已生成的家族仍在世界上跑；关掉开关后它们从所有视野里消失不是"干净"，是"瞎"。
                 //   ⚠️ 它自身受 `MeritDebug.MasterEnabled` 门控，且**只在状态变化时**打印（不刷屏）。
                 MeritAiVassalProbe.DailyTick();
-                // 兵员闸门日报：只在本会话真的拦过 / 放行过外部减员时打一行（平时零噪音）。
-                // 判据：日志出现这行 ⇒ 有东西在动我们的部队；三个计数全 0 ⇒ 一整天没人碰。
-                if (MeritPartyRosterGuard.BlockedTotal > 0 || MeritPartyRosterGuard.ExternalRemovalTotal > 0)
-                {
-                    MeritDebug.Log(MeritPartyRosterGuard.LogTag, MeritPartyRosterGuard.Report());
-                }
+
             }
             catch (Exception ex)
             {
@@ -1084,7 +1081,6 @@ namespace MeritMod.Core
                 MeritModelChainProbe.ReportModelChains("新战役启动");
                 MeritDataManager.ClearAll();
                 RosterChangeTracker.ClearSession();
-                MeritPartyRosterGuard.ResetSession();   // 兵员闸门：换档/读档必须清零拦截计数与限流表
                 MeritTavernRoleService.ClearSession();  // 酒馆赌客：换档清掉当天的随机结果缓存
                 // SquireManager.Squires 是静态列表，新开战役必须显式清空，
                 // 否则上一战役的侍从会残留并在首次保存时被写进新档（跨战役串档）
@@ -1144,7 +1140,6 @@ namespace MeritMod.Core
 
                 // 读档清理底层兵变会话，杜绝跨档残留
                 RosterChangeTracker.ClearSession();
-                MeritPartyRosterGuard.ResetSession();   // 兵员闸门：换档/读档必须清零拦截计数与限流表
                 MeritTavernRoleService.ClearSession();  // 酒馆赌客：换档清掉当天的随机结果缓存
                 // 兵种树索引：CharacterObject 由对象管理器持有、每次读档都会重建 ⇒ 缓存必须作废
                 MeritTroopTreeService.Invalidate();
