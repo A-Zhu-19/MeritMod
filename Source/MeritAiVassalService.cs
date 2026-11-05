@@ -183,48 +183,43 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// ⭐ 2026-10-23（维护者「just do it」）：给**所有** AI 附属家族补队。
+        /// ⭐ 每日维护（维护者定：**建队兜底退役**，只保留 Occupation/激活自愈与探针）。
         ///
-        /// ⚠️ 背景（探针实测）：AI 附属家族生成后**从没被安置进世界** ⇒ 领主悬空 ⇒ 原生不建队
-        ///   ⇒ 12 家 × 4 人全部「活·无队伍」。补 `SetInitialHomeSettlement` 只解决"家族地址"，
-        ///   解决不了"英雄本人不在任何地方" ⇒ 只能由我们按玩家附庸那套把队伍建出来。
-        /// ⚠️ **幂等**：栏位满了直接跳过（比较 `WarPartyComponents.Count` 与 `GetPartySlotCount`），
-        ///   所以每天跑不会重复建队、也不会刷日志。
-        /// ⚠️ 只补"栏位不够"的家族；无家园 / 建队失败各计一行汇总，不逐家刷屏。
+        /// 【为什么退役】真机日志：`[AI附属探针] 观察 29 家｜原生自建=26｜我们补过=1`；
+        ///   `补队巡检：新建成 1 家 / 失败 28 家`。28 家失败是「家族里没有可用指挥官」
+        ///   （4 人 = 领袖 + 配偶 + 未成年孩子，能带队的都已带队），结构性补不出来；
+        ///   而原生会自己建队（26/29）⇒ 建队兜底对「有没有队」几乎零贡献。
+        /// 【必须保留】
+        ///   · `HealAllAiMemberOccupation`：读档后成员可见性（原生只重建 Occupation==Lord 的人）；
+        ///   · 领袖/配偶的 `Occupation` + 激活自愈：老档家族能进原生建队判据的前提；
+        ///   · `[AI附属探针]`：继续观察「当前仍零队」是否上涨 —— 若持续涨，恢复兜底（回滚即可）。
         /// </summary>
         private static void EnsureAllAiClanParties()
         {
             try
             {
-                // ⭐ 2026-10-24：进补队前先做一次「全家 Occupation 自愈」——
-                //   读档后 clan.Heroes 只重建 Occupation==Lord 的成员（原生 Hero.PreAfterLoad:1546），
-                //   孩子若留在 Soldier 就永远进不了家族成员表（百科 / 家族界面 / 体检全看不到）。
                 HealAllAiMemberOccupation();
 
-                int healed = 0, gained = 0, noHome = 0, failed = 0;
-                int full = 0;   // had>=want 而静默跳过的家数（诊断用）
                 List<VassalClanRecord> snapshot = VassalClanManager.Vassals;
                 if (snapshot == null) return;
 
                 foreach (VassalClanRecord rec in new List<VassalClanRecord>(snapshot))
                 {
                     if (rec == null || !rec.IsActive) continue;
-                    if (VassalClanManager.IsPlayerSuzerain(rec)) continue;   // ⛔ 只管 AI 侧（玩家附庸走 MarriageSpouseService）
+                    if (VassalClanManager.IsPlayerSuzerain(rec)) continue;   // ⛔ 只管 AI 侧
 
                     Clan clan = VassalClanManager.ResolveClan(rec.ClanId);
                     if (clan == null || clan.IsEliminated) continue;
 
-                    // ⭐ 2026-10-23 旧档修正：2026-10-23 之前生成的家族，始祖/配偶的 `Occupation` 都是
-                    //   `Soldier`（`CreateSpecialHero` 不设 Occupation，从兵种模板继承）⇒ **原生不认他们能带队**，
-                    //   所以老档那十几家一直是 `率队0`。这里在补队前先把领袖与配偶修正回 `Lord`。
-                    //   ⚠️ 只修领袖与领袖配偶：孩子未成年，设 Lord 反而不合适（`CanLeadParty` 会自己挡）。
+                    // 旧档修正：始祖/配偶的 Occupation 是 Soldier ⇒ 原生不认他们能带队。
+                    // ⚠️ 只修领袖与领袖配偶：孩子未成年，设 Lord 反而不合适（`CanLeadParty` 自己会挡）。
                     try
                     {
                         Hero leaderHero = clan.Leader;
                         if (leaderHero != null)
                         {
                             TrySetLordOccupation(leaderHero);
-                            TryActivateHero(leaderHero);              // 旧档：非激活 ⇒ 永远建不出队
+                            TryActivateHero(leaderHero);
                             if (leaderHero.Spouse != null)
                             {
                                 TrySetLordOccupation(leaderHero.Spouse);
@@ -236,47 +231,9 @@ namespace MeritMod.Core
 
                     int have = 0;
                     try { have = clan.WarPartyComponents != null ? clan.WarPartyComponents.Count : 0; } catch { }
-                    int want = MarriageSpouseService.GetPartySlotCount(clan, rec);
-                    ProbeObserve(rec.ClanId, have);   // 【只读探针】见 ProbeObserve 的注释
-                    if (have >= want)
-                    {
-                        // ⚠️ 2026-10-23 诊断：这条路会**静默跳过**，而探针数的是"英雄身上有没有队伍"。
-                        //   实测出现过 `率队0` 但这里 have>=want ⇒ 说明 `clan.WarPartyComponents` 与
-                        //   `hero.PartyBelongedTo` **不是一回事**（家族有队伍组件、但没人挂在上面）。
-                        //   ⇒ 只打"have>0 却仍率队0"的可疑家（have=0 的正常情况不刷屏）。
-                        if (have > 0)
-                        {
-                            full++;
-                            MeritDebug.Log(LogTag, string.Format(
-                                "[AI附属] ★可疑★ {0}：WarPartyComponents={1} 已达栏位 {2}，但成员可能仍无队伍（探针率为 0）",
-                                rec.ClanNameSnapshot ?? rec.ClanId, have, want));
-                        }
-                        continue;
-                    }
-
-                    string note;
-                    int made = MarriageSpouseService.EnsureAiClanParties(clan, rec, out note);
-                    if (made > 0)
-                    {
-                        healed++;
-                        gained += made;
-                        ProbeMarkFilled(rec.ClanId);   // 【只读探针】记"是我們补的"
-                        MeritDebug.Log(LogTag, string.Format("[AI附属] 补队：{0} ⇒ {1}（栏位 {2}/{3}）",
-                            rec.ClanNameSnapshot ?? rec.ClanId, note, have + made, want));
-                    }
-                    else if (note != null && note.IndexOf("没有 HomeSettlement", StringComparison.Ordinal) >= 0) noHome++;
-                    else failed++;
+                    ProbeObserve(rec.ClanId, have);   // 【只读探针】
                 }
 
-                if (healed > 0 || noHome > 0 || failed > 0)
-                {
-                    MeritModSubModule.LogInfo(string.Format(
-                        "[AI附属] 补队巡检：新建成 {0} 家 / 共 {1} 支队｜无家园 {2} 家｜失败 {3} 家｜组件已满 {4} 家（组件已满≠成员有队，见 ★可疑★）",
-                        healed, gained, noHome, failed, full));
-                }
-                // 【只读探针】每日一行汇总。**这一行就是"补队能不能退役"的判据**：
-                //   原生自建 > 0 ⇒ 原生自己会建队，补队可评估退役；
-                //   原生自建 = 0 且我们补过 > 0 ⇒ 补队是替原生兜底，不能删。
                 try { MeritDebug.LogPermanent("AI附属探针", ProbeSummarize()); }
                 catch (Exception pex) { MeritDebug.Log(LogTag, "[AI附属探针] 汇总异常: " + pex.Message); }
             }
@@ -292,25 +249,21 @@ namespace MeritMod.Core
         private static readonly HashSet<string> _missingLogged = new HashSet<string>();
 
         // ══════════════════════════════════════════════════════════════════════
-        // 【只读探针】「我们补队」这一项到底能不能退役？
+        // 【只读探针】建队兜底退役后的监控项
         // ──────────────────────────────────────────────────────────────────────
-        // 【要回答的问题】AI 附属家族生成后原生**从不**建队（10-23 探针实测），所以我们加了
-        //   `EnsureAiClanParties` 兜底。但那是**修好激活 / Occupation 之前**的实测结论 ——
-        //   现在前置条件已经修好，原生会不会自己建队？没人验过。
-        //   · 会  ⇒ 补队可以退役（它只是历史兜底）
-        //   · 不会 ⇒ 补队是替原生干活，删了这批家族就永远没队
-        // 【怎么判】只看「**我们从来没补过**的家族」有没有自己长出队来（`have` 从 0 变 >0）——
-        //   我们补过的家族长出来不算数，分不清是谁的功劳。
-        // 【判据】跑 2~3 个游戏日后看日志 `[AI附属探针]` 那行：
-        //   `原生自建 > 0` ⇒ 原生会建队；`原生自建 = 0 且 我们补过 > 0` ⇒ 补队是兜底、不能删。
+        // 【现状】维护者定「建队兜底退役」：原生会自己建队（实测 26/29），
+        //   我们的补队 28/29 失败（结构性无可用指挥官）⇒ 建队调用已删。
+        // 【现在看什么】退役后「当前仍零队」是否**持续上涨**：
+        //   · 稳定在少数几家（还没轮到原生建队）⇒ 正常；
+        //   · 持续上涨（≥5 家且每天涨）⇒ 原生在部分家族上确实不建 ⇒ 回滚恢复兜底。
+        // 【怎么判】看日志 `[AI附属探针]` 那行的三个数：观察家数 / 原生自建 / 当前仍零队。
+        //   `NativeBuilt` 只统计「我们从来没补过、它自己长队」⇒ 退役后它就是纯原生口径。
         // ⚠️ 本探针**只读**：不改任何判定、不拦任何路径、不写存档。
         // ══════════════════════════════════════════════════════════════════════
         private sealed class AiPartyProbeEntry
         {
             /// <summary>见过几次「这家族没队」（≈天数）</summary>
             public int NoPartyDays;
-            /// <summary>我们替它补过几次队</summary>
-            public int WeFilled;
             /// <summary>是否见过「我们没补过、它自己就有队」</summary>
             public bool NativeBuilt;
             /// <summary>上一轮看到它有几支队</summary>
@@ -335,36 +288,28 @@ namespace MeritMod.Core
             }
             else
             {
-                // 关键判定：**我们一次都没补过**，它却自己有了队 ⇒ 原生自己建的
-                if (e.WeFilled == 0 && e.LastHave <= 0) e.NativeBuilt = true;
+                // 退役后没有「我们补的」这条路：从无队变为有队 ⇒ 原生自己建的
+                if (e.LastHave <= 0) e.NativeBuilt = true;
             }
             e.LastHave = have;
-        }
-
-        /// <summary>探针：记一次「是我们补的」（只读）。</summary>
-        private static void ProbeMarkFilled(string clanId)
-        {
-            AiPartyProbeEntry e;
-            if (!string.IsNullOrEmpty(clanId) && _aiPartyProbe.TryGetValue(clanId, out e)) e.WeFilled++;
         }
 
         /// <summary>探针：每日一行汇总（永久级，双写 rgl）。</summary>
         private static string ProbeSummarize()
         {
-            int native = 0, weFilled = 0, stillZero = 0, total = _aiPartyProbe.Count;
+            int native = 0, stillZero = 0, total = _aiPartyProbe.Count;
             foreach (KeyValuePair<string, AiPartyProbeEntry> kv in _aiPartyProbe)
             {
                 AiPartyProbeEntry e = kv.Value;
                 if (e.NativeBuilt) native++;
-                if (e.WeFilled > 0) weFilled++;
                 if (e.LastHave <= 0) stillZero++;
             }
             string verdict = native > 0
-                ? "原生会自己建队 ⇒ 补队可评估退役"
-                : (weFilled > 0 ? "原生自建 0 ⇒ 补队是替原生兜底，不能删" : "样本不足（还没遇到零队家族）");
+                ? "原生会自己建队（建队兜底已退役；零队持续涨 ⇒ 回滚恢复）"
+                : "原生自建 0（样本不足或原生不建 ⇒ 继续观察）";
             return string.Format(
-                "[AI附属探针] 观察 {0} 家｜原生自建={1}｜我们补过={2}｜当前仍零队={3} ⇒ {4}",
-                total, native, weFilled, stillZero, verdict);
+                "[AI附属探针] 观察 {0} 家｜原生自建={1}｜当前仍零队={2} ⇒ {3}",
+                total, native, stillZero, verdict);
         }
 
         /// <summary>
@@ -1178,48 +1123,8 @@ namespace MeritMod.Core
                 rec.EnsureDefaults();
                 VassalClanManager.Vassals.Add(rec);
 
-                // ⭐ 2026-10-23（维护者「just do it」）：**建族后立刻把队伍建出来**，不等次日巡检。
-                //   ⚠️ 没有这一步，新家族会先"悬空"一整天（探针里就是 `活·无队伍`），
-                //      而每日巡检 `EnsureAllAiClanParties` 只是兜底补齐（含老档与被打灭后重建）。
-                //   ⚠️ 幂等：`EnsureClanPartySlots` 在栏位已满时直接 return。
-                try
-                {
-                    string partyNote;
-                    int built = MarriageSpouseService.EnsureAiClanParties(clan, rec, out partyNote);
-                    MeritDebug.Log(LogTag, string.Format("[AI附属] 建族后立即补队：{0} ⇒ {1} 支队",
-                        clanName, built > 0 ? partyNote : ("没建出队伍（" + (partyNote ?? "原因未知") + "）")));
-
-                    // ⭐ 2026-10-23 诊断（实测：10+ 家全部"失败"且率队仍 0）：把"为什么没人能带队"逐条打出来。
-                    //   `FindAvailableCommander` 有五道闸，最可疑的是 `Occupation != Occupation.Lord`
-                    //   （本类注释明写「不改 Occupation 枚举：始祖保持原生值」⇒ 始祖很可能不是 Lord，
-                    //    而原生 `ClanPartyBehavior` 大概率也卡同一条 ⇒ 这才是"原生不给建队"的真正原因）。
-                    if (built <= 0)
-                    {
-                        try
-                        {
-                            var diag = new System.Text.StringBuilder();
-                            int n = 0;
-                            foreach (Hero dh in clan.Heroes)
-                            {
-                                if (dh == null) continue;
-                                n++;
-                                bool adult = false;
-                                try { adult = dh.Age >= Campaign.Current.Models.AgeModel.HeroComesOfAge; } catch { }
-                                diag.Append(string.Format("｜{0}:活={1} Occ={2} 年龄={3:F0} 成年={4} CanLead={5} 有队={6}",
-                                    dh.Name, dh.IsAlive,
-                                    dh.CharacterObject != null ? dh.CharacterObject.Occupation.ToString() : "null",
-                                    dh.Age, adult, dh.CanLeadParty(), dh.PartyBelongedTo != null));
-                            }
-                            MeritDebug.Log(LogTag, string.Format("[AI附属] ★补队诊断★ {0}｜clan.Heroes={1} 人{2}",
-                                clanName, n, diag.ToString()));
-                        }
-                        catch (Exception dex) { MeritDebug.Log(LogTag, "[AI附属] 补队诊断异常: " + dex.Message); }
-                    }
-                }
-                catch (Exception pex)
-                {
-                    MeritDebug.Log(LogTag, "[AI附属] 建族后补队异常（不影响家族生成）: " + pex.Message);
-                }
+                // ⚠️ 建队兜底已退役（维护者定）：新家族交给原生自己建队；
+                //    探针继续观察「仍零队」。退役依据见 `EnsureAllAiClanParties` 的注释。
 
                 int clanRank = ResolveAiFamilyRank(suzerain);
                 MeritDebug.Log(LogTag, string.Format(
