@@ -12,6 +12,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MeritMod_v1.4.7", "Projects
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MeritMod_v1.4.8", "Projects\MeritMod_v1.4.8.csproj", "{B516856D-34C2-48C8-AB81-75DFCAEC9B81}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MeritMod_v1.5.7", "Projects\MeritMod_v1.5.7.csproj", "{0B085506-DB5D-4CF3-B51D-02F707510A2F}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|x64 = Debug|x64
@@ -38,6 +40,10 @@ Global
 		{B516856D-34C2-48C8-AB81-75DFCAEC9B81}.Debug|x64.Build.0 = Debug|x64
 		{B516856D-34C2-48C8-AB81-75DFCAEC9B81}.Release|x64.ActiveCfg = Release|x64
 		{B516856D-34C2-48C8-AB81-75DFCAEC9B81}.Release|x64.Build.0 = Release|x64
+		{0B085506-DB5D-4CF3-B51D-02F707510A2F}.Debug|x64.ActiveCfg = Debug|x64
+		{0B085506-DB5D-4CF3-B51D-02F707510A2F}.Debug|x64.Build.0 = Debug|x64
+		{0B085506-DB5D-4CF3-B51D-02F707510A2F}.Release|x64.ActiveCfg = Release|x64
+		{0B085506-DB5D-4CF3-B51D-02F707510A2F}.Release|x64.Build.0 = Release|x64
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

@@ -181,6 +181,14 @@ namespace MeritMod
             // 自动加载未找到，后备：手动加载（注意：手动OpenGLTexture可能渲染为黑色）
             SpriteDiag($"[SpriteLoader] 自动加载未找到，尝试手动加载: {spriteName}");
 
+#if VERSION_1_5
+            // 1.5 移除了 TaleWorlds.TwoDimension.Standalone.OpenGLTexture（手动纹理管线）；
+            // 且手动加载在本项目早已实测会渲染成黑块（见 GetEngineRegisteredSprite 上方注释）
+            // ⇒ 直接放弃，由调用方改用原生精灵，不拿"可能是黑的"那张图。
+            MeritModSubModule.LogError($"[SpriteLoader] 1.5 无手动纹理管线，改用原生精灵: {spriteName}", new Exception("OpenGLTexture 已移除"));
+            return null;
+#else
+
             if (!File.Exists(pngPath))
             {
                 MeritModSubModule.LogError($"[SpriteLoader] PNG不存在: {pngPath}", new FileNotFoundException(pngPath));
@@ -257,6 +265,7 @@ namespace MeritMod
             context.SpriteData.Sprites[spriteName] = sprite;
             SpriteDiag($"[SpriteLoader] 手动Sprite注册成功: {spriteName}（可能渲染为黑色）");
             return sprite;
+#endif
         }
 
         /// <summary>运行时向指定brush添加层（如果层不存在）</summary>

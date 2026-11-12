@@ -1651,8 +1651,13 @@ namespace MeritMod.Core
                         int verAfter = fVer != null ? (int)fVer.GetValue(mp.Party) : -999;
                         int capAfter = fCap != null ? (int)fCap.GetValue(mp.Party) : -999;
                         int afterPush = mp.Party.PartySizeLimit;
+#if VERSION_1_5
+                        int modelDirect = (int)Campaign.Current.Models.PartySizeLimitModel
+                            .GetPartyMemberSizeLimit(mp.Party, mp.Party.IsMobile && mp.Party.MobileParty.IsCurrentlyAtSea).ResultNumber;
+#else
                         int modelDirect = (int)Campaign.Current.Models.PartySizeLimitModel
                             .GetPartyMemberSizeLimit(mp.Party).ResultNumber;
+#endif
                         extra += string.Format(
                             " ｜读前={0} 失效后={1} model直调={2}｜内部:判定版本{3}→{4} 缓存值{5}→{6} 名册版本={7} 有字段={8}",
                             beforePush, afterPush, modelDirect,
@@ -1666,8 +1671,13 @@ namespace MeritMod.Core
                         string explainerText = "?";
                         try
                         {
+#if VERSION_1_5
+                            explainerText = Campaign.Current.Models.PartySizeLimitModel
+                                .GetPartyMemberSizeLimit(mp.Party, mp.Party.IsMobile && mp.Party.MobileParty.IsCurrentlyAtSea, true).ResultNumber.ToString("F0");
+#else
                             explainerText = Campaign.Current.Models.PartySizeLimitModel
                                 .GetPartyMemberSizeLimit(mp.Party, true).ResultNumber.ToString("F0");
+#endif
                         }
                         catch { }
                         extra += string.Format(" ｜PartyType={0} Party.MobileParty非空={1} Explainer={2}",

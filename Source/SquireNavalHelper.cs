@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Helpers;
@@ -62,7 +62,11 @@ namespace MeritMod.Core
 
                 // 已有船却无锚地、且正停在港口：绑定锚地（对齐原生加船流程）
                 if (!mp.Anchor.IsValid && mp.CurrentSettlement != null && mp.CurrentSettlement.HasPort)
+#if VERSION_1_5
+                    mp.Anchor.Settlement = mp.CurrentSettlement;
+#else
                     mp.Anchor.SetSettlement(mp.CurrentSettlement);
+#endif
 
                 if (made > 0)
                 {

@@ -84,7 +84,10 @@ namespace MeritMod.Core
                 if (leader != null && SquireManager.IsSquire(leader))
                 {
                     // 隐藏原生“进攻/防守/中立”行为下拉，改为我方只读状态文本
+                    // （1.5 的 ClanPartyItemVM 已没有 IsPartyBehaviorEnabled 与行为下拉，无需处理）
+#if !VERSION_1_5
                     __instance.IsPartyBehaviorEnabled = false;
+#endif
                     SquireInfo info = SquireManager.GetSquireByHero(leader);
                     string state = SquirePartyBrain.GetStateShortText(info);
                     string recruit = (info != null && info.AutoRecruit) ? "开" : "关";

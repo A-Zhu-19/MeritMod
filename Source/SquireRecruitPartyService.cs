@@ -1600,8 +1600,13 @@ namespace MeritMod.Core
                 }
                 if (_fPartySizeVer == null || _fPartySizeCap == null) return;
 
+#if VERSION_1_5
+                int want = (int)Campaign.Current.Models.PartySizeLimitModel
+                    .GetPartyMemberSizeLimit(party, party.IsMobile && party.MobileParty.IsCurrentlyAtSea).ResultNumber;
+#else
                 int want = (int)Campaign.Current.Models.PartySizeLimitModel
                     .GetPartyMemberSizeLimit(party).ResultNumber;
+#endif
                 // ⭐ 原生埋点：崩溃时这份标记会写进 logs\native_crash.log（见 MeritModNativeCrashGuard）
                 MeritModNativeCrashGuard.MarkNativeStep("ForceSizeLimitCacheNative 写 _cachedPartyMemberSizeLimit");
                 _fPartySizeCap.SetValue(party, want);

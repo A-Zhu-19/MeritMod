@@ -350,6 +350,23 @@ namespace MeritMod.Core
             catch { return null; }
         }
 
+        // 1.5 起原生签名多一个 isCurrentlyAtSea（PartySizeLimitModel.GetPartyMemberSizeLimit）
+        // ⇒ 条件编译隔离；1.3 / 1.4 的分支保持原样。
+#if VERSION_1_5
+        private ExplainedNumber ChainMemberLimit(PartyBase party, bool isCurrentlyAtSea, bool includeDescriptions)
+        {
+            PartySizeLimitModel b = _chainBusy ? null : Chained();
+            if (b == null) return base.GetPartyMemberSizeLimit(party, isCurrentlyAtSea, includeDescriptions);
+            _chainBusy = true;
+            try { return b.GetPartyMemberSizeLimit(party, isCurrentlyAtSea, includeDescriptions); }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("上家 PartySizeLimitModel 取值异常（本部队回落原生上限）", ex);
+                return base.GetPartyMemberSizeLimit(party, isCurrentlyAtSea, includeDescriptions);
+            }
+            finally { _chainBusy = false; }
+        }
+#else
         private ExplainedNumber ChainMemberLimit(PartyBase party, bool includeDescriptions)
         {
             PartySizeLimitModel b = _chainBusy ? null : Chained();
@@ -363,6 +380,7 @@ namespace MeritMod.Core
             }
             finally { _chainBusy = false; }
         }
+#endif
 
         private int ChainAssumedSize(Hero leaderHero, IFaction partyMapFaction, Clan actualClan)
         {
@@ -408,9 +426,21 @@ namespace MeritMod.Core
             return 0;
         }
 
+#if VERSION_1_5
+        public override ExplainedNumber GetPartyMemberSizeLimit(PartyBase party, bool isCurrentlyAtSea, bool includeDescriptions = false)
+        {
+            return ApplyMeritMemberLimit(party, ChainMemberLimit(party, isCurrentlyAtSea, includeDescriptions));
+        }
+#else
         public override ExplainedNumber GetPartyMemberSizeLimit(PartyBase party, bool includeDescriptions = false)
         {
-            ExplainedNumber result = ChainMemberLimit(party, includeDescriptions);
+            return ApplyMeritMemberLimit(party, ChainMemberLimit(party, includeDescriptions));
+        }
+#endif
+
+        /// <summary>先拿链上家 / 原生的值，再按我方部队种类覆盖；没命中就原样返回。</summary>
+        private ExplainedNumber ApplyMeritMemberLimit(PartyBase party, ExplainedNumber result)
+        {
             try
             {
                 if (party == null || !party.IsMobile) return result;
