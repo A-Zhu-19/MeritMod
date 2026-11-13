@@ -1,4 +1,5 @@
-using System;
+﻿using System;
+using System.Reflection;
 using HarmonyLib;
 using SandBox;
 using TaleWorlds.CampaignSystem;
@@ -46,11 +47,44 @@ namespace MeritMod.Core
     {
         private const string LogTag = "酒馆民用";
 
+        /// <summary>
+        /// 找 `Mission.SpawnAgent`。1.5.7 起签名从 2 参扩成 4 参
+        /// （`AgentBuildData, bool, Equipment, ItemObject`）⇒ 固定参数表匹配会落空、
+        /// 补丁**静默不挂**（只有一行错误日志）。这里改成"名字 + 前两个参数类型"匹配；
+        /// Prefix 只声明 `AgentBuildData`，多出来的参数 Harmony 会自动忽略。
+        /// </summary>
+        internal static MethodInfo FindSpawnAgent()
+        {
+            try
+            {
+                MethodInfo exact = AccessTools.Method(typeof(Mission), "SpawnAgent", new[] { typeof(AgentBuildData), typeof(bool) });
+                if (exact != null) return exact;
+
+                foreach (MethodInfo m in typeof(Mission).GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))
+                {
+                    if (m == null || m.Name != "SpawnAgent") continue;
+                    System.Reflection.ParameterInfo[] ps = m.GetParameters();
+                    if (ps.Length >= 2
+                        && ps[0].ParameterType == typeof(AgentBuildData)
+                        && ps[1].ParameterType == typeof(bool))
+                    {
+                        MeritModSubModule.LogInfo("[酒馆民用] Mission.SpawnAgent 参数已变（" + ps.Length + " 参），按前两参匹配挂载");
+                        return m;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("查找 Mission.SpawnAgent 失败", ex);
+            }
+            return null;
+        }
+
         internal static void Apply(Harmony harmony)
         {
             try
             {
-                var mi = AccessTools.Method(typeof(Mission), "SpawnAgent", new[] { typeof(AgentBuildData), typeof(bool) });
+                MethodInfo mi = FindSpawnAgent();
                 if (mi == null)
                 {
                     MeritModSubModule.LogError("酒馆民用：找不到 Mission.SpawnAgent（修复未挂）",

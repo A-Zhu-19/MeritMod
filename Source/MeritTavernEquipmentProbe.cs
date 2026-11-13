@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Runtime.CompilerServices;
 using HarmonyLib;
 using SandBox;
@@ -31,7 +31,7 @@ namespace MeritMod.Core
             {
                 Install(harmony, AccessTools.Method(typeof(MissionAgentHandler), "SpawnWanderingAgentWithInitialFrame"),
                     nameof(LocationBefore), nameof(LocationAfter));
-                Install(harmony, AccessTools.Method(typeof(Mission), "SpawnAgent", new[] { typeof(AgentBuildData), typeof(bool) }),
+                Install(harmony, MeritTavernSpawnEquipmentFix.FindSpawnAgent(),
                     nameof(SpawnBefore), nameof(SpawnAfter));
                 MeritModSubModule.LogInfo("[酒馆装备取证] 已注册只读探针；仅荣军院酒馆英雄，保持装备与骑马原状");
             }
