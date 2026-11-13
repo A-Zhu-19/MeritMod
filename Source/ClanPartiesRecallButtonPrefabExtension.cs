@@ -1,4 +1,4 @@
-﻿using System.Xml;
+using System.Xml;
 using Bannerlord.UIExtenderEx.Attributes;
 using Bannerlord.UIExtenderEx.Prefabs2;
 
@@ -13,7 +13,7 @@ namespace MeritMod
     ///    .// 会同时命中 HeroNameParent 和它外层的无名 ListPanel，选中节点不确定。
     /// 按钮的可见性(RecallButtonVisible)与命令(ExecuteRecallSquireParty)由 ClanPartyItemSquireMixin 提供。
     /// </summary>
-    [PrefabExtension("ClanPartiesRightPanel", "descendant::ButtonWidget[@Id='ChangeLeaderButton']/parent::Widget")]
+    [PrefabExtension("ClanPartiesRightPanel", "descendant::Widget[Children/ButtonWidget[@Id='ChangeLeaderButton']]")]
     internal sealed class ClanSquireRecallButtonInsertPatch : PrefabExtensionInsertPatch
     {
         public override InsertType Type => InsertType.Append;
