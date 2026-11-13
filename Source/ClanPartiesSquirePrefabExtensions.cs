@@ -1,4 +1,4 @@
-using System.Xml;
+﻿using System.Xml;
 using Bannerlord.UIExtenderEx.Attributes;
 using Bannerlord.UIExtenderEx.Prefabs2;
 
@@ -91,7 +91,7 @@ namespace MeritMod
     /// 部队右侧详情：在原生“部队行为(进攻/防守/中立)下拉”位置后追加侍从只读状态文本。
     /// 原生下拉对侍从由 ClanPartiesVMPatch 置 IsPartyBehaviorEnabled=false 隐藏；本文本绑定 Mixin 属性。
     /// </summary>
-    [PrefabExtension("ClanPartiesRightPanel", "descendant::ListPanel[@Id='BehaviorSelection']")]
+    [PrefabExtension("ClanPartiesRightPanel", "descendant::Widget[@Id='RoleAssignmentWidget']")]
     internal sealed class ClanSquirePartyStateInsertPatch : PrefabExtensionInsertPatch
     {
         public override InsertType Type => InsertType.Append;

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Linq;
 using System.Reflection;
 using Bannerlord.UIExtenderEx;
@@ -138,7 +138,11 @@ namespace MeritMod
             try
             {
                 HarmonyInstance = new Harmony(ModUniqueId);
-                HarmonyInstance.PatchAll(Assembly.GetExecutingAssembly());
+                // ⚠️ 不用 `HarmonyInstance.PatchAll(...)`：它**一个补丁类失败就整批中断**。
+                //    1.5.7 实测事故：`ClanPartyItemVM.UpdateProperties` 变抽象方法 ⇒ PatchAll 抛
+                //    "Abstract methods cannot be prepared" ⇒ 同一批里后面的补丁类、以及后面全部手动
+                //    Apply（家族界面切页 / 附庸外交 / 村庄守卫 …）**一起被跳过**，表现为"UI 功能大半静默消失"。
+                PatchAllTolerant(HarmonyInstance, Assembly.GetExecutingAssembly());
 
                 // 2026-10-19: UI getter guard. Native Common.InvokeWithLog LOGS a throwing binding getter and then RETHROWS,
                 // which takes down the whole Gauntlet screen. Guard only MeritMod.* view models; native VMs untouched.
@@ -274,6 +278,54 @@ namespace MeritMod
         /// <summary>
         /// 进入存档/新游戏时触发
         /// </summary>
+        /// <summary>
+        /// 逐类挂载 `[HarmonyPatch]` 补丁：**一个类挂不上只丢它一个**，不再整批失败。
+        /// ⚠️ 起因见调用处注释（1.5.7 抽象方法事故）；失败的类会逐个点名并说明后果，
+        ///    绝不静默 —— 否则"补丁没挂"与"补丁挂了但没生效"在日志里同形。
+        /// </summary>
+        private static void PatchAllTolerant(Harmony harmony, Assembly assembly)
+        {
+            int ok = 0;
+            int failed = 0;
+            Type[] types;
+            try
+            {
+                types = assembly.GetTypes();
+            }
+            catch (ReflectionTypeLoadException ex)
+            {
+                types = (ex.Types != null) ? Array.FindAll(ex.Types, t => t != null) : new Type[0];
+                LogError("读取补丁类时部分类型加载失败（已跳过加载失败的）", ex);
+            }
+            catch (Exception ex)
+            {
+                LogError("读取补丁类失败 ⇒ 特性补丁全部未挂", ex);
+                return;
+            }
+
+            for (int i = 0; i < types.Length; i++)
+            {
+                Type type = types[i];
+                if (type == null) continue;
+                try
+                {
+                    object[] attrs = type.GetCustomAttributes(typeof(HarmonyPatch), true);
+                    if (attrs == null || attrs.Length == 0) continue;
+                    PatchClassProcessor processor = new PatchClassProcessor(harmony, type);
+                    processor.Patch();
+                    ok++;
+                }
+                catch (Exception ex)
+                {
+                    failed++;
+                    LogError("补丁类挂载失败（已跳过该类，其余继续）：" + type.FullName, ex);
+                }
+            }
+
+            LogInfo(string.Format("逐类补丁挂载完成：成功 {0} 个类、失败 {1} 个{2}",
+                ok, failed, failed > 0 ? "（失败的类已在上面逐个点名，对应功能不生效）" : ""));
+        }
+
         protected override void OnGameStart(Game game, IGameStarter gameStarterObject)
         {
             base.OnGameStart(game, gameStarterObject);

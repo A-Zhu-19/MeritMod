@@ -686,10 +686,28 @@ namespace MeritMod.Core
     }
 
     /// <summary>家族界面部队列表：侍从部队行在"当前/上限"后追加等级战斗职位与战功升级进度</summary>
-    [HarmonyPatch(typeof(ClanPartyItemVM), "UpdateProperties")]
+#if VERSION_1_5
+    // ⚠️ 1.5.7：`ClanPartyItemVM` 变成抽象类、`UpdateProperties()` 是 `public abstract void`
+    //    ⇒ Harmony **不能 patch 抽象方法**（"Abstract methods cannot be prepared"），
+    //    而那一步会让整个 `PatchAll` 抛异常 ⇒ **同一批里后面的补丁类全部不挂**。
+    //    实现分别在 `ClanPartyItemWithPartyVM` / `ClanPartyItemWithHeroVM` ⇒ 两个都挂，逻辑共用。
+    [HarmonyPatch(typeof(TaleWorlds.CampaignSystem.ViewModelCollection.ClanManagement.ClanPartyItem.ClanPartyItemWithPartyVM), "UpdateProperties")]
     public static class SquireClanPartyRankTextPatch
     {
-        public static void Postfix(ClanPartyItemVM __instance)
+        public static void Postfix(ClanPartyItemVM __instance) { SquireClanPartyRankText.Apply(__instance); }
+    }
+
+    [HarmonyPatch(typeof(TaleWorlds.CampaignSystem.ViewModelCollection.ClanManagement.ClanPartyItem.ClanPartyItemWithHeroVM), "UpdateProperties")]
+    public static class SquireClanPartyRankTextPatchHero
+    {
+        public static void Postfix(ClanPartyItemVM __instance) { SquireClanPartyRankText.Apply(__instance); }
+    }
+#endif
+
+    /// <summary>位阶文本的共用实现（1.5 的两个子类与 1.4 的单一类都调它）</summary>
+    public static class SquireClanPartyRankText
+    {
+        public static void Apply(ClanPartyItemVM __instance)
         {
             try
             {
@@ -704,6 +722,14 @@ namespace MeritMod.Core
             catch { }
         }
     }
+
+#if !VERSION_1_5
+    [HarmonyPatch(typeof(ClanPartyItemVM), "UpdateProperties")]
+    public static class SquireClanPartyRankTextPatch
+    {
+        public static void Postfix(ClanPartyItemVM __instance) { SquireClanPartyRankText.Apply(__instance); }
+    }
+#endif
 
     // 【已迁移到 GameModel】原 SquireRankPartySizePatch 与 SquireRankAssumedSizePatch
     // （Harmony 分别拦 DefaultPartySizeLimitModel.GetPartyMemberSizeLimit 与
