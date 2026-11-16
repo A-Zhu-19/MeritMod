@@ -262,6 +262,9 @@ namespace MeritMod.Core
         private static int _tickErrLogTick;
         private const int TickErrLogIntervalMs = 10000;
 
+        /// <summary>上次跑「每日巡检补员」的日号（-1 = 还没跑过）</summary>
+        private static int _lastDailyRecruitDay = -1;
+
         /// <summary>上次「导航面体检」的签名（有效×1000+无效）；-1 = 还没报过 ⇒ 只在数字变化时打一行</summary>
         private static int _lastNavFaceSignature = -1;
 
@@ -278,6 +281,18 @@ namespace MeritMod.Core
                 // ⚠️ 它**不在** `SquireManager.Squires` 里（不是侍从队）⇒ 天然不进下面那个循环，
                 //    也天然不进 `GetIndependentParty`（那里末尾有一处裸访问 `mp.LeaderHero` 的补回逻辑）。
                 SquireRecruitPartyService.TickHourly();
+
+                // 【每日巡检补员】跨天跑一次：每个侍从队按募兵开关与上限补兵（单次最多 10）
+                try
+                {
+                    int today = (int)CampaignTime.Now.ToDays;
+                    if (today != _lastDailyRecruitDay)
+                    {
+                        _lastDailyRecruitDay = today;
+                        SquireDailyRecruitService.DailyTick();
+                    }
+                }
+                catch (Exception de) { MeritModSubModule.LogError("每日巡检补员驱动异常", de); }
 
                 // 清理点②：每小时按「模式是否仍在返航」+「部队是否还在 MobileParty.All」兜底清理避敌状态残留
                 //（覆盖：模式被别处改掉、部队已销毁、读档换存档 —— MobileParty 作 key 会阻止实例回收）

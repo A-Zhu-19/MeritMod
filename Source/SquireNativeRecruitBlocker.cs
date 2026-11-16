@@ -59,17 +59,11 @@ namespace MeritMod.Core
         /// </summary>
         private static bool Prefix(MobileParty mobileParty)
         {
+            // 【已停用 · 维护者定案】不再拦原生随机招募：改原生逻辑代价过高，改为「放开原生 + 每日巡检补员」。
+            //   保留特性与类，只为以后要恢复时不必重新找挂点。
             try
             {
-                if (mobileParty == null) return true;
-
-                Hero leader = mobileParty.LeaderHero;
-                if (leader == null) return true;                  // 无队长队（驻军/护民队/募兵队）本就不归原生管
-                if (!SquireManager.IsSquire(leader)) return true; // 玩家本人 / 原生同伴 / 其他领主：一律不动
-
-                AnnounceOnce();
-                LogBlocked(mobileParty, leader);
-                return false;
+                return true;
             }
             catch (Exception ex)
             {

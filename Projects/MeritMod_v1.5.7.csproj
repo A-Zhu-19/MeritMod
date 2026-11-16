@@ -417,6 +417,7 @@
     <Compile Include="..\Source\ClanMembersSquirePrefabExtensions.cs" />
     <Compile Include="..\Source\SquireDialogCampaignBehavior.cs" />
     <Compile Include="..\Source\SquireNavalHelper.cs" />
+    <Compile Include="..\Source\SquireDailyRecruitService.cs" />
     <Compile Include="..\Source\SquireFollowBehavior.cs" />
     <Compile Include="..\Source\SquirePartyBrain.cs" />
     <Compile Include="..\Source\SquirePartyDisbandService.cs" />
