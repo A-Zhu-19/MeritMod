@@ -2246,9 +2246,38 @@ namespace MeritMod.Core
 
                         // ── 【维护者定案：模拟找兵，不真招募】 ──
                         //   · 不动村权贵的志愿兵池（`VolunteerTypes` 一行不改）—— 兵是"我们塞的"；
-                        //   · 不扣侍从金库 —— 钱在下单那一步已从玩家身上一次扣完（`OnQuantityConfirmed`）；
-                        //   · 直接进侍从自己的队，并走档案唯一写入口建档（否则新兵没有履历 = 凭空出现）。
-                        //   ⚠️ 每个村的上限由调用方传进来的 `maxCount` 控制（= 10）。
+                        //   · 直接进侍从自己的队，并走档案唯一写入口建档（否则新兵没有履历 = 凭空出现）；
+                        //   · **付钱分两种**：玩家下过募兵任务 ⇒ 下单时已一次付清，这里不扣；
+                        //     自动募兵（没任务）⇒ 当场按数量从**侍从金库**扣，钱不够就一个都不塞并通知玩家。
+                        bool jobPaid = false;
+                        try { jobPaid = SquireRecruitPartyService.HasActiveJob(leader); } catch { }
+                        if (!jobPaid)
+                        {
+                            int unit = 0;
+                            try
+                            {
+                                unit = Campaign.Current.Models.PartyWageModel
+                                    .GetTroopRecruitmentCost(troop, leader).RoundedResultNumber;
+                            }
+                            catch { }
+                            if (unit > 0 && leader.Gold < unit)
+                            {
+                                // 没钱就不塞（维护者定案：不做半批次），并且要让玩家在游戏里看见是哪支部队
+                                string who = leader.Name != null ? leader.Name.ToString() : leader.StringId;
+                                InformationManager.DisplayMessage(new InformationMessage(string.Format(
+                                    "{0} 的募兵队没钱了（每人 {1} 第纳尔，现有 {2}），这次没有招到人。",
+                                    who, unit, leader.Gold)));
+                                MeritDebug.Log("募兵", string.Format(
+                                    "[募兵] 自动募兵缺钱：{0} 现有 {1} < 单价 {2}（{3}）",
+                                    who, leader.Gold, unit, settlement.Name != null ? settlement.Name.ToString() : settlement.StringId));
+                                break;
+                            }
+                            if (unit > 0)
+                            {
+                                try { GiveGoldAction.ApplyBetweenCharacters(leader, null, unit, true); }
+                                catch (Exception gex) { MeritModSubModule.LogError("募兵：自动募兵扣款异常", gex); }
+                            }
+                        }
                         mp.AddElementToMemberRoster(troop, 1);
                         try
                         {
