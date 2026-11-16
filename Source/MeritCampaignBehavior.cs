@@ -532,6 +532,9 @@ namespace MeritMod.Core
                 // ⭐ 2026-10-18（计划书 T5 绝对忠诚）：把侍从与主家族的关系**每日纠回满值**。
                 //    ⚠️ 只放每日 tick：原生事件仍会改关系，但每帧纠没意义（规范 §八 第 3 条）。
                 SquireLoyaltyService.DailyTick();
+                // 【侍从巡检补员】每个侍从队每天补一次（min(10, 缺口)，按偏好比例，扣侍从金库）
+                try { SquireDailyRecruitService.DailyTick(); }
+                catch (Exception sdex) { MeritModSubModule.LogError("侍从巡检补员异常", sdex); }
                 // ⭐【荣军院功能总开关】关闭时整块跳过（产出/驻军维护/练兵/志愿兵池/状态快照都不跑）
                 if (MeritModSettings.HallSystemOn)
                 {
