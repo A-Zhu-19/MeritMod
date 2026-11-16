@@ -2213,6 +2213,16 @@ namespace MeritMod.Core
                 }
             }
 
+            // 【选定兵种】玩家下过募兵指令 ⇒ 一律塞他下单时选的那个兵；自动募兵（没任务）才用村里的兵。
+            //   ⚠️ 这一步也保证报价与实物一致（报价用的就是同一个 id）。
+            CharacterObject jobTroop = null;
+            try
+            {
+                string jobTroopId = SquireRecruitPartyService.GetJobTroopId(leader.StringId);
+                if (!string.IsNullOrEmpty(jobTroopId)) jobTroop = SquireRecruitPartyService.FindTroopById(jobTroopId);
+            }
+            catch { }
+
             int recruited = 0;
             try
             {
@@ -2226,7 +2236,7 @@ namespace MeritMod.Core
                     for (int i = 0; i < maxIndex && i < notable.VolunteerTypes.Length; i++)
                     {
                         if (recruited >= maxCount) break;
-                        CharacterObject troop = notable.VolunteerTypes[i];
+                        CharacterObject troop = jobTroop ?? notable.VolunteerTypes[i];
                         if (troop == null) continue;
                         if (mp.Party.NumberOfAllMembers >= mp.Party.PartySizeLimit) break;
                         if (byPref)
@@ -3557,8 +3567,9 @@ namespace MeritMod.Core
             try
             {
                 bool wasFleeing = _recruitFleeing.TryGetValue(mp, out bool f0) && f0;
-                float joinR = Campaign.Current.Models.EncounterModel.GetEncounterJoiningRadius;
-                float detectR = wasFleeing ? joinR * 1.5f : joinR;
+                // ⚠️ 触发与解除**必须用同一个半径**：以前解除用 1.5 倍半径，敌人在两圈之间时
+                //   会「拉开 → 解除 → 拉开」每帧横跳，等于原地没跑（日志里成对刷屏）。
+                float detectR = Campaign.Current.Models.EncounterModel.GetEncounterJoiningRadius * 1.5f;
 
                 int strongest, total, parties;
                 CountHostileInRadius(mp, detectR, out strongest, out total, out parties);

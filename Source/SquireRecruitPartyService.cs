@@ -470,25 +470,28 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// 树键 → 代表兵种（下单算价用）。
-        /// 树键来自 `MeritDataManager.GetTreeIds`（叶子集合、`ids[0]` 当稳定键），这里反向扫一遍基础兵。
-        /// ⚠️ 只在下单那一刻调用一次（不是热路径）。
+        /// 兵种 id → `CharacterObject`（下单算价、塞兵都用它）。
+        /// ⚠️ 候选池给的 id 就是**兵种 StringId**（不是升级树键）—— 曾经按树键反查，
+        ///   结果找到的是树上另一个兵，报价与实物对不上（贵族之子被算成基础兵的价）。
         /// </summary>
-        private static CharacterObject FindTroopByTreeId(string treeId)
+        internal static CharacterObject FindTroopById(string troopId)
         {
             try
             {
-                if (string.IsNullOrEmpty(treeId)) return null;
-                foreach (CharacterObject c in CharacterObject.All)
-                {
-                    if (c == null || !c.IsBasicTroop) continue;
-                    string[] ids = MeritDataManager.GetTreeIds(c.StringId);
-                    if (ids == null) continue;
-                    for (int i = 0; i < ids.Length; i++)
-                    {
-                        if (string.Equals(ids[i], treeId, StringComparison.Ordinal)) return c;
-                    }
-                }
+                if (string.IsNullOrEmpty(troopId)) return null;
+                return Game.Current.ObjectManager.GetObject<CharacterObject>(troopId);
+            }
+            catch { }
+            return null;
+        }
+
+        /// <summary>任务里记的兵种 id（玩家下单时选的那一个）；没有在跑的任务 ⇒ null。</summary>
+        public static string GetJobTroopId(string squireHeroId)
+        {
+            try
+            {
+                Job job = FindJobBySquire(squireHeroId);
+                return job != null ? job.TreeId : null;
             }
             catch { }
             return null;
@@ -499,7 +502,7 @@ namespace MeritMod.Core
         {
             try
             {
-                CharacterObject troop = FindTroopByTreeId(treeId);
+                CharacterObject troop = FindTroopById(treeId);
                 int unit = 0;
                 try
                 {

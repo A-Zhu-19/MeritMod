@@ -871,6 +871,24 @@ namespace MeritMod.Core
             Hero leader = mobileParty.LeaderHero;
             if (leader == null || !SquireManager.IsSquire(leader)) return true;
 
+            // ⭐【募兵拒战】维护者定案：募兵是「去招兵」的差事，路上打仗只会损耗兵员 ⇒ 自动遭遇一律拒绝。
+            //   只拦「自动遭遇」这条链；玩家主动发起（StartPartyEncounter）不受影响。
+            try
+            {
+                SquireInfo recruiting = SquireManager.GetSquireByHero(leader);
+                if (recruiting != null
+                    && recruiting.PartyMode == SquirePartyMode.Recruit
+                    && SquireRecruitPartyService.HasActiveJob(leader))
+                {
+                    MeritDebug.LogPermanent("侍从队",
+                        string.Format("[侍从队] 募兵任务期间拒绝自动遭遇（避战）：{0}｜领队={1}",
+                            mobileParty.Name != null ? mobileParty.Name.ToString() : mobileParty.StringId,
+                            leader.Name != null ? leader.Name.ToString() : leader.StringId));
+                    return false;
+                }
+            }
+            catch { }
+
             // ⭐ 敌对优先放行：交战中就让他打（否则"敌对侍从部队不可攻击"）
             bool atWar = false;
             try
