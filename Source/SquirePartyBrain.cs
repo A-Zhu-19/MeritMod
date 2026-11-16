@@ -2266,8 +2266,9 @@ namespace MeritMod.Core
                             int unit = 0;
                             try
                             {
+                                // buyerHero 传 null：口径与下单报价一致（不看 perk）
                                 unit = Campaign.Current.Models.PartyWageModel
-                                    .GetTroopRecruitmentCost(troop, leader).RoundedResultNumber;
+                                    .GetTroopRecruitmentCost(troop, null).RoundedResultNumber;
                             }
                             catch { }
                             if (unit > 0 && leader.Gold < unit)

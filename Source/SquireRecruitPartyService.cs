@@ -506,9 +506,12 @@ namespace MeritMod.Core
                 int unit = 0;
                 try
                 {
+                    // ⚠️ buyerHero 传 null：维护者定案「不管 perk，直接给数字」。
+                    //   传 MainHero 时原生会按他一大堆投掷/单双手 perk 一路 AddFactor 打折，
+                    //   结果同一档兵有时报一百多、有时报七百多，和实物对不上。
                     if (troop != null)
                         unit = Campaign.Current.Models.PartyWageModel
-                            .GetTroopRecruitmentCost(troop, Hero.MainHero).RoundedResultNumber;
+                            .GetTroopRecruitmentCost(troop, null).RoundedResultNumber;
                 }
                 catch { }
                 int total = unit * need;
