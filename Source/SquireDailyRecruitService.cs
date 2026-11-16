@@ -171,17 +171,27 @@ namespace MeritMod.Core
             return null;
         }
 
-        /// <summary>树键 → 该树的代表兵种（基础兵，取第一个命中的）</summary>
+        /// <summary>
+        /// 树键 → 该树的代表兵种 = **这条升级链上位阶最高的那个**。
+        /// ⚠️ 以前返回「第一个命中的基础兵」，也就是树根（例：具装骑兵那条线返回禁卫新兵），
+        ///    玩家要的是链顶的那个，所以必须比 Tier 取最大。
+        /// </summary>
         private static CharacterObject FindTroopByTreeKey(string treeKey)
         {
             try
             {
                 if (string.IsNullOrEmpty(treeKey)) return null;
+                CharacterObject best = null;
+                int bestTier = -1;
                 foreach (CharacterObject c in CharacterObject.All)
                 {
                     if (c == null || !c.IsBasicTroop) continue;
-                    if (string.Equals(TreeKeyOf(c), treeKey, StringComparison.Ordinal)) return c;
+                    if (!string.Equals(TreeKeyOf(c), treeKey, StringComparison.Ordinal)) continue;
+                    int tier = 0;
+                    try { tier = c.Tier; } catch { continue; }
+                    if (tier > bestTier) { bestTier = tier; best = c; }
                 }
+                return best;
             }
             catch { }
             return null;
