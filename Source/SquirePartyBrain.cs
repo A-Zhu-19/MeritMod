@@ -2652,7 +2652,8 @@ namespace MeritMod.Core
                 if (s == null) continue;
                 if (scope != null && !scope.Contains(s.StringId)) continue;   // 巡逻模式：自动招募只限本领地
                 if (exclude != null && s.StringId == exclude.StringId) continue;
-                if (!IsInTargetScope(s, scopes)) continue;                    // 机制上不可能产目标兵 ⇒ 直接跳过
+                // 【模拟募兵】不再按「目标树能不能在这个村招到」收缩：兵是我们自己塞的，
+                //   村子有没有对应兵源已经无关 —— 只看能去、安全、不是无用的点（维护者口径：跑一圈就好）。
                 if (IsInNoRecruitCooldown(s)) continue;
                 if (s.IsUnderSiege) continue;
                 if (s.Village != null && (s.Village.VillageState == Village.VillageStates.Looted
@@ -2660,7 +2661,7 @@ namespace MeritMod.Core
                 if (mf != null && s.MapFaction != null && mf.IsAtWarWith(s.MapFaction)) continue;
                 if (!s.IsTown && !s.IsVillage) continue;
                 // 兵员检查：必须有可招募的志愿者，避免围着空村子打转；设了偏好时只认同树的兵员
-                if (!HasRecruitableVolunteers(s, leader, prefs)) continue;
+                // 【模拟募兵】不再检查村里的志愿兵池（塞兵不看池子）
 
                 float dSq = pos.DistanceSquared(s.Position.ToVec2());
 

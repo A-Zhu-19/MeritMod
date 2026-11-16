@@ -880,7 +880,8 @@ namespace MeritMod.Core
                     && recruiting.PartyMode == SquirePartyMode.Recruit
                     && SquireRecruitPartyService.HasActiveJob(leader))
                 {
-                    MeritDebug.LogPermanent("侍从队",
+                    // ⚠️ 原生每帧反复问这一条 ⇒ 这里**必须用调试级**（原来永久级，实测 1 秒刷几十行把日志刷满）
+                    MeritDebug.Log("侍从队",
                         string.Format("[侍从队] 募兵任务期间拒绝自动遭遇（避战）：{0}｜领队={1}",
                             mobileParty.Name != null ? mobileParty.Name.ToString() : mobileParty.StringId,
                             leader.Name != null ? leader.Name.ToString() : leader.StringId));
