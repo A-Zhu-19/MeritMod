@@ -469,6 +469,77 @@ namespace MeritMod.Core
             return new Tuple<bool, string>(true, "");
         }
 
+        /// <summary>
+        /// 树键 → 代表兵种（下单算价用）。
+        /// 树键来自 `MeritDataManager.GetTreeIds`（叶子集合、`ids[0]` 当稳定键），这里反向扫一遍基础兵。
+        /// ⚠️ 只在下单那一刻调用一次（不是热路径）。
+        /// </summary>
+        private static CharacterObject FindTroopByTreeId(string treeId)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(treeId)) return null;
+                foreach (CharacterObject c in CharacterObject.All)
+                {
+                    if (c == null || !c.IsBasicTroop) continue;
+                    string[] ids = MeritDataManager.GetTreeIds(c.StringId);
+                    if (ids == null) continue;
+                    for (int i = 0; i < ids.Length; i++)
+                    {
+                        if (string.Equals(ids[i], treeId, StringComparison.Ordinal)) return c;
+                    }
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        /// <summary>下单前的报价：单价 = 原生招募价，总价 = 单价 × 人数。</summary>
+        private static void QuoteAndConfirm(string treeId, string squireId, Hero squire, int need, Action<int> onConfirmed)
+        {
+            try
+            {
+                CharacterObject troop = FindTroopByTreeId(treeId);
+                int unit = 0;
+                try
+                {
+                    if (troop != null)
+                        unit = Campaign.Current.Models.PartyWageModel
+                            .GetTroopRecruitmentCost(troop, Hero.MainHero).RoundedResultNumber;
+                }
+                catch { }
+                int total = unit * need;
+                int gold = Hero.MainHero != null ? Hero.MainHero.Gold : 0;
+                string name = squire != null && squire.Name != null ? squire.Name.ToString() : "?";
+                string troopName = troop != null && troop.Name != null ? troop.Name.ToString() : "该兵种";
+
+                if (total > gold)
+                {
+                    InformationManager.DisplayMessage(new InformationMessage(string.Format(
+                        "第纳尔不够：{0} 人 × {1} = {2}，你现在只有 {3}。", need, unit, total, gold)));
+                    ClearPick();
+                    return;
+                }
+                string text = string.Format("{0} 带 {1} 人去募兵：{2} × 每人 {3} 第纳尔 = 共 {4}。\n你现在有 {5} 第纳尔。",
+                    name, need, troopName, unit, total, gold);
+                InformationManager.ShowInquiry(new InquiryData("确认募兵", text, true, true, "确认", "取消",
+                    delegate
+                    {
+                        try
+                        {
+                            onConfirmed(total);
+                        }
+                        catch (Exception ex) { MeritModSubModule.LogError("募兵：确认后扣款/下单异常", ex); }
+                    },
+                    delegate { ClearPick(); },
+                    ""));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("募兵：报价异常", ex);
+                ClearPick();
+            }
+        }
         private static void OnQuantityConfirmed(string input)
         {
             try
@@ -504,16 +575,28 @@ namespace MeritMod.Core
                     return;
                 }
 
-                // 【新口径】不再建那支无队长募兵队 —— 兵直接招进**侍从自己的队**，
-                // 名额由 `GetCapGrant` 给的临时上限撑开（见 `MeritPartySizeLimitModel`）。
-                if (!CreateJob(squire, treeId, need))
+                // 下单要先报价、玩家确认后扣第纳尔；扣款放在 `CreateJob` **成功之后**，
+                //   失败一分不扣（中止/召回才按「不退钱」处理）。
+                QuoteAndConfirm(treeId, squireId, squire, need, delegate (int total)
                 {
-                    InformationManager.DisplayMessage(new InformationMessage("这次募兵没能下达，稍后再试。"));
+                    // 【新口径】不再建那支无队长募兵队 —— 兵直接招进**侍从自己的队**，
+                    // 名额由 `GetCapGrant` 给的临时上限撑开（见 `MeritPartySizeLimitModel`）。
+                    if (!CreateJob(squire, treeId, need))
+                    {
+                        InformationManager.DisplayMessage(new InformationMessage("这次募兵没能下达，没有扣钱。"));
+                        ClearPick();
+                        return;
+                    }
+                    try
+                    {
+                        if (total > 0 && Hero.MainHero != null) Hero.MainHero.ChangeHeroGold(-total);
+                        MeritDebug.Log("募兵", string.Format("[募兵] 下单付费 {0} 第纳尔（余额 {1}）",
+                            total, Hero.MainHero != null ? Hero.MainHero.Gold : 0));
+                    }
+                    catch (Exception gex) { MeritModSubModule.LogError("募兵：扣款异常", gex); }
+                    EnterRecruitMode(squire);
                     ClearPick();
-                    return;
-                }
-                EnterRecruitMode(squire);
-                ClearPick();
+                });
             }
             catch (Exception ex)
             {

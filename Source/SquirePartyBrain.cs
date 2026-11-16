@@ -53,6 +53,9 @@ namespace MeritMod.Core
         //   势均力敌时原生照常接战 ⇒ 招募队一打就掉人、带回来的新兵变少。
         /// <summary>【募兵避敌】未逃离阈值：半径内敌军总兵力达到我方该倍率就绕开。
         /// 刻意**低于** Raid 的 1.5 —— 募兵队的目的是「把人带回来」，宁可多绕路也不打。</summary>
+        /// <summary>模拟找兵：每个村最多塞这么多人（维护者定案 10）</summary>
+        private const int RecruitPerSettlementCap = 10;
+
         private const float RecruitFleeStrengthRatio = 0.8f;
         /// <summary>【募兵避敌】滞回解除线：已在逃离时，敌军降到我方该倍率以下才恢复赶路（防边界横跳）</summary>
         private const float RecruitCalmStrengthRatio = 0.5f;
@@ -2184,6 +2187,9 @@ namespace MeritMod.Core
             Hero leader = buyer ?? (mp != null ? mp.LeaderHero : null);
             if (leader == null) return 0;
 
+            // 【维护者定案】**每村最多 10 个**（模拟找兵的单村上限；两处调用方都从这里走）
+            if (maxCount > RecruitPerSettlementCap) maxCount = RecruitPerSettlementCap;
+
             // ⚠️ 维护者定案：**兵种比例只做「编制」、不做「招募筛选」**。
             //   以前 `prefs` 一设就"只招与偏好同树的兵"；实测只设 1 种兵（日志：`1 种/帝国精英具装骑兵 权重5`）
             //   时几乎招不到 —— 因为绝大多数村根本不产那种兵，白跑一趟还进冷却。
@@ -2238,15 +2244,19 @@ namespace MeritMod.Core
                             continue;
                         }
 
-                        // ── 以下 = 未设置偏好时的原逻辑（与改动前逐行一致，不要动） ──
-                        int cost = Campaign.Current.Models.PartyWageModel.GetTroopRecruitmentCost(troop, leader).RoundedResultNumber;
-                        // 从侍从英雄（玩家金库）扣费，recipient=null 表示花费
-                        if (leader.Gold < cost) continue;
-
-                        GiveGoldAction.ApplyBetweenCharacters(leader, null, cost, true);
-                        notable.VolunteerTypes[i] = null;
+                        // ── 【维护者定案：模拟找兵，不真招募】 ──
+                        //   · 不动村权贵的志愿兵池（`VolunteerTypes` 一行不改）—— 兵是"我们塞的"；
+                        //   · 不扣侍从金库 —— 钱在下单那一步已从玩家身上一次扣完（`OnQuantityConfirmed`）；
+                        //   · 直接进侍从自己的队，并走档案唯一写入口建档（否则新兵没有履历 = 凭空出现）。
+                        //   ⚠️ 每个村的上限由调用方传进来的 `maxCount` 控制（= 10）。
                         mp.AddElementToMemberRoster(troop, 1);
-                        CampaignEventDispatcher.Instance.OnTroopRecruited(leader, settlement, notable, troop, 1);
+                        try
+                        {
+                            MeritDataManager.AddTroops(troop.StringId, 1, settlement.StringId,
+                                string.Format("募兵（{0}）", settlement.Name != null ? settlement.Name.ToString() : settlement.StringId),
+                                MeritDataManager.GetCurrentDay());
+                        }
+                        catch (Exception aex) { MeritModSubModule.LogError("募兵：模拟塞兵建档异常", aex); }
                         recruited++;
                     }
                 }
