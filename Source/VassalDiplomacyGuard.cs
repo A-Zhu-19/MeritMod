@@ -356,9 +356,24 @@ namespace MeritMod.Core
             {
                 if (IsPlayerVassalClan(destroyedClan))
                 {
-                    MeritDebug.Log(LogTag, string.Format(
-                        "[附庸外交] 拦下家族销毁：{0} 是你的附庸，家族与骑士领予以保留（原生销毁动作已跳过）",
-                        VassalLogName(destroyedClan)));
+                    // ⭐ 拦下销毁之后必须**立刻补位** —— 否则家族变成"无领袖但仍占名额"的僵尸
+                    //   （原生 `KillCharacterAction` 的顺序是 MakeDead ⇒ DestroyClanAction ⇒ OnHeroKilled，
+                    //    此刻领袖已死、继承人事件还没派发 ⇒ 这里是唯一能原地继承的时机）。
+                    string heir;
+                    if (VassalClanManager.TryInheritLeader(destroyedClan, out heir))
+                    {
+                        MeritDebug.Log(LogTag, string.Format(
+                            "[附庸外交] 拦下家族销毁：{0} 是你的附庸；领袖已阵亡 ⇒ 继承给 {1}（家族与骑士领继续）",
+                            VassalLogName(destroyedClan), heir));
+                    }
+                    else
+                    {
+                        VassalClanManager.RetireClan(VassalClanManager.FindByClanId(destroyedClan.StringId),
+                            "领袖阵亡且无继承人");
+                        MeritDebug.LogPermanent(LogTag, string.Format(
+                            "[附庸外交] 拦下家族销毁：{0} 是你的附庸；领袖已阵亡且无继承人 ⇒ 家族退出（骑士领回收）",
+                            VassalLogName(destroyedClan)));
+                    }
                     return false;
                 }
 
@@ -384,6 +399,18 @@ namespace MeritMod.Core
                                 VassalLogName(suzerain),
                                 suzKingdom.Name != null ? suzKingdom.Name.ToString() : suzKingdom.StringId,
                                 CallerFrames()));
+                        }
+                        // ⭐ AI 侍从家同样补位（宗主还在就继续存在；无继承人 ⇒ 走统一退出出口）
+                        string aiHeir;
+                        if (VassalClanManager.TryInheritLeader(destroyedClan, out aiHeir))
+                        {
+                            MeritDebug.Log("AI附属", string.Format(
+                                "[AI附属] {0} 领袖阵亡 ⇒ 继承给 {1}（原生化销毁动作已跳过）",
+                                aiRec.ClanNameSnapshot ?? aiRec.ClanId, aiHeir));
+                        }
+                        else
+                        {
+                            VassalClanManager.RetireClan(aiRec, "领袖阵亡且无继承人");
                         }
                         return false;
                     }

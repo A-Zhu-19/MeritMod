@@ -35,6 +35,10 @@ namespace MeritMod.Core
                 // 带队总督：每日自己核对并补回（原生每日改派已被 Prefix 跳过）
                 VassalGovernorService.ReassertAll();
 
+                // ⭐ 家族巡检（家族没了 / 已灭亡 ⇒ 退出；领袖死了 ⇒ 继承）
+                //   ⚠️ 必须放在下面「没有骑士领就 return」之前 —— 全退光时也要能巡检
+                VassalClanManager.DailyAudit();
+
                 int day = 0;
                 try { day = (int)CampaignTime.Now.ToDays; } catch { }
 

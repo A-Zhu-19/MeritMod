@@ -803,26 +803,43 @@ namespace MeritMod.Core
 
                     if (!clanAlive || !villageAlive)
                     {
-                        v.IsActive = false;
+                        // ⭐ 从"只标记"改成走**唯一退出出口**（撤驻军 → 清骑士领 → 记录作废 → 村庄判据回落）
+                        RetireClan(v, clanAlive ? "读档体检：骑士领村庄已不存在" : "读档体检：家族已不存在");
                         dead++;
-                        // ⭐ 2026-10-21：这行原来是**调试级**（总开关默认关）⇒ 维护者排查"家族怎么没了"时什么都看不到。
-                        //   它是诊断的第一现场，必须永久级（与 rgl 双写）。
-                        MeritDebug.LogPermanent(LogTag, string.Format("★附庸家族作废★ {0}（家族在={1}｜村庄在={2}）⇒ 记录保留但不再计入名额",
-                            v.ClanNameSnapshot ?? v.ClanId, clanAlive, villageAlive));
                     }
                 }
 
-                // 骑士领：家族没了 ⇒ 领也失效（同样只标记）
+                // 骑士领：家族没了 ⇒ 领也回收（⭐ 从"只计数"改成真正清理）
                 int estateDead = 0;
+                var orphanEstates = new List<KnightEstateRecord>();
                 foreach (var e in Estates)
                 {
                     if (e == null) continue;
-                    var v = FindByClanId(e.VassalClanId);
-                    if (v == null || !v.IsActive)
+                    var v2 = FindByClanId(e.VassalClanId);
+                    if (v2 == null || !v2.IsActive) orphanEstates.Add(e);
+                }
+                foreach (var e in orphanEstates)
+                {
+                    if (e == null) continue;
+                    var v3 = FindByClanId(e.VassalClanId);
+                    if (v3 != null)
                     {
-                        // 领本身没有 IsActive 字段（设计里没有），这里只做日志；是否回收由后续阶段决定
-                        estateDead++;
+                        RetireClan(v3, "读档体检：附庸记录已作废");
                     }
+                    else
+                    {
+                        // 孤儿领（记录都不在了）：先撤驻军再移除，业务口径与 RetireClan 一致
+                        try
+                        {
+                            Settlement gv = ResolveVillage(e.VillageId);
+                            string gDetail;
+                            VassalEstateGarrisonService.DismissGarrison(gv, out gDetail);
+                            MeritDebug.Log(LogTag, "[附庸] 读档清理：孤儿骑士领驻军处理 ⇒ " + gDetail);
+                        }
+                        catch (Exception gex) { MeritModSubModule.LogError("附庸：清理孤儿骑士领驻军异常", gex); }
+                        Estates.Remove(e);
+                    }
+                    estateDead++;
                 }
 
                 if (dead > 0 || estateDead > 0 || multiFief > 0)
@@ -835,6 +852,148 @@ namespace MeritMod.Core
             catch (Exception ex)
             {
                 MeritModSubModule.LogError("VassalClanManager.ValidateAndHeal异常", ex);
+            }
+        }
+
+        // ══════════════════════ 家族退出（唯一出口）══════════════════════
+
+        /// <summary>
+        /// 【家族退出】= 家族灭绝 / 无继承人时的**唯一收尾出口**（记录、骑士领、村庄判据三处一次改齐）。
+        ///
+        /// ⚠️ 顺序**不能换**：① 先撤骑士领驻军 ⇒ ② 再移除骑士领记录。
+        ///   `VassalEstateGarrisonService.DismissGarrison` 靠 `FindEstateByVillage(HomeSettlement)` 认亲，
+        ///   记录一移除那支部队就再也认不出来（同 `VassalClanService.TryRevoke` 的教训 = 失联孤儿部队）。
+        /// ⚠️ 最后必须 `VillageDomainManager.Dirty()`：村庄主权热点表是**按 `Estates` 算持有家族**的，
+        ///   不清就会继续把村判给一个已经不存在的家族（= 维护者报的「村庄判据还认这个家族」）。
+        /// ⚠️ 记录本身**不删**（历史纳贡 / 战功还要用），只置 `IsActive=false`。
+        /// </summary>
+        public static bool RetireClan(VassalClanRecord rec, string reason)
+        {
+            try
+            {
+                if (rec == null || string.IsNullOrEmpty(rec.ClanId)) return false;
+
+                string name = string.IsNullOrEmpty(rec.ClanNameSnapshot) ? rec.ClanId : rec.ClanNameSnapshot;
+                string garrisonNote = "";
+
+                // 幂等：已经退过（不在册、也没有领）⇒ 直接返回，不刷日志
+                KnightEstateRecord estate = FindEstateByClan(rec.ClanId);
+                if (!rec.IsActive && estate == null) return false;
+
+                // ① 撤骑士领驻军（必须在 Estates.Remove 之前）
+                if (estate != null)
+                {
+                    try
+                    {
+                        Settlement gv = ResolveVillage(estate.VillageId);
+                        string gDetail;
+                        int gMen = VassalEstateGarrisonService.DismissGarrison(gv, out gDetail);
+                        if (gMen > 0) garrisonNote = "；骑士领驻军 " + gMen + " 人已撤编";
+                        MeritDebug.Log(LogTag, "[附庸] 家族退出：骑士领驻军处理 ⇒ " + gDetail);
+                    }
+                    catch (Exception gex) { MeritModSubModule.LogError("附庸：家族退出时撤编驻军异常", gex); }
+
+                    // ② 移除骑士领记录
+                    Estates.Remove(estate);
+                }
+
+                rec.EstateVillageId = "";
+                if (rec.DomainSettlementIds == null) rec.DomainSettlementIds = new List<string>();
+                else rec.DomainSettlementIds.Clear();
+                rec.IsActive = false;
+
+                // ③ 村庄判据回落 + 大地图号牌刷新
+                try { VillageDomainManager.Dirty(); } catch { }
+                try { VillageNameplateRefresh.RefreshAll("家族退出"); } catch { }
+
+                MeritDebug.LogPermanent(LogTag, string.Format(
+                    "★家族退出★ {0}（{1}）⇒ {2}：记录作废、骑士领回收{3}、村庄判据回落",
+                    name, rec.ClanId, reason ?? "未注明", garrisonNote));
+                return true;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("VassalClanManager.RetireClan异常", ex);
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 【领袖继承】家族领袖死了之后的唯一补位出口（拦截销毁 / 每日巡检 / 读档体检共用）。
+        ///
+        /// 选人交给原生 ChangeClanLeaderAction.ApplyWithoutSelectedNewLeader（GetHeirApparents 血亲/年龄权重），
+        /// 它会转移金库、撤总督、给新领袖补建家族队伍（CreateNewClanMobileParty）。
+        /// ⚠️ 没有继承人时它**静默 return、不抛错** ⇒ 用「调用后 Leader 是否变成活人」判成败。
+        /// ⚠️ 领袖还活着（销毁来自别条链，如灭国）⇒ 不动领袖，返回 true。
+        /// </summary>
+        public static bool TryInheritLeader(Clan clan, out string newLeaderName)
+        {
+            newLeaderName = null;
+            try
+            {
+                if (clan == null) return false;
+
+                Hero before = null;
+                try { before = clan.Leader; } catch { }
+                if (before != null && before.IsAlive) return true;
+
+                TaleWorlds.CampaignSystem.Actions.ChangeClanLeaderAction.ApplyWithoutSelectedNewLeader(clan);
+
+                Hero after = null;
+                try { after = clan.Leader; } catch { }
+                if (after == null || !after.IsAlive) return false;
+
+                newLeaderName = (after.Name != null) ? after.Name.ToString() : after.StringId;
+                MeritDebug.LogPermanent(LogTag, string.Format("★继承★ {0}：领袖已阵亡 ⇒ 新领袖 {1}",
+                    clan.Name != null ? clan.Name.ToString() : clan.StringId, newLeaderName));
+                return true;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("附庸：领袖继承异常", ex);
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 【每日巡检】在册附庸逐家过一遍：家族没了 / 已灭亡 ⇒ 退出；领袖死了 ⇒ 继承。
+        /// ⚠️ 一天一次（VassalEstateDailyService.DailyTick 调），不是热路径。
+        /// ⚠️ 与读档体检口径一致：都走 RetireClan / TryInheritLeader 这两个唯一出口。
+        /// </summary>
+        public static void DailyAudit()
+        {
+            try
+            {
+                if (Vassals == null || Vassals.Count == 0) return;
+                int inherited = 0, retired = 0;
+
+                var snapshot = new List<VassalClanRecord>(Vassals);
+                foreach (VassalClanRecord rec in snapshot)
+                {
+                    if (rec == null || !rec.IsActive) continue;
+
+                    Clan clan = ResolveClan(rec.ClanId);
+                    if (clan == null) { if (RetireClan(rec, "每日巡检：家族已不存在")) retired++; continue; }
+
+                    bool elim = false;
+                    try { elim = clan.IsEliminated; } catch { }
+                    if (elim) { if (RetireClan(rec, "每日巡检：家族已灭亡")) retired++; continue; }
+
+                    Hero leader = null;
+                    try { leader = clan.Leader; } catch { }
+                    if (leader != null && leader.IsAlive) continue;
+
+                    string heir;
+                    if (TryInheritLeader(clan, out heir)) inherited++;
+                    else if (RetireClan(rec, "每日巡检：领袖阵亡且无继承人")) retired++;
+                }
+
+                if (inherited > 0 || retired > 0)
+                    MeritDebug.LogPermanent(LogTag, string.Format("★每日巡检★ 继承 {0} 家、退出 {1} 家", inherited, retired));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("VassalClanManager.DailyAudit异常", ex);
             }
         }
     }

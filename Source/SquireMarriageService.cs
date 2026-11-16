@@ -831,10 +831,13 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// ⭐ **婚后归属的「目标家族」**（维护者 2026-10-04 定案）：
-        ///   · 被安排者**自己是族长**（= 已分封的骑士 / 附庸）⇒ 用**他自己的家族**（骑士领绑在那儿）；
-        ///   · 其余（侍从，还在玩家家族）⇒ 用**玩家家族** ⇒ 双方都归我方。
-        /// ⚠️ 这就是"**无论男女，婚后都归我的家族；分封出去的骑士则放到自己家族**"的唯一出口。
+        /// ⭐ **婚后归属的「目标家族」**（现行判据）：
+        ///   · 她**已经有自己的家族**（骑士 / 封臣 / 附庸家族成员）⇒ 用**她自己的家族** ——
+        ///     婚姻是**给这个家族添人**（配偶进来），她本人绝不被拉进玩家家族；
+        ///   · 她还在**玩家家族**（= 侍从阶段）⇒ 用玩家家族，双方都归我方。
+        /// ⚠️ 旧口径（2026-10-04）是「只有自己是族长才回自家，其余一律归玩家家族」——
+        ///   那会让**封臣（家族成员、非族长）**婚后被拉进玩家家族并塞进玩家队伍，
+        ///   维护者明确纠正：**有别于玩家家族的人，不该出现在玩家队伍里**。
         /// </summary>
         private static Clan ResolveMarriageTargetClan(Hero ourHero)
         {
@@ -842,9 +845,8 @@ namespace MeritMod.Core
             {
                 if (ourHero == null) return Clan.PlayerClan;
                 Clan c = ourHero.Clan;
-                if (c == null) return Clan.PlayerClan;
-                if (c.Leader == ourHero) return c;      // 已分封的附庸（族长）⇒ 自家
-                return Clan.PlayerClan;                  // 侍从 ⇒ 玩家家族
+                if (c == null || c == Clan.PlayerClan) return Clan.PlayerClan;  // 侍从（还在我方）⇒ 玩家家族
+                return c;                                                        // 已有自己家族 ⇒ 自家（婚姻给家族添人）
             }
             catch { return Clan.PlayerClan; }
         }

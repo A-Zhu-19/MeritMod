@@ -60,9 +60,16 @@ namespace MeritMod.Core
                 {
                     MoveToSettlement(spouse, estate, "成婚后安置到骑士领");
                 }
+                else if (HasOwnClanOutsidePlayer(spouse))
+                {
+                    // ⭐ 她已经有自己的家族（骑士 / 封臣）⇒ 留在自己家族，
+                    //   绝不拉进玩家队伍（没有骑士领时位置交给每日巡检 / 原生建队，这里只保证状态干净）。
+                    MeritDebug.Log(LogTag, string.Format("{0} 婚后留在自己家族（{1}），不进玩家队伍",
+                        Name(spouse), ClanName(spouse.Clan)));
+                }
                 else
                 {
-                    // 侍从阶段（还没骑士领）⇒ 进玩家队伍（维护者 2026-10-04 定）
+                    // 侍从阶段（还没骑士领、也还在玩家家族）⇒ 进玩家队伍（维护者 2026-10-04 定）
                     MoveToMainParty(spouse, "成婚后安置进玩家队伍");
                 }
             }
@@ -95,6 +102,12 @@ namespace MeritMod.Core
 
                 Settlement estate = ResolveEstateSettlementForHero(ourHero);
                 if (estate != null) MoveToSettlement(ourHero, estate, "婚后重整：回骑士领");
+                else if (HasOwnClanOutsidePlayer(ourHero))
+                {
+                    // ⭐ 她有自己家族 ⇒ 留在自家，进玩家队伍这条只留给"还在玩家家族的侍从"
+                    MeritDebug.Log(LogTag, string.Format("{0} 婚后留在自己家族（{1}），不进玩家队伍",
+                        Name(ourHero), ClanName(ourHero.Clan)));
+                }
                 else MoveToMainParty(ourHero, "婚后重整：回玩家队伍");
             }
             catch (Exception ex)
@@ -640,6 +653,20 @@ namespace MeritMod.Core
         // ════════════════════════════════════════════════════════════════
         //  小工具
         // ════════════════════════════════════════════════════════════════
+
+        /// <summary>
+        /// 「她已经有别于玩家家族的家族」⇒ 婚后**不该**被拉进玩家队伍（维护者定）。
+        /// 侍从阶段（还在玩家家族）返回 false —— 那种情况才走"进玩家队伍"。
+        /// </summary>
+        private static bool HasOwnClanOutsidePlayer(Hero h)
+        {
+            try
+            {
+                if (h == null || h.Clan == null) return false;
+                return h.Clan != Clan.PlayerClan;
+            }
+            catch { return false; }
+        }
 
         /// <summary>被安排亲事的那个人（侍从 / 附庸领袖）名下骑士领的定居点；没有就 null。</summary>
         private static Settlement ResolveEstateSettlementForHero(Hero hero)

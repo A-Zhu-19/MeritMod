@@ -353,8 +353,9 @@ namespace MeritMod.Core
                     Clan clan = VassalClanManager.ResolveClan(rec.ClanId);
                     if (clan == null)
                     {
-                        // 家族对象已经不存在（被原生抹掉 / 存档里丢了）⇒ 记录作废，把名额还回去
-                        rec.IsActive = false;
+                        // 家族对象已经不存在（被原生抹掉 / 存档里丢了）⇒ 走统一退出出口（清骑士领 + 撤驻军 + 村庄判据回落）
+                        // ⭐ 原来只置 IsActive=false，骑士领会留成"无主领"
+                        VassalClanManager.RetireClan(rec, "AI附属：家族已不存在");
                         buried++;
                         if (!_missingLogged.Contains(rec.ClanId))
                         {
