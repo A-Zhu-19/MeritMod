@@ -1218,7 +1218,14 @@ namespace MeritMod.Core
             {
                 target = (int)(limit * targetRatio) + subDemand;
             }
-            if (current >= target) { _consecutiveEmptyCount = 0; return NoTakeover(mp, string.Format("队伍人数已达目标（{0}/{1}）", current, target)); }
+            if (current >= target)
+            {
+                _consecutiveEmptyCount = 0;
+                // 【满额死锁】队伍先满、任务计数还差人 ⇒ 提前结束并返航。
+                //   不这么做就只有「不接管 + 不返航」两条路，侍从会站在村里逐帧 Hold。
+                if (jobDriven) SquireRecruitPartyService.FinishRecruitByCapacity(mp, info.HeroStringId, current, target);
+                return NoTakeover(mp, string.Format("队伍人数已达目标（{0}/{1}）", current, target));
+            }
 
             Hero leader = mp.LeaderHero;
             if (leader == null) return false;

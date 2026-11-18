@@ -1829,6 +1829,28 @@ namespace MeritMod.Core
             }
         }
 
+        /// <summary>队伍已达临时上限、任务却还差人 ⇒ 对齐计数并返航。
+        /// 【为什么需要】两套计数不同源：`TryAutoRecruit` 按**队伍人数**判满（`BaseCount + Need`），
+        /// 任务按 `Need - Got` 判满。中途有外兵并入/升级叠加时队伍先满、计数还差 1 ⇒ 旧逻辑「不接管 + 不返航」
+        /// 死锁，表现是侍从站在村里逐帧 Hold（真机：队伍 113/113 而任务 49/50）。</summary>
+        public static bool FinishRecruitByCapacity(MobileParty party, string squireHeroId, int current, int target)
+        {
+            try
+            {
+                Job j = FindJobBySquire(squireHeroId);
+                if (j == null || j.State != StateRecruiting) return false;
+                int left = j.Need - j.Got;
+                if (left <= 0) return false;
+                MeritDebug.Log("募兵", string.Format(
+                    "[募兵] {0} 队伍已达临时上限（{1}/{2}），任务提前结束（差 {3} 人未招）⇒ 返航交付",
+                    party != null && party.Name != null ? party.Name.ToString() : squireHeroId, current, target, left));
+                j.Got = j.Need;   // 计数对齐 ⇒ GetRecruitingLeft = 0，不再重进招募
+                EnterReturning(j, party, party != null ? party.LeaderHero : null, (int)CampaignTime.Now.ToDays);
+                return true;
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("FinishRecruitByCapacity异常", ex); return false; }
+        }
+
         public static int GetRecruitingLeft(string squireHeroId)
         {
             try
