@@ -31,10 +31,13 @@ namespace MeritMod.Core
     {
         private static bool Prefix(MobileParty mobileParty, Settlement settlement)
         {
-            // 【已停用 · 维护者定案】不再接管进村招募：恢复原生那 7 轮，我们改由「每日巡检补员」托底。
-            //   募兵**指令**不受影响（它走 `TryAutoRecruit` 那条独立路径）。
+            // 【维护者定案】侍从队进村：拦掉原生那 7 轮招募，补员改由虚空内核负责（不读村池）。
+            //   其他部队（玩家主队 / 领主 / 商队）一律放行；异常照旧兜底放行。
             try
             {
+                if (mobileParty == null) return true;
+                Hero leader = mobileParty.LeaderHero;
+                if (leader != null && SquireManager.IsSquire(leader)) return false;
                 return true;
             }
             catch (Exception ex)

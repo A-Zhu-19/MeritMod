@@ -348,7 +348,8 @@ namespace MeritMod.Core
                 // 开面板前丢一次池快照：玩家刚在别处招过兵不触发任何事件、日号也不变（照面板 VM 的注释）
                 SquireRecruitSourcePool.InvalidateSnapshot();
                 SquireRecruitSourcePool.Stats stats;
-                SquireRecruitSourcePool.Pool pool = SquireRecruitSourcePool.Build(info, false, out stats);
+                // 【虚空补兵】候选列表改为「全部可达兵种」：兵是我们生成的，不再要求「当前世界真有来源」。
+                SquireRecruitSourcePool.Pool pool = SquireRecruitSourcePool.Build(info, true, out stats);
 
                 var elements = new List<InquiryElement>();
                 int n = 0;
@@ -370,8 +371,8 @@ namespace MeritMod.Core
                 if (n == 0)
                 {
                     InformationManager.DisplayMessage(new InformationMessage(
-                        "当前世界没有任何可招募的兵员来源，这次募兵派不出去。"));
-                    MeritDebug.Log("募兵", "[募兵] 无法派专属募兵队：候选池为空");
+                        "没有可选的兵种，这次募兵派不出去。"));
+                    MeritDebug.LogPermanent("募兵", "[募兵] 候选池为空：没有任何可选兵种");
                     return;
                 }
 
@@ -509,9 +510,7 @@ namespace MeritMod.Core
                     // ⚠️ buyerHero 传 null：维护者定案「不管 perk，直接给数字」。
                     //   传 MainHero 时原生会按他一大堆投掷/单双手 perk 一路 AddFactor 打折，
                     //   结果同一档兵有时报一百多、有时报七百多，和实物对不上。
-                    if (troop != null)
-                        unit = Campaign.Current.Models.PartyWageModel
-                            .GetTroopRecruitmentCost(troop, null).RoundedResultNumber;
+                    unit = SquireVirtualRecruit.UnitPrice(troop);   // 单价唯一出口（与内核同口径，不吃 perk）
                 }
                 catch { }
                 int total = unit * need;
@@ -572,11 +571,12 @@ namespace MeritMod.Core
                     ClearPick();
                     return;
                 }
-                if (!CheckTreeRecruitable(treeId))
+                // 【虚空补兵】兵的来源与村子无关：不再预校验「当前世界有没有这种兵」，
+                //   只校验兵种 id 还能取到对象（取不到 ⇒ 报价为 0、CreateJob 判失败）。
+                if (FindTroopById(treeId) == null)
                 {
-                    InformationManager.DisplayMessage(new InformationMessage(
-                        "这棵树上的兵在当前世界一个都招不到，换一个吧。"));
-                    MeritDebug.Log("募兵", string.Format("[募兵] 放弃派队：树 {0} 在当前世界无可招成员", treeId));
+                    InformationManager.DisplayMessage(new InformationMessage("这个兵种已经不存在了，换一个吧。"));
+                    MeritDebug.LogPermanent("募兵", string.Format("[募兵] 放弃派队：兵种 {0} 取不到对象", treeId));
                     ClearPick();
                     return;
                 }

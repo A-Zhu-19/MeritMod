@@ -49,9 +49,6 @@ namespace MeritMod.Core
         private static readonly Dictionary<string, int> _lastLogDay =
             new Dictionary<string, int>(StringComparer.Ordinal);
 
-        /// <summary>「补丁活着」的证据：第一次被调用时报一行（不依赖是否真的拦下）</summary>
-        private static bool _announced;
-
         /// <summary>
         /// Prefix：返回 false = 跳过原生 AI 招募。
         /// ⚠️ 全程 try-catch，任何异常都 `return true` 放行原生 ——
@@ -59,30 +56,21 @@ namespace MeritMod.Core
         /// </summary>
         private static bool Prefix(MobileParty mobileParty)
         {
-            // 【已停用 · 维护者定案】不再拦原生随机招募：改原生逻辑代价过高，改为「放开原生 + 每日巡检补员」。
-            //   保留特性与类，只为以后要恢复时不必重新找挂点。
+            // 【维护者定案】原生对侍从队的招募（停村每小时 / 城镇雇佣兵）一律拦下；
+            //   侍从补员改由虚空内核负责。其他部队放行；异常照旧兜底放行。
             try
             {
-                return true;
+                if (mobileParty == null) return true;
+                Hero leader = mobileParty.LeaderHero;
+                if (leader == null || !SquireManager.IsSquire(leader)) return true;
+                LogBlocked(mobileParty, leader);
+                return false;
             }
             catch (Exception ex)
             {
                 try { MeritModSubModule.LogError("SquireNativeRecruitBlocker.Prefix异常", ex); } catch { }
                 return true;
             }
-        }
-
-        /// <summary>
-        /// 补丁已生效的**正面证据**（只报一次，可检索）。
-        /// ⚠️ 用 `MasterEnabled` 兜住：调试日志总开关关着时不占掉这一次机会 ——
-        ///   否则玩家在 MCM 里打开开关后反而永远看不到这行「已生效」。
-        /// </summary>
-        private static void AnnounceOnce()
-        {
-            if (_announced) return;
-            if (!MeritDebug.MasterEnabled) return;
-            _announced = true;
-            MeritDebug.Log("募兵", "[募兵] 原生AI招募拦截已生效：侍从部队的招募改由偏好逻辑接管");
         }
 
         /// <summary>同一支队同一天只报一行；条数超限时整体清空重来（防长局里无限增长）</summary>
@@ -98,7 +86,7 @@ namespace MeritMod.Core
                 if (_lastLogDay.Count > 256) _lastLogDay.Clear();
                 _lastLogDay[id] = day;
 
-                MeritDebug.Log("募兵", string.Format("[募兵] 拦下原生AI招募：{0}（第{1}天，同日不重复）",
+                MeritDebug.LogPermanent("募兵", string.Format("[募兵] 拦下原生AI招募：{0}（第{1}天，同日不重复）",
                     leader.Name != null ? leader.Name.ToString() : leader.StringId, day));
             }
             catch { }

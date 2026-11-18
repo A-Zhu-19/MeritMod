@@ -1139,6 +1139,8 @@ namespace MeritMod.Core
             // 所以它不吃 MCM 的自动募兵开关；其余模式仍严格跟随该开关（与改动前逐行一致）。
             bool jobDriven = info.PartyMode == SquirePartyMode.Recruit;
             if (!info.AutoRecruit && !jobDriven) return false;
+            // 【维护者定案】指令募兵高于自动募兵：名下有未结束的任务时，自动分支一律让位。
+            if (!jobDriven && SquireRecruitPartyService.HasActiveJob(mp.LeaderHero)) return false;
             if (info.PartyMode == SquirePartyMode.Follow || info.PartyMode == SquirePartyMode.Raid
                 || info.PartyMode == SquirePartyMode.ReturnHome) return false;
             if (mp.MapEvent != null || mp.SiegeEvent != null) return false;
@@ -1275,17 +1277,43 @@ namespace MeritMod.Core
                     recruitPrefs != null ? recruitPrefs.Count : 0));
 
                 int recruited;
-                // 招募期间置上下文：`OnTroopRecruited` 事件参数里**没有队伍**，
-                // 只能靠它把档案位置记到收兵的那支队（募兵队）而不是发起侍从的队。
-                // 招募是同步的（事件在同一调用栈触发），所以静态字段足够，但必须在 finally 里清掉。
-                SquireRecruitPartyService.ActiveRecruitDestParty = (destParty != mp) ? destParty : null;
-                try
+                if (destParty == mp)
                 {
-                    recruited = RecruitFromSettlement(destParty, info, here, destMaxCount, null, destBuyer);   // ⚠️ 不传 prefs（见上）
+                    // 【虚空补兵 · 维护者定案】兵从虚空生成：不看村池、不看关系、不清槽。
+                    //   指令（下单已付清）⇒ paidByJob=true，执行期不扣钱；自动募兵 ⇒ false，逐兵扣到 0 为止。
+                    CharacterObject jobTroop = null;
+                    if (jobDriven)
+                    {
+                        try
+                        {
+                            string jobTroopId = SquireRecruitPartyService.GetJobTroopId(info.HeroStringId);
+                            if (!string.IsNullOrEmpty(jobTroopId)) jobTroop = SquireRecruitPartyService.FindTroopById(jobTroopId);
+                            if (jobTroop == null)
+                            {
+                                MeritDebug.LogPermanent("募兵",
+                                    "[募兵] ⚠ 任务兵种取不到，回落按偏好虚空补兵（不会去取村兵）");
+                            }
+                        }
+                        catch { }
+                    }
+                    string placeName = here.Name != null ? here.Name.ToString() : here.StringId;
+                    recruited = SquireVirtualRecruit.TryFill(mp, info, destMaxCount, jobTroop,
+                        jobDriven, jobDriven ? "指令募兵" : "自动募兵", placeName);
                 }
-                finally
+                else
                 {
-                    SquireRecruitPartyService.ActiveRecruitDestParty = null;
+                    // 旧口径（兼容旧档里的无队长募兵队）：保留原来的真招募逻辑。
+                    // 招募期间置上下文：`OnTroopRecruited` 事件参数里**没有队伍**，
+                    // 只能靠它把档案位置记到收兵的那支队（募兵队）而不是发起侍从的队。
+                    SquireRecruitPartyService.ActiveRecruitDestParty = destParty;
+                    try
+                    {
+                        recruited = RecruitFromSettlement(destParty, info, here, destMaxCount, null, destBuyer);
+                    }
+                    finally
+                    {
+                        SquireRecruitPartyService.ActiveRecruitDestParty = null;
+                    }
                 }
                 if (recruited > 0)
                 {
