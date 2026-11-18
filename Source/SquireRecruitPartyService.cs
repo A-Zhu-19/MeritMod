@@ -362,8 +362,9 @@ namespace MeritMod.Core
                     {
                         SquireRecruitSourcePool.Candidate c = g.Troops[i];
                         if (c == null || string.IsNullOrEmpty(c.Id)) continue;
-                        // 「可招 / 升级 · 档位 N」——玩家一眼能看出哪个是现在就能拿的
-                        string detail = string.IsNullOrEmpty(c.Detail) ? "" : "（" + c.Detail + "）";
+                        // 【虚空补兵·文案】不再显示「可招 / 升级 · N 处」：兵是我们生成的，
+                        //   世界池里有没有这个兵早已无关；只剩「档位」对玩家有意义（排序也按它）。
+                        string detail = string.Format("（档位 {0}）", c.Tier);
                         elements.Add(new InquiryElement(c.Id, c.Name + detail, null));
                         n++;
                     }
@@ -390,7 +391,7 @@ namespace MeritMod.Core
                 var data = new MultiSelectionInquiryData(
                     titleText: "要我替您招募哪种兵？",
                     descriptionText: string.Format(
-                        "选定一个兵种，我这就带弟兄们去招这棵树上的兵，招满就回来交给您。\n按档位从高到低排列，共 {0} 种可选。", elements.Count),
+                        "选定一个兵种，我这就带弟兄们去招这棵树上的兵，招满就回来交给您。\n兵由我备齐，我只去这棵树的产地跑；按档位从高到低排列，共 {0} 种可选。", elements.Count),
                     inquiryElements: elements,
                     isExitShown: true,
                     minSelectableOptionCount: 1,
