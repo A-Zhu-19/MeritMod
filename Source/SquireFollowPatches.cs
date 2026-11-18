@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -873,7 +873,7 @@ namespace MeritMod.Core
 
             // 【募兵拒战已撤回】（维护者定）这里原来对「募兵任务期间」无条件 return false，
             // 把决策问题挡在了遭遇层，而且没有任何判定。现在改为在**决策层**处理：
-            //   · SquirePartyBrain.DirectIndependentParty 的 Recruit 短路（募兵期间不索敌）
+            //   · SquirePartyBrain.DirectIndependentParty → DirectRecruit（招募独立路线，不索敌）
             //   · MeritMobilePartyAIModel.IsRecruiting（攻击/避战意愿 + 领地清剿门控）
             // 本补丁恢复为只做「阻断侍从自动遭遇玩家」（见上方说明），不再碰募兵。
 

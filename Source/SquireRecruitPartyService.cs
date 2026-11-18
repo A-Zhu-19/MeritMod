@@ -85,14 +85,15 @@ namespace MeritMod.Core
         /// <summary>
         /// 【2026-09-19 维护者拍板：**取消 30 天超时判定**】
         /// 原 `TimeoutDays = 30`（到天数就强制返航）已删除 —— 它会把**正常在跑**的募兵任务白召回。
-        /// 现在只剩「停滞判定」，且停滞也**不再直接返航**，而是先"强制行动"（见下），
-        /// 只有**连续多次强制行动都零进展**才走软兜底返航。
+        /// 现在只剩「停滞判定」，且停滞也**不返航**：先"强制行动"换村（见下）。
+        /// 【维护者更正】指令招募只有「继续跑」与「招满回」两个出口 ⇒
+        /// 连续多次强制行动仍零进展时也只记日志、重置计数，继续轮转，**不自动返航**。
         /// </summary>
         /// <summary>【强制行动】停滞一次，强制行动这么多**游戏小时**（0.25 游戏天 = 6 小时）：
         /// 期间不累计停滞检查，让队伍有时间换村赶路。</summary>
         private const int ForceActHours = 6;
-        /// <summary>【软兜底】**连续**这么多次「强制行动之后仍然零进展」才返航交付
-        /// （8 次 × 6 小时 = 2 游戏天）。招到兵就清零 ⇒ 只有"真的招不到"才会走这条路。</summary>
+        /// <summary>【日志节流】**连续**这么多次「强制行动之后仍然零进展」打一行日志并重置计数
+        /// （8 次 × 6 小时 = 2 游戏天）。招到兵就清零。⚠️ 不再返航：只用来提醒「还在跑」。</summary>
         private const int MaxForceActCount = 8;
         /// <summary>停滞兜底：连续这么多次「进了定居点却一个都没多」+「在路上空转」的整点检查 ⇒ 触发强制行动</summary>
         private const int MaxStallChecks = 96;   // 96 游戏小时 = 4 游戏天
@@ -157,7 +158,7 @@ namespace MeritMod.Core
             public int ForceActUntilHour;
 
             /// <summary>运行时：**连续**多少次「强制行动之后仍然零进展」。
-            /// 招到兵就清零；累计到 `MaxForceActCount` 才走软兜底返航。不落档。</summary>
+            /// 招到兵就清零；累计到 `MaxForceActCount` 打一行日志并重置（**不返航**）。不落档。</summary>
             public int ForceActCount;
 
             /// <summary>运行时：进入交付状态时的游戏天（-1 = 未进入）。用来给「界面弹不出来」兜底重试。</summary>
@@ -1140,16 +1141,15 @@ namespace MeritMod.Core
                     job.StallChecks = 0;
                     job.ForceActCount++;
 
-                    // 【软兜底】连续这么多次"强制行动仍零进展" ⇒ 才返航交付（防在地图角落白跑一辈子）
+                    // 【维护者更正】删掉「连续多次零进展就返航」这个第三出口：
+                    //   指令招募只有「继续跑」与「招满回」两个出口 ⇒ 这里只留一行日志并重置计数，
+                    //   然后照常走下面的「强制换村」继续跑，不自动返航。
                     if (job.ForceActCount >= MaxForceActCount)
                     {
-                        EnterReturning(job, party, squire, nowDay);
-                        MeritDebug.Log("募兵", string.Format(
-                            "[募兵] 连续 {0} 次强制行动（每次 {1} 小时）仍零进展，带 {2}/{3} 返航",
-                            MaxForceActCount, ForceActHours, now, job.Need));
-                        InformationManager.DisplayMessage(new InformationMessage(string.Format(
-                            "换了好几个村子还是招不到人（现在 {0} 人），先让他回来。", now)));
-                        return;
+                        MeritDebug.LogPermanent("募兵", string.Format(
+                            "[募兵] 已连续 {0} 轮强制换村仍零进展（当前 {1}/{2}），继续轮转（指令招募不自动返航）",
+                            MaxForceActCount, now, job.Need));
+                        job.ForceActCount = 0;
                     }
 
                     // 【强制行动】不再直接返航：把"当前所在的村"标记成近期无兵源（强制换村）+

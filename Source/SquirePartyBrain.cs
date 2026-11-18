@@ -48,7 +48,7 @@ namespace MeritMod.Core
 
         // ───────── 募兵避敌（2026-09-19 维护者需求：募兵路上别跟敌对部队打，专心招兵带回来）─────────
         // 【为什么必须单独一套】募兵模式（`SquirePartyMode.Recruit`）的移动完全由
-        //   `DirectIndependentParty → TryAutoRecruit` 接管（直接下发「去目标村」），
+        //   `DirectIndependentParty → DirectRecruit → TryAutoRecruit` 接管（直接下发「去目标村」），
         //   **路上没有任何避敌层**；而 AI 模型层的避让阈值是「明显更弱（敌方 > 我方 × 1.5）」，
         //   势均力敌时原生照常接战 ⇒ 招募队一打就掉人、带回来的新兵变少。
         /// <summary>【募兵避敌】未逃离阈值：半径内敌军总兵力达到我方该倍率就绕开。
@@ -95,8 +95,8 @@ namespace MeritMod.Core
                 _recruitDiagTick.Clear();
                 _aiTrace.Clear();
                 _lastTraceSig.Clear();
-                _recruitPauseUntilDay = -1;
                 _consecutiveEmptyCount = 0;
+                _recruitRoundVisited.Clear();
                 MeritDebug.Log("侍从AI", "[新战役] 已清空侍从AI的运行时状态（避敌/招募冷却/诊断节流等）");
             }
             catch (Exception ex) { MeritModSubModule.LogError("SquirePartyBrain.ClearRuntimeState异常", ex); }
@@ -577,7 +577,9 @@ namespace MeritMod.Core
                         // 【专属募兵队】本模式的移动**完全交给每帧的** `DirectIndependentParty → TryAutoRecruit`
                         // （它会下发「前往最近的、有本树志愿兵的定居点」，进村后开招）。
                         // 这里只在它没接管时给一个兜底指令，免得队伍停在原地不动。
-                        if (!TryAutoRecruit(mp, info)) OrderIdleInternal(mp);
+                        // 未接管（正常只剩「已招满等返航」）：原地等，**不回待命城**。
+                        //   每帧移动由 DirectRecruit 负责；这里只防「停在原地被原生带走」。
+                        if (!TryAutoRecruit(mp, info)) mp.SetMoveModeHold();
                         break;
                     default: // Idle
                         OrderIdleInternal(mp);
@@ -960,10 +962,9 @@ namespace MeritMod.Core
             new Dictionary<string, bool>(StringComparer.Ordinal);
         private static readonly Dictionary<string, long> _volunteerCheckHour =
             new Dictionary<string, long>(StringComparer.Ordinal);
-        private const int NoRecruitCooldownHours = 24; // 无兵员定居点冷却24游戏小时
-        private const int RecruitPauseAfterEmpty = 3; // 连续3个定居点无兵员则暂停
-        private static int _consecutiveEmptyCount = 0;
-        private static int _recruitPauseUntilDay = -1; // 募兵暂停到第几天
+        // 【指令招募】冷却只保留「进村失败」一种：虚空补兵不读村池，没有「无兵员」这回事。
+        private const int NoRecruitCooldownHours = 24; // 进村失败定居点的重试冷却（24 游戏小时）
+        private static int _consecutiveEmptyCount = 0; // 连续进村失败计数（日志/诊断用）
 
         #region 自动募兵
         /// <summary>
@@ -994,10 +995,10 @@ namespace MeritMod.Core
 
         /// <summary>
         /// 任务树取不到时的告警（同一侍从只报一次）。
-        /// ⚠️ 这一行是刚需：取不到树时会**静默退回面板偏好**，表现就是「设了 A 兵种却满世界找 B 兵种」
-        /// 而且日志里毫无痕迹 —— 2026-09-16 排查「募兵队一直 0 人」时正是卡在这里无法分辨。
+        /// ⚠️ **不再退回面板偏好**（指令募兵退回偏好会招错兵、圈也会错）：
+        ///    改为「原地等」；这一行日志用来解释为什么队伍不动。
         /// </summary>
-        private static void LogRecruitTreeMissingOnce(string squireHeroId, int fallbackPrefCount)
+        private static void LogRecruitTreeMissingOnce(string squireHeroId)
         {
             try
             {
@@ -1005,7 +1006,7 @@ namespace MeritMod.Core
                 if (_loggedRecruitTree.TryGetValue(squireHeroId, out last) && last == "!MISSING") return;
                 _loggedRecruitTree[squireHeroId] = "!MISSING";
                 MeritDebug.Log("募兵", string.Format(
-                    "[募兵] {0} 取不到本次募兵任务的目标树 ⇒ 退回面板偏好（{1} 种）", squireHeroId, fallbackPrefCount));
+                    "[募兵] {0} 取不到本次募兵任务的目标树 ⇒ 产地圈无法确定，原地等（不退回面板偏好）", squireHeroId));
             }
             catch (Exception ex)
             {
@@ -1043,13 +1044,39 @@ namespace MeritMod.Core
                     }
                 }
                 MeritDebug.Log("募兵", string.Format(
-                    "[募兵] {0} 找不到可去的招募地点（目标树：{1}）—— 按文化+贵族线收缩后的范围内没有可招兵员",
+                    "[募兵] {0} 的产地圈内暂无可去的定居点（目标树：{1}）—— 可能这棵树在世界里没有产地，或产地全部不可达；原地等轮转（不出圈、不结束）",
                     mp.Name != null ? mp.Name.ToString() : mp.StringId,
                     sb.Length > 0 ? sb.ToString() : "未设置偏好"));
             }
             catch (Exception ex)
             {
                 MeritModSubModule.LogError("SquirePartyBrain.LogNoRecruitTargetOnce异常", ex);
+            }
+        }
+
+        /// <summary>
+        /// 【指令招募·圈】目标树推不出产地圈（兵种不在表里 / 没有文化）⇒ 这棵树在世界里没有产地定居点。
+        /// 每小时最多一行，解释队伍为什么原地不动（不结束、不出圈）。
+        /// </summary>
+        private static void LogRecruitScopeEmptyOnce(MobileParty mp, List<KeyValuePair<string, int>> prefs)
+        {
+            try
+            {
+                if (mp == null) return;
+                long nowHour = (long)CampaignTime.Now.ToHours;
+                long last;
+                if (_loggedNoRecruitTarget.TryGetValue(mp.StringId, out last) && last == nowHour) return;
+                if (_loggedNoRecruitTarget.Count > 512) _loggedNoRecruitTarget.Clear();
+                _loggedNoRecruitTarget[mp.StringId] = nowHour;
+
+                string tree = (prefs != null && prefs.Count > 0) ? prefs[0].Key : "?";
+                MeritDebug.Log("募兵", string.Format(
+                    "[募兵] {0} 的目标树（{1}）推不出产地圈 —— 这棵树在世界里没有产地定居点，原地等（不结束、不出圈）",
+                    mp.Name != null ? mp.Name.ToString() : mp.StringId, tree));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("SquirePartyBrain.LogRecruitScopeEmptyOnce异常", ex);
             }
         }
 
@@ -1066,8 +1093,8 @@ namespace MeritMod.Core
         /// `Follow` / `Raid` / `ReturnHome` 直接排除；跟随状态跟着玩家进城时，原生 `OnBeforeSettlementEntered`
         /// 会跑 7 轮随机招募，而我们一个兵都不招 ⇒ 表现为"进村也不募兵"。</para>
         /// <para>口径与 `TryAutoRecruit` 的村内分支一致：目标 = 上限 × `SquireRecruitTargetRatio`、
-        /// 偏好只做**编制裁剪**（不筛选招募）、从队长金库扣钱。⚠️ 不限制地盘：这是"被动进村"，
-        /// 与主动赶路的 `recruitScope` 不同口径。</para>
+        /// 偏好只做**编制裁剪**（不筛选招募）、从队长金库扣钱。⚠️ 不限制产地圈：这是"被动进村"，
+        /// 与主动赶路按「兵种树产地圈」选址不同口径。</para>
         /// </summary>
         /// <returns>本次招到的人数（0 = 没招，原生路径同样已被跳过）</returns>
         public static int RecruitOnSettlementEntered(MobileParty mp, Settlement settlement)
@@ -1145,15 +1172,9 @@ namespace MeritMod.Core
                 || info.PartyMode == SquirePartyMode.ReturnHome) return false;
             if (mp.MapEvent != null || mp.SiegeEvent != null) return false;
 
-            // 募兵暂停中（连续空跑后暂停一段时间）
-            int nowDay = (int)CampaignTime.Now.ToDays;
-            if (_recruitPauseUntilDay > nowDay) return NoTakeover(mp, "募兵暂停中（连续空跑后歇一天）");
-            if (_recruitPauseUntilDay > 0 && _recruitPauseUntilDay <= nowDay)
-            {
-                _recruitPauseUntilDay = -1;
-                _consecutiveEmptyCount = 0;
-                MeritDebug.Log("募兵", "暂停结束，恢复募兵");
-            }
+            // 【指令招募】删掉「无兵员暂停一天」：虚空补兵不读村池，补到 0 人的原因
+            //   只剩「队伍满 / 兵种解析失败 / 异常」，而队伍满在上面 `current >= target` 已截住
+            //   ⇒ 暂停一天只会让招募任务白停一天，与「跑一圈不够就接着跑」冲突。
 
             float targetRatio = MeritModSettings.Instance?.SquireRecruitTargetRatio ?? 0.8f;
             int limit = mp.Party.PartySizeLimit;
@@ -1222,13 +1243,21 @@ namespace MeritMod.Core
                 }
                 else
                 {
-                    // 任务树取不到 ⇒ 下面会静默退回面板偏好，必须留痕（见该方法的注释）
-                    LogRecruitTreeMissingOnce(info.HeroStringId, recruitPrefs != null ? recruitPrefs.Count : 0);
+                    // 【指令募兵·圈】没有任务树 ⇒ 圈无法确定：**不退回面板偏好**、也不放行全图
+                    LogRecruitTreeMissingOnce(info.HeroStringId);
+                    return NoTakeover(mp, "指令募兵缺少目标树，产地圈无法确定（原地等）");
                 }
             }
 
-            // 招募地盘：只限「指令目标据点 + 其附属村庄」，不跑出领地找兵（已扩到所有模式）
-            HashSet<string> recruitScope = GetRecruitScope(info);   // 所有模式都限"玩家指定的地盘"
+            // 【指令募兵·圈 = 该兵种树的产地定居点】（维护者定）
+            //   指令募兵：任务行目标树；自动募兵：面板偏好树。圈内轮转，**不出圈、不退回全图**。
+            List<TargetScope> targetScopes = BuildTargetScopes(recruitPrefs);
+            if (jobDriven && targetScopes.Count == 0)
+            {
+                // 树解析不出文化（兵种不在表里 / 没有文化）⇒ 这棵树在世界里没有产地定居点
+                LogRecruitScopeEmptyOnce(mp, recruitPrefs);
+                return NoTakeover(mp, "指令募兵的目标树推不出产地圈（原地等，不结束）");
+            }
 
             // 目标容器：
             // · **新口径** —— 就是侍从自己的队（兵直接进队，招满后玩家在交接界面里拿走）
@@ -1270,8 +1299,18 @@ namespace MeritMod.Core
             }
             if (here != null && here.Notables != null)
             {
-                // 巡逻模式下若当前据点不在领地范围内，不招募（继续巡逻，不脱离路线）
-                if (recruitScope != null && !recruitScope.Contains(here.StringId)) return NoTakeover(mp, "当前定居点不在招募地盘内");
+                // 当前村不在「这棵树产地的圈」内（例如从 Patrol 切来、人恰在圈外村）：不在此招，先去下一个圈内村
+                if (targetScopes.Count > 0 && !IsInTargetScope(here, targetScopes))
+                {
+                    Settlement outOfScopeNext = PickNextRecruitSettlement(mp, here, buyer ?? leader, targetScopes);
+                    if (outOfScopeNext != null)
+                    {
+                        RecruitDiag(mp, "圈外换村", "下一个=" + (outOfScopeNext.Name?.ToString() ?? outOfScopeNext.StringId));
+                        MoveToRecruitSettlement(mp, outOfScopeNext);
+                        return true;
+                    }
+                    return NoTakeover(mp, "当前村不在产地圈内，且圈内没有下一个村（原地等轮转）");
+                }
                 RecruitDiag(mp, "村内招募", string.Format("定居点={0} 还要招={1} 偏好={2} 种",
                     here.Name != null ? here.Name.ToString() : here.StringId, destMaxCount,
                     recruitPrefs != null ? recruitPrefs.Count : 0));
@@ -1351,34 +1390,26 @@ namespace MeritMod.Core
                 }
                 else
                 {
-                    // 招募到0人 → 该定居点加入冷却，避免立刻回来
-                    MarkNoRecruitCooldown(here);
-                    _consecutiveEmptyCount++;
-                    MeritDebug.Log("募兵", string.Format("{0} 无兵员，加入冷却(连续{1}个)",
-                        here.Name?.ToString() ?? "?", _consecutiveEmptyCount));
-                    // 连续N个定居点无兵员 → 暂停募兵一段时间
-                    if (_consecutiveEmptyCount >= RecruitPauseAfterEmpty)
-                    {
-                        _recruitPauseUntilDay = nowDay + 1; // 暂停1游戏天
-                        _consecutiveEmptyCount = 0;
-                        MeritDebug.Log("募兵", "连续空跑，暂停募兵1天");
-                        return false;
-                    }
+                    // 【指令招募】不再按「无兵员」给村子记冷却：虚空补兵与村子无关。
+                    //   这里补 0 只可能是兵种解析失败/异常；「进村失败」有它自己的冷却（见村口分支），不混用。
+                    RecruitDiag(mp, "村内补0", here.Name?.ToString() ?? here.StringId);
                 }
                 // 招满了 → 不接管，交给 `TickJob` 判返航
                 if (jobDriven && SquireRecruitPartyService.GetRecruitingLeft(info.HeroStringId) <= 0) return false;
                 int after = mp.Party.NumberOfAllMembers;
                 if (after >= target) return false;
-                // 没招满 → 前往下一个最近的有兵员定居点（排除当前+冷却列表）
-                Settlement next = FindNearestRecruitableSettlement(mp, here, buyer ?? leader, recruitScope, null);   // ⚠️ 不传 prefs：比例只做编制，不做招募筛选
+                // 本村本轮已处理过 ⇒ 记下来，换村时不再选它（一圈跑完才清空重来）
+                MarkRecruitRoundVisited(mp, here);
+                // 没招满 → 下一个村（轮转不停；一圈跑完从第一个重新开始）
+                Settlement next = PickNextRecruitSettlement(mp, here, buyer ?? leader, targetScopes);
                 if (next == null) { LogNoRecruitTargetOnce(mp, recruitPrefs); return false; }
                 RecruitDiag(mp, "换村", "下一个=" + (next.Name != null ? next.Name.ToString() : next.StringId));
                 MoveToRecruitSettlement(mp, next);
                 return true;
             }
 
-            // 不在定居点 → 找最近的有兵员定居点前往
-            Settlement targetSettlement = FindNearestRecruitableSettlement(mp, null, buyer ?? leader, recruitScope, null);   // ⚠️ 同上
+            // 不在定居点 → 下一个村（同一套轮转：跑完一圈从第一个重新开始）
+            Settlement targetSettlement = PickNextRecruitSettlement(mp, null, buyer ?? leader, targetScopes);
             if (targetSettlement == null) { LogNoRecruitTargetOnce(mp, recruitPrefs); return false; }
 
             // ⚠️⚠️ 【走到村口就要**显式进村**】这是「侍从一直待在村庄旁边、却一个兵都不招」的真正原因：
@@ -1558,6 +1589,8 @@ namespace MeritMod.Core
                 if (mp == null || target == null) return;
 
                 // 记下本帧目标：`DirectIndependentParty` 靠它构造「强制接管」的 directive
+                // ⚠️ 不在这里记「本轮已访问」：目标是**去**的村，不是**去过**的村；
+                //   在这里记会让下一帧选址立刻跳过它 ⇒ 两秒内换村（违反判据）。
                 _recruitMoveGoal = target;
 
                 string id = !string.IsNullOrEmpty(mp.StringId) ? mp.StringId : "?";
@@ -1779,8 +1812,8 @@ namespace MeritMod.Core
 
         /// <summary>
         /// 【募兵·强制行动】停滞时由 `SquireRecruitPartyService` 调用：
-        /// 把指定村庄标记为「近期无兵源」（1 天冷却，复用 `MarkNoRecruitCooldown`）⇒
-        /// 下一次 `FindNearestRecruitableSettlement` **必然换一个村**；
+        /// 把当前村记入「本轮已访问」⇒ 下一次 `PickNextRecruitSettlement` 换下一个村
+        /// （**不再用「无兵员冷却」**：虚空补兵与村子无关）；
         /// 并清掉本队的「移动目标节流」，让新目标**立刻**生效（否则 10 秒内会被节流挡住）。
         ///
         /// ⚠️ **不需要我们手动把它赶出村**：换村后 `MoveToRecruitSettlement` 内部自己会先 `EnsureLeaveSettlementForMove`，所以在
@@ -1798,7 +1831,9 @@ namespace MeritMod.Core
                     return false;
                 }
 
-                MarkNoRecruitCooldown(current);      // 1 天冷却 ⇒ 选村必然换一个
+                // 【指令招募】不再用「无兵员冷却」强制换村：虚空补兵不读村池，
+                //   停滞不等于这个村没兵。改为「记为本轮已访问」——轮转选址自然去下一个。
+                MarkRecruitRoundVisited(mp, current);
 
                 if (mp != null && !string.IsNullOrEmpty(mp.StringId))
                 {
@@ -1807,7 +1842,7 @@ namespace MeritMod.Core
                 }
                 _recruitMoveGoal = null;
 
-                reason = string.Format("已把「{0}」标记为近期无兵源（1 天），强制换村",
+                reason = string.Format("已把「{0}」记为本轮已访问，换下一个村",
                     current.Name != null ? current.Name.ToString() : current.StringId);
                 return true;
             }
@@ -2582,35 +2617,7 @@ namespace MeritMod.Core
             return troopId;
         }
 
-        /// <summary>找最近的可募兵定居点（友方/中立、非被围非被劫、有兵员、不在冷却），可排除指定定居点</summary>
-        /// <summary>巡逻模式的自动招募范围：当前大型定居点 + 其全部附属村庄。
-        /// 非 Patrol 模式或无目标据点时返回 null（表示不限制，沿用原行为）。</summary>
-        /// <summary>
-        /// 【招募地盘】侍从**只在玩家指定的地盘内招募**。
-        ///
-        /// 维护者定案（真机问题：会跑好远去招）：
-        ///   以前这里第一行是 `if (PartyMode != Patrol) return null` ⇒ **只有巡逻模式限范围**，
-        ///   其余模式一律 `Settlement.All` 里按距离找最近的村 ⇒ 实测跑到很远的荣军院村去招。
-        /// ⇒ 现在的口径：**任何模式**只要指令里有目标据点，就只在该据点 + 其附属村庄内招募；
-        ///   没有目标据点（Follow / Idle 等）才返回 null（不限，按距离就近找）。
-        /// </summary>
-        private static HashSet<string> GetRecruitScope(SquireInfo info)
-        {
-            if (info == null) return null;
-            Settlement home = info.TargetSettlement;
-            if (home == null) return null;
-            var set = new HashSet<string>(StringComparer.Ordinal);
-            if (!string.IsNullOrEmpty(home.StringId)) set.Add(home.StringId);
-            if (home.BoundVillages != null)
-            {
-                foreach (Village v in home.BoundVillages)
-                {
-                    if (v?.Settlement != null && !string.IsNullOrEmpty(v.Settlement.StringId))
-                        set.Add(v.Settlement.StringId);
-                }
-            }
-            return set.Count > 0 ? set : null;
-        }
+        /// <summary>找最近的可募兵定居点（友方/中立、非被围非被劫、**在产地圈内**、不在冷却），可排除指定定居点。</summary>
 
         /// <summary>
         /// 【村庄轮转】队伍 StringId + "@" + 定居点 StringId → 最后一次**成功招到兵**的游戏天。
@@ -2668,8 +2675,73 @@ namespace MeritMod.Core
             catch { }
         }
 
+        /// <summary>【指令招募·本轮已访问】队伍 → 本轮已经当过目标的村（跑完一圈就清空重开）。</summary>
+        private static readonly Dictionary<string, HashSet<string>> _recruitRoundVisited =
+            new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+
+        private static bool IsRecruitRoundVisited(MobileParty mp, Settlement s)
+        {
+            if (mp == null || s == null) return false;
+            HashSet<string> set;
+            return _recruitRoundVisited.TryGetValue(mp.StringId ?? "?", out set)
+                && set != null && !string.IsNullOrEmpty(s.StringId) && set.Contains(s.StringId);
+        }
+
+        /// <summary>记下「本轮已经去过这个村」——只用于轮转，不等于「无兵员」（虚空补兵不读村池）。</summary>
+        public static void MarkRecruitRoundVisited(MobileParty mp, Settlement s)
+        {
+            if (mp == null || s == null || string.IsNullOrEmpty(s.StringId)) return;
+            try
+            {
+                string key = mp.StringId ?? "?";
+                HashSet<string> set;
+                if (!_recruitRoundVisited.TryGetValue(key, out set) || set == null)
+                {
+                    set = new HashSet<string>(StringComparer.Ordinal);
+                    _recruitRoundVisited[key] = set;
+                }
+                if (set.Count > 512) set.Clear();
+                set.Add(s.StringId);
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("SquirePartyBrain.MarkRecruitRoundVisited异常", ex); }
+        }
+
+        /// <summary>一圈跑完：清空本轮已访问，从第一个村重新开始（**不是结束任务**）。</summary>
+        private static void ResetRecruitRound(MobileParty mp)
+        {
+            if (mp == null) return;
+            _recruitRoundVisited.Remove(mp.StringId ?? "?");
+        }
+
+        /// <summary>
+        /// 【指令招募·圈内轮转】本帧该去哪个村。候选集 = 该兵种树的产地定居点（`IsInTargetScope`）：
+        /// ① 本轮没去过的；② 本轮都去过 ⇒ 清空本轮记录、从第一个村重新开始；
+        /// ③ 仍没有（只剩进村失败冷却）⇒ 暂时忽略冷却再选。
+        /// ⚠️ 全程**不出圈**：返回 null 只表示圈内这一帧没有合法村（调用方打日志后原地等）。
+        /// </summary>
+        private static Settlement PickNextRecruitSettlement(MobileParty mp, Settlement exclude, Hero leader, List<TargetScope> scopes)
+        {
+            Settlement next = FindNearestRecruitableSettlement(mp, exclude, leader, scopes, true);
+            if (next != null) return next;
+
+            ResetRecruitRound(mp);   // ② 一圈跑完，从第一个村重新开始
+            next = FindNearestRecruitableSettlement(mp, exclude, leader, scopes, true);
+            if (next != null)
+            {
+                MeritDebug.LogPermanent("募兵", "[募兵] 产地圈本轮已跑完，从第一个村重新开始（继续跑，不结束）");
+                return next;
+            }
+
+            // ③ 只剩「进村失败」冷却中的村：忽略冷却重选（不排除当前村 ⇒ 单点圈也能回到它）
+            next = FindNearestRecruitableSettlement(mp, null, leader, scopes, true, true);
+            if (next != null) return next;
+
+            // 圈内没有合法定居点：调用方打「这棵树没有产地」日志，原地等下一帧（不出圈、不结束）
+            return null;
+        }
+
         private static Settlement FindNearestRecruitableSettlement(MobileParty mp, Settlement exclude, Hero leader,
-            HashSet<string> scope = null, List<KeyValuePair<string, int>> prefs = null)
+            List<TargetScope> scopes = null, bool skipThisRound = false, bool ignoreCooldown = false)
         {
             Settlement best = null;
             float bestSq = float.MaxValue;
@@ -2680,23 +2752,22 @@ namespace MeritMod.Core
             Vec2 pos = mp.Position.ToVec2();
             IFaction mf = mp.MapFaction;
 
-            // 【招募范围收缩】按目标树的文化 + 贵族线/平民线，把候选定居点收窄到**真正会产这种兵**的那些。
+            // 【产地圈】候选 = 该兵种树的产地定居点（`IsInTargetScope`），不再按「指定据点/领地」。
             // ⚠️ 机制依据（原生 `DefaultVolunteerModel.GetBasicVolunteer`，v1.4 实证）：
             //    权贵池的基础志愿兵 = `Culture.BasicTroop`，**只有**「附属城堡的村庄」的村民权贵
             //    才用 `Culture.EliteBasicTroop` ⇒ **贵族线只在该文化的城堡附属村庄里出现**，
-            //    城镇权贵与附属城镇的村庄一律只产平民线。
-            //    不收缩的话就得把全地图 500+ 个定居点逐个查权贵池 —— 绝大多数地方在机制上就不可能有这种兵，
-            //    白白空判、还把日志刷爆（2026-09-16 实测 5 分钟几千行、明显拖帧）。
-            List<TargetScope> scopes = BuildTargetScopes(prefs);
-
+            //    城镇权贵与附属城镇的村庄一律只产平民线；荣军院按驻留头人文化特例放行。
             foreach (Settlement s in Settlement.All)
             {
                 if (s == null) continue;
-                if (scope != null && !scope.Contains(s.StringId)) continue;   // 巡逻模式：自动招募只限本领地
                 if (exclude != null && s.StringId == exclude.StringId) continue;
-                // 【模拟募兵】不再按「目标树能不能在这个村招到」收缩：兵是我们自己塞的，
-                //   村子有没有对应兵源已经无关 —— 只看能去、安全、不是无用的点（维护者口径：跑一圈就好）。
-                if (IsInNoRecruitCooldown(s)) continue;
+                // 【指令招募·圈】只去「这棵树产地的定居点」；圈为空 = 不过滤（自动募兵未设偏好时）
+                if (scopes != null && scopes.Count > 0 && !IsInTargetScope(s, scopes)) continue;
+                // 【指令招募·轮转】本轮已当过一次目标的村先跳过；全跳过 ⇒ 调用方清空本轮、从第一个重来
+                if (skipThisRound && IsRecruitRoundVisited(mp, s)) continue;
+                // 【模拟募兵】圈只回答「这个定居点是不是该树的产地」，**不查村里有没有志愿兵**：
+                //   兵是我们自己塞的，村子池子早已无关。
+                if (!ignoreCooldown && IsInNoRecruitCooldown(s)) continue;
                 if (s.IsUnderSiege) continue;
                 if (s.Village != null && (s.Village.VillageState == Village.VillageStates.Looted
                     || s.Village.VillageState == Village.VillageStates.BeingRaided)) continue;
@@ -2839,6 +2910,8 @@ namespace MeritMod.Core
             {
                 _wanderPoint.Remove(mp.StringId);
                 _wanderLockDay.Remove(mp.StringId);
+                // 【指令招募·轮转】新指令 = 新的一圈（换模式/重下招募都从第一个村重新开始）
+                ResetRecruitRound(mp);
             }
         }
 
@@ -3031,20 +3104,11 @@ namespace MeritMod.Core
             AiDirective preOut;
             if (TryGlobalPreamble(mp, info, mode, out preOut)) return preOut;
 
-            // ⭐【募兵期间不索敌】（维护者定：「募兵指令下还会主动攻击敌对部队…募兵期间取消索敌」）。
-            //   根因：Recruit 在旧实现里**没有专属分派分支**，会掉进
-            //   DispatchByMode 末尾的 Patrol/Idle 分支 → EvaluateLocalThreat → EngageParty，
-            //   于是「募兵路上主动开战」。这里把它挡在情报层之前：
-            //   募兵只接受前两层给的 directive（避敌拉开 / 去募兵点 / 进村留宿），
-            //   给不出来就回待命锚点或原地待命——本帧绝不产出生敌决策。
-            if (mode == SquirePartyMode.Recruit)
-            {
-                SetAiTrace(mp, "募兵中：不索敌（跳过情报层与分派层）");
-                Settlement recruitIdle = FindIdleHome(mp, refresh: false);
-                if (recruitIdle != null)
-                    return new AiDirective(AiBehavior.GoToSettlement, recruitIdle.Party, SettlementApproachPoint(mp, recruitIdle));
-                return new AiDirective(AiBehavior.Hold, null, mp.Position);
-            }
+            // ⭐【指令招募·独立路线】（维护者：「该打破的就打破」）
+            //   这是**独立分派**，不是上一轮那种补丁：招募不索敌、不建情报、不回待命城。
+            //   合法出口只有两个——① 去下一个村（轮转不停，一圈跑完从第一个重来）② 招满等状态机切返航。
+            //   ⚠️ 这里**不调 FindIdleHome**：待命锚点是 Idle 的概念，指令招募没有「待命城」。
+            if (mode == SquirePartyMode.Recruit) return DirectRecruit(mp, info);
 
             ModeIntelligence intel;
             if (TryBuildIntelligence(mp, info, mode, out intel)) return null;   // 追击跑出领地：已在里面下发巡逻令，本帧放行
@@ -3142,7 +3206,9 @@ namespace MeritMod.Core
             //    原生会按自己的 initiative 重算行为、把我们设的默认行为盖掉 ⇒ 队伍压根不去招募点，
             //    表现成「只在一个村庄边上进进出出、`CurrentSettlement` 永远为 null、一个兵都招不到」。
             //    所以必须像 Harass/Assassinate 那样**本帧强制返回 directive**。
-            if (TryAutoRecruit(mp, info))
+            // ⚠️ 指令招募（Recruit）不在这里接管：它的每帧唯一入口是 `DirectRecruit`（下面 ④ 之前）。
+            //    否则同一帧会调两次 `TryAutoRecruit`，且两处出口容易再次分叉。
+            if (mode != SquirePartyMode.Recruit && TryAutoRecruit(mp, info))
             {
                 // ⭐【进村留宿】刚显式进村成功 ⇒ 本帧必须出 Hold（见 `_recruitHoldGoal` 的说明）。
                 Settlement holdHere = _recruitHoldGoal;
@@ -3277,12 +3343,46 @@ namespace MeritMod.Core
         // ───────────────────────── ④ 按 mode 分派 ─────────────────────────
 
         /// <summary>
+        /// 【指令招募·唯一决策出口】每帧在这里调一次 `TryAutoRecruit`，把结果翻译成 directive。
+        /// ⚠️ 不索敌、不回待命城、不放行原生：没有目标就原地 Hold，下一帧继续轮转，
+        ///   或等状态机判招满后切 `ReturnHome` 返航交付。
+        /// </summary>
+        private static AiDirective DirectRecruit(MobileParty mp, SquireInfo info)
+        {
+            bool taken = TryAutoRecruit(mp, info);
+
+            Settlement hold = _recruitHoldGoal;
+            if (hold != null)
+            {
+                SetAiTrace(mp, "募兵留宿 -> " + (hold.Name?.ToString() ?? "?"));
+                return new AiDirective(AiBehavior.Hold, null, mp.Position);
+            }
+            if (taken)
+            {
+                Settlement goal = _recruitMoveGoal;
+                if (goal != null)
+                {
+                    SetAiTrace(mp, "募兵赶路 -> " + (goal.Name?.ToString() ?? "?"));
+                    return new AiDirective(AiBehavior.GoToSettlement, goal.Party, SettlementApproachPoint(mp, goal));
+                }
+            }
+            // 没有目标：只可能是「已招满等返航」「暂无合法村（等下一帧轮转）」或本帧异常
+            // ⇒ 原地等，绝不推回待命锚点、也绝不放行原生
+            SetAiTrace(mp, "募兵待命（原地，不回首城）");
+            return new AiDirective(AiBehavior.Hold, null, mp.Position);
+        }
+
+        /// <summary>
         /// ④ 分派：`Harass` → 避战/打弱敌/区域内游走；`Assassinate` → 转 `DirectAssassinate`；
         /// 其余（`Patrol` / `Idle` / 以及任何没被前面截住的 mode）→ 避战龟缩 / 打弱敌 / 放行原生巡逻 / 游走。
         /// ⚠️ 返回 null = 放行给链尾原生逻辑（不是"什么都不做"）。
         /// </summary>
         private static AiDirective DispatchByMode(MobileParty mp, SquireInfo info, SquirePartyMode mode, ModeIntelligence intel)
         {
+            // 【指令招募·独立分派】不再掉进下面的 Patrol/Idle 默认段。
+            //   正常路径已在 DirectIndependentParty 的情报层之前拦下；这里保留同一条出口做结构兜底。
+            if (mode == SquirePartyMode.Recruit) return DirectRecruit(mp, info);
+
             if (mode == SquirePartyMode.Harass)
             {
                 // 袭扰：避战锁定优先拉开(只逃不打)；安全后弱敌进攻；无敌军在目标区域机动搜索
