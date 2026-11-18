@@ -753,7 +753,7 @@ namespace MeritMod.Core
                 string name = squire.Name != null ? squire.Name.ToString() : squire.StringId;
                 MeritDebug.Log("募兵", string.Format(
                     "[募兵] 新募兵任务已下达：{0} 招 {1} 人（树 {2}）；队内现 {3} 人 ⇒ 临时上限 {4}",
-                    name, need, treeId, baseCount, baseCount + need));
+                    name, need, treeId, baseCount, baseCount + need + RecruitCapSlack));
                 InformationManager.DisplayMessage(new InformationMessage(string.Format(
                     "{0} 已领命，带 {1} 人去找兵源，招满就回来。", name, need)));
                 return true;
@@ -1601,6 +1601,11 @@ namespace MeritMod.Core
         ///    这里立刻归零 ⇒ 维护者要的「交付完立即撤掉」天然成立，也省掉一处读档自愈逻辑。
         /// ⚠️ 旧口径（兵进那支无队长募兵队）不占侍从队名额，一律返回 0。
         /// </summary>
+        /// <summary>募兵任务的临时上限余量：不只用「基准 + 需求」刚好卡住，多给一截，
+        /// 免得中途有外兵并入/升级叠加时队伍先满、任务却还差人（真机：113/113 而 49/50 ⇒ 站在村里不动）。
+        /// 只有任务在跑时生效，任务行消失立刻归零。</summary>
+        public const int RecruitCapSlack = 999;
+
         public static int GetCapGrant(Hero squire)
         {
             try
@@ -1609,7 +1614,7 @@ namespace MeritMod.Core
                 Job j = FindJobBySquire(squire.StringId);
                 if (j == null || j.IsLegacy) return 0;
                 if (j.State != StateRecruiting && j.State != StateReturning && j.State != StateDelivering) return 0;
-                int grant = j.BaseCount + j.Need;
+                int grant = j.BaseCount + j.Need + RecruitCapSlack;
                 return grant > 0 ? grant : 0;
             }
             catch { return 0; }

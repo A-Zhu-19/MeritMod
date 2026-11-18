@@ -1206,7 +1206,8 @@ namespace MeritMod.Core
                 if (baseCount <= 0 || need <= 0) return NoTakeover(mp, "任务行异常（基准人数/需求没落上）");
                 // ⚠️ 这里是 `BaseCount + Need`（**绝对目标人数**），不是 `BaseCount + subDemand`：
                 //    新口径的 `subDemand` 恒为 0，写成那样就等价于「目标 = 当前人数」，会立刻判定招满而一趟都不去招。
-                target = baseCount + need;
+                // 与临时上限同口径（多给余量）：否则队伍一到「基准 + 需求」就判满，任务差 1 人时死锁。
+                target = baseCount + need + SquireRecruitPartyService.RecruitCapSlack;
                 // 已经招够 ⇒ 不接管，交给 `TickJob` 判返航
                 if (SquireRecruitPartyService.GetRecruitingLeft(info.HeroStringId) <= 0)
                 {
