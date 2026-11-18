@@ -8,22 +8,17 @@ using TaleWorlds.CampaignSystem.Settlements;
 namespace MeritMod.Core
 {
     /// <summary>
-    /// 进村接管：侍从队**进入定居点**时，改为跑我们自己的募兵逻辑
-    /// （`SquirePartyBrain.RecruitOnSettlementEntered`），并跳过原生
+    /// 进村拦截：侍从队**进入定居点**时，直接跳过原生
     /// `RecruitmentCampaignBehavior.OnBeforeSettlementEntered` 的 7 轮随机招募。
+    /// ⚠️ 只拦不发：本补丁不调用任何我们的招募逻辑。侍从补员由 `SquireVirtualRecruit` 负责
+    ///    （虚空补兵，不读村池）——入口在 `SquirePartyBrain.TryAutoRecruit` 的村内分支与每日兜底。
     ///
     /// 【为什么挂这里】原生招募有两条触发，都绕开我们的 AI 决策层：
-    ///   · `OnBeforeSettlementEntered`（进村瞬间 7 轮）⇒ **本补丁接管**；
+    ///   · `OnBeforeSettlementEntered`（进村瞬间 7 轮）⇒ **本补丁拦下**；
     ///   · `HourlyTickParty`（停在村里每小时）⇒ 由 `SquireNativeRecruitBlocker` 拦下。
-    ///
-    /// 【为什么不能只拦】我们的 `TryAutoRecruit` 是"主动赶路"模型，且对
-    /// `Follow` / `Raid` / `ReturnHome` 直接排除 ⇒ 跟随状态进村也一个兵不招。
-    /// 所以「进村」这个时机必须单独接：由本补丁调 `RecruitOnSettlementEntered`，
-    /// 用偏好/比例/开关都归我们的逻辑招一次。
     ///
     /// 【边界】
     ///   · 只认 `SquireManager.IsSquire`（全项目唯一侍从判据）；玩家主队 / 其他领主 / 商队一律放行。
-    ///   · 我们的逻辑没招到（开关关 / 满员 / 钱不够）也跳过原生 —— 「开关关 = 不招」是维护者定的语义。
     ///   · 异常一律放行原生（Prefix 兜底铁律：补丁出错不改游戏行为）。
     /// </summary>
     [HarmonyPatch(typeof(RecruitmentCampaignBehavior), "OnBeforeSettlementEntered")]

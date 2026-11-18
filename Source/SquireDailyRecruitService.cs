@@ -64,7 +64,15 @@ namespace MeritMod.Core
             int want = room < DailyCap ? room : DailyCap;        // 补到接近上限，但一次最多 10
 
             // 【虚空补兵】选兵/扣款（扣到 0 为止）/建档/日志全部交给唯一内核。
-            SquireVirtualRecruit.TryFill(mp, info, want, null, false, "每日兜底", null);
+            //   placeName 取当前定居点（为空才落「野外」），免得村内补员被日志写成野外。
+            string placeName = null;
+            try
+            {
+                if (mp.CurrentSettlement != null && mp.CurrentSettlement.Name != null)
+                    placeName = mp.CurrentSettlement.Name.ToString();
+            }
+            catch { }
+            SquireVirtualRecruit.TryFill(mp, info, want, null, false, "每日兜底", placeName);
         }
 
     }

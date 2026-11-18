@@ -1297,8 +1297,11 @@ namespace MeritMod.Core
                         catch { }
                     }
                     string placeName = here.Name != null ? here.Name.ToString() : here.StringId;
+                    // 【判据安全】paidByJob 不只信 PartyMode：任务行还在（HasActiveJob）就按「已付清」处理，
+                    //   免得模式与任务行不同步时，已付款的任务又被扣一次侍从金库。
+                    bool paidByJob = jobDriven || SquireRecruitPartyService.HasActiveJob(mp.LeaderHero);
                     recruited = SquireVirtualRecruit.TryFill(mp, info, destMaxCount, jobTroop,
-                        jobDriven, jobDriven ? "指令募兵" : "自动募兵", placeName);
+                        paidByJob, jobDriven ? "指令募兵" : "自动募兵", placeName);
                 }
                 else
                 {
@@ -1326,14 +1329,24 @@ namespace MeritMod.Core
                         leader.Name?.ToString() ?? "?", here.Name?.ToString() ?? "?", recruited,
                         (destParty != mp) ? "（直接进募兵队）" : "（进本队）"));
 
-                    // ⭐【编制比例裁剪】刚在这个据点招到兵 ⇒ 证明这里有兵源（维护者原话「在这样的兵员的情况下」）
-                    //   ⇒ 按玩家设的比例，把超编的树从最低 Tier 裁掉，**上限 = 本次招到的数量**（净人数不变）。
-                    int trimmedNow = TrimToRatio(mp, info, recruitPrefs, recruited);
-                    if (trimmedNow > 0)
+                    if (destParty != mp)
                     {
-                        MeritDebug.Log("募兵", string.Format(
-                            "[编制裁剪] {0} 本轮招 {1} 人、裁 {2} 人 ⇒ 净人数不变（只做低级换高级）",
-                            leader.Name?.ToString() ?? "?", recruited, trimmedNow));
+                        // 旧口径：仍做编制比例裁剪（真遣散、净人数不变）
+                        int trimmedNow = TrimToRatio(mp, info, recruitPrefs, recruited);
+                        if (trimmedNow > 0)
+                        {
+                            MeritDebug.Log("募兵", string.Format(
+                                "[编制裁剪] {0} 本轮招 {1} 人、裁 {2} 人 ⇒ 净人数不变（只做低级换高级）",
+                                leader.Name?.ToString() ?? "?", recruited, trimmedNow));
+                        }
+                    }
+                    else
+                    {
+                        // 【虚空补兵】新口径不再事后裁剪：补兵时已按玩家比例选兵，
+                        //   裁掉再补会变成「补 10 裁 10」的永动跑村（净人数不涨、队伍一直在路上）。
+                        // 【补完即离村】找不到下一村（scope 只剩本村 / 全在冷却）时也不能停在原地：
+                        //   村内分支每帧都会走，不离村就会逐帧补 10 —— 一村几帧把 Need 招满，装样子失效。
+                        try { LeaveSettlementAction.ApplyForParty(mp); } catch { }
                     }
                 }
                 else

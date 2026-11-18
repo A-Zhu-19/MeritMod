@@ -54,7 +54,8 @@ namespace MeritMod.Core
                 if (leader == null || leader.IsDead) return 0;
                 if (!SquireManager.IsSquire(leader)) return 0;
                 if (party.MapEvent != null || party.SiegeEvent != null) return 0;
-                if (party.Army != null) return 0;
+                // ⚠️ 军团内照样补兵：这里不加 Army 闸（原 TryAutoRecruit 只排战斗/围城；
+                //    加了军团闸会让侍从在军团里静默停工，而返回 0 会被上游记成「无兵员」误导排查）。
 
                 // ② 人数门槛（照抄原生 (人数+0.5)/上限 ≤ 1 的等价判断）
                 int limit = party.Party.PartySizeLimit;
@@ -71,19 +72,7 @@ namespace MeritMod.Core
                 CharacterObject troop = forcedTroop != null ? forcedTroop : PickTroop(info, party);
                 if (troop == null) return 0;
 
-                // ④ 付钱：paidByJob ⇒ 不扣；否则每补一个扣一次单价。
-                //    `GiveGoldAction` 内部按 min(金库, 金额) clamp ⇒ 天然「扣到 0 为止」，不产生负债、不记账。
-                int unit = UnitPrice(troop);
-                if (!paidByJob && unit > 0)
-                {
-                    for (int i = 0; i < n; i++)
-                    {
-                        try { GiveGoldAction.ApplyBetweenCharacters(leader, null, unit, true); }
-                        catch { break; }
-                    }
-                }
-
-                // ⑤ 入队 + 建档（不清槽）
+                // ⑤ 入队 + 建档（不清槽）。⚠️ 先加兵、后扣钱：加兵失败就一分不扣。
                 party.AddElementToMemberRoster(troop, n);
                 string origin = string.IsNullOrEmpty(placeName) ? "募兵" : ("募兵（" + placeName + "）");
                 try
@@ -93,13 +82,36 @@ namespace MeritMod.Core
                 }
                 catch (Exception aex) { MeritModSubModule.LogError("虚空补兵：建档异常", aex); }
 
-                MeritDebug.LogPermanent(LogTag, string.Format(
-                    "[募兵] 虚空补兵 {0} 在 {1} 补 {2} 人（{3}）× {4} = {5}｜金库 {6}｜{7}",
-                    leader.Name != null ? leader.Name.ToString() : leader.StringId,
-                    string.IsNullOrEmpty(placeName) ? "野外" : placeName,
-                    n,
-                    troop.Name != null ? troop.Name.ToString() : troop.StringId,
-                    unit, unit * n, leader.Gold, trigger));
+                // ④ 付钱：paidByJob（指令下单已付清）⇒ 不扣；否则每补一个扣一次单价。
+                //    `GiveGoldAction` 内部按 min(金库, 金额) clamp ⇒ 天然「扣到 0 为止」，不产生负债、不记账。
+                //    `paid` 记**实扣**（补前金库 − 补后金库），日志不写理论值，免得验收时按日志核金库对不上。
+                int unit = UnitPrice(troop);
+                int paid = 0;
+                if (!paidByJob && unit > 0)
+                {
+                    for (int i = 0; i < n; i++)
+                    {
+                        int before = leader.Gold;
+                        try { GiveGoldAction.ApplyBetweenCharacters(leader, null, unit, true); }
+                        catch (Exception gex)
+                        {
+                            try { MeritModSubModule.LogError("虚空补兵：扣款异常", gex); } catch { }
+                            break;
+                        }
+                        paid += before - leader.Gold;
+                    }
+                }
+
+                MeritDebug.LogPermanent(LogTag, paidByJob
+                    ? string.Format("[募兵] 虚空补兵 {0} 在 {1} 补 {2} 人（{3}）｜下单已付，执行期不扣钱｜{4}",
+                        leader.Name != null ? leader.Name.ToString() : leader.StringId,
+                        string.IsNullOrEmpty(placeName) ? "野外" : placeName, n,
+                        troop.Name != null ? troop.Name.ToString() : troop.StringId, trigger)
+                    : string.Format("[募兵] 虚空补兵 {0} 在 {1} 补 {2} 人（{3}）× {4} = 实扣 {5}｜金库 {6}｜{7}",
+                        leader.Name != null ? leader.Name.ToString() : leader.StringId,
+                        string.IsNullOrEmpty(placeName) ? "野外" : placeName, n,
+                        troop.Name != null ? troop.Name.ToString() : troop.StringId,
+                        unit, paid, leader.Gold, trigger));
                 return n;
             }
             catch (Exception ex)

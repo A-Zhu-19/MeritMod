@@ -8,12 +8,12 @@ using TaleWorlds.CampaignSystem.Party;
 namespace MeritMod.Core
 {
     /// <summary>
-    /// 拦掉原生 AI 对「侍从部队」的招募，让侍从的招募**完全**由我们自己的两条入口接管：
-    ///   · `SquireSettlementRecruitPatch`（进村瞬间，含跟随/军团等一切进村场景）；
-    ///   · `SquirePartyBrain.TryAutoRecruit`（非跟随模式下主动赶路去村）。
-    /// ⚠️ 只拦不发：本补丁只负责挡住原生的随机招募；真正招人的是上面两条入口。
-    ///   ⚠️ 如果哪天我们的入口又出现"不招"的场景，现象会是"队伍不增兵"而不是"队伍被随机塞兵"
-    ///   —— 此时查 `TryAutoRecruit` 的模式排除与 `RecruitOnSettlementEntered` 的开关判据。
+    /// 拦掉原生 AI 对「侍从部队」的招募。侍从补员统一由 `Source\SquireVirtualRecruit.cs` 负责
+    /// （虚空补兵：不看村池、不消耗槽位、不看关系）。
+    /// ⚠️ 只拦不发：本补丁只挡住原生随机招募；补兵发生在 `SquirePartyBrain.TryAutoRecruit` 的
+    ///   村内分支与每日兜底里。
+    ///   ⚠️ 队伍不增兵时按顺序查：募兵开关（AutoRecruit）→ 是否任务期间（自动让位）→
+    ///      内核资格门（战斗 / 围城 / 满员）。
     ///
     /// 【为什么要拦（2026-09-16 反编译实证）】
     ///   玩家设了「帝国精英具装骑兵」，侍从却在荣军院招回了 `imperial_recruit`，且日志里
