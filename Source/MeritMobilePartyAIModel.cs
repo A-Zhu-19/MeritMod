@@ -191,7 +191,10 @@ namespace MeritMod.Core
             try
             {
                 if (mp == null || mp.LeaderHero == null) return false;
-                return SquirePartyBrain.GetMode(mp.LeaderHero) == SquirePartyMode.Recruit;
+                if (SquirePartyBrain.GetMode(mp.LeaderHero) == SquirePartyMode.Recruit) return true;
+                // 模式已切回、募兵任务还没交的空档也算募兵：退出 Recruit 由 RestoreFinishedModes
+                // 按 RecruitPrevMode 切回，中间存在「任务在身、模式已经不是 Recruit」的帧。
+                return SquireRecruitPartyService.HasActiveJob(mp.LeaderHero);
             }
             catch { return false; }
         }

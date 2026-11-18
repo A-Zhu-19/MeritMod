@@ -3031,6 +3031,21 @@ namespace MeritMod.Core
             AiDirective preOut;
             if (TryGlobalPreamble(mp, info, mode, out preOut)) return preOut;
 
+            // ⭐【募兵期间不索敌】（维护者定：「募兵指令下还会主动攻击敌对部队…募兵期间取消索敌」）。
+            //   根因：Recruit 在旧实现里**没有专属分派分支**，会掉进
+            //   DispatchByMode 末尾的 Patrol/Idle 分支 → EvaluateLocalThreat → EngageParty，
+            //   于是「募兵路上主动开战」。这里把它挡在情报层之前：
+            //   募兵只接受前两层给的 directive（避敌拉开 / 去募兵点 / 进村留宿），
+            //   给不出来就回待命锚点或原地待命——本帧绝不产出生敌决策。
+            if (mode == SquirePartyMode.Recruit)
+            {
+                SetAiTrace(mp, "募兵中：不索敌（跳过情报层与分派层）");
+                Settlement recruitIdle = FindIdleHome(mp, refresh: false);
+                if (recruitIdle != null)
+                    return new AiDirective(AiBehavior.GoToSettlement, recruitIdle.Party, SettlementApproachPoint(mp, recruitIdle));
+                return new AiDirective(AiBehavior.Hold, null, mp.Position);
+            }
+
             ModeIntelligence intel;
             if (TryBuildIntelligence(mp, info, mode, out intel)) return null;   // 追击跑出领地：已在里面下发巡逻令，本帧放行
 
@@ -3140,7 +3155,10 @@ namespace MeritMod.Core
                 Settlement goal = _recruitMoveGoal;
                 if (goal == null)
                 {
-                    SetAiTrace(mp, "自动募兵接管(放行原生)");
+                    // ⭐【募兵期间不索敌】没目标村时也**不能放行原生**：
+                    //   放行后原生会按 initiative 去打圈内弱敌（这就是「募兵路上主动开战」的另一条漏口）。
+                    SetAiTrace(mp, "自动募兵接管(无目标村，原地待命)");
+                    result = new AiDirective(AiBehavior.Hold, null, mp.Position);
                     return true;
                 }
                 SetAiTrace(mp, "自动募兵接管 -> " + (goal.Name?.ToString() ?? "?"));
@@ -3430,8 +3448,16 @@ namespace MeritMod.Core
         /// 只列大型定居点（城镇/城堡）——传入的 home 本身即由调用方保证是 IsTown/IsCastle。</summary>
         internal static List<TerritoryCircle> BuildTerritoryCircles(Settlement home)
         {
+            if (home == null) return new List<TerritoryCircle>();
+            // ⭐【性能】本方法原先**每次决策都重建**一遍（每帧路径上），而领地圆集只在
+            //   定居点易主 / 附属村变化时才变。缓存 60 游戏秒，命中即复用（调用方只读，不修改返回的 List）。
+            int villageCount = (home.BoundVillages != null) ? home.BoundVillages.Count : 0;
+            if (_circleCache != null && _circleCacheHomeId == home.StringId
+                && _circleCacheVillages == villageCount
+                && (CampaignTime.Now - _circleCacheTime).ToSeconds < 60f)
+                return _circleCache;
+
             var circles = new List<TerritoryCircle>();
-            if (home == null) return circles;
             circles.Add(new TerritoryCircle(SettlementAnchor(home).ToVec2(), FortCircleRadius));
             if (home.BoundVillages != null)
             {
@@ -3441,8 +3467,17 @@ namespace MeritMod.Core
                     circles.Add(new TerritoryCircle(v.Settlement.Position.ToVec2(), VillageCircleRadius));
                 }
             }
+            _circleCache = circles;
+            _circleCacheHomeId = home.StringId;
+            _circleCacheVillages = villageCount;
+            _circleCacheTime = CampaignTime.Now;
             return circles;
         }
+
+        private static List<TerritoryCircle> _circleCache;
+        private static string _circleCacheHomeId;
+        private static int _circleCacheVillages;
+        private static CampaignTime _circleCacheTime;
 
         /// <summary>点是否落在领地圆集内（mul 用于放大：追击判定用 ChaseExitMul=1.5）</summary>
         internal static bool IsInsideTerritory(Vec2 p, List<TerritoryCircle> circles, float mul = 1f)
@@ -3816,18 +3851,22 @@ namespace MeritMod.Core
             foreach (MobileParty o in MobileParty.All)
             {
                 if (o == null || o == mp || !o.IsActive) continue;
-                if (o.MapFaction == null || !mp.MapFaction.IsAtWarWith(o.MapFaction)) continue;
+                if (o.MapFaction == null) continue;
+                // ⭐【性能】便宜的判定先跑：全场队伍里绝大多数既不在领地圆集、也不在贴身威胁圈，
+                //   先用位置筛掉它们，别为它们付 IsAtWarWith / ShouldBeIgnored / NumberOfHealthyMembers 的钱。
+                //   （语义与旧顺序逐条等价：inSearchRange 只由几何决定，后面的判定不影响它）
+                Vec2 oPos = o.Position.ToVec2();
+                float dSq = pos.DistanceSquared(oPos);
+                bool inSearchRange = (searchCircles != null && searchCircles.Count > 0)
+                    ? IsInsideTerritory(oPos, searchCircles, 1f)
+                    : (dSq <= rSq);
+                if (!inSearchRange) continue;
+                if (!mp.MapFaction.IsAtWarWith(o.MapFaction)) continue;
                 if (o.IsVillager || o.IsCaravan || o.IsMilitia) continue; // 村民/商队/民兵不算战斗目标
                 if (o.ShouldBeIgnored) continue; // 任务队伍被原生标记忽略 ⇒ 不当战斗目标
                 if (IsStationaryNonEngageable(o)) continue; // 藏身处驻守队/驻点不出来的队不当野外目标
                 int oc = o.Party.NumberOfHealthyMembers;
                 if (oc <= 0) continue;
-                float dSq = pos.DistanceSquared(o.Position.ToVec2());
-                // 索敌（弱敌）范围：优先用「主城 + 各附属村」的领地圆并集；未提供圆集时才回退旧单一半径
-                bool inSearchRange = (searchCircles != null && searchCircles.Count > 0)
-                    ? IsInsideTerritory(o.Position.ToVec2(), searchCircles, 1f)
-                    : (dSq <= rSq);
-                if (!inSearchRange) continue;
                 // 整个清剿圈(领地)内找最近的可打弱敌 -> 积极清剿
                 if (oc <= my * RaidFleeStrengthRatio && dSq < weakBestSq)
                 { weakBestSq = dSq; weakTarget = o; }
