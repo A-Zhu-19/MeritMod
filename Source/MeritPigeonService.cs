@@ -256,8 +256,18 @@ namespace MeritMod.Core
 
                 Hint(string.Format("信鸽已放飞：{0}，邮资 {1} 第纳尔，约 {2} 天后回信。", rec.TargetNameSnapshot, price, days));
                 MeritDebug.LogPermanent(LogTag, string.Format(
-                    "★派出★ 目标={0}（{1}）｜路程={2}｜邮资={3}｜派出日={4}｜回信日={5}｜在途={6}",
-                    rec.TargetNameSnapshot, hero.StringId, confirmedDistance, price, today, rec.ArriveDay, _pending.Count));
+                    "★派出★ 目标={0}（{1}）｜路程={2}｜邮资={3}｜派出日={4}｜回信日={5}｜在途={6}{7}",
+                    rec.TargetNameSnapshot, hero.StringId, confirmedDistance, price, today, rec.ArriveDay, _pending.Count,
+                    MeritModSettings.PigeonInstantOn ? "｜模式=立即送达" : "｜模式=延时"));
+
+                // ⭐ **立即送达模式**（MCM 开关）：付款即弹确认，不等天数。
+                //   ⚠️ 从 `_pending` 里移出去 —— 与 `DailyTick` 取件的语义一致（不能两边都处理同一封）。
+                //   ⚠️ 必须走 `MeritDeferredAction`：这里是 Inquiry 的回调栈，直接开弹窗/开对话会卡死。
+                if (MeritModSettings.PigeonInstantOn)
+                {
+                    _pending.Remove(rec);
+                    MeritDeferredAction.Enqueue(() => ShowArrival(rec, hero));
+                }
                 return true;
             }
             catch (Exception ex)
@@ -344,8 +354,10 @@ namespace MeritMod.Core
             {
                 string name = DisplayName(hero);
                 int days = rec.ArriveDay - rec.DispatchDay;
-                string text = string.Format(
-                    "信鸽飞了 {0} 天，把{1}的回信带回来了。要现在拆开看吗？", days, name);
+                // ⚠️ 立即送达模式下 `days == 0`，不能写「飞了 0 天」（玩家会以为出 bug）。
+                string text = days <= 0
+                    ? string.Format("信鸽已经带到{0}了，回信就在这儿。要现在拆开看吗？", name)
+                    : string.Format("信鸽飞了 {0} 天，把{1}的回信带回来了。要现在拆开看吗？", days, name);
 
                 // ⚠️⚠️ **暂停不能硬接管**（复核者审出）：`MBCommon.IsPaused` 是**布尔开关，不是计数**，
                 //   而 `GauntletQueryManager.CloseQuery` 在「这个弹窗自己暂停过」时会**无条件** `UnPauseGameEngine()`

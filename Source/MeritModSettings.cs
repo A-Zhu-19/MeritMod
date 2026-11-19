@@ -322,6 +322,16 @@ namespace MeritMod
         [SettingPropertyGroup("百科/信鸽")]
         public bool PigeonSystemEnabled { get; set; } = true;
 
+        // ⭐ 2026-11-19 维护者要求：**立即送达**开关。
+        //   ⚠️ 默认**关**（= 保持「路上走 1~2 天」的原始设计）。打开后：付款 ⇒ 当场弹确认 ⇒ 直接开会话，不等天数。
+        //   ⚠️ 与总开关独立：总开关关掉时整个功能都不派信，这个开关也就无所谓了。
+        [SettingPropertyBool(
+            "信鸽立即送达（不等天数）",
+            RequireRestart = false,
+            HintText = "关闭（默认）：信鸽路上走 1~2 天，到点才回信。开启：付款后立刻弹出确认，确认即开对话，不再等待。")]
+        [SettingPropertyGroup("百科/信鸽")]
+        public bool PigeonInstantDeliveryEnabled { get; set; } = false;
+
         [SettingPropertyButton(
             "测试：杀死当前国王（触发选王）",
             RequireRestart = false,
@@ -534,6 +544,16 @@ namespace MeritMod
         public static bool PigeonSystemOn
         {
             get { MeritModSettings s = Instance; return s == null || s.PigeonSystemEnabled; }
+        }
+
+        /// <summary>
+        /// 信鸽**立即送达**开关（唯一读取口）。默认**关**（保持「路上走 1~2 天」）。
+        /// 打开 ⇒ 付款后当场弹确认，不再等天数。
+        /// ⚠️ 取不到设置对象时按**关**处理 —— 与它的代码默认值一致（默认走延时）。
+        /// </summary>
+        public static bool PigeonInstantOn
+        {
+            get { MeritModSettings s = Instance; return s != null && s.PigeonInstantDeliveryEnabled; }
         }
 
         /// <summary>附庸家族功能总开关。关闭 ⇒ 骑士领不再每日结算收入（家族与骑士领记录照旧保留）。</summary>
