@@ -403,21 +403,28 @@ namespace MeritMod.Core
         /// <summary>
         /// 【开对话前置检查 · 唯一出口】返回 `null` = 可以开；否则是一句能直接给玩家看的原因。
         ///
-        /// ⚠️⚠️ **只查原生真正会拒的那一条**（维护者点破：不要自己编一堆情况）。
-        ///   `ConversationManager.OpenMapConversation` 全文只有两句 ——
-        ///     `(ActiveState as MapState).OnMapConversationStarts(...)`
-        ///     `SetupAndStartMapConversation(conversationPartnerData.Party?.MobileParty, ...)`
-        ///   **它自己一个前置条件都不查**；唯一硬要求是 `(ActiveState as MapState)` **非 null**
-        ///   （那里是直接解引用，不是 MapState 就 NRE）。`SetupAndStartMapConversation` 也只赋值不判空。
-        ///   ⇒ 其余条件（定居点 / 菜单 / 遭遇 / 海上 / 藏身处）原生**全都不管**，我们也不自己编。
-        ///   「3D 场景」「战斗」那些大自然就拦住了 —— 那时 `ActiveState` 是 `MissionState`，不是 `MapState`。
+        /// ⚠️⚠️ **判据按三档写，不要混成一锅**（复核者纠正过一次判据漂移：把"原生查不查"当成"安不安全"）：
         ///
-        /// ⚠️ 另两条不是「情况判断」而是**语义前提**：
-        ///   · 英雄必须活着（这封信的对象）；
-        ///   · 不能已经在跟人一对一说话（否则会把当前对话顶掉）。
+        /// ① **硬边界**（不满足会 NRE）—— 只有一条：
+        ///    `ConversationManager.OpenMapConversation` 第一句就是
+        ///    `(GameStateManager.Current?.ActiveState as MapState).OnMapConversationStarts(...)` **直接解引用**
+        ///    ⇒ `ActiveState` 必须是 `MapState`。其余它一概不查（`SetupAndStartMapConversation` 也只赋值不判空）。
         ///
-        /// 📌 历史教训：曾经抄了 `SquireReportOpener` 的 8 条前置检查，结果连续三次误伤
-        ///   （在定居点里被「遭遇」拦、被「菜单」拦）。那是**为「主动找人」写的条件**，不是为「拆信」写的。
+        /// ② **语义前提**（不满足不崩，但这件事本身不成立）——
+        ///    · 英雄活着（这封信的对象）；
+        ///    · 不在进行中的对话里（用 `IsConversationInProgress`，**不能只看 `OneToOneConversationHero`**：
+        ///      多方对话时那个 getter 返回 null，只看它会漏判，结果把别人的对话顶掉）；
+        ///    · `Mission.Current == null`（**场景没退干净**时 `ActiveState` 可能已是 `MapState`，这条守那个窗口）；
+        ///    · 玩家不是囚犯（俘虏状态收信不合理，未验）；
+        ///    · 目标不是囚犯 / 不在玩家队伍（否则 `ResolvePartnerParty` 兜底成 `MainParty`，变成「跟自己营地里的人说话」）。
+        ///
+        /// ③ **未验路径**（不崩，但没证据支持）——
+        ///    · 海上：原生 `GameMenuOverlay` 自己分两条路（`IsCurrentlyAtSea` ⇒ `CampaignMission.OpenConversationMission`，
+        ///      否则 `CampaignMapConversation`）⇒ 海上走地图对话是原生**明确避开**的，保留一行顺延。
+        ///
+        /// 📌 **历史教训**：曾经抄 `SquireReportOpener` 的 8 条前置检查，连续误伤三次（定居点内被「遭遇」/「菜单」拦）。
+        ///   那 8 条是**为「主动找人」写的**，不是为「拆信」写的 —— 抄条件必须连语境一起抄。
+        ///   ⛔ 但**反过来也不对**：不能因为"原生不查"就全删，海上就是反例。判据要有出处，不是靠"看起来多余"。
         /// </summary>
         private static string DescribeBlocker(Hero hero)
         {
@@ -434,7 +441,27 @@ namespace MeritMod.Core
                 if (targetImprisoned) return "他成了囚犯，这时候传书不合适。";
                 if (IsInPlayerParty(hero)) return "他就在你的队伍里，直接说话就好。";
 
-                if (Hero.OneToOneConversationHero != null) return "你现在正在和人说话，等说完再拆信吧。";
+                // ⚠️ 用 `IsConversationInProgress` 而不是只看 `OneToOneConversationHero`：
+                //   多方对话（`ConversationAgents.Count > 1`）时那个 getter **返回 null** ⇒ 只看它会漏判，
+                //   结果是**把进行中的对话顶掉**。
+                bool inConversation = false;
+                try
+                {
+                    inConversation = Hero.OneToOneConversationHero != null
+                        || (Campaign.Current?.ConversationManager?.IsConversationInProgress ?? false);
+                }
+                catch { }
+                if (inConversation) return "你现在正在和人说话，等说完再拆信吧。";
+
+                // ⚠️ **场景没退干净**：`Mission.Current != null` 而 `ActiveState` 可能已经是 `MapState`
+                //   （mission 卸载中）⇒ 这时开对话会撞在半退的状态上。
+                //   ⛔ 它不是本次误伤的来源（城里菜单 `Mission` 本来就是 null），删它没有收益，留着。
+                if (Mission.Current != null) return "你还在场景里，回到大地图再拆信吧。";
+
+                // ⚠️ **玩家自己被俘**：俘虏状态收信不合理，且没验过。
+                bool iAmPrisoner = false;
+                try { iAmPrisoner = Hero.MainHero.IsPrisoner; } catch { }
+                if (iAmPrisoner) return "你现在是囚犯，传不了书。";
 
                 // ⚠️ **海上必须留在陆地之外**：原生 `GameMenuOverlay` 自己就分两条路——
                 //   `if (MainParty.IsCurrentlyAtSea) CampaignMission.OpenConversationMission(...)
