@@ -424,7 +424,26 @@ namespace MeritMod.Core
             try
             {
                 if (hero == null || !hero.IsAlive) return "……他已经不在了。";
+
+                // ⚠️ 下面两条不是「怕崩」，是**信的对象不成立**：
+                //   这两种状态下 `ResolvePartnerParty` 会兜底到 `MainParty`，对话变成「跟自己营地里的人说话」。
+                //   （`DailyTick` 到点时查过一次，但**弹窗会排队**——已有别的 inquiry 时 `GauntletQueryManager` 先排队，
+                //     排队期间状态会变，所以点「现在拆信」时必须再查一次。）
+                bool targetImprisoned = false;
+                try { targetImprisoned = hero.IsPrisoner; } catch { }
+                if (targetImprisoned) return "他成了囚犯，这时候传书不合适。";
+                if (IsInPlayerParty(hero)) return "他就在你的队伍里，直接说话就好。";
+
                 if (Hero.OneToOneConversationHero != null) return "你现在正在和人说话，等说完再拆信吧。";
+
+                // ⚠️ **海上必须留在陆地之外**：原生 `GameMenuOverlay` 自己就分两条路——
+                //   `if (MainParty.IsCurrentlyAtSea) CampaignMission.OpenConversationMission(...)
+                //    else CampaignMapConversation.OpenConversation(...)`
+                //   ⇒ 海上走地图对话是**原生明确避开**的路，不是"原生不管"。
+                bool atSea = false;
+                try { atSea = MobileParty.MainParty != null && MobileParty.MainParty.IsCurrentlyAtSea; } catch { }
+                if (atSea) return "你在海上，回到陆地再拆信。";
+
                 if (!(GameStateManager.Current?.ActiveState is MapState)) return "现在不是大地图状态，回大地图再拆。";
                 return null;
             }
@@ -449,6 +468,9 @@ namespace MeritMod.Core
         /// ⚠️ **唯一不能放宽的是 `ActiveState is MapState`**：`ConversationManager.OpenMapConversation`
         ///   第一句就是 `(ActiveState as MapState).OnMapConversationStarts(...)` **直接解引用**。
         ///   ⛔ 不要再加「无 Mission」那种冗余条件 —— `MissionState` 本来就不是 `MapState`，那条已经被这个覆盖。
+        /// ⚠️ **这条链上只能有恰好一个 agent**：`StartNew` 里裸解引用 `OneToOneConversationCharacter.Name`，
+        ///   而 `OneToOneConversationAgent` **只在 `ConversationAgents.Count == 1` 时返回值，>1 就返回 null** ⇒
+        ///   一旦有人在 `SetupAndStartMapConversation` 前后多塞一个 agent，立刻 NRE。现在它自己 `Clear()` + 加一个，安全。
         /// </summary>
         private static bool OpenMapConversation(Hero hero, PigeonDispatch rec)
         {
