@@ -403,19 +403,21 @@ namespace MeritMod.Core
         /// <summary>
         /// 【开对话前置检查 · 唯一出口】返回 `null` = 可以开；否则是一句能直接给玩家看的原因。
         ///
-        /// ⚠️ **必须放在关界面之前**：界面关掉了、对话又被拒 = 玩家眼前一空，而且这封信要顺延一天。
-        /// ⚠️ **硬边界是 `ActiveState is MapState`**：`ConversationManager.OpenMapConversation` 内部是
-        ///   `(ActiveState as MapState).OnMapConversationStarts(...)` —— **直接解引用**，不是 MapState 就 NRE。
-        ///   `Mission.Current != null` 是**冗余保险**（3D 场景时 ActiveState 一般也不是 MapState，两条结果一致）。
+        /// ⚠️⚠️ **只查原生真正会拒的那一条**（维护者点破：不要自己编一堆情况）。
+        ///   `ConversationManager.OpenMapConversation` 全文只有两句 ——
+        ///     `(ActiveState as MapState).OnMapConversationStarts(...)`
+        ///     `SetupAndStartMapConversation(conversationPartnerData.Party?.MobileParty, ...)`
+        ///   **它自己一个前置条件都不查**；唯一硬要求是 `(ActiveState as MapState)` **非 null**
+        ///   （那里是直接解引用，不是 MapState 就 NRE）。`SetupAndStartMapConversation` 也只赋值不判空。
+        ///   ⇒ 其余条件（定居点 / 菜单 / 遭遇 / 海上 / 藏身处）原生**全都不管**，我们也不自己编。
+        ///   「3D 场景」「战斗」那些大自然就拦住了 —— 那时 `ActiveState` 是 `MissionState`，不是 `MapState`。
         ///
-        /// ⚠️⚠️ **定居点内是允许的，别加回来**：
-        ///   · 城里菜单的 `ActiveState` 仍是 `MapState`（`Campaign.CurrentMenuContext` 就取自 `MapState.MenuContext`）；
-        ///   · 原生自己就实现了「菜单开着时开地图对话」——`MapScreen.HandleMapConversationInit`
-        ///     会 `MenuViewContext.OnMapConversationActivated()` → 各 `GauntletMenuBaseView.SetSuspendLayer(true)` 挂起菜单层，结束后恢复。
-        ///   · ⛔ 这条曾经被加过（抄 `SquireReportOpener` 抄错了语境），结果就是「在城里点确认没反应」——不要重复这个错。
+        /// ⚠️ 另两条不是「情况判断」而是**语义前提**：
+        ///   · 英雄必须活着（这封信的对象）；
+        ///   · 不能已经在跟人一对一说话（否则会把当前对话顶掉）。
         ///
-        /// ⚠️ 两个**步进**要顺延：① **藏身处**（`IsHideout`）也是 Settlement，但对话走 `HideoutEncounter` 另一套；
-        ///   ② **被俘状态**（`IsPrisoner`）时 `CurrentSettlement` 非 null 会误放行，收信本身也不合理。
+        /// 📌 历史教训：曾经抄了 `SquireReportOpener` 的 8 条前置检查，结果连续三次误伤
+        ///   （在定居点里被「遭遇」拦、被「菜单」拦）。那是**为「主动找人」写的条件**，不是为「拆信」写的。
         /// </summary>
         private static string DescribeBlocker(Hero hero)
         {
@@ -423,38 +425,7 @@ namespace MeritMod.Core
             {
                 if (hero == null || !hero.IsAlive) return "……他已经不在了。";
                 if (Hero.OneToOneConversationHero != null) return "你现在正在和人说话，等说完再拆信吧。";
-                if (Mission.Current != null) return "你还在场景里，回到大地图再拆信吧。";
-                if (!(GameStateManager.Current?.ActiveState is MapState)) return "现在不方便传书，回大地图再试。";
-
-                MobileParty main = MobileParty.MainParty;
-                if (main == null) return "找不到你的队伍。";
-
-                // ⚠️ **被俘**：此时 `CurrentSettlement` 非 null，不加这条会被当成「在城里 ⇒ 放行」
-                bool imprisoned = false;
-                try { imprisoned = Hero.MainHero.IsPrisoner; } catch { }
-                if (imprisoned) return "你是囚犯，拆不了信。";
-
-                // ⚠️ **定居点内允许**（详见方法注释）：城里菜单属于 `MapState`，地图对话开得了。
-                //   ⚠️ 但**藏身处**是例外：它也是 Settlement，对话却走 `HideoutEncounter` 另一套流程。
-                bool inSettlementNow = false;
-                bool inHideout = false;
-                try
-                {
-                    Settlement cur = MobileParty.MainParty.CurrentSettlement;
-                    inSettlementNow = cur != null;
-                    inHideout = cur != null && cur.IsHideout;
-                }
-                catch { }
-                if (inHideout) return "你在藏身处，先出来再拆信。";
-                try { if (PlayerEncounter.Current != null) return "你正处在遭遇里，处理完再拆信。"; } catch { }
-                if (!inSettlementNow)
-                {
-                    try { if (Campaign.Current != null && Campaign.Current.CurrentMenuContext != null) return "你现在在菜单里，回到大地图再拆信。"; } catch { }
-                }
-                bool atSea = false;
-                try { atSea = main.IsCurrentlyAtSea; } catch { }
-                if (atSea) return "你在海上，回到陆地再拆信。";
-
+                if (!(GameStateManager.Current?.ActiveState is MapState)) return "现在不是大地图状态，回大地图再拆。";
                 return null;
             }
             catch (Exception ex)
@@ -474,18 +445,18 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// 真的开地图对话。**返回是否开成了** —— 调用方靠它决定"删记录"还是"推迟到明天"。
-        /// ⚠️ 三道校验**一道都不能放宽**：`ConversationManager.OpenMapConversation` 内部是
-        ///   `(ActiveState as MapState).OnMapConversationStarts(...)` **直接解引用**，
-        ///   不是 MapState 时就是空引用崩溃。
+        /// 真的开地图对话。**返回是否开成了** —— 调用方靠它决定「删记录」还是「推迟到明天」。
+        /// ⚠️ **唯一不能放宽的是 `ActiveState is MapState`**：`ConversationManager.OpenMapConversation`
+        ///   第一句就是 `(ActiveState as MapState).OnMapConversationStarts(...)` **直接解引用**。
+        ///   ⛔ 不要再加「无 Mission」那种冗余条件 —— `MissionState` 本来就不是 `MapState`，那条已经被这个覆盖。
         /// </summary>
         private static bool OpenMapConversation(Hero hero, PigeonDispatch rec)
         {
             try
             {
                 if (Hero.OneToOneConversationHero != null) { Hint("你现在正在和人说话，等说完再拆信吧。"); return false; }
-                if (Mission.Current != null) { Hint("你还在场景里，回到大地图再拆信吧。"); return false; }
-                if (!(GameStateManager.Current?.ActiveState is MapState)) { Hint("现在不方便传书，回大地图再试。"); return false; }
+                // ⛔ 不查 `Mission.Current`：3D 场景/战斗时 `ActiveState` 是 `MissionState`，下面这条已经拦住。
+                if (!(GameStateManager.Current?.ActiveState is MapState)) { Hint("现在不是大地图状态，回大地图再拆。"); return false; }
 
                 ConversationCharacterData playerData = new ConversationCharacterData(
                     CharacterObject.PlayerCharacter, PartyBase.MainParty);
