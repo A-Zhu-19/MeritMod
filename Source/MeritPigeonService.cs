@@ -347,7 +347,7 @@ namespace MeritMod.Core
                     "现在拆信",
                     "改日再说",
                     () => { MeritDeferredAction.Enqueue(() => OpenConversation(hero, rec)); },
-                    () => { MeritDeferredAction.Enqueue(() => Postpone(rec)); }), false);
+                    () => { MeritDeferredAction.Enqueue(() => Postpone(rec)); }), true);   // ⚠️ 暂停大地图时间：这是「已付钱的交互」，不该在弹窗时继续走世界（维护者定）
 
                 MeritDebug.LogPermanent(LogTag, string.Format(
                     "★回信★ 目标={0}（{1}）｜实走={2}天｜路程={3}｜邮资={4}｜已经弹确认面板",
@@ -414,9 +414,17 @@ namespace MeritMod.Core
 
                 MobileParty main = MobileParty.MainParty;
                 if (main == null) return "找不到你的队伍。";
-                if (main.CurrentSettlement != null) return "你在城镇/村子里，先出城到大地图再拆信。";
+                // ⚠️ **定居点内不再拒绝**（维护者实测报过：在城里点确认没反应）：原设计按 `CurrentSettlement != null` 直接拒，
+                //   结果是「在城里点确认没反应」。
+                //   ⚠️⚠️ 更要命的是**菜单那条**：城镇菜单本身就是 `MenuContext`，而聚落菜单又属于 `MapState`
+                //   ⇒ 地图对话其实开得了。所以「在定居点里」时**跳过菜单检查**，只在大地图上才查。
+                bool inSettlementNow = false;
+                try { inSettlementNow = MobileParty.MainParty.CurrentSettlement != null; } catch { }
                 try { if (PlayerEncounter.Current != null) return "你正处在遭遇里，处理完再拆信。"; } catch { }
-                try { if (Campaign.Current != null && Campaign.Current.CurrentMenuContext != null) return "你现在在菜单里，回到大地图再拆信。"; } catch { }
+                if (!inSettlementNow)
+                {
+                    try { if (Campaign.Current != null && Campaign.Current.CurrentMenuContext != null) return "你现在在菜单里，回到大地图再拆信。"; } catch { }
+                }
                 bool atSea = false;
                 try { atSea = main.IsCurrentlyAtSea; } catch { }
                 if (atSea) return "你在海上，回到陆地再拆信。";
