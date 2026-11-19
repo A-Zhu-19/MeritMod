@@ -15,11 +15,24 @@ namespace MeritMod
     ///   ⛔ 不去反射 `EncyclopediaHeroPageVM._hero`（那是上一版 `EncyclopediaHeroPagePatch` 的历史写法，能不用就不用）。
     /// ⚠️ 业务判据全在 `MeritPigeonService`（唯一出口）；本类**只做"拿人 → 问是否可行 → 弹确认 → 转交"**。
     /// ⚠️ 点击回调里**不做重活**：扣钱与落记录都走 `MeritDeferredAction`，防止在 Gauntlet 回调栈里改状态。
+    /// ⚠️ 用**裸** `[ViewModelMixin]`（不带刷新方法名）：本类只挂 `[DataSourceMethod]` 命令、没有要 hook 刷新，
+    ///   写 `"RefreshValues"` 只会白挂一圈空 `OnRefresh`（照 `PartyScreenVMMixin` 的已验证写法）。
     /// </summary>
-    [ViewModelMixin("RefreshValues")]
+    [ViewModelMixin]
     public class MeritPigeonEncyclopediaMixin : BaseViewModelMixin<EncyclopediaHeroPageVM>
     {
-        public MeritPigeonEncyclopediaMixin(EncyclopediaHeroPageVM vm) : base(vm) { }
+        private static bool _loggedOnce;
+
+        public MeritPigeonEncyclopediaMixin(EncyclopediaHeroPageVM vm) : base(vm)
+        {
+            // 一次性挂载横幅：它是"命令侧是否就绪"的唯一证据。
+            // 排障判据：日志有这一行却没有按钮 ⇒ prefab 注入失败（游戏内左下会有一条红字）；
+            //           连这一行都没有 ⇒ Mixin 没挂到 VM 上（看 `UI 扩展系统初始化完成` 那行）。
+            if (_loggedOnce) return;
+            _loggedOnce = true;
+            try { MeritModSubModule.LogInfo("[信鸽] 百科人物页 Mixin 已挂载（按钮命令 ExecuteSendPigeon 可用）"); }
+            catch { }
+        }
 
         /// <summary>「派遣信鸽」按钮绑定的命令。</summary>
         [DataSourceMethod]
@@ -49,7 +62,9 @@ namespace MeritMod
                     true, true,
                     "放飞",
                     "算了",
-                    () => { MeritDeferredAction.Enqueue(() => MeritPigeonService.Dispatch(hero)); },
+                    // ⚠️ 把玩家在确认框里看到的距离/价格**原样传下去**：确认框不暂停，目标会走，
+                    //    `Dispatch` 会复核一遍；价变了就拒发，绝不按新价扣。
+                    () => { MeritDeferredAction.Enqueue(() => MeritPigeonService.Dispatch(hero, distance, price)); },
                     () => { }), false);
             }
             catch (System.Exception ex)

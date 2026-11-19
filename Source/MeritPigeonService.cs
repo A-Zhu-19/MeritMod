@@ -7,6 +7,7 @@ using SandBox.View.Map;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.Conversation;
+using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.GameState;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
@@ -68,7 +69,10 @@ namespace MeritMod.Core
         private const int PriceMin = 20;
         private const int PriceMax = 800;
 
-        /// <summary>`DistanceHelper` 在"海陆不连通"时返回的哨兵量级（原生 `DefaultMapDistanceModel` 同款）。</summary>
+        /// <summary>
+        /// 「路程算不出来」的门槛。原生 `DefaultMapDistanceModel` 在不连通时返回 `100000000f`（1e8）量级；
+        /// 这里取 1e7 是**更保守**的门槛（1e8 > 1e7 ⇒ 判得出来），⛔ 不是"原生同款值"，别按 1e8 改回去。
+        /// </summary>
         private const float UnreachableThreshold = 1e7f;
 
         private static List<PigeonDispatch> _pending = new List<PigeonDispatch>();
@@ -101,6 +105,15 @@ namespace MeritMod.Core
                 }
                 catch { }
                 if (IsOnTheWay(hero.StringId)) { reason = "你已经给他派过信鸽了，等回信吧。"; return false; }
+
+                // ⚠️ 目标正在打仗 / 围城：信鸽飞得到，但「到点开对话」必然失败 ⇒ 现在就说明白，别收钱。
+                try
+                {
+                    MobileParty tp = hero.PartyBelongedTo;
+                    if (tp != null && tp.MapEvent != null) { reason = "他正在战斗里，等打完再说吧。"; return false; }
+                    if (tp != null && tp.SiegeEvent != null) { reason = "他正在围城，顾不上拆信。"; return false; }
+                }
+                catch { }
 
                 float d = ComputeDistance(hero);
                 if (d >= UnreachableThreshold || float.IsNaN(d) || d < 0f)
@@ -189,20 +202,40 @@ namespace MeritMod.Core
 
         // ══════════════════════ 发信 ══════════════════════
 
-        /// <summary>派出一封。返回是否真的派出去了（钱已扣、记录已落）。</summary>
-        public static bool Dispatch(Hero hero)
+        /// <summary>
+        /// 派出一封。返回是否真的派出去了（钱已扣、记录已落）。
+        ///
+        /// ⚠️⚠️ **价格以玩家在确认框里看到的那一份为准**（`confirmedPrice` / `confirmedDistance`）。
+        ///   确认框不暂停游戏，目标会走、金库会变 ⇒ `Dispatch` 里再算一遍的结果可能不同；
+        ///   此时**拒绝并请玩家重新点一次**，绝不"按新价扣、按旧价同意"。
+        /// ⚠️ 扣钱与落记录之间必须能回滚：落记录失败 ⇒ 原路退钱，否则玩家付了钱却没有信鸽。
+        /// </summary>
+        public static bool Dispatch(Hero hero, int confirmedDistance, int confirmedPrice)
         {
+            bool paid = false;
+            int price = confirmedPrice;
             try
             {
-                string reason; int distance; int price;
-                if (!CanSend(hero, out reason, out distance, out price))
+                string reason; int distance; int priceNow;
+                if (!CanSend(hero, out reason, out distance, out priceNow))
                 {
                     Hint(reason);
                     return false;
                 }
 
-                // ⚠️ 先扣钱再落记录：`GiveGoldAction` 内部按 min(金库, 金额) 夹，所以钱在上一步已经查过
+                if (priceNow != confirmedPrice)
+                {
+                    Hint(string.Format("情况变了：邮资已经从 {0} 变成 {1}（他走远了 / 走近了）。请重新点一次「派遣信鸽」。",
+                        confirmedPrice, priceNow));
+                    MeritDebug.Log(LogTag, string.Format("[信鸽] 拒发：确认价 {0} ≠ 当前价 {1}（目标={2}）",
+                        confirmedPrice, priceNow, hero.StringId));
+                    return false;
+                }
+
+                // ⚠️ 先扣钱再落记录（`GiveGoldAction` 内部按 min(金库, 金额) 夹，所以钱在上面已经查过）；
+                //   落记录失败要回滚，见下面的 catch。
                 GiveGoldAction.ApplyBetweenCharacters(Hero.MainHero, null, price, false);
+                paid = true;
 
                 int today = (int)CampaignTime.Now.ToDays;
                 int days = MBRandom.RandomInt(1, 3);          // 1 或 2（右开区间）
@@ -213,19 +246,30 @@ namespace MeritMod.Core
                     DispatchDay = today,
                     ArriveDay = today + days,
                     Price = price,
-                    Distance = distance,
+                    Distance = confirmedDistance,
                 };
                 _pending.Add(rec);
+                paid = false;                                  // 记录已落，钱就是该付的了
 
                 Hint(string.Format("信鸽已放飞：{0}，邮资 {1} 第纳尔，约 {2} 天后回信。", rec.TargetNameSnapshot, price, days));
                 MeritDebug.LogPermanent(LogTag, string.Format(
                     "★派出★ 目标={0}（{1}）｜路程={2}｜邮资={3}｜派出日={4}｜回信日={5}｜在途={6}",
-                    rec.TargetNameSnapshot, hero.StringId, distance, price, today, rec.ArriveDay, _pending.Count));
+                    rec.TargetNameSnapshot, hero.StringId, confirmedDistance, price, today, rec.ArriveDay, _pending.Count));
                 return true;
             }
             catch (Exception ex)
             {
                 MeritModSubModule.LogError("信鸽：派出异常", ex);
+                // 钱扣了、记录没落成 ⇒ 原路退回（绝不留下"付了钱却没有信鸽"的状态）
+                if (paid)
+                {
+                    try
+                    {
+                        GiveGoldAction.ApplyBetweenCharacters(null, Hero.MainHero, price, false);
+                        MeritDebug.LogPermanent(LogTag, string.Format("[信鸽] 派出失败已退款：邮资 {0} 已退回", price));
+                    }
+                    catch (Exception rex) { MeritModSubModule.LogError("信鸽：派出失败退款异常", rex); }
+                }
                 return false;
             }
         }
@@ -244,11 +288,20 @@ namespace MeritMod.Core
                 if (_pending == null || _pending.Count == 0) return;
                 int today = (int)CampaignTime.Now.ToDays;
 
-                for (int i = _pending.Count - 1; i >= 0; i--)
+                var snapshot = new List<PigeonDispatch>(_pending);
+                for (int n = 0; n < snapshot.Count; n++)
                 {
-                    PigeonDispatch rec = _pending[i];
-                    if (rec == null) { _pending.RemoveAt(i); continue; }
+                    PigeonDispatch rec = snapshot[n];
+                    if (rec == null || !_pending.Contains(rec)) continue;
                     if (today < rec.ArriveDay) continue;
+
+                    // ⚠️⚠️ **在 3D 场景里不弹**：那种状态下点"现在拆信"必被 `OpenMapConversation` 的校验拒掉，
+                    //   白白消耗一次交互。推到明天即可 —— 记录**不再预删**，推一天是安全的。
+                    if (Mission.Current != null)
+                    {
+                        rec.ArriveDay = today + 1;
+                        continue;
+                    }
 
                     Hero hero = ResolveHero(rec.TargetHeroId);
                     string why = null;
@@ -256,17 +309,19 @@ namespace MeritMod.Core
                     else if (!hero.IsAlive) why = "他已经不在了";
                     else if (hero.IsPrisoner) why = "他成了囚犯";
                     else if (hero.IsFugitive) why = "他还在逃亡";
+                    else if (IsInPlayerParty(hero)) why = "他已经在你的队伍里了，直接说话就好";
 
                     if (why != null)
                     {
-                        _pending.RemoveAt(i);
+                        _pending.Remove(rec);
                         RefundAndVoid(rec, why);
-                        continue;
+                        return;                       // 一天处理一件（连退也一件一件来）
                     }
 
-                    _pending.RemoveAt(i);
+                    // ⚠️⚠️ **这里绝不删记录**：玩家还没拆信。删了就意味着"钱付了、信没了"
+                    //   （旧版在弹窗前 `RemoveAt` 就是这个问题）。删除只在 `OpenMapConversation` 真的开成之后。
                     ShowArrival(rec, hero);
-                    return;                       // 一天只弹一封
+                    return;                           // 一天只弹一封
                 }
             }
             catch (Exception ex)
@@ -292,7 +347,7 @@ namespace MeritMod.Core
                     "现在拆信",
                     "改日再说",
                     () => { MeritDeferredAction.Enqueue(() => OpenConversation(hero, rec)); },
-                    () => { }), false);
+                    () => { MeritDeferredAction.Enqueue(() => Postpone(rec)); }), false);
 
                 MeritDebug.LogPermanent(LogTag, string.Format(
                     "★回信★ 目标={0}（{1}）｜实走={2}天｜路程={3}｜邮资={4}｜已经弹确认面板",
@@ -315,18 +370,63 @@ namespace MeritMod.Core
         {
             try
             {
-                if (hero == null || !hero.IsAlive) { Hint("……他已经不在了。"); return; }
+                // ① **先做全部前置检查**：不满足就一个字都别关（界面关了却开不成对话 = 玩家什么都看不到）
+                string blocker = DescribeBlocker(hero);
+                if (blocker != null) { Hint(blocker); Postpone(rec); return; }
 
-                // ① 关掉盖在大地图上的界面（百科本身就是一层，不关就会压在对话上面）
+                // ② 通过之后才关界面（百科本身就是一层，不关会压在对话上面）
                 try { CloseEncyclopedia(); } catch { }
                 try { MeritScreenHelper.CloseMapOverlays(); } catch { }
 
-                // ② 等场景/大地图对话退干净，再开（次数上限后照常执行，不静默丢弃）
-                MeritScreenHelper.RunWhenSceneClear("信鸽传书", () => OpenMapConversation(hero, rec));
+                // ③ 等场景/大地图对话退干净再开（次数上限后照常执行，不静默丢弃）
+                MeritScreenHelper.RunWhenSceneClear("信鸽传书", () =>
+                {
+                    // ⚠️ **只有真的把对话开起来才删记录**；任何被拒 / 异常 ⇒ 推迟到明天，钱不能白花。
+                    if (OpenMapConversation(hero, rec)) RemoveRecord(rec);
+                    else Postpone(rec);
+                });
             }
             catch (Exception ex)
             {
                 MeritModSubModule.LogError("信鸽：拆信开对话异常", ex);
+            }
+        }
+
+        /// <summary>
+        /// 【开对话前置检查 · 唯一出口】返回 `null` = 可以开；否则是一句能直接给玩家看的原因。
+        ///
+        /// ⚠️ **必须放在关界面之前**：界面关掉了、对话又被拒 = 玩家眼前一空，而且这封信要顺延一天。
+        /// ⚠️ 判据照抄项目已验证的 `SquireReportOpener`（它是主动开地图对话的唯一成功先例）：
+        ///   MapState / 无 Mission / 无进行中对话 / 不在定居点 / 无遭遇 / 无菜单 / 不在海上。
+        ///   ⚠️ **定居点那条最常踩**：时间在城镇里照常走，每日 tick 会在城里弹窗；
+        ///     而且 `MeritScreenHelper.Run()` 在定居点内是直接 return（什么都关不了）。
+        ///   ⚠️ **海上那条**：海上没有"地图对话"，原生一律走 `CampaignMission.OpenConversationMission`；
+        ///     本功能只做地图对话 ⇒ 海上直接顺延。
+        /// </summary>
+        private static string DescribeBlocker(Hero hero)
+        {
+            try
+            {
+                if (hero == null || !hero.IsAlive) return "……他已经不在了。";
+                if (Hero.OneToOneConversationHero != null) return "你现在正在和人说话，等说完再拆信吧。";
+                if (Mission.Current != null) return "你还在场景里，回到大地图再拆信吧。";
+                if (!(GameStateManager.Current?.ActiveState is MapState)) return "现在不方便传书，回大地图再试。";
+
+                MobileParty main = MobileParty.MainParty;
+                if (main == null) return "找不到你的队伍。";
+                if (main.CurrentSettlement != null) return "你在城镇/村子里，先出城到大地图再拆信。";
+                try { if (PlayerEncounter.Current != null) return "你正处在遭遇里，处理完再拆信。"; } catch { }
+                try { if (Campaign.Current != null && Campaign.Current.CurrentMenuContext != null) return "你现在在菜单里，回到大地图再拆信。"; } catch { }
+                bool atSea = false;
+                try { atSea = main.IsCurrentlyAtSea; } catch { }
+                if (atSea) return "你在海上，回到陆地再拆信。";
+
+                return null;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("信鸽：开对话前置检查异常", ex);
+                return "现在不方便传书，明天再试。";
             }
         }
 
@@ -339,13 +439,19 @@ namespace MeritMod.Core
             if (enc != null && enc.IsEncyclopediaOpen) enc.CloseEncyclopedia();
         }
 
-        private static void OpenMapConversation(Hero hero, PigeonDispatch rec)
+        /// <summary>
+        /// 真的开地图对话。**返回是否开成了** —— 调用方靠它决定"删记录"还是"推迟到明天"。
+        /// ⚠️ 三道校验**一道都不能放宽**：`ConversationManager.OpenMapConversation` 内部是
+        ///   `(ActiveState as MapState).OnMapConversationStarts(...)` **直接解引用**，
+        ///   不是 MapState 时就是空引用崩溃。
+        /// </summary>
+        private static bool OpenMapConversation(Hero hero, PigeonDispatch rec)
         {
             try
             {
-                if (Hero.OneToOneConversationHero != null) { Hint("你现在正在和人说话，等说完再拆信吧。"); return; }
-                if (Mission.Current != null) { Hint("你还在场景里，回到大地图再拆信吧。"); return; }
-                if (!(GameStateManager.Current?.ActiveState is MapState)) { Hint("现在不方便传书，回大地图再试。"); return; }
+                if (Hero.OneToOneConversationHero != null) { Hint("你现在正在和人说话，等说完再拆信吧。"); return false; }
+                if (Mission.Current != null) { Hint("你还在场景里，回到大地图再拆信吧。"); return false; }
+                if (!(GameStateManager.Current?.ActiveState is MapState)) { Hint("现在不方便传书，回大地图再试。"); return false; }
 
                 ConversationCharacterData playerData = new ConversationCharacterData(
                     CharacterObject.PlayerCharacter, PartyBase.MainParty);
@@ -353,6 +459,7 @@ namespace MeritMod.Core
                 // ⚠️ 对方的 party 必须是他自己的（部队 → 所在定居点 → 兜底主队），
                 //    不能照抄"队内对话"那套写死 `PartyBase.MainParty` —— 场景与敌我判定都会错。
                 PartyBase partnerParty = ResolvePartnerParty(hero);
+                if (partnerParty == null) { Hint("找不到他的落脚处，明天再试一次。"); return false; }
                 ConversationCharacterData partnerData = new ConversationCharacterData(
                     hero.CharacterObject, partnerParty);
 
@@ -360,12 +467,58 @@ namespace MeritMod.Core
                 MeritDebug.LogPermanent(LogTag, string.Format(
                     "★传书★ 已开地图对话：{0}（{1}）｜对方 party={2}",
                     DisplayName(hero), hero.StringId, partyName(partnerParty)));
+                return true;
             }
             catch (Exception ex)
             {
                 MeritModSubModule.LogError("信鸽：开地图对话异常", ex);
-                Hint("传书没能开始，回大地图再试一次。");
+                Hint("传书没能开始，明天再试一次。");
+                return false;
             }
+        }
+
+        /// <summary>
+        /// 把一封到点的信鸽**推迟到明天**（记录保留、钱不退）。
+        /// ⚠️ 这是「玩家暂时不拆 / 这次没能拆成」的唯一出口：**任何不能真的开对话的路径都走这里**，
+        ///   绝不删记录 —— 删了就等于"钱付了、信没了"。
+        /// </summary>
+        private static void Postpone(PigeonDispatch rec)
+        {
+            try
+            {
+                if (rec == null) return;
+                if (_pending == null || !_pending.Contains(rec)) return;   // 已被别处结清
+                rec.ArriveDay = (int)CampaignTime.Now.ToDays + 1;
+                MeritDebug.Log(LogTag, string.Format("[信鸽] 推迟到明天再拆：目标={0}（{1}）",
+                    rec.TargetNameSnapshot ?? "(未知)", rec.TargetHeroId));
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("信鸽：推迟异常", ex); }
+        }
+
+        /// <summary>**唯一的删除出口**：真的把对话开成了才删记录。</summary>
+        private static void RemoveRecord(PigeonDispatch rec)
+        {
+            try
+            {
+                if (rec == null || _pending == null) return;
+                _pending.Remove(rec);
+                MeritDebug.LogPermanent(LogTag, string.Format("[信鸽] 已拆信、记录结清：目标={0}（{1}）",
+                    rec.TargetNameSnapshot ?? "(未知)", rec.TargetHeroId));
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("信鸽：结清记录异常", ex); }
+        }
+
+        /// <summary>这个人是不是已经在玩家队伍里（发信判定与到点复查共用同一判据）。</summary>
+        private static bool IsInPlayerParty(Hero hero)
+        {
+            try
+            {
+                if (hero == null) return false;
+                MobileParty main = MobileParty.MainParty;
+                if (main == null) return false;
+                return hero.PartyBelongedTo == main;
+            }
+            catch { return false; }
         }
 
         private static string partyName(PartyBase p)
@@ -380,7 +533,12 @@ namespace MeritMod.Core
             catch { return "(?)"; }
         }
 
-        /// <summary>对方的 party：自己的部队 → 所在定居点 → 兜底玩家主队。⚠️ 兜底是最后手段，正常不该走到。</summary>
+        /// <summary>
+        /// 对方的 party：他自己的部队 → 所在定居点 → 他停留的定居点 → **null**。
+        /// ⚠️ 兜底是 **null 而不是 `PartyBase.MainParty`**：`ConversationCharacterData` 的 party 决定对话里
+        ///   "对方那一边"怎么渲染（旗、装备色、卫兵）；给 MainParty 会让他按**玩家的队伍**渲染，视觉与敌我判定都错。
+        ///   原生 `MapConversationTableau` 对 null party 有保护；返回 null 时由调用方判「这次开不了」。
+        /// </summary>
         private static PartyBase ResolvePartnerParty(Hero hero)
         {
             try
@@ -398,7 +556,7 @@ namespace MeritMod.Core
                 if (hero.StayingInSettlement != null && hero.StayingInSettlement.Party != null) return hero.StayingInSettlement.Party;
             }
             catch { }
-            try { return PartyBase.MainParty; } catch { return null; }
+            return null;
         }
 
         // ══════════════════════ 退款 / 工具 ══════════════════════
