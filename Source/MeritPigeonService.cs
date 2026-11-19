@@ -340,6 +340,14 @@ namespace MeritMod.Core
                 string text = string.Format(
                     "信鸽飞了 {0} 天，把{1}的回信带回来了。要现在拆开看吗？", days, name);
 
+                // ⚠️⚠️ **暂停不能硬接管**（复核者审出）：`MBCommon.IsPaused` 是**布尔开关，不是计数**，
+                //   而 `GauntletQueryManager.CloseQuery` 在「这个弹窗自己暂停过」时会**无条件** `UnPauseGameEngine()`
+                //   ⇒ 若弹窗出现时游戏已被别的系统暂停（场景通知 `GauntletSceneNotification` / 地图事件 `GauntletMapIncidentView`），
+                //     我们关窗会把**别人的暂停**解掉 —— 世界在过场还挂着的时候继续跑。
+                //   ⇒ 已经暂停着就别再接管：传 false，弹窗照常显示，关闭时不动别人的暂停。
+                bool alreadyPaused = false;
+                try { alreadyPaused = MBCommon.IsPaused; } catch { }
+
                 InformationManager.ShowInquiry(new InquiryData(
                     "信鸽回信",
                     text,
@@ -347,7 +355,7 @@ namespace MeritMod.Core
                     "现在拆信",
                     "改日再说",
                     () => { MeritDeferredAction.Enqueue(() => OpenConversation(hero, rec)); },
-                    () => { MeritDeferredAction.Enqueue(() => Postpone(rec)); }), true);   // ⚠️ 暂停大地图时间：这是「已付钱的交互」，不该在弹窗时继续走世界（维护者定）
+                    () => { MeritDeferredAction.Enqueue(() => Postpone(rec)); }), !alreadyPaused);
 
                 MeritDebug.LogPermanent(LogTag, string.Format(
                     "★回信★ 目标={0}（{1}）｜实走={2}天｜路程={3}｜邮资={4}｜已经弹确认面板",
