@@ -404,12 +404,18 @@ namespace MeritMod.Core
         /// 【开对话前置检查 · 唯一出口】返回 `null` = 可以开；否则是一句能直接给玩家看的原因。
         ///
         /// ⚠️ **必须放在关界面之前**：界面关掉了、对话又被拒 = 玩家眼前一空，而且这封信要顺延一天。
-        /// ⚠️ 判据照抄项目已验证的 `SquireReportOpener`（它是主动开地图对话的唯一成功先例）：
-        ///   MapState / 无 Mission / 无进行中对话 / 不在定居点 / 无遭遇 / 无菜单 / 不在海上。
-        ///   ⚠️ **定居点那条最常踩**：时间在城镇里照常走，每日 tick 会在城里弹窗；
-        ///     而且 `MeritScreenHelper.Run()` 在定居点内是直接 return（什么都关不了）。
-        ///   ⚠️ **海上那条**：海上没有"地图对话"，原生一律走 `CampaignMission.OpenConversationMission`；
-        ///     本功能只做地图对话 ⇒ 海上直接顺延。
+        /// ⚠️ **硬边界是 `ActiveState is MapState`**：`ConversationManager.OpenMapConversation` 内部是
+        ///   `(ActiveState as MapState).OnMapConversationStarts(...)` —— **直接解引用**，不是 MapState 就 NRE。
+        ///   `Mission.Current != null` 是**冗余保险**（3D 场景时 ActiveState 一般也不是 MapState，两条结果一致）。
+        ///
+        /// ⚠️⚠️ **定居点内是允许的，别加回来**：
+        ///   · 城里菜单的 `ActiveState` 仍是 `MapState`（`Campaign.CurrentMenuContext` 就取自 `MapState.MenuContext`）；
+        ///   · 原生自己就实现了「菜单开着时开地图对话」——`MapScreen.HandleMapConversationInit`
+        ///     会 `MenuViewContext.OnMapConversationActivated()` → 各 `GauntletMenuBaseView.SetSuspendLayer(true)` 挂起菜单层，结束后恢复。
+        ///   · ⛔ 这条曾经被加过（抄 `SquireReportOpener` 抄错了语境），结果就是「在城里点确认没反应」——不要重复这个错。
+        ///
+        /// ⚠️ 两个**步进**要顺延：① **藏身处**（`IsHideout`）也是 Settlement，但对话走 `HideoutEncounter` 另一套；
+        ///   ② **被俘状态**（`IsPrisoner`）时 `CurrentSettlement` 非 null 会误放行，收信本身也不合理。
         /// </summary>
         private static string DescribeBlocker(Hero hero)
         {
@@ -422,12 +428,24 @@ namespace MeritMod.Core
 
                 MobileParty main = MobileParty.MainParty;
                 if (main == null) return "找不到你的队伍。";
-                // ⚠️ **定居点内不再拒绝**（维护者实测报过：在城里点确认没反应）：原设计按 `CurrentSettlement != null` 直接拒，
-                //   结果是「在城里点确认没反应」。
-                //   ⚠️⚠️ 更要命的是**菜单那条**：城镇菜单本身就是 `MenuContext`，而聚落菜单又属于 `MapState`
-                //   ⇒ 地图对话其实开得了。所以「在定居点里」时**跳过菜单检查**，只在大地图上才查。
+
+                // ⚠️ **被俘**：此时 `CurrentSettlement` 非 null，不加这条会被当成「在城里 ⇒ 放行」
+                bool imprisoned = false;
+                try { imprisoned = Hero.MainHero.IsPrisoner; } catch { }
+                if (imprisoned) return "你是囚犯，拆不了信。";
+
+                // ⚠️ **定居点内允许**（详见方法注释）：城里菜单属于 `MapState`，地图对话开得了。
+                //   ⚠️ 但**藏身处**是例外：它也是 Settlement，对话却走 `HideoutEncounter` 另一套流程。
                 bool inSettlementNow = false;
-                try { inSettlementNow = MobileParty.MainParty.CurrentSettlement != null; } catch { }
+                bool inHideout = false;
+                try
+                {
+                    Settlement cur = MobileParty.MainParty.CurrentSettlement;
+                    inSettlementNow = cur != null;
+                    inHideout = cur != null && cur.IsHideout;
+                }
+                catch { }
+                if (inHideout) return "你在藏身处，先出来再拆信。";
                 try { if (PlayerEncounter.Current != null) return "你正处在遭遇里，处理完再拆信。"; } catch { }
                 if (!inSettlementNow)
                 {
