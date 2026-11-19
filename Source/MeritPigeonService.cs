@@ -300,6 +300,10 @@ namespace MeritMod.Core
                     if (Mission.Current != null)
                     {
                         rec.ArriveDay = today + 1;
+                        // ⚠️ 这行日志是**必须**的：不打就是「静默顺延」，而"日志里没有『推迟到明天』"
+                        //   会被当成"没被拦"的反证 —— 那是一个假证明（复核指出）。
+                        MeritDebug.Log(LogTag, string.Format("[信鸽] 场景未退，顺延到明天：目标={0}（{1}）",
+                            rec.TargetNameSnapshot ?? "(未知)", rec.TargetHeroId));
                         continue;
                     }
 
@@ -401,6 +405,25 @@ namespace MeritMod.Core
         }
 
         /// <summary>
+        /// 【是否正在跟人说话】—— **唯一出口**，`DescribeBlocker` 与 `OpenMapConversation` 共用。
+        ///
+        /// ⚠️ **不能只看 `OneToOneConversationHero`**：`OneToOneConversationAgent` 只在
+        ///   `ConversationAgents.Count == 1` 时返回值，**多方对话时返回 null** ⇒ 只看它会漏判，
+        ///   结果是把别人正在进行的对话顶掉。
+        /// ⚠️ 两处必须用同一判据：它们之间隔着 `RunWhenSceneClear` 的等待窗口（最多 600 帧），
+        ///   多方对话完全可能在这个窗口里起来。
+        /// </summary>
+        private static bool IsBusyTalking()
+        {
+            try
+            {
+                if (Hero.OneToOneConversationHero != null) return true;
+                return Campaign.Current?.ConversationManager?.IsConversationInProgress ?? false;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>
         /// 【开对话前置检查 · 唯一出口】返回 `null` = 可以开；否则是一句能直接给玩家看的原因。
         ///
         /// ⚠️⚠️ **判据按三档写，不要混成一锅**（复核者纠正过一次判据漂移：把"原生查不查"当成"安不安全"）：
@@ -444,18 +467,12 @@ namespace MeritMod.Core
                 // ⚠️ 用 `IsConversationInProgress` 而不是只看 `OneToOneConversationHero`：
                 //   多方对话（`ConversationAgents.Count > 1`）时那个 getter **返回 null** ⇒ 只看它会漏判，
                 //   结果是**把进行中的对话顶掉**。
-                bool inConversation = false;
-                try
-                {
-                    inConversation = Hero.OneToOneConversationHero != null
-                        || (Campaign.Current?.ConversationManager?.IsConversationInProgress ?? false);
-                }
-                catch { }
-                if (inConversation) return "你现在正在和人说话，等说完再拆信吧。";
+                if (IsBusyTalking()) return "你现在正在和人说话，等说完再拆信吧。";
 
-                // ⚠️ **场景没退干净**：`Mission.Current != null` 而 `ActiveState` 可能已经是 `MapState`
-                //   （mission 卸载中）⇒ 这时开对话会撞在半退的状态上。
-                //   ⛔ 它不是本次误伤的来源（城里菜单 `Mission` 本来就是 null），删它没有收益，留着。
+                // ⚠️ **场景没退干净**：`Mission` 是引擎对象、`ActiveState` 是状态机，**两者不保证同帧一致**——
+                //   完全可能「`Mission.Current != null` 而 `ActiveState` 已回到 `MapState`」（mission 卸载中）。
+                //   这时开对话会撞在半退的状态上 ⇒ **只在前置检查这里查一次**，开对话处不重复查。
+                //   ⛔ 它不是本次误伤的来源（城里菜单 `Mission` 本来就是 null），删它没有收益。
                 if (Mission.Current != null) return "你还在场景里，回到大地图再拆信吧。";
 
                 // ⚠️ **玩家自己被俘**：俘虏状态收信不合理，且没验过。
@@ -463,10 +480,14 @@ namespace MeritMod.Core
                 try { iAmPrisoner = Hero.MainHero.IsPrisoner; } catch { }
                 if (iAmPrisoner) return "你现在是囚犯，传不了书。";
 
-                // ⚠️ **海上必须留在陆地之外**：原生 `GameMenuOverlay` 自己就分两条路——
-                //   `if (MainParty.IsCurrentlyAtSea) CampaignMission.OpenConversationMission(...)
-                //    else CampaignMapConversation.OpenConversation(...)`
-                //   ⇒ 海上走地图对话是**原生明确避开**的路，不是"原生不管"。
+                // ⚠️ **海上顺延：理由是「没有既有用例」，不是「原生分了两条路」**。
+                //   ⛔ 原先这里写过「`GameMenuOverlay` 自己分 IsCurrentlyAtSea ⇒ OpenConversationMission」——
+                //      **那句是错的**（反编译里 GameMenuOverlay 没有这个分叉）。
+                //   ✅ 有据的事实只有两条：
+                //      · `CampaignMission.OpenConversationMission` 的调用点**全在 NavalDLC 的剧情任务行为里**
+                //        （DefeatThePiratesQuest / CaptureTheImperialMerchantPrusas / SpeakToTheSailorsQuest …）；
+                //      · 原版没有任何「海上走地图对话」的用例。
+                //   ⇒ 没有证据支持就顺延，成本一行、误伤概率≈0。
                 bool atSea = false;
                 try { atSea = MobileParty.MainParty != null && MobileParty.MainParty.IsCurrentlyAtSea; } catch { }
                 if (atSea) return "你在海上，回到陆地再拆信。";
@@ -494,7 +515,8 @@ namespace MeritMod.Core
         /// 真的开地图对话。**返回是否开成了** —— 调用方靠它决定「删记录」还是「推迟到明天」。
         /// ⚠️ **唯一不能放宽的是 `ActiveState is MapState`**：`ConversationManager.OpenMapConversation`
         ///   第一句就是 `(ActiveState as MapState).OnMapConversationStarts(...)` **直接解引用**。
-        ///   ⛔ 不要再加「无 Mission」那种冗余条件 —— `MissionState` 本来就不是 `MapState`，那条已经被这个覆盖。
+        ///   ⛔ 这里**不再查 `Mission`**：它只在前置检查（`DescribeBlocker`）查一次，见那里的注释。
+        ///      两处都查会让「Mission 到底要不要」出现两种说法，下一个人会照错的那条改。
         /// ⚠️ **这条链上只能有恰好一个 agent**：`StartNew` 里裸解引用 `OneToOneConversationCharacter.Name`，
         ///   而 `OneToOneConversationAgent` **只在 `ConversationAgents.Count == 1` 时返回值，>1 就返回 null** ⇒
         ///   一旦有人在 `SetupAndStartMapConversation` 前后多塞一个 agent，立刻 NRE。现在它自己 `Clear()` + 加一个，安全。
@@ -503,7 +525,7 @@ namespace MeritMod.Core
         {
             try
             {
-                if (Hero.OneToOneConversationHero != null) { Hint("你现在正在和人说话，等说完再拆信吧。"); return false; }
+                if (IsBusyTalking()) { Hint("你现在正在和人说话，等说完再拆信吧。"); return false; }
                 // ⛔ 不查 `Mission.Current`：3D 场景/战斗时 `ActiveState` 是 `MissionState`，下面这条已经拦住。
                 if (!(GameStateManager.Current?.ActiveState is MapState)) { Hint("现在不是大地图状态，回大地图再拆。"); return false; }
 
