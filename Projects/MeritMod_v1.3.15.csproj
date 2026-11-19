@@ -333,6 +333,9 @@
     <Compile Include="..\Source\ClanScreenVassalTabPatch.cs" />
     <Compile Include="..\Source\VassalDiplomacyGuard.cs" />
     <Compile Include="..\Source\FactionDiscontinuationGuardPatch.cs" />
+    <Compile Include="..\Source\MeritPigeonService.cs" />
+    <Compile Include="..\Source\MeritPigeonEncyclopediaMixin.cs" />
+    <Compile Include="..\Source\MeritPigeonPrefabExtension.cs" />
     <Compile Include="..\Source\GarrisonLocalRecruitService.cs" />
     <Compile Include="..\Source\SquireMarriageService.cs" />
     <Compile Include="..\Source\SquireMarriageDialogHelper.cs" />

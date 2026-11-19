@@ -283,6 +283,10 @@ namespace MeritMod.Core
             List<string> knightEstates = VassalClanManager.SaveEstatesToStrings();
             ds.SyncData(VassalClanManager.SaveKeyEstates, ref knightEstates);
 
+            // 信鸽（在途的约见）：独立键 + 逐条 JSON；旧档没有这个键 ⇒ SyncData 回填 null ⇒ 空列表（不动 Merit_Ver）
+            List<string> pigeons = MeritPigeonService.SaveToStrings();
+            ds.SyncData(MeritPigeonService.SaveKey, ref pigeons);
+
             // 村庄归附：同样走**独立键 + 逐条 JSON**（原生单个字符串上限 32767 字节）。
             // 旧档没有这个键 ⇒ SyncData 回填 null ⇒ 读侧按空列表处理，天然向后兼容（不动 Merit_Ver）。
             List<string> allegiances = VillageAllegianceManager.SaveToStrings();
@@ -403,6 +407,11 @@ namespace MeritMod.Core
             List<string> knightEstates = null;
             ds.SyncData(VassalClanManager.SaveKeyEstates, ref knightEstates);
             VassalClanManager.LoadEstatesFromStrings(knightEstates);
+
+            // 信鸽（独立键；旧档无此键 → null → 空列表，天然向后兼容；判定统一在 OnGameLoaded 做）
+            List<string> pigeons = null;
+            ds.SyncData(MeritPigeonService.SaveKey, ref pigeons);
+            MeritPigeonService.LoadFromStrings(pigeons);
 
             // 村庄归附（独立键；旧档无此键 → null → 空列表，天然向后兼容）
             List<string> allegiances = null;
@@ -535,6 +544,9 @@ namespace MeritMod.Core
                 // 【侍从巡检补员】每个侍从队每天补一次（min(10, 缺口)，按偏好比例，扣侍从金库）
                 try { SquireDailyRecruitService.DailyTick(); }
                 catch (Exception sdex) { MeritModSubModule.LogError("侍从巡检补员异常", sdex); }
+                // 【信鸽】到点的弹确认（不受任何功能开关控制：钱已经付过了，必须给玩家一个交代）
+                try { MeritPigeonService.DailyTick(); }
+                catch (Exception pgex) { MeritModSubModule.LogError("信鸽每日到点异常", pgex); }
                 // ⭐【荣军院功能总开关】关闭时整块跳过（产出/驻军维护/练兵/志愿兵池/状态快照都不跑）
                 if (MeritModSettings.HallSystemOn)
                 {
@@ -1104,6 +1116,7 @@ namespace MeritMod.Core
                 // ⚠️ 这几个类的 `Clear()` 内部都各自 try-catch + 打日志，单个失败不影响其余。
                 MeritHallManager.Clear();                        // 荣军院（本次问题根因）
                 VassalClanManager.Clear();                       // 附庸家族 / 骑士领（静态列表，键含旧档家族/村 id）
+                MeritPigeonService.Clear();                      // 信鸽（在途记录，键含旧档英雄 id）
                 VillageAllegianceManager.Clear();                // 村庄归附（静态列表，键含旧档村 id）
                 VillageAllegianceManager.ClearPendingCaptures();   // 接管"待完成"登记（内存态，跨档必须清）
                 VillageDomainManager.Rebuild();                  // 村庄主权判据表（新档必然为空；Arm 保持原状）
@@ -1160,6 +1173,8 @@ namespace MeritMod.Core
                 //   过滤一次，读档结束就不会再补 ⇒ 不在这里做，孩子要等下一次读档才能回百科。
                 MeritAiVassalService.HealAfterLoad();
                 VassalClanManager.AuditAfterLoad();
+                // 信鸽：读档体检（目标已经不存在的在途记录 ⇒ 退钱作废；必须在对象图完整后做）
+                MeritPigeonService.AuditAfterLoad();
                 // 带队总督：读档后补一次（只认始祖本人、只限自己封地）
                 VassalGovernorService.ReassertAll();
                 VillageAllegianceManager.AuditAfterLoad();
