@@ -332,6 +332,7 @@
     <Compile Include="..\Source\ClanVassalPrefabExtensions.cs" />
     <Compile Include="..\Source\ClanScreenVassalTabPatch.cs" />
     <Compile Include="..\Source\VassalDiplomacyGuard.cs" />
+    <Compile Include="..\Source\FactionDiscontinuationGuardPatch.cs" />
     <Compile Include="..\Source\GarrisonLocalRecruitService.cs" />
     <Compile Include="..\Source\SquireMarriageService.cs" />
     <Compile Include="..\Source\SquireMarriageDialogHelper.cs" />

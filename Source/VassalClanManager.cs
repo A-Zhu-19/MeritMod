@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using Newtonsoft.Json;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Settlements;
@@ -626,6 +627,35 @@ namespace MeritMod.Core
                 // ① 老判定：家族 / 村庄不存在 ⇒ 记录作废（只标记不删，打永久级日志）
                 ValidateAndHeal();
 
+                // ①.5 存量空壳清扫：老档里"已经退役、但 Clan 还挂在王国名单上"的家族。
+                //   ⚠️ 为什么必须单独扫：`RetireClan` 开头有幂等早退（`!IsActive && estate == null` ⇒ return），
+                //     已经退过的记录再也走不到新逻辑 ⇒ 只改 `RetireClan` 修不好维护者当前存档里的空壳。
+                //   ⚠️ 判据用 `IsLeaderlessShell`（无活领袖 + 无封地）收窄，不误伤 `TryEnfeoff` 回滚那批
+                //     `IsActive=false` 但领袖还活着的半成品。整段幂等：摘过的 `Kingdom == null` 直接跳过。
+                int swept = 0;
+                var sweepSnapshot = new List<VassalClanRecord>(Vassals);
+                foreach (VassalClanRecord v0 in sweepSnapshot)
+                {
+                    if (v0 == null || v0.IsActive) continue;
+                    try
+                    {
+                        Clan shell = ResolveClan(v0.ClanId);
+                        if (shell == null) continue;
+                        string sweepNote;
+                        if (!DetachFromKingdom(shell, out sweepNote)) continue;
+                        swept++;
+                        MeritDebug.LogPermanent(LogTag, string.Format(
+                            "★空壳清扫★ {0}（{1}）：记录早已作废，但家族仍在王国名单上{2}",
+                            v0.ClanNameSnapshot ?? v0.ClanId, v0.ClanId, sweepNote ?? ""));
+                    }
+                    catch (Exception sex) { MeritModSubModule.LogError("附庸：读档空壳清扫异常", sex); }
+                }
+                if (swept > 0)
+                {
+                    MeritModSubModule.LogInfo(string.Format(
+                        "[读档体检] 空壳清扫：{0} 家已退役家族的王国残留已摘除（王国界面重开后干净）", swept));
+                }
+
                 // ② 新判定：逐家人数体检
                 int checkedCount = 0, leaderDead = 0, noHero = 0, eliminated = 0, noSuzerain = 0;
                 foreach (var v in Vassals)
@@ -897,18 +927,33 @@ namespace MeritMod.Core
                     Estates.Remove(estate);
                 }
 
+                // ③ 交回城镇/城堡封地 —— ⚠️ **必须在 `IsActive=false` 之前**：
+                //   `SquireDomainGrantService.RevokeDomain` 靠 `FindRecordByDomain` 认亲，而它只认在册记录
+                //   ⇒ 先置 false 就永远收不回来，家族一离国那座城/堡便从玩家王国里跟着消失（修好界面、丢了地）。
+                string domainNote = ReturnDomains(rec);
+
                 rec.EstateVillageId = "";
                 if (rec.DomainSettlementIds == null) rec.DomainSettlementIds = new List<string>();
                 else rec.DomainSettlementIds.Clear();
                 rec.IsActive = false;
 
-                // ③ 村庄判据回落 + 大地图号牌刷新
+                // ④ 从王国摘除 —— 王国界面 `KingdomClanVM.RefreshClanList` **零过滤**直读 `Kingdom.Clans`，
+                //   不摘就永远显示这个空壳（家族界面 / 村庄判据看的是别的数据源，不受影响）。
+                string detachNote = "";
+                try
+                {
+                    Clan clan = ResolveClan(rec.ClanId);
+                    if (clan != null) DetachFromKingdom(clan, out detachNote);
+                }
+                catch (Exception dex) { MeritModSubModule.LogError("附庸：家族退出时从王国摘除异常", dex); }
+
+                // ⑤ 村庄判据回落 + 大地图号牌刷新
                 try { VillageDomainManager.Dirty(); } catch { }
                 try { VillageNameplateRefresh.RefreshAll("家族退出"); } catch { }
 
                 MeritDebug.LogPermanent(LogTag, string.Format(
-                    "★家族退出★ {0}（{1}）⇒ {2}：记录作废、骑士领回收{3}、村庄判据回落",
-                    name, rec.ClanId, reason ?? "未注明", garrisonNote));
+                    "★家族退出★ {0}（{1}）⇒ {2}：记录作废、骑士领回收{3}、村庄判据回落{4}{5}",
+                    name, rec.ClanId, reason ?? "未注明", garrisonNote, domainNote ?? "", detachNote ?? ""));
                 return true;
             }
             catch (Exception ex)
@@ -916,6 +961,133 @@ namespace MeritMod.Core
                 MeritModSubModule.LogError("VassalClanManager.RetireClan异常", ex);
                 return false;
             }
+        }
+
+        /// <summary>
+        /// 【交回封地】退役家族名下的城镇/城堡 ⇒ 归还玩家家族（返回可拼进日志的说明）。
+        /// ⚠️ 调用时机：必须在 `rec.IsActive = false` **之前**（理由见 `RetireClan` 第 ③ 步注释）。
+        /// ⚠️ 不收回的后果：家族一离国，那座城/堡就从玩家王国的定居点缓存里跟着消失，等于"界面修好了、地丢了"。
+        /// ⚠️ 单处失败不连累其他处，失败一律写日志（不静默）。
+        /// </summary>
+        private static string ReturnDomains(VassalClanRecord rec)
+        {
+            try
+            {
+                if (rec == null || rec.DomainSettlementIds == null || rec.DomainSettlementIds.Count == 0) return "";
+                var ids = new List<string>(rec.DomainSettlementIds);
+                int returned = 0;
+                for (int i = 0; i < ids.Count; i++)
+                {
+                    Settlement s = null;
+                    try { s = Settlement.Find(ids[i]); } catch { }
+                    if (s == null) continue;
+                    string detail;
+                    if (SquireDomainGrantService.RevokeDomain(s, out detail)) returned++;
+                    else MeritDebug.Log(LogTag, "[附庸] 家族退出：封地收回失败 ⇒ " + (detail ?? "未注明"));
+                }
+                return returned > 0 ? ("；封地 " + returned + " 处已交回") : "";
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("附庸：家族退出时交回封地异常", ex);
+                return "";
+            }
+        }
+
+        /// <summary>
+        /// 【空壳判据】= 这个家族已经可以摘出王国了。四连，缺一不摘：
+        ///   ① 家族对象在；② 还在某个王国里（已摘过 ⇒ 幂等返回，不做第二次）；
+        ///   ③ **没有活着的领袖**（有活领袖的家族一律不碰 —— 读档体检那条「骑士领村庄已不存在」的入口
+        ///      会对**活着**的家族也调 RetireClan，不能把它误踢出王国）；
+        ///   ④ **名下没有任何城镇/城堡**（有封地先走 `ReturnDomains` 收回；收不回就不摘，宁可留壳）。
+        /// ⚠️ 判据本体只看原生 `Clan` 字段，不读我们的记录 —— 记录作废后仍能判定。
+        /// </summary>
+        private static bool IsLeaderlessShell(Clan clan)
+        {
+            try
+            {
+                if (clan == null) return false;
+                if (clan.Kingdom == null) return false;
+                Hero leader = null;
+                try { leader = clan.Leader; } catch { }
+                if (leader != null && leader.IsAlive) return false;
+                int fiefs = 0;
+                try { fiefs = clan.Settlements != null ? clan.Settlements.Count : 0; } catch { return false; }
+                return fiefs <= 0;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>
+        /// 【从王国摘除】+ 标记已消灭。返回是否真摘了；`note` 可以直接拼进日志。
+        ///
+        /// ⚠️ 为什么**直接赋** `Clan.Kingdom = null` 而不走 `ChangeKingdomAction.ApplyByLeaveKingdomByClanDestruction`：
+        ///   1. setter 内部就是 `SetKingdomInternal` ⇒ `LeaveKingdomInternal` ⇒ `Kingdom.RemoveClanInternal`，
+        ///      `Kingdom.Clans` 移除、英雄/封地/部队从王国缓存退出、影响力清零、旗帜改色，一步不少；
+        ///   2. 它**不派发 `OnClanChangedKingdom`** ⇒ 不会点着原生 `FactionDiscontinuationCampaignBehavior`
+        ///      的「独立家族 28 天倒计时」，那条到期会 `DestroyClanAction.Apply` 把**剩余活着的成员**按"失踪"抹掉
+        ///      （那正是 `VassalDiplomacyGuard` 拦下来要避免的事）；
+        ///   3. 代价：王国界面不会当场重建（它的即时刷新靠的就是那条事件）⇒ 关掉界面重开即干净，
+        ///      而 `KingdomManagementVM` 本来就是每次开界面新建，可以接受。
+        ///
+        /// ⚠️ 落点必须是 `Clan.Kingdom`：`Kingdom._clans` 是 `[CachedData]` **不进存档**，
+        ///   读档时 `Clan.PreAfterLoad` 会按 `Clan._kingdom` 把列表重建回来 ⇒ 只删列表项等于没修。
+        /// </summary>
+        private static bool DetachFromKingdom(Clan clan, out string note)
+        {
+            note = "";
+            try
+            {
+                if (!IsLeaderlessShell(clan)) return false;
+
+                string kingdomName = "";
+                try
+                {
+                    Kingdom k = clan.Kingdom;
+                    if (k != null) kingdomName = k.Name != null ? k.Name.ToString() : k.StringId;
+                }
+                catch { }
+
+                clan.Kingdom = null;        // 走原生 LeaveKingdomInternal：摘列表 + 退缓存 + 影响力清零
+                MarkEliminated(clan);       // 不再进销毁链（见方法注释）
+
+                note = string.IsNullOrEmpty(kingdomName)
+                    ? "；已从王国摘除"
+                    : ("；已从王国「" + kingdomName + "」摘除");
+                MeritDebug.Log(LogTag, string.Format("[附庸] 摘除空壳家族：{0}（{1}）{2}",
+                    clan.Name != null ? clan.Name.ToString() : clan.StringId, clan.StringId, note));
+                return true;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("附庸：从王国摘除异常", ex);
+                note = "";
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 【标记已消灭】`Clan.DeactivateClan()` 是 internal ⇒ 反射写 `_isEliminated`（字段名三版一致）。
+        /// 为什么要置：`KillCharacterAction` 里 `!victim.Clan.IsEliminated` 是销毁链的闸门 ——
+        ///   记录一作废，`IsPlayerSuzerain` 就不再成立、`VassalDiplomacyGuard` 也不拦了，
+        ///   这个家族日后任何一次领袖死亡都会走进原生「整族抹掉」⇒ 置灭把它从销毁链上摘下来。
+        /// ⚠️ 副作用（接受）：与全世界的交战判定关闭、百科家族页显示「已毁灭」—— 与"已退出家族"的语义一致。
+        /// </summary>
+        private static void MarkEliminated(Clan clan)
+        {
+            if (clan == null) return;
+            try
+            {
+                if (clan.IsEliminated) return;
+                FieldInfo f = typeof(Clan).GetField("_isEliminated", BindingFlags.NonPublic | BindingFlags.Instance);
+                if (f == null)
+                {
+                    MeritDebug.Log(LogTag, "[附庸] 置已消灭跳过：找不到 Clan._isEliminated");
+                    return;
+                }
+                f.SetValue(clan, true);
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("附庸：置已消灭异常", ex); }
         }
 
         /// <summary>
