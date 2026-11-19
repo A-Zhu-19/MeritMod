@@ -311,6 +311,17 @@ namespace MeritMod
         [SettingPropertyGroup("村庄扩展/骑士领")]
         public bool AiVassalSpawnEnabled { get; set; } = true;
 
+        // ⭐ 2026-11-19 维护者要求：信鸽功能总开关。
+        //   ⚠️ 关闭后：百科人物页的「派遣信鸽」按钮**隐藏**、不再派新信。
+        //      **已经派出的信鸽照常回信** —— 邮资已付，不能吞（维护者定的是这一种）。
+        //   ⚠️ 属性名 = MCM 的 JSON 键 ⇒ 定了就别改（改名会让老玩家的开关静默退回默认值）。
+        [SettingPropertyBool(
+            "信鸽功能总开关",
+            RequireRestart = false,
+            HintText = "关闭后百科人物页不再显示「派遣信鸽」按钮、也不能派新信。已经派出的信鸽照常回信（邮资已付）。默认开启")]
+        [SettingPropertyGroup("百科/信鸽")]
+        public bool PigeonSystemEnabled { get; set; } = true;
+
         [SettingPropertyButton(
             "测试：杀死当前国王（触发选王）",
             RequireRestart = false,
@@ -513,6 +524,16 @@ namespace MeritMod
                 int i = s.SquireArmyJoinMode.SelectedIndex;
                 return (i >= 0 && i <= 2) ? i : 1;
             }
+        }
+
+        /// <summary>
+        /// 信鸽功能总开关（唯一读取口 —— 业务代码别直接摸 `Instance`）。
+        /// 关闭 ⇒ 百科人物页按钮隐藏、不再派信；**已派出的照常回信**（邮资已付，不吞）。
+        /// ⚠️ 取不到设置对象时按**开启**处理，与其它总开关一致。
+        /// </summary>
+        public static bool PigeonSystemOn
+        {
+            get { MeritModSettings s = Instance; return s == null || s.PigeonSystemEnabled; }
         }
 
         /// <summary>附庸家族功能总开关。关闭 ⇒ 骑士领不再每日结算收入（家族与骑士领记录照旧保留）。</summary>

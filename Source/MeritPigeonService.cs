@@ -91,6 +91,9 @@ namespace MeritMod.Core
             reason = null; distance = 0; price = PriceMin;
             try
             {
+                // ⚠️ 总开关只管**派新信**；已派出的照常回信（`DailyTick` 里**不**判这个开关）。
+                if (!MeritModSettings.PigeonSystemOn) { reason = "信鸽功能已关闭（设置 → 百科 → 信鸽 里可以打开）。"; return false; }
+
                 if (hero == null) { reason = "找不到这个人。"; return false; }
                 Hero me = Hero.MainHero;
                 if (me == null) { reason = "找不到你的角色。"; return false; }

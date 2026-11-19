@@ -18,10 +18,24 @@ namespace MeritMod
     /// ⚠️ 用**裸** `[ViewModelMixin]`（不带刷新方法名）：本类只挂 `[DataSourceMethod]` 命令、没有要 hook 刷新，
     ///   写 `"RefreshValues"` 只会白挂一圈空 `OnRefresh`（照 `PartyScreenVMMixin` 的已验证写法）。
     /// </summary>
-    [ViewModelMixin]
+    [ViewModelMixin("RefreshValues")]   // 有 [DataSourceProperty] 要跟着刷新值重算，这里必须挂
     public class MeritPigeonEncyclopediaMixin : BaseViewModelMixin<EncyclopediaHeroPageVM>
     {
         private static bool _loggedOnce;
+
+        /// <summary>
+        /// 按钮是否可见 = 功能总开关。关闭时**按钮直接不显示**（不是点了才报错）。
+        /// ⚠️ 挂在 `RefreshValues` 上：每次页面刷新重算，开关改了下一开百科就生效。
+        /// </summary>
+        [DataSourceProperty]
+        public bool IsPigeonVisible
+        {
+            get
+            {
+                try { return MeritModSettings.PigeonSystemOn; }
+                catch { return true; }
+            }
+        }
 
         public MeritPigeonEncyclopediaMixin(EncyclopediaHeroPageVM vm) : base(vm)
         {

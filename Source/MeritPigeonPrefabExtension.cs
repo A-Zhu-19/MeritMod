@@ -38,6 +38,7 @@ namespace MeritMod
     HorizontalAlignment=""Center""
     MarginBottom=""6""
     Command.Click=""ExecuteSendPigeon""
+    IsVisible=""@IsPigeonVisible""
     Brush=""ButtonBrush1""
     UpdateChildrenStates=""true"">
   <Children>
