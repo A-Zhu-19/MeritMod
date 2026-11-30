@@ -65,6 +65,11 @@ namespace MeritMod.UI
             }
         }
 
+        // ⭐ 文字变色（维护者实测要求）：绑 `Brush.FontColor`，未选中置灰 —— 照 `MeritIndustryPanel.NameColor` 的写法
+        [DataSourceProperty] public string SquireColor { get { return _identity == 0 ? "#DAA520FF" : "#888888FF"; } }
+        [DataSourceProperty] public string LordColor { get { return _identity == 1 ? "#DAA520FF" : "#888888FF"; } }
+        [DataSourceProperty] public string CompanionColor { get { return _identity == 2 ? "#DAA520FF" : "#888888FF"; } }
+
         [DataSourceProperty] public bool IsSquire { get { return _identity == 0; } }
         [DataSourceProperty] public bool IsLord { get { return _identity == 1; } }
         [DataSourceProperty] public bool IsCompanion { get { return _identity == 2; } }
@@ -122,6 +127,9 @@ namespace MeritMod.UI
         {
             if (_identity == which) return;
             _identity = which;
+            OnPropertyChanged(nameof(SquireColor));
+            OnPropertyChanged(nameof(LordColor));
+            OnPropertyChanged(nameof(CompanionColor));
             OnPropertyChanged(nameof(IsSquire));
             OnPropertyChanged(nameof(IsLord));
             OnPropertyChanged(nameof(IsCompanion));
