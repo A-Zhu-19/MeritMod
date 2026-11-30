@@ -375,6 +375,13 @@
                     <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="20" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="晋升侍从" Brush.FontColor="#DAA520FF" />
                   </Children>
                 </ButtonWidget>
+
+                <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="120" MarginLeft="20" Command.Click="ExecuteBatchPromote" Brush="MeritHub.ActionButton" UpdateChildrenStates="true">
+                  <Children>
+                    <TextureWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" DoNotAcceptEvents="true" Brush="MeritHub.PaintedButton" TextureProviderName="MeritButtonArtWideProvider" />
+                    <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="18" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="批量晋升" />
+                  </Children>
+                </ButtonWidget>
               </Children>
             </ListPanel>
 

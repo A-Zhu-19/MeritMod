@@ -508,6 +508,9 @@ namespace MeritMod
 
             if (!IsPrimaryHere) return;   // 副份不驱动面板与每帧服务
 
+            // 批量服务：批量晋升队列（每帧只处理 1 个，见 MeritBatchService 类注释）
+            try { MeritBatchService.Tick(); } catch (Exception ex) { LogError("批量服务 Tick 异常", ex); }
+
             TryAttachSettlementPatrolRangeView();
             TryAttachKingdomLabelView();
 

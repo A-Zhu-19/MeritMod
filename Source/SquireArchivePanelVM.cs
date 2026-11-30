@@ -177,6 +177,29 @@ namespace MeritMod.UI
             catch (System.Exception ex) { MeritModSubModule.LogError("侍从档案：修改头衔入口异常", ex); }
         }
 
+        /// <summary>
+        /// 【统一称呼】把**所有侍从**对玩家的称谓一次改掉（`SquireInfo.PlayerTitle`，唯一出口）。
+        /// 维护者定 D：批量管理"称呼"= 侍从叫你什么；改真名仍走单个「赐名」，不在本入口。
+        /// </summary>
+        public void ExecuteBatchPlayerTitle()
+        {
+            try
+            {
+                string current = null;
+                var first = SquireManager.Squires.FirstOrDefault(s => s != null);
+                if (first != null) current = first.PlayerTitle;
+
+                SquireTitleInputManager.Open(current,
+                    title =>
+                    {
+                        MeritBatchService.ApplyPlayerTitleToAll(title);
+                        Refresh();
+                    },
+                    null);
+            }
+            catch (System.Exception ex) { MeritModSubModule.LogError("侍从档案：统一称呼入口异常", ex); }
+        }
+
         private System.Func<VeteranRecord, int> SortKey()
         {
             switch (_sortMode)

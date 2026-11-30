@@ -295,6 +295,7 @@
     <Compile Include="..\Source\MeritBattleNotification.cs" />
     <Compile Include="..\Source\MeritBannerLibrary.cs" />
     <Compile Include="..\Source\MeritModSubModule.cs" />
+    <Compile Include="..\Source\MeritBatchService.cs" />
     <Compile Include="..\Source\SettlementPatrolRangeMapView.cs" />
     <Compile Include="..\Source\MeritMapKingdomLabelVM.cs" />
     <Compile Include="..\Source\MeritMapKingdomLabelMapView.cs" />
