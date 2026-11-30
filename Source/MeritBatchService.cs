@@ -7,6 +7,7 @@ using TaleWorlds.Core;
 using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
 using MeritMod.Core;
+using MeritMod.UI;
 
 namespace MeritMod
 {
@@ -150,7 +151,14 @@ namespace MeritMod
         }
 
         /// <summary>
-        /// 自动分配自由熟练度：**全部投给该兵种基础熟练度最高的那一项**。
+        /// 单项总熟练度上限 —— 与 `ProficiencyAllocPanelVM.MaxAllocPerSkill` 同口径（300）。
+        /// ⚠️ 面板的 `TryAllocate` 会按这条钳制；批量不走面板，必须自己钳，否则会比手动加点"更强"。
+        /// </summary>
+        private const int MaxAllocPerSkill = 300;
+
+        /// <summary>
+        /// 自动分配自由熟练度：**按基础熟练度从高到低，逐项补到单项 300 上限为止**
+        /// （等价于玩家对最高项按 Ctrl 加满、还有剩余就加下一项）。
         /// ⚠️ 不分配等于把点数丢掉（`SetHeroSkills` 只认传进来的字典）。
         /// </summary>
         private static Dictionary<string, int> BuildAutoAllocations(VeteranRecord record)
@@ -164,18 +172,42 @@ namespace MeritMod
                 var troopChar = SquirePromotionService.FindTroopTemplate(record.TroopId);
                 if (troopChar == null) return result;
 
-                string bestSkill = null;
-                int bestValue = -1;
+                var ordered = new List<KeyValuePair<string, int>>();
                 foreach (SkillObject skill in Skills.All)
                 {
                     if (skill == null) continue;
                     int value = 0;
                     try { value = troopChar.GetSkillValue(skill); } catch { continue; }
-                    if (value > bestValue) { bestValue = value; bestSkill = skill.StringId; }
+                    ordered.Add(new KeyValuePair<string, int>(skill.StringId, value));
                 }
-                if (bestSkill != null) result[bestSkill] = free;
-                MeritDebug.Log("批量晋升", string.Format("自由熟练度 {0} 全部投给 {1}（基础 {2}）",
-                    free, bestSkill ?? "?", bestValue));
+                ordered.Sort(delegate (KeyValuePair<string, int> a, KeyValuePair<string, int> b)
+                {
+                    return b.Value.CompareTo(a.Value);
+                });
+
+                int remain = free;
+                string firstTarget = null;
+                foreach (var kv in ordered)
+                {
+                    if (remain <= 0) break;
+                    int room = MaxAllocPerSkill - kv.Value;
+                    if (room <= 0) continue;
+                    int give = remain < room ? remain : room;
+                    result[kv.Key] = give;
+                    remain -= give;
+                    if (firstTarget == null) firstTarget = kv.Key;
+                }
+                if (remain > 0 && ordered.Count > 0)
+                {
+                    // 所有技能都到 300 还有剩 ⇒ 全加给最高项（超上限也比丢掉好），并留痕
+                    string top = ordered[0].Key;
+                    int had;
+                    result.TryGetValue(top, out had);
+                    result[top] = had + remain;
+                    MeritDebug.Log("批量晋升", string.Format("熟练度全项已满，剩余 {0} 点并入 {1}（超单项上限）", remain, top));
+                }
+                MeritDebug.Log("批量晋升", string.Format("自由熟练度 {0} 已按上限分配，主投 {1}",
+                    free, firstTarget ?? "?"));
             }
             catch (Exception ex)
             {
@@ -193,6 +225,17 @@ namespace MeritMod
             InformationManager.DisplayMessage(new InformationMessage(
                 string.Format("批量晋升完成：成功 {0}、失败 {1}", _doneOk, _doneFail)));
             _pending.Clear();
+
+            // ⚠️ 照单个晋升的收尾：晋升完要**关闭部队界面**（维护者实测要求）
+            try
+            {
+                MeritPanelManager.Close();
+                PartyScreenClosePatch.ForceClosePartyPresentation(false, false);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("[批量晋升] 关闭部队界面失败", ex);
+            }
         }
 
         private static string Describe(VeteranRecord r)
