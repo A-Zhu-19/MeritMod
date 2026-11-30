@@ -571,9 +571,8 @@ namespace MeritMod.UI
         }
 
         /// <summary>
-        /// 【批量晋升】第一步：列出部队里所有可晋升的老兵，**勾选要晋升的**（维护者实测要求：不是全晋升）。
-        /// 口径：身份整批统一；装备用兵种默认套；自由熟练度按单项 300 上限自动分配；每帧建 1 人（不卡帧）。
-        /// ⚠️ 建人仍只走 `SquirePromotionService.PromoteVeteran`（唯一入口），本方法只负责收集与编排。
+        /// 【批量晋升】打开自建面板（维护者要求用我们自己的面板，不用原生多选框）。
+        /// 面板里勾选要晋升的人、选整批身份；称号仍走原生输入（与单个晋升第 1 步同一套）。
         /// </summary>
         public void ExecuteBatchPromote()
         {
@@ -584,134 +583,13 @@ namespace MeritMod.UI
                     InformationManager.DisplayMessage(new InformationMessage("上一批还在处理中，请稍候"));
                     return;
                 }
-
-                var candidates = MeritDataManager.Veterans
-                    .Where(r => r != null && !r.IsPromoted && r.IsAlive
-                                && r.LocationId == MeritDataManager.PlayerPartyLocation)
-                    .ToList();
-                if (candidates.Count == 0)
-                {
-                    InformationManager.DisplayMessage(new InformationMessage("部队里没有可晋升的老兵"));
-                    return;
-                }
-
-                var elements = new List<InquiryElement>();
-                foreach (var r in candidates)
-                {
-                    string name = r.DisplayName;
-                    if (string.IsNullOrEmpty(name))
-                    {
-                        var ch = GetCharacterObject(r.TroopId);
-                        name = ch != null && ch.Name != null ? ch.Name.ToString() : r.TroopId;
-                    }
-                    elements.Add(new InquiryElement(r,
-                        string.Format("{0}（战功 {1}）", name, r.MeritScore), null));
-                }
-
-                var data = new MultiSelectionInquiryData(
-                    titleText: "批量晋升 · 选人",
-                    descriptionText: string.Format("勾选要晋升的老兵（共 {0} 名可晋升）。装备用兵种默认套，自由熟练度自动分配。", candidates.Count),
-                    inquiryElements: elements,
-                    isExitShown: true,
-                    minSelectableOptionCount: 1,
-                    maxSelectableOptionCount: candidates.Count,
-                    affirmativeText: "下一步",
-                    negativeText: "取消",
-                    affirmativeAction: new Action<List<InquiryElement>>(chosen =>
-                    {
-                        if (chosen == null || chosen.Count == 0) return;
-                        var picked = new List<VeteranRecord>();
-                        foreach (var e in chosen)
-                        {
-                            var rec = e != null ? e.Identifier as VeteranRecord : null;
-                            if (rec != null) picked.Add(rec);
-                        }
-                        if (picked.Count == 0) return;
-                        ShowBatchIdentityPicker(picked);
-                    }),
-                    negativeAction: null,
-                    soundEventPath: "",
-                    isSeachAvailable: false);
-                MBInformationManager.ShowMultiSelectionInquiry(data, false);
+                BatchPromotePanelManager.Open();
             }
             catch (Exception ex)
             {
                 MeritModSubModule.LogError("ExecuteBatchPromote异常", ex);
             }
         }
-
-        /// <summary>批量晋升第二步：整批统一选身份。</summary>
-        private void ShowBatchIdentityPicker(List<VeteranRecord> picked)
-        {
-            try
-            {
-                var elements = new List<InquiryElement>
-                {
-                    new InquiryElement("squire", "侍从 —— 私兵亲卫，由你一手培养，积累战功后可独立带队", null),
-                    new InquiryElement("lord", "领主 —— 家族封臣，交还原生逻辑自行发展", null),
-                    new InquiryElement("companion", "同伴 —— 原生同伴，占用同伴上限", null),
-                };
-                var data = new MultiSelectionInquiryData(
-                    titleText: "批量晋升 · 身份",
-                    descriptionText: string.Format("已选 {0} 名老兵。他们将以同一种身份追随你？", picked.Count),
-                    inquiryElements: elements,
-                    isExitShown: true,
-                    minSelectableOptionCount: 1,
-                    maxSelectableOptionCount: 1,
-                    affirmativeText: "下一步",
-                    negativeText: "取消",
-                    affirmativeAction: new Action<List<InquiryElement>>(chosen =>
-                    {
-                        if (chosen == null || chosen.Count == 0 || !(chosen[0].Identifier is string id)) return;
-                        var ident = id == "lord" ? SquireManager.PromoteIdentity.Lord
-                                  : id == "companion" ? SquireManager.PromoteIdentity.Companion
-                                  : SquireManager.PromoteIdentity.Squire;
-                        ShowBatchPrefixInput(picked, ident);
-                    }),
-                    negativeAction: null,
-                    soundEventPath: "",
-                    isSeachAvailable: false);
-                MBInformationManager.ShowMultiSelectionInquiry(data, false);
-            }
-            catch (Exception ex)
-            {
-                MeritModSubModule.LogError("批量晋升：身份选择异常", ex);
-            }
-        }
-        /// <summary>批量晋升第 2 步：输入整批的称号前缀（留空 = 按各自文化自动取名）。</summary>
-        private void ShowBatchPrefixInput(List<VeteranRecord> candidates, SquireManager.PromoteIdentity identity)
-        {
-            try
-            {
-                var inquiryData = new TextInquiryData(
-                    titleText: "批量晋升 · 称号",
-                    text: string.Format("将晋升 {0} 名老兵（身份：{1}）。输入称号前缀，留空 = 按各自文化自动取名（最多 20 字）",
-                        candidates.Count, SquireManager.GetIdentityName(identity)),
-                    isAffirmativeOptionShown: true,
-                    isNegativeOptionShown: true,
-                    affirmativeText: "开始晋升",
-                    negativeText: "取消",
-                    affirmativeAction: new Action<string>(prefix =>
-                    {
-                        MeritBatchService.BeginPromote(candidates, identity,
-                            string.IsNullOrWhiteSpace(prefix) ? null : prefix.Trim());
-                    }),
-                    negativeAction: null,
-                    shouldInputBeObfuscated: false,
-                    textCondition: new Func<string, Tuple<bool, string>>(s =>
-                        s == null || s.Length <= 20
-                            ? new Tuple<bool, string>(true, "")
-                            : new Tuple<bool, string>(false, "称号不能超过20个字符")),
-                    soundEventPath: "",
-                    defaultInputText: "");
-                InformationManager.ShowTextInquiry(inquiryData, false, false);
-            }
-            catch (Exception ex)
-            {
-                MeritModSubModule.LogError("批量晋升：称号输入异常", ex);
-            }
-        }
-
         /// <summary>
         /// 晋升命名确认回调 → 打开装备选择面板
         /// </summary>
