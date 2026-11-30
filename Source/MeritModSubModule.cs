@@ -36,7 +36,7 @@ namespace MeritMod
         /// <summary>
         /// 模组版本号，用于日志追踪与问题排查
         /// </summary>
-        public const string ModVersion = "0.6.10";
+        public const string ModVersion = "0.6.11";
 
         /// <summary>
         /// Harmony 全局实例，供所有补丁类统一使用
@@ -75,6 +75,37 @@ namespace MeritMod
         /// </summary>
         private static bool _oneTimeInitDone;
 
+        /// <summary>进程级"主份"标记键（跨程序集共享 ⇒ 静态字段挡不住两个程序集各来一份）。</summary>
+        private const string PrimaryGuardKey = "MeritMod.PrimaryInstanceOwner";
+
+        /// <summary>本程序集的主份实例（⚠️ 必须按**实例**判身份：单靠 static bool 挡不住同程序集 new 出的第二个实例）。</summary>
+        private static object _primaryOwner;
+
+        /// <summary>本实例是不是主份（回调与卸载一律用它判，不用 static bool）。</summary>
+        private bool IsPrimaryHere { get { return ReferenceEquals(_primaryOwner, this); } }
+
+        /// <summary>
+        /// 认领主份 —— 先到先得。把**入口实例**存进 AppDomain 当令牌：同一实例重入
+        /// （ModuleLoader 把本实例展开多次）仍算主份；另一个程序集来抢 ⇒ 让位。
+        /// ⚠️ 兜底必须是 true：AppDomain 万一出问题，宁可两份都跑，也绝不能两份都不干活（mod 全废）。
+        /// </summary>
+        private bool ClaimPrimary()
+        {
+            try
+            {
+                // ⚠️ 认领必须**原子**：锁要用跨程序集共享的对象（各 dll 自己的 static lock 互相不认），
+                //    这里锁 AppDomain 域对象本身；否则两个程序集可能同时读到空键、各自认领成功。
+                lock (AppDomain.CurrentDomain)
+                {
+                    object owner = AppDomain.CurrentDomain.GetData(PrimaryGuardKey);
+                    if (owner != null) return ReferenceEquals(owner, this);
+                    AppDomain.CurrentDomain.SetData(PrimaryGuardKey, this);
+                    return true;
+                }
+            }
+            catch { return true; }
+        }
+
         /// <summary>
         /// 已处理过的 GameStarter 引用。OnGameStart 每次开战役/读档都要执行（不能用"只做一次"的守卫），
         /// 这里只挡"同一次会话被重复展开"，避免 Behavior / Model 注册两遍。
@@ -85,19 +116,34 @@ namespace MeritMod
         {
             base.OnSubModuleLoad();
 
-            Instance = this;
-            IsLoaded = false;
-
             // 【日志出口】本次运行清空重建（幂等；必须在任何一行日志之前）
             MeritModLogFile.Init();
 
-            // ⚠️ 幂等守卫：必须在最前面，任何一次性操作都不许跑到它前面
+            // 【诊断】本份程序集（loader 双加载排查的唯一判据；副份也要打）
+            string asmLocation = "?";
+            try { asmLocation = GetType().Assembly.Location; } catch { }
+            LogInfo("OnSubModuleLoad：本份程序集 = " + asmLocation);
+
+            // ⚠️ 幂等守卫：同程序集内重复展开（放最前，且**不碰任何状态** —— 重入时把 IsLoaded 捋回 false 会让模组永久报废）
             if (_oneTimeInitDone)
             {
                 LogInfo("OnSubModuleLoad 被重复调用，跳过一次性初始化（ModuleLoader 多次展开）");
                 return;
             }
             _oneTimeInitDone = true;
+
+            // 【进程级】跨程序集"主份"判据 —— 静态字段看不见另一个程序集
+            if (!ClaimPrimary())
+            {
+                // ⚠️ 让位必须留**永远可见**的日志：否则"没跑"与"跑了没用"在日志里同形
+                LogWarn("本份不是主份（另一程序集已接管）⇒ 整体让位：不挂补丁、不注册 Behavior/Model/UI｜本份程序集 = " + asmLocation);
+                return;
+            }
+            _primaryOwner = this;
+
+            // 确认是主份之后才写实例状态
+            Instance = this;
+            IsLoaded = false;
 
             // CrashDiag 2026-10-13: install global managed-exception hook + ownership verdict.
             //   Position matters: AFTER the idempotent guard (no double install), and as EARLY as possible.
@@ -330,13 +376,17 @@ namespace MeritMod
         {
             base.OnGameStart(game, gameStarterObject);
 
-            // 【只读探针】地图通知的执行链（2026-10-05 维护者报的「投票报错」）：
-            // 打开王国界面时 KingdomVoteNotificationItemVM.ExecuteAction 抛空引用；这里只打印状态、不改行为
-            try { VoteNotificationProbe.TryApplyLazily(HarmonyInstance); }
-            catch (Exception ex) { LogError("通知探针注册失败", ex); }
+            // 副份让位（OnSubModuleLoad 已打过让位日志）
+            if (!IsPrimaryHere) return;
 
             if (!IsLoaded)
                 return;
+
+            // 【只读探针】地图通知的执行链（2026-10-05 维护者报的「投票报错」）：
+            // 打开王国界面时 KingdomVoteNotificationItemVM.ExecuteAction 抛空引用；这里只打印状态、不改行为
+            // ⚠️ 放在 IsLoaded 之后：副份与"没加载成功"时都不该再注册一遍
+            try { VoteNotificationProbe.TryApplyLazily(HarmonyInstance); }
+            catch (Exception ex) { LogError("通知探针注册失败", ex); }
 
             // 同一次会话被重复展开时跳过（否则 Behavior / Model 会被注册两遍）
             if (ReferenceEquals(_lastGameStarter, gameStarterObject))
@@ -421,6 +471,8 @@ namespace MeritMod
         {
             base.OnBeforeMissionBehaviorInitialize(mission);
 
+            if (!IsPrimaryHere) return;   // 副份让位（否则 MissionBehavior 注册两套）
+
             try
             {
                 if (mission == null) return;
@@ -453,6 +505,9 @@ namespace MeritMod
         protected override void OnApplicationTick(float dt)
         {
             base.OnApplicationTick(dt);
+
+            if (!IsPrimaryHere) return;   // 副份不驱动面板与每帧服务
+
             TryAttachSettlementPatrolRangeView();
             TryAttachKingdomLabelView();
 
@@ -533,6 +588,9 @@ namespace MeritMod
         {
             base.OnSubModuleUnloaded();
 
+            // ⚠️ 副份不许卸：否则会 UnpatchAll 掉主份的补丁、Disable 掉主份的 UI 扩展
+            if (!IsPrimaryHere) return;
+
             // 允许下次加载重新做一次性初始化
             _oneTimeInitDone = false;
             _lastGameStarter = null;
@@ -575,6 +633,10 @@ namespace MeritMod
             // 3. 清理单例与全局状态
             IsLoaded = false;
             Instance = null;
+
+            // ⚠️ 清键必须放最后：先清键会让另一份立刻认领并挂补丁，随后我们 Unpatch 就卸到它头上
+            _primaryOwner = null;
+            try { AppDomain.CurrentDomain.SetData(PrimaryGuardKey, null); } catch { }
 
             LogInfo("模组已完全卸载，所有资源已清理");
         }
