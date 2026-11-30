@@ -251,17 +251,17 @@ namespace MeritMod
         }
 
         /// <summary>
-        /// 统一称呼：把**所有侍从**对玩家的称谓改成 `title`（`SquireInfo.PlayerTitle`，唯一出口）。
+        /// 统一称呼：把 `targets` 里的侍从对玩家的称谓改成 `title`（`SquireInfo.PlayerTitle`，唯一出口）。
         /// 只写有变化的，返回实际改动条数。
         /// </summary>
-        public static int ApplyPlayerTitleToAll(string title)
+        public static int ApplyPlayerTitle(IEnumerable<SquireInfo> targets, string title)
         {
-            if (string.IsNullOrWhiteSpace(title)) return 0;
+            if (string.IsNullOrWhiteSpace(title) || targets == null) return 0;
             string trimmed = title.Trim();
             int changed = 0;
             try
             {
-                foreach (var info in SquireManager.Squires)
+                foreach (var info in targets)
                 {
                     if (info == null) continue;
                     if (info.PlayerTitle == trimmed) continue;
@@ -270,8 +270,8 @@ namespace MeritMod
                 }
                 MeritModSubModule.LogInfo(string.Format("[统一称呼] 已写入 {0} 位侍从：{1}", changed, trimmed));
                 InformationManager.DisplayMessage(new InformationMessage(
-                    changed > 0 ? string.Format("已统一 {0} 位侍从的称呼：{1}", changed, trimmed)
-                                : "所有侍从的称呼已经是这个了"));
+                    changed > 0 ? string.Format("已改 {0} 位侍从的称呼：{1}", changed, trimmed)
+                                : "勾选的侍从称呼已经是这个了"));
             }
             catch (Exception ex)
             {

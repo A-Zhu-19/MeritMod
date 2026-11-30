@@ -178,24 +178,14 @@ namespace MeritMod.UI
         }
 
         /// <summary>
-        /// 【统一称呼】把**所有侍从**对玩家的称谓一次改掉（`SquireInfo.PlayerTitle`，唯一出口）。
-        /// 维护者定 D：批量管理"称呼"= 侍从叫你什么；改真名仍走单个「赐名」，不在本入口。
+        /// 【统一称呼】打开自建面板（维护者实测要求：用面板筛选 + 显示每人当前称呼）。
+        /// ⚠️ 只改 `SquireInfo.PlayerTitle`（侍从怎么称呼你），不改真名。
         /// </summary>
         public void ExecuteBatchPlayerTitle()
         {
             try
             {
-                string current = null;
-                var first = SquireManager.Squires.FirstOrDefault(s => s != null);
-                if (first != null) current = first.PlayerTitle;
-
-                SquireTitleInputManager.Open(current,
-                    title =>
-                    {
-                        MeritBatchService.ApplyPlayerTitleToAll(title);
-                        Refresh();
-                    },
-                    null);
+                UnifiedTitlePanelManager.Open();
             }
             catch (System.Exception ex) { MeritModSubModule.LogError("侍从档案：统一称呼入口异常", ex); }
         }

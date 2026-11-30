@@ -299,6 +299,9 @@
     <Compile Include="..\Source\BatchPromoteItemVM.cs" />
     <Compile Include="..\Source\BatchPromotePanelVM.cs" />
     <Compile Include="..\Source\BatchPromotePanelManager.cs" />
+    <Compile Include="..\Source\UnifiedTitleItemVM.cs" />
+    <Compile Include="..\Source\UnifiedTitlePanelVM.cs" />
+    <Compile Include="..\Source\UnifiedTitlePanelManager.cs" />
     <Compile Include="..\Source\SettlementPatrolRangeMapView.cs" />
     <Compile Include="..\Source\MeritMapKingdomLabelVM.cs" />
     <Compile Include="..\Source\MeritMapKingdomLabelMapView.cs" />
