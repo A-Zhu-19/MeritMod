@@ -262,7 +262,7 @@ namespace MeritMod.UI
         }
 
         /// <summary>解析侍从对应的展示用老兵档案：精确源档案→绑定档案→合成临时档案（不入数据层）</summary>
-        private static VeteranRecord ResolveDisplayRecord(SquireInfo info, Hero hero)
+        internal static VeteranRecord ResolveDisplayRecord(SquireInfo info, Hero hero)
         {
             VeteranRecord rec = null;
             if (!string.IsNullOrEmpty(info.SourceVeteranId))

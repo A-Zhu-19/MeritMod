@@ -2,14 +2,15 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using MeritMod.Core;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.Core;
 using TaleWorlds.Library;
 
 namespace MeritMod.UI
 {
     /// <summary>
-    /// 【统一称呼】自建面板 VM（维护者实测要求：用面板筛选 + 显示每个人当前称呼）。
-    /// 列表列出侍从与当前称呼，可勾选；筛选按钮在"全部 / 仍是默认"之间切换；
-    /// 「统一改为」走原生输入框（12 字上限、非空校验与对话入口同口径）。
+    /// 【统一称呼】面板 VM（维护者要求：复用侍从控件 + 显示当前称呼 + 面板内筛选与输入，不弹原生框）。
+    /// 列表行 = `VeteranItemVM` 那套（头像/名字/战功/出身/服役），只多"当前称呼"与勾选。
     /// </summary>
     public class UnifiedTitlePanelVM : ViewModel
     {
@@ -17,6 +18,7 @@ namespace MeritMod.UI
 
         private MBBindingList<UnifiedTitleItemVM> _squires;
         private bool _onlyDefault;
+        private string _inputText = "";
 
         public UnifiedTitlePanelVM()
         {
@@ -26,6 +28,7 @@ namespace MeritMod.UI
             OnPropertyChanged(nameof(NoSquires));
             OnPropertyChanged(nameof(CountText));
             OnPropertyChanged(nameof(FilterText));
+            OnPropertyChanged(nameof(InputText));
         }
 
         [DataSourceProperty]
@@ -33,6 +36,14 @@ namespace MeritMod.UI
         {
             get { return _squires; }
             set { if (_squires == value) return; _squires = value; OnPropertyChanged(nameof(Squires)); }
+        }
+
+        /// <summary>面板内输入框（12 字上限，与对话入口同口径）。</summary>
+        [DataSourceProperty]
+        public string InputText
+        {
+            get { return _inputText; }
+            set { if (_inputText == value) return; _inputText = value; OnPropertyChanged(nameof(InputText)); }
         }
 
         [DataSourceProperty] public bool NoSquires { get { return _squires == null || _squires.Count == 0; } }
@@ -64,10 +75,14 @@ namespace MeritMod.UI
                     if (_onlyDefault)
                     {
                         string t = info.PlayerTitle;
-                        bool isDefault = string.IsNullOrEmpty(t) || t == def;
-                        if (!isDefault) continue;
+                        if (!(string.IsNullOrEmpty(t) || t == def)) continue;
                     }
-                    _squires.Add(new UnifiedTitleItemVM(info));
+                    var hero = SafeFindHero(info.HeroStringId);
+                    var rec = SquireArchivePanelVM.ResolveDisplayRecord(info, hero);
+                    if (rec == null) continue;
+                    var ch = hero != null && hero.CharacterObject != null ? hero.CharacterObject : GetCharacterObject(rec.TroopId);
+                    if (ch == null) continue;
+                    _squires.Add(new UnifiedTitleItemVM(info, rec, ch));
                 }
                 MeritModSubModule.LogInfo(string.Format("[统一称呼] 面板载入 {0} 位侍从（{1}）",
                     _squires.Count, _onlyDefault ? "仅默认称呼" : "全部"));
@@ -119,7 +134,7 @@ namespace MeritMod.UI
             OnPropertyChanged(nameof(CountText));
         }
 
-        /// <summary>「统一改为」：原生输入框（12 字，与对话入口同口径）→ 写给勾选的侍从。</summary>
+        /// <summary>「应用」：直接把输入框内容写给勾选的侍从（面板内完成，不弹原生框）。</summary>
         public void ExecuteApply()
         {
             try
@@ -132,30 +147,22 @@ namespace MeritMod.UI
                     InformationManager.DisplayMessage(new InformationMessage("先勾选要改称呼的侍从"));
                     return;
                 }
+                string title = InputText != null ? InputText.Trim() : null;
+                if (string.IsNullOrEmpty(title))
+                {
+                    InformationManager.DisplayMessage(new InformationMessage("称呼不能为空"));
+                    return;
+                }
+                if (title.Length > 12)
+                {
+                    InformationManager.DisplayMessage(new InformationMessage("称呼最多 12 字"));
+                    return;
+                }
 
-                var inquiryData = new TextInquiryData(
-                    titleText: "统一称呼",
-                    text: string.Format("给已选的 {0} 位侍从改成同一个称呼（最多 12 字，仅用于他们怎么称呼你）", picked.Count),
-                    isAffirmativeOptionShown: true,
-                    isNegativeOptionShown: true,
-                    affirmativeText: "确定",
-                    negativeText: "取消",
-                    affirmativeAction: new Action<string>(title =>
-                    {
-                        MeritBatchService.ApplyPlayerTitle(picked, title);
-                        Refresh();
-                        OnPropertyChanged(nameof(NoSquires));
-                        OnPropertyChanged(nameof(CountText));
-                    }),
-                    negativeAction: null,
-                    shouldInputBeObfuscated: false,
-                    textCondition: new Func<string, Tuple<bool, string>>(s =>
-                        !string.IsNullOrWhiteSpace(s) && s.Trim().Length <= 12
-                            ? new Tuple<bool, string>(true, "")
-                            : new Tuple<bool, string>(false, "称呼不能为空，最多 12 字")),
-                    soundEventPath: "",
-                    defaultInputText: "");
-                InformationManager.ShowTextInquiry(inquiryData, false, false);
+                MeritBatchService.ApplyPlayerTitle(picked, title);
+                Refresh();
+                OnPropertyChanged(nameof(NoSquires));
+                OnPropertyChanged(nameof(CountText));
             }
             catch (Exception ex)
             {
@@ -171,6 +178,19 @@ namespace MeritMod.UI
         public override void OnFinalize()
         {
             if (Current == this) Current = null;
+        }
+
+        private static Hero SafeFindHero(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return null;
+            try { return Hero.Find(id); } catch { return null; }
+        }
+
+        private static CharacterObject GetCharacterObject(string troopId)
+        {
+            if (string.IsNullOrEmpty(troopId)) return null;
+            try { return Game.Current != null && Game.Current.ObjectManager != null ? Game.Current.ObjectManager.GetObject<CharacterObject>(troopId) : null; }
+            catch { return null; }
         }
     }
 }
