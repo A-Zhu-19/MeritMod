@@ -29,6 +29,9 @@ namespace MeritMod.Core
         /// <summary>世界领主档案的来源文本（2026-10-17 需求 1：全部领主纳入战功机制）</summary>
         public const string OriginWorldLordArchive = "世界领主功勋档案";
 
+        /// <summary>外来收编侍从（非士兵晋升）的来源文本</summary>
+        public const string OriginSquireArchive = "外来收编侍从";
+
         /// <summary>本项目自建的晋升兵种 id 前缀</summary>
         private const string CompanionPrefix = "companion_";
         private const string KnightPrefix = "knight_";
@@ -130,17 +133,69 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// 【建档主体】`EnsureRecord` / `EnsureVassalRecord` / `EnsureWorldLordRecord` **共用** —— 一处判据：
-        /// 以后改 `VeteranRecord` 字段只需改这里（否则三个入口会分裂）。
+        /// 【外来收编侍从建档】—— 与英雄档案同字段组合，但 **IsHeroMeritArchive=false**：
+        ///   侍从的等阶晋升（CheckAllSquireRankUp）与侍从战斗结算都按"非英雄档案"走；
+        ///   置 true 会让该侍从被等阶系统跳过（边界：等阶判定按此项分流）。
+        /// ⚠️ 幂等：先按 h.StringId 查 BoundHeroStringId；再兜一次 oldBoundId（身份转换时旧 id 的档案
+        ///   还没来得及被 SyncReferences 改绑，否则会建出第二份）。
+        /// </summary>
+        public static VeteranRecord EnsureSquireRecord(Hero h, string oldBoundId = null)
+        {
+            try
+            {
+                if (h == null || string.IsNullOrEmpty(h.StringId)) return null;
+
+                // 根因修复：新收编英雄的 CharacterObject 可能没有 BodyPropertyRange；
+                // 建档案时先补一次，之后孩子模板（CreateFrom）就有值。开关关掉时本方法直接返回。
+                MeritChildbirthGuard.EnsureBodyPropertyRange(h);
+
+                VeteranRecord rec = FindRecord(h);
+                if (rec == null && !string.IsNullOrEmpty(oldBoundId))
+                {
+                    rec = MeritDataManager.Veterans.Find(v =>
+                        v != null && v.BoundHeroStringId == oldBoundId);
+                    if (rec != null)
+                        rec.BoundHeroStringId = h.StringId;   // 先改绑，避免 SyncReferences 前出现双档
+                }
+                if (rec != null)
+                {
+                    // ⚠️ 世界领主/英雄预建档（读档或每日巡检产生）默认 IsHeroMeritArchive=true；
+                    //    收编为侍从后必须改回 false，否则 CheckAllSquireRankUp 会跳过她、
+                    //    ProcessLeaderBattleStats 也会按英雄档案口径结算（两边口径必须一致）。
+                    if (!rec.IsPromoted) rec.PromotedDay = MeritDataManager.GetCurrentDay();
+                    bool wasHeroArchive = rec.IsHeroMeritArchive;
+                    if (wasHeroArchive)
+                    {
+                        rec.IsHeroMeritArchive = false;
+                        MeritModSubModule.LogInfo(string.Format(
+                            "[身份转换] 复用已有档并转为侍从档：{0}｜档案={1}｜IsHeroMeritArchive true → false",
+                            h.StringId, rec.InstanceId));
+                    }
+                    return rec;
+                }
+
+                return BuildNewRecord(h, OriginSquireArchive, isSquire: true);
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("侍从收编建档异常", ex);
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// 【建档主体】`EnsureRecord` / `EnsureVassalRecord` / `EnsureWorldLordRecord` / `EnsureSquireRecord` **共用** —— 一处判据：
+        /// 以后改 `VeteranRecord` 字段只需改这里（否则多个入口会分裂）。
         /// ⚠️ 2026-10-17：加了 `origin` 参数，只为让「世界领主档案」在来源文本上可区分（日志/面板排查用），
         ///    其余字段与旧口径逐字一致。
+        /// ⚠️ `isSquire`（默认 false）—— 侍从收编档案不能置 IsHeroMeritArchive。
         /// </summary>
         private static VeteranRecord BuildNewRecord(Hero h)
         {
             return BuildNewRecord(h, OriginHeroArchive);
         }
 
-        private static VeteranRecord BuildNewRecord(Hero h, string origin)
+        private static VeteranRecord BuildNewRecord(Hero h, string origin, bool isSquire = false)
         {
             int today = MeritDataManager.GetCurrentDay();
             var rec = new VeteranRecord
@@ -149,8 +204,8 @@ namespace MeritMod.Core
                 BoundHeroStringId = h.StringId,
                 TroopId = ResolveTroopId(h),
                 EnlistDay = today,          // 服役从建档起算（英雄没有入伍日）
-                PromotedDay = today,        // ⚠️ 置位 = 英雄档案（豁免士兵逻辑），见类注释
-                IsHeroMeritArchive = true,
+                PromotedDay = today,        // ⚠️ 置位 = IsPromoted（豁免士兵逻辑）
+                IsHeroMeritArchive = !isSquire,
                 LocationId = ResolveLocation(h),
                 OriginText = origin,
                 GivenName = ResolveHeroName(h),
@@ -161,7 +216,8 @@ namespace MeritMod.Core
             rec.ServiceDays = 0;
             MeritDataManager.Veterans.Add(rec);
 
-            MeritDebug.Log("英雄功勋", string.Format("新建英雄功勋档案：{0}（{1}｜兵种 {2}｜第{3}天建档｜来源 {4}）",
+            MeritDebug.Log("英雄功勋", string.Format("新建{0}：{1}（{2}｜兵种 {3}｜第{4}天建档｜来源 {5}）",
+                isSquire ? "侍从收编档案" : "英雄功勋档案",
                 rec.GivenName, GetRoleLabel(h), string.IsNullOrEmpty(rec.TroopId) ? "-" : rec.TroopId, today, origin));
             return rec;
         }

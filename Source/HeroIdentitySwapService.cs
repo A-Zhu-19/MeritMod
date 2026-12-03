@@ -205,7 +205,7 @@ namespace MeritMod.Core
                 if (!TryChangeIdPrefix(hero, targetPrefix, out newId, out detail)) return false;
 
                 // ④ 账本：侍从身份要登记，领主/同伴要注销
-                LedgerStep(hero, target, newId, existingInfo);
+                LedgerStep(hero, target, oldId, newId, existingInfo);
 
                 // ⑤ 全项目按 StringId 存的引用同步
                 SyncReferences(oldId, newId);
@@ -434,7 +434,7 @@ namespace MeritMod.Core
         /// ⚠️ 无老兵档案（原生收编）时 `SourceVeteranId` 留空、`SourceTroopId` 用他当前的兵种 id 兜底 —— 照
         ///   `SquireManager` 补登记那条路（`SquireManager.cs:393-406`）的写法，**绝不把英雄全名当称号**。
         /// </summary>
-        private static void LedgerStep(Hero hero, SquireManager.PromoteIdentity target, string newId, SquireInfo existingInfo)
+        private static void LedgerStep(Hero hero, SquireManager.PromoteIdentity target, string oldId, string newId, SquireInfo existingInfo)
         {
             try
             {
@@ -460,7 +460,24 @@ namespace MeritMod.Core
                         CultureSuffix = ""
                     };
                     SquireManager.RegisterSquire(info);
-                    MeritDebug.Log(LogTag, "[身份转换] 侍从档案已建档（外来收编：无源老兵档案）：" + newId);
+
+                    // ⭐ 外来收编没有源老兵档案 ⇒ 除 SquireInfo 外补一条 VeteranRecord。
+                    //    否则侍从档案面板只能给一条 "display_" 合成记录（改了不保存）、战斗职位无法任命、光环认不到人。
+                    //    ⚠️ 必须用 newId 绑定；oldId 兜底查一次，避免 SyncReferences 前旧档被重复建。
+                    VeteranRecord squireRec = HeroMeritArchiveService.EnsureSquireRecord(hero, oldId);
+                    if (squireRec != null)
+                    {
+                        info.SourceVeteranId = squireRec.InstanceId;
+                        MeritModSubModule.LogInfo(string.Format(
+                            "[身份转换] 外来收编建档：SquireInfo + VeteranRecord｜Hero={0}｜档案={1}｜BoundHero={2}",
+                            newId, squireRec.InstanceId, squireRec.BoundHeroStringId));
+                        MeritDebug.Log(LogTag, "[身份转换] 侍从档案已建档（外来收编：已补 VeteranRecord）：" + newId);
+                    }
+                    else
+                    {
+                        MeritModSubModule.LogError("[身份转换] 外来收编建档失败：SquireInfo 已建，VeteranRecord 为空",
+                            new InvalidOperationException("EnsureSquireRecord returned null: " + newId));
+                    }
                 }
                 else
                 {

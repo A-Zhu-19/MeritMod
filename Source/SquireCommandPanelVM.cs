@@ -1,11 +1,14 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using MeritMod.Core;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.CampaignSystem.ViewModelCollection;
 using TaleWorlds.Library;
 using TaleWorlds.Core;
 using TaleWorlds.Core.ViewModelCollection.ImageIdentifiers;
+using TaleWorlds.Core.ViewModelCollection.Selector;
 
 namespace MeritMod.UI
 {
@@ -16,11 +19,14 @@ namespace MeritMod.UI
         private string _countText = "";
         private string _detailText = "请选择侍从";
         private string _feedbackText = "";
+        private int _filterIndex;   // 0=全部侍从，1=带队侍从
+        private CampaignOptionSelectorVM _filterSelector;
         private MBBindingList<SquireCommandItemVM> _squires = new MBBindingList<SquireCommandItemVM>();
         [DataSourceProperty] public MBBindingList<SquireCommandItemVM> Squires { get => _squires; set { _squires = value; OnPropertyChanged(); } }
         [DataSourceProperty] public string CountText { get => _countText; set { _countText = value; OnPropertyChanged(); } }
         [DataSourceProperty] public string DetailText { get => _detailText; set { _detailText = value; OnPropertyChanged(); } }
         [DataSourceProperty] public string FeedbackText { get => _feedbackText; set { _feedbackText = value; OnPropertyChanged(); } }
+        [DataSourceProperty] public CampaignOptionSelectorVM FilterSelector { get => _filterSelector; set { _filterSelector = value; OnPropertyChanged(); } }
         private string _menu = "Main";
         [DataSourceProperty] public bool IsMainMenu => _menu == "Main";
         [DataSourceProperty] public bool IsOrdersMenu => _menu == "Orders";
@@ -45,23 +51,39 @@ namespace MeritMod.UI
             return true;
         }
         public void ExecuteBack() { GoBack(); }
-        public SquireCommandPanelVM() { Refresh(); }
+        public SquireCommandPanelVM()
+        {
+            FilterSelector = new CampaignOptionSelectorVM(
+                new List<string> { "全部侍从", "带队侍从" }, 0, OnFilterSelected);
+            Refresh();
+        }
+
+        private void OnFilterSelected(SelectorVM<SelectorItemVM> selector)
+        {
+            _filterIndex = selector != null ? selector.SelectedIndex : 0;
+            Refresh();
+        }
         public Hero SelectedHero => string.IsNullOrEmpty(_selectedId) ? null : SquireManager.GetSquireByStringId(_selectedId)?.GetHero();
         public void Refresh()
         {
             try
             {
                 var list = new MBBindingList<SquireCommandItemVM>();
+                int total = 0;
                 foreach (SquireInfo info in SquireManager.Squires.ToArray())
                 {
                     Hero hero = info?.GetHero();
                     if (hero == null || !hero.IsAlive || !SquireManager.IsSquire(hero)) continue;
+                    total++;
+
+                    // 与 Select() 的“是否独立带队”同出口，别另写一套判据。
+                    if (_filterIndex == 1 && SquireFollowBehavior.GetIndependentParty(info) == null) continue;
                     list.Add(new SquireCommandItemVM(info, Select));
                 }
                 Squires = list;
                 if (string.IsNullOrEmpty(_selectedId) || !list.Any(x => x.HeroId == _selectedId))
                     _selectedId = list.FirstOrDefault()?.HeroId;
-                CountText = string.Format("侍从 {0} 人；独立带队 {1}/{2}", list.Count,
+                CountText = string.Format("侍从 {0}/{1} 人；独立带队 {2}/{3}", list.Count, total,
                     SquireRank.GetCurrentSquirePartyCount(), SquireRank.GetSquirePartyCapacity());
                 Select(_selectedId);
             }

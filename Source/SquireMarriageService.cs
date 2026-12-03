@@ -438,10 +438,31 @@ namespace MeritMod.Core
                     }
                 }
 
-                // 记录"婚配前"的家族，供提示与日志使用（原生动作会把配偶迁走，事后再读就晚了）
-                string heroClanBefore = ClanName(hero.Clan);
-                string spouseClanBefore = ClanName(spouse.Clan);
-                bool spouseFromPlayerClan = spouse.Clan != null && spouse.Clan == Clan.PlayerClan;
+                // 记录"婚配前"的家族与带队状态，供提示与婚后安置使用（原生动作会迁人/摘人，事后再读就晚了）
+                // ⚠️ 归属判据必须是**Apply 之前的对象快照**：`MarriageAction.Apply` 会按原生性别规则改写
+                //    `hero.Clan`；若事后才读，就会把原生结果当成"她本来就有家族"，归属纠正随之失效。
+                Clan playerClanBeforeApply = Clan.PlayerClan;          // 只在这里读一次，之后用这个对象
+                string heroClanBeforeName = ClanName(hero.Clan);
+                string spouseClanBeforeName = ClanName(spouse.Clan);
+                Clan heroClanBefore = hero.Clan;
+                bool heroWasPlayerClan = heroClanBefore != null
+                    && playerClanBeforeApply != null
+                    && heroClanBefore == playerClanBeforeApply;
+                bool spouseFromPlayerClan = spouse.Clan != null
+                    && playerClanBeforeApply != null
+                    && spouse.Clan == playerClanBeforeApply;
+
+                // ⭐ 婚后归属目标家族**在这里冻结**（MarriageAction.Apply 之前）：
+                //   · 婚前在玩家家族（侍从）⇒ 当时的 Clan.PlayerClan 对象；
+                //   · 婚前已有自己家族（骑士 / 封臣）⇒ 该家族对象；都取不到才回落到当时的玩家家族。
+                //   ⚠️ 之后不再读 Clan.PlayerClan / hero.Clan 判归属 —— 原生动作会改写它们。
+                Clan targetClanBeforeApply = heroWasPlayerClan
+                    ? playerClanBeforeApply
+                    : (heroClanBefore ?? playerClanBeforeApply);
+                TaleWorlds.CampaignSystem.Party.MobileParty heroPartyBefore = hero.PartyBelongedTo;
+                bool heroLeadingOwnParty = heroPartyBefore != null
+                    && heroPartyBefore != TaleWorlds.CampaignSystem.Party.MobileParty.MainParty
+                    && heroPartyBefore.LeaderHero == hero;
 
                 // ⭐ ③ 原生结婚过场动画（反编译先例：`MarriageOfferCampaignBehavior.cs:127-134`）
                 //    ⚠️ **必须放在 `MarriageAction.Apply` 之前** —— 两个理由：
@@ -491,9 +512,22 @@ namespace MeritMod.Core
                 // ⚠️ 纠正时机放在原生动作**之后**：那时原生已经把"摘人出队 / fugitive / 解散领主部队 /
                 //   卸总督"这一整套副作用做完了 ⇒ 我们**只需改归属**，绝不能再重复那套
                 //   （重复摘人会让原队伍的领袖变 null —— 本项目记过这条）。
-                Clan targetClan = ResolveMarriageTargetClan(hero);
+                // 原生动作后的实际归属（只用于日志；判据用上面冻结的快照）
+                string heroClanAfterNative = ClanName(hero.Clan);
+                string spouseClanAfterNative = ClanName(spouse.Clan);
+
+                Clan targetClan = targetClanBeforeApply;
                 EnsureClanAfterMarriage(hero, targetClan);
                 EnsureClanAfterMarriage(spouse, targetClan);
+
+                // ⭐ 永远可见的三段判据：事前 / 原生后 / 强制。下一轮排查"她为什么进了别人家"直接看这一行。
+                MeritModSubModule.LogInfo(string.Format(
+                    "[婚配] 归属：事前={0}:{1}｜{2}:{3}；原生后={4}:{5}｜{6}:{7}；强制={8}",
+                    HeroName(hero), heroClanBeforeName,
+                    HeroName(spouse), spouseClanBeforeName,
+                    HeroName(hero), heroClanAfterNative,
+                    HeroName(spouse), spouseClanAfterNative,
+                    ClanName(targetClan)));
 
                 // ⭐⭐⭐ 2026-10-04 维护者定案：**配偶的身份跟随我方**（侍从结婚 ⇒ 对象也是侍从）。
                 //   ⚠️ 必须排在归属纠正**之后**：身份链（`HeroIdentitySwapService`）会读写 `StringId`，
@@ -509,8 +543,12 @@ namespace MeritMod.Core
 
                 // ⭐⭐⭐ 2026-10-04 维护者实测报"她脱离我的队伍"后补上：**我方自己也会被原生波及**
                 //   （被从当前队伍摘出 + 变 fugitive）⇒ 必须一并收拾，否则她卡在"无队无住处 + 状态异常"。
-                try { MarriageSpouseService.SettleOurHeroAfterMarriage(hero); }
+                try { MarriageSpouseService.SettleOurHeroAfterMarriage(hero, heroPartyBefore, heroLeadingOwnParty); }
                 catch (Exception hex) { MeritModSubModule.LogError("婚配：重整我方异常（成婚本身已完成）", hex); }
+
+                // ⭐ 婚后状态审计（只读）：把"游戏认不认"变成一行可检索日志。
+                try { MarriageSpouseService.LogMarriageStateAudit(hero, spouse); }
+                catch (Exception aex) { MeritModSubModule.LogError("婚配：状态审计异常（成婚本身已完成）", aex); }
 
                 // ④ 人话结果（屏幕提示与日志共用）+ 记录"婚配后"的实际归属
                 string heroClanAfter = ClanName(hero.Clan);
@@ -520,24 +558,24 @@ namespace MeritMod.Core
                     HeroName(hero), HeroName(spouse));
 
                 // ⚠️ 维护者特意要求：**配偶来自玩家家族**时必须明说这个副作用
-                if (spouseFromPlayerClan && spouse.Clan != Clan.PlayerClan)
+                if (spouseFromPlayerClan && spouse.Clan != playerClanBeforeApply)
                 {
                     detail += string.Format("（{0}会离开你的家族，加入{1}的家族）",
                         HeroName(spouse), HeroName(hero));
                 }
-                else if (heroClanAfter != heroClanBefore || spouseClanAfter != spouseClanBefore)
+                else if (heroClanAfter != heroClanBeforeName || spouseClanAfter != spouseClanBeforeName)
                 {
                     // 反向 / 其它归属变化也照实说，不硬写"她加入他"
                     detail += string.Format("（家族归属：{0} {1}→{2}；{3} {4}→{5}）",
-                        HeroName(hero), heroClanBefore, heroClanAfter,
-                        HeroName(spouse), spouseClanBefore, spouseClanAfter);
+                        HeroName(hero), heroClanBeforeName, heroClanAfter,
+                        HeroName(spouse), spouseClanBeforeName, spouseClanAfter);
                 }
 
                 InformationManager.DisplayMessage(new InformationMessage(detail));
 
                 // ⑤ 日志：家族用 ⇄ 连起来，方便事后回溯"谁被并到谁家"
                 MeritDebug.Log(LogTag, string.Format("[婚配] {0} 与 {1} 成婚（{2} ⇄ {3}）",
-                    HeroName(hero), HeroName(spouse), heroClanBefore, spouseClanBefore));
+                    HeroName(hero), HeroName(spouse), heroClanBeforeName, spouseClanBeforeName));
                 MeritDebug.Log(LogTag, string.Format("[婚配] 归属结果：{0} ⇒ {1}｜{2} ⇒ {3}",
                     HeroName(hero), heroClanAfter, HeroName(spouse), spouseClanAfter));
                 return true;
@@ -831,27 +869,6 @@ namespace MeritMod.Core
         }
 
         /// <summary>
-        /// ⭐ **婚后归属的「目标家族」**（现行判据）：
-        ///   · 她**已经有自己的家族**（骑士 / 封臣 / 附庸家族成员）⇒ 用**她自己的家族** ——
-        ///     婚姻是**给这个家族添人**（配偶进来），她本人绝不被拉进玩家家族；
-        ///   · 她还在**玩家家族**（= 侍从阶段）⇒ 用玩家家族，双方都归我方。
-        /// ⚠️ 旧口径（2026-10-04）是「只有自己是族长才回自家，其余一律归玩家家族」——
-        ///   那会让**封臣（家族成员、非族长）**婚后被拉进玩家家族并塞进玩家队伍，
-        ///   维护者明确纠正：**有别于玩家家族的人，不该出现在玩家队伍里**。
-        /// </summary>
-        private static Clan ResolveMarriageTargetClan(Hero ourHero)
-        {
-            try
-            {
-                if (ourHero == null) return Clan.PlayerClan;
-                Clan c = ourHero.Clan;
-                if (c == null || c == Clan.PlayerClan) return Clan.PlayerClan;  // 侍从（还在我方）⇒ 玩家家族
-                return c;                                                        // 已有自己家族 ⇒ 自家（婚姻给家族添人）
-            }
-            catch { return Clan.PlayerClan; }
-        }
-
-        /// <summary>
         /// **婚后把某人纠正到目标家族**（维护者定案的落地）。
         ///
         /// ⚠️ 必须在 `MarriageAction.Apply` **之后**调 —— 那时原生已经把
@@ -869,6 +886,12 @@ namespace MeritMod.Core
 
                 string before = ClanName(h.Clan);
                 h.Clan = target;
+
+                // ⚠️ `Hero.Clan` 的 setter 会清 `_homeSettlement`（原生 `Hero.cs` 同款）；
+                //    这里先对 h 本人补一次，避免 h 不在 `target.Heroes`（如 companion）时留下空 HomeSettlement。
+                try { h.UpdateHomeSettlement(); }
+                catch (Exception hex) { MeritModSubModule.LogError("婚配：归属后刷新 HomeSettlement 异常", hex); }
+
                 try
                 {
                     foreach (Hero m in target.Heroes) m.UpdateHomeSettlement();

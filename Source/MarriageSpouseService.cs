@@ -92,13 +92,37 @@ namespace MeritMod.Core
         ///
         /// ⚠️ 安置方向与配偶一致（有骑士领 ⇒ 回骑士领；否则 ⇒ 回玩家队伍）。
         /// </summary>
-        public static void SettleOurHeroAfterMarriage(Hero ourHero)
+        public static void SettleOurHeroAfterMarriage(Hero ourHero, MobileParty partyBefore = null, bool wasLeadingOwnParty = false)
         {
             try
             {
                 if (ourHero == null || ourHero.IsDead) return;
 
                 ClearBadStates(ourHero);
+
+                // ⭐ 若婚前正在独立带队（侍从部队/非玩家主队），先撤销原生婚配排入的延迟解散等待表，再保留原队
+                if (wasLeadingOwnParty && partyBefore != null && partyBefore.IsActive)
+                {
+                    if (ourHero.PartyBelongedTo != partyBefore)
+                    {
+                        AddHeroToPartyAction.Apply(ourHero, partyBefore, true);
+                    }
+                    if (partyBefore.LeaderHero != ourHero)
+                    {
+                        partyBefore.ChangePartyLeader(ourHero);
+                    }
+                    try
+                    {
+                        DisbandPartyAction.CancelDisband(partyBefore);
+                    }
+                    catch (Exception cex)
+                    {
+                        MeritModSubModule.LogError("婚配：CancelDisband 撤销解散等待异常", cex);
+                    }
+                    MeritModSubModule.LogInfo(string.Format("[婚配] {0} 婚前正在独立带队（{1}），已撤销延迟解散并保留原队，不拉回玩家主队",
+                        Name(ourHero), partyBefore.Name != null ? partyBefore.Name.ToString() : partyBefore.StringId));
+                    return;
+                }
 
                 Settlement estate = ResolveEstateSettlementForHero(ourHero);
                 if (estate != null) MoveToSettlement(ourHero, estate, "婚后重整：回骑士领");
@@ -113,6 +137,49 @@ namespace MeritMod.Core
             catch (Exception ex)
             {
                 MeritModSubModule.LogError("MarriageSpouseService.SettleOurHeroAfterMarriage异常", ex);
+            }
+        }
+
+        // ════════════════════════════════════════════════════════════════
+        //  对外接口 ①b：婚后状态审计（只读，不写）
+        // ════════════════════════════════════════════════════════════════
+
+        /// <summary>
+        /// [婚配] ★状态★ 审计：把 hero+spouse 的归属 / 位置 / 身份字段拼成一行**永远可见**的日志。
+        /// ⚠️ 只读；任一步读取异常只记类型，不抛出，也不写入任何字段。
+        /// 用途：把"游戏不认"（家族页看不到 / 编队无记忆 / 生育回退）变成可检索的现场证据。
+        /// </summary>
+        public static void LogMarriageStateAudit(Hero hero, Hero spouse)
+        {
+            try
+            {
+                MeritModSubModule.LogInfo("[婚配] ★状态★ 我方：" + DescribeHeroState(hero)
+                    + "；配偶：" + DescribeHeroState(spouse));
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("婚配：状态审计异常", ex);
+            }
+        }
+
+        private static string DescribeHeroState(Hero h)
+        {
+            if (h == null) return "null";
+            try
+            {
+                return string.Format(
+                    "{0}｜id={1}｜Occupation={2}｜Clan={3}｜Spouse={4}｜Party={5}｜Stay={6}｜Home={7}｜Active={8}",
+                    Name(h), h.StringId, h.Occupation,
+                    h.Clan != null ? h.Clan.StringId : "null",
+                    h.Spouse != null ? h.Spouse.StringId : "null",
+                    h.PartyBelongedTo != null ? h.PartyBelongedTo.StringId : "null",
+                    h.StayingInSettlement != null ? h.StayingInSettlement.StringId : "null",
+                    h.HomeSettlement != null ? h.HomeSettlement.StringId : "null",
+                    h.IsActive);
+            }
+            catch (Exception ex)
+            {
+                return Name(h) + "｜读取异常=" + ex.GetType().Name;
             }
         }
 

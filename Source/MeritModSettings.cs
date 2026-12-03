@@ -175,6 +175,62 @@ namespace MeritMod
                     InformationManager.DisplayMessage(new InformationMessage("清除战斗职位失败：" + ex.Message));
                 }
             };
+
+            // 【开发者测试 · 生育】取第一对"已婚的侍从夫妻"调原生 DeliverOffSpring（不是玩家夫妻）。
+            // ⚠️ 只做"原生按钮"：不复制原生逻辑；生育修复本身常开，这里只用于手工触发一次原生分娩。
+            _testChildbirthButton = () =>
+            {
+                try
+                {
+                    if (TaleWorlds.CampaignSystem.Campaign.Current == null)
+                    {
+                        InformationManager.DisplayMessage(new InformationMessage("测试分娩：只在战役里可用"));
+                        return;
+                    }
+
+                    TaleWorlds.CampaignSystem.Hero squireHero = null;
+                    TaleWorlds.CampaignSystem.Hero spouseHero = null;
+                    if (MeritMod.Core.SquireManager.Squires != null)
+                    {
+                        for (int i = 0; i < MeritMod.Core.SquireManager.Squires.Count; i++)
+                        {
+                            MeritMod.Core.SquireInfo info = MeritMod.Core.SquireManager.Squires[i];
+                            TaleWorlds.CampaignSystem.Hero h = info != null ? info.GetHero() : null;
+                            if (h == null || !h.IsAlive || h.IsChild) continue;
+
+                            TaleWorlds.CampaignSystem.Hero sp = h.Spouse;
+                            if (sp == null || !sp.IsAlive || sp.IsChild) continue;
+                            if (h.IsFemale == sp.IsFemale) continue;
+
+                            squireHero = h;
+                            spouseHero = sp;
+                            break;
+                        }
+                    }
+
+                    if (squireHero == null || spouseHero == null)
+                    {
+                        InformationManager.DisplayMessage(new InformationMessage("测试分娩：没有已婚的侍从夫妻"));
+                        return;
+                    }
+
+                    TaleWorlds.CampaignSystem.Hero mother = squireHero.IsFemale ? squireHero : spouseHero;
+                    TaleWorlds.CampaignSystem.Hero father = squireHero.IsFemale ? spouseHero : squireHero;
+                    TaleWorlds.CampaignSystem.HeroCreator.DeliverOffSpring(
+                        mother, father, TaleWorlds.Core.MBRandom.RandomFloat <= 0.5f);
+
+                    string squireName = squireHero.Name != null ? squireHero.Name.ToString() : squireHero.StringId;
+                    string spouseName = spouseHero.Name != null ? spouseHero.Name.ToString() : spouseHero.StringId;
+                    MeritModSubModule.LogInfo(string.Format(
+                        "测试分娩（侍从夫妻）：侍从={0}｜配偶={1}｜母={2}｜父={3}｜调用原生 DeliverOffSpring",
+                        squireName, spouseName, mother.StringId, father.StringId));
+                }
+                catch (Exception ex)
+                {
+                    MeritModSubModule.LogError("测试分娩异常", ex);
+                    InformationManager.DisplayMessage(new InformationMessage("测试分娩异常：" + ex.Message));
+                }
+            };
         }
 
         // ── 晋升设置 ──
@@ -943,6 +999,23 @@ namespace MeritMod
                 MeritDebug.InvalidateCache();
                 OnPropertyChanged(nameof(DebugLogMaster));
             }
+        }
+
+        // ══════════════ 开发者测试 · 生育 ══════════════
+        // 「原生按钮」：测试目标是把原生生育路径完整跑一遍（含可能崩的那条），不是提供一个安全替身。
+        private Action _testChildbirthButton;
+
+        [SettingPropertyButton(
+            "立即分娩（原生）",
+            Content = "生一次",
+            Order = 1,
+            RequireRestart = false,
+            HintText = "对第一对已婚侍从夫妻直接调原生 HeroCreator.DeliverOffSpring；仅用于测试，可能崩游戏")]
+        [SettingPropertyGroup("基础功能/开发者选项/测试")]
+        public Action TestChildbirthButton
+        {
+            get { return _testChildbirthButton; }
+            set { }
         }
     }
 }
