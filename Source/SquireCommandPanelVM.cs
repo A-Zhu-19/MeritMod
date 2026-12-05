@@ -273,7 +273,8 @@ namespace MeritMod.UI
             var wb = WarbandManager.FindById(_selectedWarbandId);
             if (wb == null)
             {
-                DetailText = "当前尚未建立任何战团。\n\n点击「新建战团」创建一个永久战团番号，并任命侍从担任队长（容量 = 队长等级 × 2）。";
+                DetailText = string.Format("当前尚未建立任何战团。\n\n点击「新建战团」创建一个永久战团番号，并任命侍从担任队长（当前容量 = 队长等级 × {0}）。",
+                    MeritModSettings.WarbandCapacityMultiplierVal);
                 return;
             }
 
@@ -415,7 +416,8 @@ namespace MeritMod.UI
             if (opts.Count == 0) { FeedbackText = "没有可任命或卸任的侍从。"; return; }
             MBInformationManager.ShowMultiSelectionInquiry(new MultiSelectionInquiryData(
                 wb.Name + " · 任免队长",
-                "选择卸任当前队长（保留番号），或任命新队长（容量 = 队长等级 × 2）：",
+                string.Format("选择卸任当前队长（保留番号），或任命新队长（当前容量 = 有效等级 × {0}）：",
+                    MeritModSettings.WarbandCapacityMultiplierVal),
                 opts, true, 1, 1, "确认执行", "取消",
                 selected =>
                 {
@@ -638,6 +640,114 @@ namespace MeritMod.UI
                     list.Add(h);
             }
             return list;
+        }
+
+        /// <summary>
+        /// 侍从队伍调度下的「战团调动」：将当前选中的侍从放入战团、调出战团或转调到其他战团。
+        /// </summary>
+        public void ExecuteSquireWarbandTransfer()
+        {
+            Hero hero = SelectedHero;
+            if (hero == null || !hero.IsAlive || !SquireManager.IsSquire(hero))
+            {
+                FeedbackText = "请先选择一名存活侍从。";
+                return;
+            }
+
+            SquireWarband curWb = WarbandManager.GetWarbandByHero(hero);
+            var opts = new List<InquiryElement>();
+
+            if (curWb != null)
+            {
+                string leaveLabel = curWb.LeaderHeroId == hero.StringId
+                    ? string.Format("[- 调出战团] 卸任「{0}」队长并离开战团（保留番号）", curWb.Name)
+                    : string.Format("[- 调出战团] 从「{0}」调出（恢复独立编制）", curWb.Name);
+                opts.Add(new InquiryElement("__LEAVE__", leaveLabel, null));
+            }
+
+            foreach (var wb in WarbandManager.Warbands)
+            {
+                if (wb == null || wb == curWb || string.IsNullOrEmpty(wb.LeaderHeroId)) continue;
+                int cap = WarbandManager.GetCapacity(wb);
+                int cnt = wb.MemberHeroIds != null ? wb.MemberHeroIds.Count : 0;
+                if (cnt >= cap) continue;
+                Hero lh = MeritDataManager.FindBoundHero(wb.LeaderHeroId);
+                string prefix = curWb == null ? "[+ 放入战团]" : "[⇄ 调往战团]";
+                opts.Add(new InquiryElement(wb.WarbandId,
+                    string.Format("{0} {1}（队长：{2}｜{3}/{4}）",
+                        prefix, wb.Name, lh != null ? lh.Name.ToString() : "?", cnt, cap), null));
+            }
+
+            if (opts.Count == 0)
+            {
+                FeedbackText = "当前没有可放入的未满编战团（请先到「战团调度」新建战团并任命队长）。";
+                return;
+            }
+
+            string desc = curWb == null
+                ? string.Format("选择要将 {0} 放入哪支战团（放入后若无独立部队将自动组建）：", hero.Name)
+                : string.Format("{0} 当前隶属「{1}」，请选择调出或调往其他战团：", hero.Name, curWb.Name);
+
+            MBInformationManager.ShowMultiSelectionInquiry(new MultiSelectionInquiryData(
+                "战团人员调动 · " + hero.Name, desc,
+                opts, true, 1, 1, "确认调动", "取消",
+                selected =>
+                {
+                    if (selected == null || selected.Count == 0) return;
+                    string choice = selected[0].Identifier as string;
+                    if (string.IsNullOrEmpty(choice)) return;
+
+                    string err;
+                    if (choice == "__LEAVE__")
+                    {
+                        FeedbackText = WarbandManager.RemoveMemberFromWarband(curWb, hero, out err)
+                            ? string.Format("已将 {0} 调出战团「{1}」。", hero.Name, curWb.Name)
+                            : err;
+                    }
+                    else
+                    {
+                        SquireWarband targetWb = WarbandManager.FindById(choice);
+                        if (targetWb == null) { FeedbackText = "目标战团不存在。"; return; }
+                        bool wasLeader = curWb != null && curWb.LeaderHeroId == hero.StringId;
+                        int oldMemberIdx = (curWb != null && !wasLeader && curWb.MemberHeroIds != null)
+                            ? curWb.MemberHeroIds.IndexOf(hero.StringId) : -1;
+
+                        if (curWb != null)
+                        {
+                            if (!WarbandManager.RemoveMemberFromWarband(curWb, hero, out err))
+                            {
+                                FeedbackText = err;
+                                Refresh();
+                                return;
+                            }
+                        }
+                        if (WarbandManager.AddMember(targetWb, hero, out err))
+                        {
+                            FeedbackText = string.Format("已将 {0} 调入战团「{1}」。", hero.Name, targetWb.Name);
+                        }
+                        else
+                        {
+                            // 调入失败：按原角色精确还原（队长恢复 LeaderHeroId，队员恢复原列表位置，避免无队长团被 AddMember 拦截）
+                            if (curWb != null)
+                            {
+                                if (wasLeader)
+                                {
+                                    curWb.LeaderHeroId = hero.StringId;
+                                }
+                                else if (curWb.MemberHeroIds != null && !curWb.MemberHeroIds.Contains(hero.StringId))
+                                {
+                                    if (oldMemberIdx >= 0 && oldMemberIdx <= curWb.MemberHeroIds.Count)
+                                        curWb.MemberHeroIds.Insert(oldMemberIdx, hero.StringId);
+                                    else
+                                        curWb.MemberHeroIds.Add(hero.StringId);
+                                }
+                                WarbandManager.RefreshNameplateSnapshots();
+                            }
+                            FeedbackText = err;
+                        }
+                    }
+                    Refresh();
+                }, null));
         }
 
         public void SetFeedback(string text) { FeedbackText = text; }

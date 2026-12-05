@@ -528,8 +528,8 @@ namespace MeritMod.Core
             int cap = GetCapacity(wb);
             if (wb.MemberHeroIds.Count >= cap)
             {
-                reason = string.Format("战团下属已满（{0}/{1}，容量=队长等级×2）。提升队长军衔或更换高等级队长可扩容。",
-                    wb.MemberHeroIds.Count, cap);
+                reason = string.Format("战团下属已满（{0}/{1}，当前容量=有效等级×{2}）。提升队长军衔或调整 MCM 容量系数可扩容。",
+                    wb.MemberHeroIds.Count, cap, MeritModSettings.WarbandCapacityMultiplierVal);
                 return false;
             }
 
