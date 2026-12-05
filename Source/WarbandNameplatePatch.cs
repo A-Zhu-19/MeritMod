@@ -116,8 +116,12 @@ namespace MeritMod.Core
                     {
                         st.WasWarband = false;
                         int armyHealthy = SandBoxUIHelper.GetPartyHealthyCount(party);
-                        __instance.Count = party.IsInfoHidden ? "?" : armyHealthy.ToString();
-                        __instance.ExtraInfoText = StripTag(__instance.ExtraInfoText);
+                        string cntStr = party.IsInfoHidden ? "?" : armyHealthy.ToString();
+                        string cleanExtra = StripTag(__instance.ExtraInfoText);
+                        CountBindRef(__instance) = cntStr;
+                        ExtraInfoBindRef(__instance) = StripTag(ExtraInfoBindRef(__instance));
+                        __instance.Count = cntStr;
+                        __instance.ExtraInfoText = cleanExtra;
                     }
                     return;
                 }
@@ -141,13 +145,20 @@ namespace MeritMod.Core
                 else if (st.WasWarband)
                 {
                     st.WasWarband = false;
-                    __instance.IsArmy = false;
                     int selfHealthy = SandBoxUIHelper.GetPartyHealthyCount(party);
-                    __instance.Count = party.IsInfoHidden ? "?" : selfHealthy.ToString();
-                    __instance.FullName = party.LeaderHero != null && party.LeaderHero.Name != null
+                    string cntStr = party.IsInfoHidden ? "?" : selfHealthy.ToString();
+                    string origName = party.LeaderHero != null && party.LeaderHero.Name != null
                         ? party.LeaderHero.Name.ToString()
                         : (party.Name != null ? party.Name.ToString() : "");
-                    __instance.ExtraInfoText = StripTag(__instance.ExtraInfoText);
+                    string cleanExtra = StripTag(__instance.ExtraInfoText);
+                    IsArmyBindRef(__instance) = false;
+                    CountBindRef(__instance) = cntStr;
+                    FullNameBindRef(__instance) = origName;
+                    ExtraInfoBindRef(__instance) = StripTag(ExtraInfoBindRef(__instance));
+                    __instance.IsArmy = false;
+                    __instance.Count = cntStr;
+                    __instance.FullName = origName;
+                    __instance.ExtraInfoText = cleanExtra;
                 }
             }
             catch { }

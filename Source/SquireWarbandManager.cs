@@ -240,6 +240,7 @@ namespace MeritMod.Core
                         }
                     }
                 }
+                RefreshNameplateSnapshots();
             }
             catch (Exception ex)
             {
@@ -777,6 +778,7 @@ namespace MeritMod.Core
                         "[{0}] 战团战绩落账：「{1}」{2}｜对手={3}｜参战={4}队｜杀={5} 损={6}",
                         LogTag, wb.Name, resultText, oppName, ourParties.Count, kills, losses));
                 }
+                AuditAfterLoad();
             }
             catch (Exception ex)
             {

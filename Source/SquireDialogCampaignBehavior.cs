@@ -239,12 +239,12 @@ namespace MeritMod.Core
                 "算了，当我没说。", null, null);
 
             starter.AddPlayerLine("squire_menu_orders", "squire_root", "squire_orders",
-                "我有件事派你去做。", IsIndependentLeader, null);
-            // 跟随切换（互斥显示）
+                "我有件事派你去做。", IsIndependentNonWarbandMember, null);
+            // 跟随切换（互斥显示；战团队员随队长行动，不在个人对话里显示）
             starter.AddPlayerLine("squire_menu_follow_on", "squire_root", "squire_follow_result",
-                "跟随我。", IsLeaderAndNotFollowing, DoToggleFollow);
+                "跟随我。", IsLeaderAndNotFollowingNonMember, DoToggleFollow);
             starter.AddPlayerLine("squire_menu_follow_off", "squire_root", "squire_follow_result",
-                "你自由行动吧。", IsLeaderAndFollowing, DoToggleFollow);
+                "你自由行动吧。", IsLeaderAndFollowingNonMember, DoToggleFollow);
             // 自动募兵开关已移入「募兵指令」子菜单（squire_orders_recruit），此处不再重复出现
             starter.AddPlayerLine("squire_menu_warband", "squire_root", "squire_warband_menu",
                 "关于战团编组的事……", IsSquireConversation, null);
@@ -271,8 +271,10 @@ namespace MeritMod.Core
                 "更改本战团番号。", ConditionIsWarbandLeader, DoWarbandRename);
             starter.AddPlayerLine("squire_wb_stats", "squire_warband_menu", "squire_warband_menu",
                 "查看战团战绩与详情。", ConditionInAnyWarband, DoWarbandShowStats);
+            starter.AddPlayerLine("squire_wb_stepdown", "squire_warband_menu", "squire_warband_menu",
+                "卸任战团队长职务（保留战团番号与成员）。", ConditionIsWarbandLeader, DoWarbandStepDown);
             starter.AddPlayerLine("squire_wb_leave", "squire_warband_menu", "squire_warband_menu",
-                "退出当前战团（保留战团番号）。", ConditionInAnyWarband, DoWarbandLeave);
+                "退出当前战团（保留战团番号）。", ConditionIsWarbandMember, DoWarbandLeave);
             starter.AddPlayerLine("squire_wb_disband", "squire_warband_menu", "squire_warband_menu",
                 "解散这支战团番号。", ConditionIsWarbandLeader, DoWarbandDisband);
             starter.AddPlayerLine("squire_wb_back", "squire_warband_menu", "squire_root",
@@ -1154,6 +1156,34 @@ namespace MeritMod.Core
                 wb.Name, wb.MemberHeroIds.Count, WarbandManager.GetCapacity(wb),
                 healthy, wounded, limit, active, wb.TotalBattles, wb.TotalWins, wb.TotalKills, wb.TotalLosses, recText);
             InformationManager.ShowInquiry(new InquiryData(wb.Name + " · 战团详情", body, true, false, "确定", "", null, null), false);
+        }
+
+        private bool IsIndependentNonWarbandMember()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            return IsIndependentLeader() && (h == null || !WarbandManager.IsMember(h));
+        }
+
+        private bool IsLeaderAndNotFollowingNonMember()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            return IsLeaderAndNotFollowing() && (h == null || !WarbandManager.IsMember(h));
+        }
+
+        private bool IsLeaderAndFollowingNonMember()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            return IsLeaderAndFollowing() && (h == null || !WarbandManager.IsMember(h));
+        }
+
+        private void DoWarbandStepDown()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            if (h == null) return;
+            var wb = WarbandManager.GetWarbandByHero(h);
+            string err;
+            InformationManager.DisplayMessage(new InformationMessage(WarbandManager.RemoveMemberFromWarband(wb, h, out err)
+                ? string.Format("{0} 已卸任战团「{1}」队长（战团番号保留）。", h.Name, wb?.Name) : err));
         }
 
         private void DoWarbandLeave()

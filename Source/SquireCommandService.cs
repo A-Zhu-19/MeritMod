@@ -141,6 +141,20 @@ namespace MeritMod.Core
                     if (mp == null) return NoIndependentPartyReason;
                 }
 
+                // 战团队员协同期间由战团队长统一调度，屏蔽个人军事行动指令（防止假反馈）；保留建队/管兵/换装/召回/个人补兵
+                if (WarbandManager.IsMember(hero))
+                {
+                    bool isMilitaryOrder = action == Follow || action == Cancel
+                        || action == Patrol || action == Garrison
+                        || action == Raid || action == Harass || action == Assassinate;
+                    if (isMilitaryOrder)
+                    {
+                        var wb = WarbandManager.GetWarbandByHero(hero);
+                        return string.Format("{0} 正在战团「{1}」中随队长协同行动，请通过「战团指令」统一调度或先移出战团。",
+                            name, wb != null ? wb.Name : "战团");
+                    }
+                }
+
                 // ── 组建：位阶 + 编制名额（与 `DoCreateOwnParty` 同判据、同阈值）──
                 if (spec.IsCreateParty)
                 {
