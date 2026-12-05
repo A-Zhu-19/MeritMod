@@ -814,6 +814,26 @@ namespace MeritMod
         [SettingPropertyGroup("侍从带队功能/自动募兵")]
         public float SquireRecruitTargetRatio { get; set; } = 0.8f;
 
+        // ── 侍从战团设置 ──
+
+        [SettingPropertyInteger(
+            "战团容量系数",
+            1, 10, "0 倍",
+            RequireRestart = false,
+            HintText = "战团下属侍从上限 = 队长侍从等级 × 此系数，默认2（5级队长最多带10名下属）")]
+        [SettingPropertyGroup("侍从带队功能/侍从战团")]
+        public int WarbandCapacityMultiplier { get; set; } = 2;
+
+        [SettingPropertyBool(
+            "作弊：按5级队长计算战团容量",
+            RequireRestart = false,
+            HintText = "开启后所有已任命队长的战团均默认按5级侍从容量（5 × 战团容量系数）计算，默认关闭")]
+        [SettingPropertyGroup("侍从带队功能/侍从战团")]
+        public bool WarbandCheatMaxRank { get; set; } = false;
+
+        internal static int WarbandCapacityMultiplierVal => Instance != null ? Math.Max(1, Math.Min(10, Instance.WarbandCapacityMultiplier)) : 2;
+        internal static bool WarbandCheatMaxRankOn => Instance != null && Instance.WarbandCheatMaxRank;
+
         // ── 名字库设置 ──
 
         [SettingPropertyButton(

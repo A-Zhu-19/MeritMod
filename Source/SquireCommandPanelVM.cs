@@ -222,7 +222,7 @@ namespace MeritMod.UI
 
             DetailText = string.Format(
                 "{0} · {1}（战功 {2}｜可带战团下属 {3} 名）\n所属战团：{4}\n状态：{5}｜自动募兵：{6}\n{7}\n{8}\n{9}",
-                hero.Name, SquireRank.GetRankName(rank), merit, rank * 2, warbandDesc, status,
+                hero.Name, SquireRank.GetRankName(rank), merit, WarbandManager.GetCapacityForRank(rank), warbandDesc, status,
                 info.AutoRecruit ? "开" : "关", troops, job,
                 party == null ? "组建部队后可下达独立行动指令" : SquirePartyBrain.GetCommandSnapshot(party));
         }
@@ -306,7 +306,7 @@ namespace MeritMod.UI
             }
 
             DetailText = string.Format(
-                "【{0}】（建团于 {1}）\n{2}\n编制容量：下属 {3}/{4} 名（容量=队长等级×2）\n总兵力：健康 {5} / 伤兵 {6} / 总上限 {7}（{8} 支活跃部队）\n{9}\n{10}\n{11}",
+                "【{0}】（建团于 {1}）\n{2}\n编制容量：下属 {3}/{4} 名（容量=队长等级×系数" + MeritModSettings.WarbandCapacityMultiplierVal + (MeritModSettings.WarbandCheatMaxRankOn ? "，作弊满级生效中" : "") + "）\n总兵力：健康 {5} / 伤兵 {6} / 总上限 {7}（{8} 支活跃部队）\n{9}\n{10}\n{11}",
                 wb.Name, MeritDataManager.FormatDay(wb.CreatedDay), leaderLine,
                 subCount, cap, healthy, wounded, limit, activeParties,
                 orderLine, recordLine, recent);
@@ -343,13 +343,13 @@ namespace MeritMod.UI
                     SquireInfo si = SquireManager.GetSquireByHero(h);
                     bool hasParty = si != null && SquireFollowBehavior.GetIndependentParty(si) != null;
                     string hint = string.Format("{0}（容量 {1} 名｜{2}）",
-                        SquireRank.GetRankName(rk), rk * 2, hasParty ? "已带队" : "主队中");
+                        SquireRank.GetRankName(rk), WarbandManager.GetCapacityForRank(rk), hasParty ? "已带队" : "主队中");
                     opts.Add(new InquiryElement(h.StringId, string.Format("{0} · {1}", h.Name, hint), null));
                 }
 
                 MBInformationManager.ShowMultiSelectionInquiry(new MultiSelectionInquiryData(
                     "新建战团 · 选择队长",
-                    "所有侍从均可担任战团队长；战团下属容量 = 队长侍从等级 × 2。",
+                    "所有侍从均可担任战团队长；战团下属容量可在 MCM 设置调整（默认 队长等级 × 2）。",
                     opts, true, 1, 1, "下一步（命名）", "取消",
                     selected =>
                     {
@@ -409,7 +409,7 @@ namespace MeritMod.UI
                 {
                     int rk = SquireRank.GetRank(h);
                     opts.Add(new InquiryElement(h.StringId,
-                        string.Format("【任命】{0} · {1}（战团容量 {2} 名）", h.Name, SquireRank.GetRankName(rk), rk * 2), null));
+                        string.Format("【任命】{0} · {1}（战团容量 {2} 名）", h.Name, SquireRank.GetRankName(rk), WarbandManager.GetCapacityForRank(rk)), null));
                 }
             }
             if (opts.Count == 0) { FeedbackText = "没有可任命或卸任的侍从。"; return; }

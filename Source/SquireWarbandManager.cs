@@ -318,13 +318,18 @@ namespace MeritMod.Core
             }
         }
 
+        public static int GetCapacityForRank(int rank)
+        {
+            int effRank = MeritModSettings.WarbandCheatMaxRankOn ? 5 : Math.Max(0, rank);
+            return effRank * MeritModSettings.WarbandCapacityMultiplierVal;
+        }
+
         public static int GetCapacity(SquireWarband wb)
         {
             if (wb == null || string.IsNullOrEmpty(wb.LeaderHeroId)) return 0;
             Hero leader = MeritDataManager.FindBoundHero(wb.LeaderHeroId);
             if (leader == null || !leader.IsAlive || !SquireManager.IsSquire(leader)) return 0;
-            int rank = SquireRank.GetRank(leader);
-            return Math.Max(0, rank * 2);
+            return GetCapacityForRank(SquireRank.GetRank(leader));
         }
 
         public static SquireWarband FindById(string warbandId)
@@ -463,7 +468,7 @@ namespace MeritMod.Core
 
             // 任命前预算新容量：绝不允许换帅后现有下属人数超过新队长容量
             int newRank = SquireRank.GetRank(newLeader);
-            int newCap = Math.Max(0, newRank * 2);
+            int newCap = GetCapacityForRank(newRank);
             string oldLeaderId = wb.LeaderHeroId;
             Hero oldLeader = (!string.IsNullOrEmpty(oldLeaderId) && oldLeaderId != newLeader.StringId)
                 ? MeritDataManager.FindBoundHero(oldLeaderId) : null;
