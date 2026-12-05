@@ -234,16 +234,43 @@ namespace MeritMod.UI
             bool wasSelected = (_selectedWarbandId == warbandId && string.IsNullOrEmpty(_selectedWarbandMemberId));
             _selectedWarbandId = warbandId;
             _selectedWarbandMemberId = null;
+
+            bool targetExpanded = true;
             if (wasSelected)
             {
-                if (_expandedWarbands.Contains(warbandId)) _expandedWarbands.Remove(warbandId);
-                else _expandedWarbands.Add(warbandId);
+                if (_expandedWarbands.Contains(warbandId))
+                {
+                    _expandedWarbands.Remove(warbandId);
+                    targetExpanded = false;
+                }
+                else
+                {
+                    _expandedWarbands.Add(warbandId);
+                    targetExpanded = true;
+                }
             }
             else
             {
                 _expandedWarbands.Add(warbandId);
+                targetExpanded = true;
             }
-            RefreshWarbands();
+
+            if (WarbandGroups != null)
+            {
+                foreach (var g in WarbandGroups)
+                {
+                    if (g == null) continue;
+                    bool match = g.WarbandId == warbandId;
+                    g.IsSelected = match;
+                    if (match) g.IsExpanded = targetExpanded;
+                    if (g.Members != null)
+                    {
+                        foreach (var m in g.Members)
+                            if (m != null) m.IsSelected = false;
+                    }
+                }
+            }
+            UpdateWarbandDetail();
         }
 
         private void SelectWarbandMember(string warbandId, string heroId)

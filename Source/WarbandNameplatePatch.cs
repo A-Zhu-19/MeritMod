@@ -1,4 +1,5 @@
 using System;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using HarmonyLib;
@@ -12,21 +13,66 @@ namespace MeritMod.Core
     /// 战团大地图名牌补丁（v1.3 / v1.4 / v1.5 签名一致，延迟到 OnGameStart 挂载）：
     /// - 战团队长显示军团样式旗帜框、战团番号与全团健康总兵力；
     /// - 战团队员复刻原生军团附着成员机制（_isInArmyBind=true, _isVisibleOnMapBind=false），
-    ///   大地图仅保留 3D 部队与三角形队列，隐藏零散人数牌；
+    ///   大地图仅保留 3D 部队与三角形队列，隐藏旗帜、名字与零散人数牌；
     /// - 退出战团、队长离队或加入原生军团时恢复原生显示。
     /// </summary>
     public static class WarbandNameplatePatch
     {
         private static bool _applied;
+        private static bool _loggedRuntimeErr;
+
+        private sealed class TagState
+        {
+            public bool WasWarbandLeader;
+            public bool WasWarbandMember;
+        }
+
+        private static readonly ConditionalWeakTable<PartyNameplateVM, TagState> _states
+            = new ConditionalWeakTable<PartyNameplateVM, TagState>();
+        private static readonly Regex _warbandTagRx = new Regex("(?: \\[\\d+队\\])+$", RegexOptions.Compiled);
+
+        private static FieldInfo _fIsArmyBind;
+        private static FieldInfo _fIsInArmyBind;
+        private static FieldInfo _fIsVisibleOnMapBind;
+        private static FieldInfo _fIsShipBannerVisibleBind;
+        private static FieldInfo _fCountBind;
+        private static FieldInfo _fFullNameBind;
+        private static FieldInfo _fExtraInfoBind;
+        private static FieldInfo _fFactionColorBind;
+
+        private static void InitFields()
+        {
+            var t = typeof(PartyNameplateVM);
+            _fIsArmyBind = AccessTools.Field(t, "_isArmyBind");
+            _fIsInArmyBind = AccessTools.Field(t, "_isInArmyBind");
+            _fIsVisibleOnMapBind = AccessTools.Field(t, "_isVisibleOnMapBind");
+            _fIsShipBannerVisibleBind = AccessTools.Field(t, "_isShipBannerVisibleBind");
+            _fCountBind = AccessTools.Field(t, "_countBind");
+            _fFullNameBind = AccessTools.Field(t, "_fullNameBind");
+            _fExtraInfoBind = AccessTools.Field(t, "_extraInfoTextBind");
+            _fFactionColorBind = AccessTools.Field(t, "_factionColorBind");
+        }
+
+        private static void SetBool(FieldInfo f, object inst, bool val) { if (f != null) f.SetValue(inst, val); }
+        private static void SetStr(FieldInfo f, object inst, string val) { if (f != null) f.SetValue(inst, val); }
+        private static string GetStr(FieldInfo f, object inst) { return f != null ? (f.GetValue(inst) as string) : null; }
 
         public static void Apply(Harmony harmony)
         {
             if (_applied || harmony == null) return;
             try
             {
+                InitFields();
                 var t = typeof(PartyNameplateVM);
+                var mDet = AccessTools.Method(t, "DetermineIsVisibleOnMap");
                 var mDyn = AccessTools.Method(t, "RefreshDynamicProperties");
                 var mBind = AccessTools.Method(t, "RefreshBinding");
+
+                if (mDet != null)
+                {
+                    harmony.Patch(mDet, postfix: new HarmonyMethod(
+                        AccessTools.Method(typeof(WarbandNameplatePatch), nameof(DetermineIsVisibleOnMapPostfix))));
+                }
                 if (mDyn != null)
                 {
                     harmony.Patch(mDyn, postfix: new HarmonyMethod(
@@ -38,6 +84,10 @@ namespace MeritMod.Core
                         AccessTools.Method(typeof(WarbandNameplatePatch), nameof(RefreshBindingPostfix))));
                 }
                 _applied = true;
+                MeritModSubModule.LogInfo(string.Format(
+                    "[战团名牌] 补丁已挂载：Det={0} Dyn={1} Bind={2}｜字段 Vis={3} InArmy={4} Army={5}",
+                    mDet != null, mDyn != null, mBind != null,
+                    _fIsVisibleOnMapBind != null, _fIsInArmyBind != null, _fIsArmyBind != null));
             }
             catch (Exception ex)
             {
@@ -45,35 +95,35 @@ namespace MeritMod.Core
             }
         }
 
-        private sealed class TagState
-        {
-            public bool WasWarbandLeader;
-            public bool WasWarbandMember;
-        }
-
-        private static readonly ConditionalWeakTable<PartyNameplateVM, TagState> _states
-            = new ConditionalWeakTable<PartyNameplateVM, TagState>();
-        private static readonly Regex _warbandTagRx = new Regex(@"(?: \[\d+队\])+$", RegexOptions.Compiled);
-
-        private static readonly AccessTools.FieldRef<PartyNameplateVM, bool> IsArmyBindRef =
-            AccessTools.FieldRefAccess<PartyNameplateVM, bool>("_isArmyBind");
-        private static readonly AccessTools.FieldRef<PartyNameplateVM, bool> IsInArmyBindRef =
-            AccessTools.FieldRefAccess<PartyNameplateVM, bool>("_isInArmyBind");
-        private static readonly AccessTools.FieldRef<PartyNameplateVM, bool> IsVisibleOnMapBindRef =
-            AccessTools.FieldRefAccess<PartyNameplateVM, bool>("_isVisibleOnMapBind");
-        private static readonly AccessTools.FieldRef<PartyNameplateVM, string> CountBindRef =
-            AccessTools.FieldRefAccess<PartyNameplateVM, string>("_countBind");
-        private static readonly AccessTools.FieldRef<PartyNameplateVM, string> FullNameBindRef =
-            AccessTools.FieldRefAccess<PartyNameplateVM, string>("_fullNameBind");
-        private static readonly AccessTools.FieldRef<PartyNameplateVM, string> ExtraInfoBindRef =
-            AccessTools.FieldRefAccess<PartyNameplateVM, string>("_extraInfoTextBind");
-        private static readonly AccessTools.FieldRef<PartyNameplateVM, string> FactionColorBindRef =
-            AccessTools.FieldRefAccess<PartyNameplateVM, string>("_factionColorBind");
-
         private static string StripTag(string extra)
         {
             if (string.IsNullOrEmpty(extra)) return "";
             return _warbandTagRx.Replace(extra, "");
+        }
+
+        private static void LogOnce(string where, Exception ex)
+        {
+            if (_loggedRuntimeErr) return;
+            _loggedRuntimeErr = true;
+            MeritModSubModule.LogError("WarbandNameplatePatch." + where + "异常（仅报一次）", ex);
+        }
+
+        public static void DetermineIsVisibleOnMapPostfix(PartyNameplateVM __instance)
+        {
+            try
+            {
+                if (__instance == null) return;
+                MobileParty party = __instance.Party;
+                if (party == null || party.Army != null) return;
+                string leaderId = party.LeaderHero != null ? party.LeaderHero.StringId : null;
+                WarbandManager.WarbandNameplateSnapshot snap = null;
+                if (!string.IsNullOrEmpty(leaderId) && WarbandManager.TryGetNameplateSnapshot(leaderId, out snap) && !snap.IsLeader)
+                {
+                    SetBool(_fIsVisibleOnMapBind, __instance, false);
+                    SetBool(_fIsShipBannerVisibleBind, __instance, false);
+                }
+            }
+            catch (Exception ex) { LogOnce("DetermineIsVisibleOnMap", ex); }
         }
 
         public static void RefreshDynamicPropertiesPostfix(PartyNameplateVM __instance, bool forceUpdate)
@@ -91,13 +141,10 @@ namespace MeritMod.Core
                     {
                         st.WasWarbandLeader = false;
                         int armyHealthy = SandBoxUIHelper.GetPartyHealthyCount(party);
-                        CountBindRef(__instance) = party.IsInfoHidden ? "?" : armyHealthy.ToString();
-                        ExtraInfoBindRef(__instance) = StripTag(ExtraInfoBindRef(__instance));
+                        SetStr(_fCountBind, __instance, party.IsInfoHidden ? "?" : armyHealthy.ToString());
+                        SetStr(_fExtraInfoBind, __instance, StripTag(GetStr(_fExtraInfoBind, __instance)));
                     }
-                    if (st.WasWarbandMember)
-                    {
-                        st.WasWarbandMember = false;
-                    }
+                    st.WasWarbandMember = false;
                     return;
                 }
 
@@ -110,56 +157,56 @@ namespace MeritMod.Core
                 {
                     st.WasWarbandLeader = true;
                     st.WasWarbandMember = false;
-                    IsInArmyBindRef(__instance) = false;
-                    IsArmyBindRef(__instance) = true;
+                    SetBool(_fIsInArmyBind, __instance, false);
+                    SetBool(_fIsArmyBind, __instance, true);
                     if (!string.IsNullOrEmpty(PartyNameplateVM.PositiveArmyIndicator))
-                        FactionColorBindRef(__instance) = PartyNameplateVM.PositiveArmyIndicator;
+                        SetStr(_fFactionColorBind, __instance, PartyNameplateVM.PositiveArmyIndicator);
 
-                    CountBindRef(__instance) = party.IsInfoHidden ? "?" : snap.HealthyTotal.ToString();
-                    FullNameBindRef(__instance) = snap.WarbandName;
+                    SetStr(_fCountBind, __instance, party.IsInfoHidden ? "?" : snap.HealthyTotal.ToString());
+                    SetStr(_fFullNameBind, __instance, snap.WarbandName);
 
-                    string cleanExtra = StripTag(ExtraInfoBindRef(__instance));
-                    ExtraInfoBindRef(__instance) = snap.ActiveParties > 1
+                    string cleanExtra = StripTag(GetStr(_fExtraInfoBind, __instance));
+                    SetStr(_fExtraInfoBind, __instance, snap.ActiveParties > 1
                         ? (cleanExtra + string.Format(" [{0}队]", snap.ActiveParties))
-                        : cleanExtra;
+                        : cleanExtra);
                 }
                 else if (hasSnap && !snap.IsLeader)
                 {
-                    // 战团队员：复刻原生军团附着成员隐藏零散数字牌
                     st.WasWarbandMember = true;
                     if (st.WasWarbandLeader)
                     {
                         st.WasWarbandLeader = false;
-                        IsArmyBindRef(__instance) = false;
-                        ExtraInfoBindRef(__instance) = StripTag(ExtraInfoBindRef(__instance));
+                        SetBool(_fIsArmyBind, __instance, false);
+                        SetStr(_fExtraInfoBind, __instance, StripTag(GetStr(_fExtraInfoBind, __instance)));
                     }
-                    IsInArmyBindRef(__instance) = true;
-                    IsVisibleOnMapBindRef(__instance) = false;
+                    SetBool(_fIsInArmyBind, __instance, true);
+                    SetBool(_fIsVisibleOnMapBind, __instance, false);
+                    SetBool(_fIsShipBannerVisibleBind, __instance, false);
                 }
                 else
                 {
                     if (st.WasWarbandLeader)
                     {
                         st.WasWarbandLeader = false;
-                        IsArmyBindRef(__instance) = false;
+                        SetBool(_fIsArmyBind, __instance, false);
                         if (!string.IsNullOrEmpty(PartyNameplateVM.PositiveIndicator))
-                            FactionColorBindRef(__instance) = PartyNameplateVM.PositiveIndicator;
+                            SetStr(_fFactionColorBind, __instance, PartyNameplateVM.PositiveIndicator);
                         int selfHealthy = SandBoxUIHelper.GetPartyHealthyCount(party);
-                        CountBindRef(__instance) = party.IsInfoHidden ? "?" : selfHealthy.ToString();
-                        FullNameBindRef(__instance) = party.LeaderHero != null && party.LeaderHero.Name != null
+                        SetStr(_fCountBind, __instance, party.IsInfoHidden ? "?" : selfHealthy.ToString());
+                        SetStr(_fFullNameBind, __instance, party.LeaderHero != null && party.LeaderHero.Name != null
                             ? party.LeaderHero.Name.ToString()
-                            : (party.Name != null ? party.Name.ToString() : "");
-                        ExtraInfoBindRef(__instance) = StripTag(ExtraInfoBindRef(__instance));
+                            : (party.Name != null ? party.Name.ToString() : ""));
+                        SetStr(_fExtraInfoBind, __instance, StripTag(GetStr(_fExtraInfoBind, __instance)));
                     }
                     if (st.WasWarbandMember)
                     {
                         st.WasWarbandMember = false;
-                        IsInArmyBindRef(__instance) = false;
+                        SetBool(_fIsInArmyBind, __instance, false);
                         __instance.DetermineIsVisibleOnMap();
                     }
                 }
             }
-            catch { }
+            catch (Exception ex) { LogOnce("RefreshDynamicProperties", ex); }
         }
 
         public static void RefreshBindingPostfix(PartyNameplateVM __instance)
@@ -179,15 +226,12 @@ namespace MeritMod.Core
                         int armyHealthy = SandBoxUIHelper.GetPartyHealthyCount(party);
                         string cntStr = party.IsInfoHidden ? "?" : armyHealthy.ToString();
                         string cleanExtra = StripTag(__instance.ExtraInfoText);
-                        CountBindRef(__instance) = cntStr;
-                        ExtraInfoBindRef(__instance) = StripTag(ExtraInfoBindRef(__instance));
+                        SetStr(_fCountBind, __instance, cntStr);
+                        SetStr(_fExtraInfoBind, __instance, StripTag(GetStr(_fExtraInfoBind, __instance)));
                         __instance.Count = cntStr;
                         __instance.ExtraInfoText = cleanExtra;
                     }
-                    if (st.WasWarbandMember)
-                    {
-                        st.WasWarbandMember = false;
-                    }
+                    st.WasWarbandMember = false;
                     return;
                 }
 
@@ -200,7 +244,7 @@ namespace MeritMod.Core
                 {
                     st.WasWarbandLeader = true;
                     st.WasWarbandMember = false;
-                    IsInArmyBindRef(__instance) = false;
+                    SetBool(_fIsInArmyBind, __instance, false);
                     __instance.IsInArmy = false;
                     __instance.IsArmy = true;
                     __instance.Count = party.IsInfoHidden ? "?" : snap.HealthyTotal.ToString();
@@ -216,13 +260,14 @@ namespace MeritMod.Core
                     if (st.WasWarbandLeader)
                     {
                         st.WasWarbandLeader = false;
-                        IsArmyBindRef(__instance) = false;
+                        SetBool(_fIsArmyBind, __instance, false);
                         __instance.IsArmy = false;
-                        ExtraInfoBindRef(__instance) = StripTag(ExtraInfoBindRef(__instance));
+                        SetStr(_fExtraInfoBind, __instance, StripTag(GetStr(_fExtraInfoBind, __instance)));
                         __instance.ExtraInfoText = StripTag(__instance.ExtraInfoText);
                     }
-                    IsInArmyBindRef(__instance) = true;
-                    IsVisibleOnMapBindRef(__instance) = false;
+                    SetBool(_fIsInArmyBind, __instance, true);
+                    SetBool(_fIsVisibleOnMapBind, __instance, false);
+                    SetBool(_fIsShipBannerVisibleBind, __instance, false);
                     __instance.IsInArmy = true;
                     __instance.IsVisibleOnMap = false;
                 }
@@ -237,10 +282,10 @@ namespace MeritMod.Core
                             ? party.LeaderHero.Name.ToString()
                             : (party.Name != null ? party.Name.ToString() : "");
                         string cleanExtra = StripTag(__instance.ExtraInfoText);
-                        IsArmyBindRef(__instance) = false;
-                        CountBindRef(__instance) = cntStr;
-                        FullNameBindRef(__instance) = origName;
-                        ExtraInfoBindRef(__instance) = StripTag(ExtraInfoBindRef(__instance));
+                        SetBool(_fIsArmyBind, __instance, false);
+                        SetStr(_fCountBind, __instance, cntStr);
+                        SetStr(_fFullNameBind, __instance, origName);
+                        SetStr(_fExtraInfoBind, __instance, StripTag(GetStr(_fExtraInfoBind, __instance)));
                         __instance.IsArmy = false;
                         __instance.Count = cntStr;
                         __instance.FullName = origName;
@@ -249,14 +294,15 @@ namespace MeritMod.Core
                     if (st.WasWarbandMember)
                     {
                         st.WasWarbandMember = false;
-                        IsInArmyBindRef(__instance) = false;
+                        SetBool(_fIsInArmyBind, __instance, false);
                         __instance.IsInArmy = false;
                         __instance.DetermineIsVisibleOnMap();
-                        __instance.IsVisibleOnMap = IsVisibleOnMapBindRef(__instance);
+                        object visObj = _fIsVisibleOnMapBind != null ? _fIsVisibleOnMapBind.GetValue(__instance) : null;
+                        if (visObj is bool vb) __instance.IsVisibleOnMap = vb;
                     }
                 }
             }
-            catch { }
+            catch (Exception ex) { LogOnce("RefreshBinding", ex); }
         }
     }
 }

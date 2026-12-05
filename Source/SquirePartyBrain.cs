@@ -2840,12 +2840,10 @@ namespace MeritMod.Core
             if (n < 0) n = 0;
             int total = Math.Max(1, order.Count);
 
-            Vec2 local = FormationSlotLocal(n, total, self);
-            Vec2 world = main.Position.ToVec2() + facing.TransformToParentUnitF(local);
-            return new CampaignVec2(world, !self.IsCurrentlyAtSea);
+            return ComputeNativeArmySlotTarget(self, main, facing, n, total);
         }
 
-        /// <summary>战团队员的三角形队列目标点：以战团队长部队为锚点、按队长朝向排列三角阵</summary>
+        /// <summary>战团队员的三角形队列目标点：100% 复刻原生 Army.GetRelativePositionForParty 的紧凑矩阵距离与造型</summary>
         public static CampaignVec2 GetWarbandFollowTarget(MobileParty self, SquireWarband wb)
         {
             MobileParty anchor = WarbandManager.GetLeaderParty(wb);
@@ -2858,8 +2856,14 @@ namespace MeritMod.Core
             if (n < 0) n = 0;
             int total = Math.Max(1, order.Count);
 
-            Vec2 local = FormationSlotLocal(n, total, self);
-            Vec2 world = anchor.Position.ToVec2() + facing.TransformToParentUnitF(local);
+            return ComputeNativeArmySlotTarget(self, anchor, facing, n, total);
+        }
+
+        private static CampaignVec2 ComputeNativeArmySlotTarget(MobileParty self, MobileParty anchor, Vec2 facing, int n, int total)
+        {
+            Vec2 local = FormationSlotLocal(n, total, anchor, facing, self);
+            Vec2 basePos = anchor.VisualPosition2DWithoutError - facing * (0.1f * total);
+            Vec2 world = basePos + facing.TransformToParentUnitF(local);
             return new CampaignVec2(world, !self.IsCurrentlyAtSea);
         }
 
@@ -2915,18 +2919,44 @@ namespace MeritMod.Core
             return _lastFacing;
         }
 
-        private static Vec2 FormationSlotLocal(int n, int total, MobileParty self)
+        private static Vec2 FormationSlotLocal(int n, int total, MobileParty anchor, Vec2 facing, MobileParty self)
         {
-            float num4 = MathF.Ceiling(-1f + MathF.Sqrt(1f + 8f * (total - 1))) / 4f * SlotSpacing * 0.5f + SlotSpacing;
+            float spacing = SlotSpacing;
+            float rowGap = RowGap;
+            float num4 = MathF.Ceiling(-1f + MathF.Sqrt(1f + 8f * (total - 1))) / 4f * spacing * 0.5f + spacing;
             int row = MathF.Ceiling((-1f + MathF.Sqrt(1f + 8f * (n + 2))) / 2f) - 1;
             int colRaw = n + 1 - row * (row + 1) / 2;
             bool oddRow = (row & 1) != 0;
             int side = (((colRaw & 1) != 0) ? (-1 - colRaw) : colRaw) >> 1;
             if (oddRow) side = -side;
-            float jitterX = (((n * 37) % 100) / 100f - 0.5f) * 0.15f;
-            float jitterY = (((n * 53) % 100) / 100f - 0.5f) * 0.15f;
-            float x = (oddRow ? (-SlotSpacing * 0.5f) : 0f) + side * num4 + jitterX;
-            float y = (-row + jitterY) * RowGap * 0.3f;
+
+            try
+            {
+                CampaignVec2 center = new CampaignVec2(anchor.VisualPosition2DWithoutError - facing * (0.1f * total), !anchor.IsCurrentlyAtSea);
+                Vec2 edge = center.ToVec2() - MathF.Sign(side - (oddRow ? 0.5f : 0f)) * facing.LeftVec() * num4;
+                int[] invalidTypes = Campaign.Current.Models.PartyNavigationModel.GetInvalidTerrainTypesForNavigationType(
+                    anchor.IsCurrentlyAtSea ? MobileParty.NavigationType.Naval : MobileParty.NavigationType.Default);
+                Vec2 clamped = Campaign.Current.MapSceneWrapper.GetLastPointOnNavigationMeshFromPositionToDestination(
+                    center.Face, center.ToVec2(), edge, invalidTypes);
+                if ((edge - clamped).LengthSquared > 2.25E-06f)
+                {
+                    float dist = (center.ToVec2() - clamped).Length;
+                    spacing = spacing * dist / num4;
+                    rowGap = rowGap * dist / (num4 / 1.5f);
+                }
+            }
+            catch { }
+
+            if (anchor.IsCurrentlyAtSea)
+            {
+                rowGap *= 3f;
+                spacing *= 3f;
+            }
+
+            float jitterX = (((n * 37) % 100) / 100f - 0.5f) * 0.3f * spacing;
+            float jitterY = (((n * 53) % 100) / 100f - 0.5f) * 0.5f;
+            float x = (oddRow ? (-spacing * 0.5f) : 0f) + side * spacing + jitterX;
+            float y = (-row + jitterY) * rowGap * 0.3f;
             return new Vec2(x, y);
         }
         #endregion

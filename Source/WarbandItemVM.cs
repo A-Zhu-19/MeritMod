@@ -16,13 +16,28 @@ namespace MeritMod.UI
         private readonly Action<string> _onSelectWarband;
         private bool _isExpanded;
         private bool _isSelected;
+        private string _wbName;
+        private string _leaderText;
         private string _headerTitle;
         private string _headerSub;
         private MBBindingList<WarbandMemberItemVM> _members = new MBBindingList<WarbandMemberItemVM>();
 
         public string WarbandId { get; }
 
-        [DataSourceProperty] public bool IsExpanded { get => _isExpanded; set { _isExpanded = value; OnPropertyChanged(); OnPropertyChanged(nameof(ExpandGlyph)); } }
+        [DataSourceProperty] public bool IsExpanded
+        {
+            get => _isExpanded;
+            set
+            {
+                if (_isExpanded != value)
+                {
+                    _isExpanded = value;
+                    OnPropertyChanged();
+                    OnPropertyChanged(nameof(ExpandGlyph));
+                    UpdateHeaderTitle();
+                }
+            }
+        }
         [DataSourceProperty] public bool IsSelected { get => _isSelected; set { _isSelected = value; OnPropertyChanged(); } }
         [DataSourceProperty] public string ExpandGlyph => _isExpanded ? "▼" : "▶";
         [DataSourceProperty] public string HeaderTitle { get => _headerTitle; private set { _headerTitle = value; OnPropertyChanged(); } }
@@ -46,7 +61,9 @@ namespace MeritMod.UI
             int healthy, wounded, limit, activeParties;
             WarbandManager.GetStrengthSummary(wb, out healthy, out wounded, out limit, out activeParties);
 
-            HeaderTitle = string.Format("{0} {1}  [队长：{2}]", expanded ? "▼" : "▶", wb.Name, leaderText);
+            _wbName = wb.Name;
+            _leaderText = leader != null ? leader.Name.ToString() : "暂无队长";
+            UpdateHeaderTitle();
             HeaderSub = string.Format("下属 {0}/{1} 人｜在阵 {2} 人（{3}支带队）｜战绩 {4}战{5}胜",
                 subCount, cap, healthy, activeParties, wb.TotalBattles, wb.TotalWins);
 
@@ -67,6 +84,11 @@ namespace MeritMod.UI
                         onSelectMember));
                 }
             }
+        }
+
+        private void UpdateHeaderTitle()
+        {
+            HeaderTitle = string.Format("{0} {1}（队长：{2}）", _isExpanded ? "▼" : "▶", _wbName, _leaderText);
         }
 
         public void ExecuteSelect()
