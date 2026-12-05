@@ -246,12 +246,37 @@ namespace MeritMod.Core
             starter.AddPlayerLine("squire_menu_follow_off", "squire_root", "squire_follow_result",
                 "你自由行动吧。", IsLeaderAndFollowing, DoToggleFollow);
             // 自动募兵开关已移入「募兵指令」子菜单（squire_orders_recruit），此处不再重复出现
+            starter.AddPlayerLine("squire_menu_warband", "squire_root", "squire_warband_menu",
+                "关于战团编组的事……", IsSquireConversation, null);
             starter.AddPlayerLine("squire_menu_report", "squire_root", "squire_report",
                 "汇报一下你的情况。", null, null);
             starter.AddPlayerLine("squire_menu_title", "squire_root", "squire_title_hint",
                 "更改你对我的称呼。", null, OpenTitleInput);
             starter.AddPlayerLine("squire_menu_leave", "squire_root", "squire_leave",
                 "没事了，退下吧。", null, null);
+
+            // ④-w 战团指令子菜单
+            starter.AddDialogLine("squire_warband_menu_line", "squire_warband_menu", "squire_warband_menu",
+                "{=!}{PLAYER_TITLE}，您要如何编排战团？",
+                IsSquireConversation, null);
+            starter.AddPlayerLine("squire_wb_create", "squire_warband_menu", "squire_warband_menu",
+                "由你统领一支新战团。", ConditionNotInWarband, DoWarbandCreateAsLeader);
+            starter.AddPlayerLine("squire_wb_join", "squire_warband_menu", "squire_warband_menu",
+                "把你编入现有战团当队员。", ConditionCanJoinExistingWarband, DoWarbandJoinExisting);
+            starter.AddPlayerLine("squire_wb_promote_leader", "squire_warband_menu", "squire_warband_menu",
+                "改任你为本战团新队长。", ConditionIsWarbandMember, DoWarbandPromoteToLeader);
+            starter.AddPlayerLine("squire_wb_members", "squire_warband_menu", "squire_warband_menu",
+                "调整本战团下属成员。", ConditionIsWarbandLeader, DoWarbandManageMembers);
+            starter.AddPlayerLine("squire_wb_rename", "squire_warband_menu", "squire_warband_menu",
+                "更改本战团番号。", ConditionIsWarbandLeader, DoWarbandRename);
+            starter.AddPlayerLine("squire_wb_stats", "squire_warband_menu", "squire_warband_menu",
+                "查看战团战绩与详情。", ConditionInAnyWarband, DoWarbandShowStats);
+            starter.AddPlayerLine("squire_wb_leave", "squire_warband_menu", "squire_warband_menu",
+                "退出当前战团（保留战团番号）。", ConditionInAnyWarband, DoWarbandLeave);
+            starter.AddPlayerLine("squire_wb_disband", "squire_warband_menu", "squire_warband_menu",
+                "解散这支战团番号。", ConditionIsWarbandLeader, DoWarbandDisband);
+            starter.AddPlayerLine("squire_wb_back", "squire_warband_menu", "squire_root",
+                "返回。", null, null);
 
             // ④ 任务菜单
             starter.AddDialogLine("squire_orders_line", "squire_orders", "squire_orders",
@@ -784,16 +809,16 @@ namespace MeritMod.Core
             return MobileParty.MainParty != null && MobileParty.MainParty.CurrentSettlement != null;
         }
 
-        /// <summary>可带队：在主力中、位阶>=1(战功>=1000)、且玩家在大地图(非定居点内)才打开分兵界面</summary>
+        /// <summary>可带队：在主力中且玩家在大地图(非定居点内)即可打开分兵界面（所有侍从均可带队）</summary>
         private bool ConditionCanLeadParty()
         {
-            return IsInMainParty() && SquireRank.GetRank(Hero.OneToOneConversationHero) >= 1 && !MainInSettlement();
+            return IsInMainParty() && !MainInSettlement();
         }
 
         /// <summary>可带队但玩家当前在定居点内：不走分兵界面，改走"城内不便调度"台词</summary>
         private bool ConditionCanLeadPartyInTown()
         {
-            return IsInMainParty() && SquireRank.GetRank(Hero.OneToOneConversationHero) >= 1 && MainInSettlement();
+            return IsInMainParty() && MainInSettlement();
         }
 
         /// <summary>已独立带队且玩家在大地图：才打开管理士兵/装备界面</summary>
@@ -808,10 +833,10 @@ namespace MeritMod.Core
             return IsIndependentLeader() && MainInSettlement();
         }
 
-        /// <summary>0级侍从：在主力中但位阶不足，看到带队选项会被劝阻</summary>
+        /// <summary>已取消带队战功门槛，不再劝阻 0 级侍从带队</summary>
         private bool ConditionRankTooLow()
         {
-            return IsInMainParty() && SquireRank.GetRank(Hero.OneToOneConversationHero) < 1;
+            return false;
         }
 
         /// <summary>让侍从独立带队：先做支数上限检测，通过则打开原生"为该英雄建队"分兵界面（左新队/右主力，取消无副作用）</summary>
@@ -837,12 +862,7 @@ namespace MeritMod.Core
                 MeritModSettings.VassalIgnoreMeritLimitsOn, cur, cap,
                 IsInMainParty(), MainInSettlement()));
 
-            if (rank < 1)
-            {
-                MeritModSubModule.LogInfo("[带队] 放弃：等级不足（战功未到 1000 且免战功开关未开）");
-                InformationManager.DisplayMessage(new InformationMessage("战功不足1000，尚未成为见习侍从，暂不能带队"));
-                return;
-            }
+            // 所有侍从均可独立带队，不再限制 rank < 1
 
             // ⭐ 2026-10-14：位阶 / 支数上限 / 城内限制**全部改读共享守卫**（`SquireCommandService.GetBlockedReason`）——
             //   上面那两行本地判据保留为"先出声的具体文案"（与共享守卫同阈值、同口径），
@@ -981,6 +1001,178 @@ namespace MeritMod.Core
             // 记录一行：既证明"走了共享出口"，也把切换结果留在日志里（失败路径绝不静默）
             MeritDebug.Log("侍从AI", string.Format("对话切换跟随：{0}｜共享出口返回={1}｜当前是否跟随={2}",
                 h.Name != null ? h.Name.ToString() : h.StringId, following, nowFollowing));
+        }
+
+        // ── 战团对话条件与操作 ──
+
+        private bool ConditionNotInWarband()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            return IsSquireConversation() && h != null && WarbandManager.GetWarbandByHero(h) == null;
+        }
+
+        private bool ConditionInAnyWarband()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            return IsSquireConversation() && h != null && WarbandManager.GetWarbandByHero(h) != null;
+        }
+
+        private bool ConditionIsWarbandLeader()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            return IsSquireConversation() && h != null && WarbandManager.IsLeader(h);
+        }
+
+        private bool ConditionIsWarbandMember()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            return IsSquireConversation() && h != null && WarbandManager.IsMember(h);
+        }
+
+        private bool ConditionCanJoinExistingWarband()
+        {
+            if (!ConditionNotInWarband()) return false;
+            return WarbandManager.Warbands.Any(w => w != null && !string.IsNullOrEmpty(w.LeaderHeroId)
+                && (w.MemberHeroIds == null || w.MemberHeroIds.Count < WarbandManager.GetCapacity(w)));
+        }
+
+        private void DoWarbandCreateAsLeader()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            if (h == null) return;
+            string defName = h.Name + "战团";
+            SquireTitleInputManager.Open(defName, inputName =>
+            {
+                string err;
+                var wb = WarbandManager.CreateWarband(inputName, h, out err);
+                InformationManager.DisplayMessage(new InformationMessage(wb != null
+                    ? string.Format("已建立战团「{0}」，由 {1} 担任队长（下属容量 {2} 名）。", wb.Name, h.Name, WarbandManager.GetCapacity(wb))
+                    : err));
+            }, null);
+        }
+
+        private void DoWarbandJoinExisting()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            if (h == null) return;
+            var opts = new List<InquiryElement>();
+            foreach (var wb in WarbandManager.Warbands)
+            {
+                if (wb == null || string.IsNullOrEmpty(wb.LeaderHeroId)) continue;
+                int cap = WarbandManager.GetCapacity(wb);
+                int cnt = wb.MemberHeroIds != null ? wb.MemberHeroIds.Count : 0;
+                if (cnt >= cap) continue;
+                Hero lh = MeritDataManager.FindBoundHero(wb.LeaderHeroId);
+                opts.Add(new InquiryElement(wb.WarbandId,
+                    string.Format("{0}（队长：{1}｜{2}/{3}）", wb.Name, lh != null ? lh.Name.ToString() : "?", cnt, cap), null));
+            }
+            if (opts.Count == 0) { InformationManager.DisplayMessage(new InformationMessage("当前没有可加入的未满编战团。")); return; }
+            MBInformationManager.ShowMultiSelectionInquiry(new MultiSelectionInquiryData(
+                "编入战团", string.Format("选择让 {0} 加入哪支战团：", h.Name),
+                opts, true, 1, 1, "编入", "取消",
+                sel =>
+                {
+                    if (sel == null || sel.Count == 0) return;
+                    var wb = WarbandManager.FindById(sel[0].Identifier as string);
+                    string err;
+                    InformationManager.DisplayMessage(new InformationMessage(WarbandManager.AddMember(wb, h, out err)
+                        ? string.Format("{0} 已编入战团「{1}」。", h.Name, wb?.Name)
+                        : err));
+                }, null));
+        }
+
+        private void DoWarbandPromoteToLeader()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            if (h == null) return;
+            var wb = WarbandManager.GetWarbandByHero(h);
+            string err;
+            InformationManager.DisplayMessage(new InformationMessage(WarbandManager.SetLeader(wb, h, out err)
+                ? string.Format("{0} 已就任战团「{1}」新队长（容量 {2} 名）。", h.Name, wb?.Name, WarbandManager.GetCapacity(wb))
+                : err));
+        }
+
+        private void DoWarbandManageMembers()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            var wb = h != null ? WarbandManager.GetWarbandByHero(h) : null;
+            if (wb == null) return;
+            var opts = new List<InquiryElement>();
+            foreach (var si in SquireManager.Squires)
+            {
+                Hero cand = si?.GetHero();
+                if (cand == null || !cand.IsAlive || !SquireManager.IsSquire(cand) || cand == h) continue;
+                var cur = WarbandManager.GetWarbandByHero(cand);
+                if (cur == null)
+                    opts.Add(new InquiryElement("add:" + cand.StringId, "[编入] " + cand.Name + " · " + SquireRank.GetRankName(cand), null));
+                else if (cur == wb)
+                    opts.Add(new InquiryElement("rem:" + cand.StringId, "[移出] " + cand.Name + " · " + SquireRank.GetRankName(cand), null));
+            }
+            if (opts.Count == 0) { InformationManager.DisplayMessage(new InformationMessage("没有可调配的侍从。")); return; }
+            MBInformationManager.ShowMultiSelectionInquiry(new MultiSelectionInquiryData(
+                wb.Name + " · 成员调整", "选择要编入或移出的侍从：", opts, true, 1, 1, "执行", "取消",
+                sel =>
+                {
+                    if (sel == null || sel.Count == 0) return;
+                    string tag = sel[0].Identifier as string;
+                    if (string.IsNullOrEmpty(tag)) return;
+                    bool isAdd = tag.StartsWith("add:");
+                    string tid = tag.Substring(4);
+                    Hero target = MeritDataManager.FindBoundHero(tid);
+                    string err;
+                    bool ok = isAdd ? WarbandManager.AddMember(wb, target, out err) : WarbandManager.RemoveMember(target, out err);
+                    InformationManager.DisplayMessage(new InformationMessage(ok
+                        ? string.Format("已{0}：{1}。", isAdd ? "编入" : "移出", target?.Name)
+                        : err));
+                }, null));
+        }
+
+        private void DoWarbandRename()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            var wb = h != null ? WarbandManager.GetWarbandByHero(h) : null;
+            if (wb == null) return;
+            SquireTitleInputManager.Open(wb.Name, newName =>
+            {
+                string err;
+                InformationManager.DisplayMessage(new InformationMessage(WarbandManager.RenameWarband(wb, newName, out err)
+                    ? string.Format("战团已更名为「{0}」。", wb.Name) : err));
+            }, null);
+        }
+
+        private void DoWarbandShowStats()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            var wb = h != null ? WarbandManager.GetWarbandByHero(h) : null;
+            if (wb == null) return;
+            int healthy, wounded, limit, active;
+            WarbandManager.GetStrengthSummary(wb, out healthy, out wounded, out limit, out active);
+            string recText = (wb.BattleRecords != null && wb.BattleRecords.Count > 0)
+                ? string.Join("\n", wb.BattleRecords.Take(10).Select(r => "· " + r.ToDisplayText()))
+                : "暂无参战记录。";
+            string body = string.Format("战团：{0}\n容量：{1}/{2} 名\n总兵力：健康 {3} / 伤兵 {4} / 上限 {5}（{6} 支带队）\n累计战绩：{7} 战 {8} 胜｜杀敌 {9}｜战损 {10}\n\n近期战绩：\n{11}",
+                wb.Name, wb.MemberHeroIds.Count, WarbandManager.GetCapacity(wb),
+                healthy, wounded, limit, active, wb.TotalBattles, wb.TotalWins, wb.TotalKills, wb.TotalLosses, recText);
+            InformationManager.ShowInquiry(new InquiryData(wb.Name + " · 战团详情", body, true, false, "确定", "", null, null), false);
+        }
+
+        private void DoWarbandLeave()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            if (h == null) return;
+            string err;
+            InformationManager.DisplayMessage(new InformationMessage(WarbandManager.RemoveMember(h, out err)
+                ? string.Format("{0} 已退出战团。", h.Name) : err));
+        }
+
+        private void DoWarbandDisband()
+        {
+            Hero h = Hero.OneToOneConversationHero;
+            var wb = h != null ? WarbandManager.GetWarbandByHero(h) : null;
+            if (wb == null) return;
+            string err;
+            InformationManager.DisplayMessage(new InformationMessage(WarbandManager.DeleteWarband(wb, out err)
+                ? string.Format("已解散战团「{0}」。", wb.Name) : err));
         }
 
         private void DoToggleAutoRecruit()

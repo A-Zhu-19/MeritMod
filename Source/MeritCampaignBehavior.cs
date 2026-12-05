@@ -128,6 +128,7 @@ namespace MeritMod.Core
                 else if (dataStore.IsLoading)
                 {
                     MeritDataManager.ClearAll();
+                    WarbandManager.ClearForNewGame();
                     // 优先读内嵌；任何异常或无数据都安全回退外部文件迁移
                     bool loaded = false;
                     try { loaded = LoadFromGameStore(dataStore); }
@@ -301,6 +302,10 @@ namespace MeritMod.Core
             ds.SyncData(ValhallaManager.SaveKeySummon, ref valhallaSummon);
             // 全局档案同步全量（跨存档通用一份；召唤状态会被剔掉，那玩意儿跟档）
             ValhallaManager.SaveArchive();
+
+            // 侍从战团（独立键；旧档缺键安全回填为空）
+            List<string> warbands = WarbandManager.SaveToStrings();
+            ds.SyncData(WarbandManager.SaveKey, ref warbands);
         }
 
         /// <summary>从游戏存档读取。true=读到内嵌数据；false=该存档无内嵌数据（旧档/新档），
@@ -438,6 +443,11 @@ namespace MeritMod.Core
             ds.SyncData(ValhallaManager.SaveKeySummon, ref valhallaSummon);
             // 【全局唯一真源】名录只从全局档案读；内嵌那份仅作"首次迁移源 + 手工恢复备份"，**绝不并集**
             ValhallaManager.LoadAll(valhallas, valhallaSummon);
+
+            // 侍从战团（独立键；旧档无此键 → null → 空列表，天然向后兼容）
+            List<string> warbands = null;
+            ds.SyncData(WarbandManager.SaveKey, ref warbands);
+            WarbandManager.LoadFromStrings(warbands);
 
             MeritHallManager.SyncDisplayNames();
             if (MeritHallManager.Halls.Count > 0)
@@ -663,6 +673,7 @@ namespace MeritMod.Core
                     mapEvent != null && mapEvent.DefenderSide != null ? mapEvent.DefenderSide.LeaderParty?.Name?.ToString() ?? "null" : "null",
                     mapEvent != null ? mapEvent.PlayerSide.ToString() : "null"));
                 MeritDataManager.ProcessBattleEnd(mapEvent);
+                WarbandManager.RecordMapEventBattle(mapEvent);
             }
             catch (Exception ex)
             {
@@ -685,6 +696,7 @@ namespace MeritMod.Core
                     // 导致roster已扣减但档案未结算。MapEvent真正移除时再保一次，ProcessBattleEnd内部去重不会双算。
                     MeritDebug.Log("战斗事件", "MapEventEnded玩家战斗兜底结算");
                     MeritDataManager.ProcessBattleEnd(mapEvent);
+                    WarbandManager.RecordMapEventBattle(mapEvent);
                     // ⚠️⚠️ 2026-10-21 修（实测：一场死 5 人，却关掉 10 条档案）：
                     //   战斗中被移除的兵会进 `RosterChangeTracker` 的挂起队列，而它们**已经**由上面的
                     //   `ProcessBattleEnd` → `ProcessDeaths` 按**阵亡**记过账。
@@ -696,6 +708,7 @@ namespace MeritMod.Core
                 // 非玩家参战的地图事件：冲刷战斗外事件挂起的减员（战斗结算不覆盖它们）
                 RosterChangeTracker.FlushPendingLoss();
                 MeritDataManager.ProcessAllClanPartyBattles(mapEvent, false);
+                WarbandManager.RecordMapEventBattle(mapEvent);
             }
             catch (Exception ex)
             {
@@ -1117,6 +1130,7 @@ namespace MeritMod.Core
                 // `MeritClanFinanceModel.CalculateClanIncome` 正是照它算酒馆收入的。
                 // ⚠️ 这几个类的 `Clear()` 内部都各自 try-catch + 打日志，单个失败不影响其余。
                 MeritHallManager.Clear();                        // 荣军院（本次问题根因）
+                WarbandManager.ClearForNewGame();                // 侍从战团（静态列表，键含旧档英雄 id）
                 VassalClanManager.Clear();                       // 附庸家族 / 骑士领（静态列表，键含旧档家族/村 id）
                 MeritPigeonService.Clear();                      // 信鸽（在途记录，键含旧档英雄 id）
                 VillageAllegianceManager.Clear();                // 村庄归附（静态列表，键含旧档村 id）
@@ -1176,6 +1190,8 @@ namespace MeritMod.Core
                 MeritAiVassalService.HealAfterLoad();
                 VassalClanManager.AuditAfterLoad();
                 MeritStateSelfHealService.RunFullCheck("读档完成");
+                WarbandManager.AuditAfterLoad();
+                WarbandManager.RefreshNameplateSnapshots();
                 // 信鸽：读档体检（目标已经不存在的在途记录 ⇒ 退钱作废；必须在对象图完整后做）
                 MeritPigeonService.AuditAfterLoad();
                 // 带队总督：读档后补一次（只认始祖本人、只限自己封地）

@@ -419,6 +419,36 @@ namespace MeritMod.Core
                 bestTargetPoint = CampaignVec2.Zero;
                 return true;
             }
+            // 战团队员协同：当队长有独立活跃部队时，队员按战团逻辑随行（战斗支援 > 随队长进城 > 三角形队列随行）
+            if (mp != null && mp.LeaderHero != null && WarbandManager.IsMember(mp.LeaderHero))
+            {
+                SquireWarband wb = WarbandManager.GetWarbandByHero(mp.LeaderHero);
+                MobileParty wbLeader = wb != null ? WarbandManager.GetLeaderParty(wb) : null;
+                if (wbLeader != null && wbLeader.IsActive)
+                {
+                    if (wbLeader.MapEvent != null && mp.MapEvent == null)
+                    {
+                        SquirePartyBrain.EnsureLeaveSettlementForMove(mp, AiBehavior.GoToPoint);
+                        bestAiBehavior = AiBehavior.GoToPoint;
+                        behaviorObject = null;
+                        bestTargetPoint = wbLeader.Position;
+                        return false;
+                    }
+                    Settlement stayWb = SquirePartyBrain.EnsureWarbandMemberEnterSettlement(mp, wbLeader);
+                    if (stayWb != null)
+                    {
+                        bestAiBehavior = AiBehavior.GoToSettlement;
+                        behaviorObject = stayWb.Party;
+                        bestTargetPoint = stayWb.GatePosition;
+                        return false;
+                    }
+                    SquirePartyBrain.EnsureLeaveSettlementForMove(mp, AiBehavior.GoToPoint);
+                    bestAiBehavior = AiBehavior.GoToPoint;
+                    behaviorObject = null;
+                    bestTargetPoint = SquirePartyBrain.GetWarbandFollowTarget(mp, wb);
+                    return false;
+                }
+            }
             // 跟随：完全接管，直奔玩家正后方扇形编队点
             if (SquireFollowBehavior.IsFollowingParty(mp) || returnMode)
             {

@@ -1,0 +1,156 @@
+using System;
+using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
+using HarmonyLib;
+using SandBox.ViewModelCollection;
+using SandBox.ViewModelCollection.Nameplate;
+using TaleWorlds.CampaignSystem.Party;
+
+namespace MeritMod.Core
+{
+    /// <summary>
+    /// 战团大地图名牌补丁（v1.3 / v1.4 / v1.5 签名一致）：
+    /// - 严格只消费 WarbandManager 的主线程不可变只读快照（不在并行名牌刷新中读取/修改战役对象）；
+    /// - 战团队长显示军团样式旗帜框、战团番号与全团健康总兵力；
+    /// - 卸任队长、解散战团或转入原生军团后，清理战团标签并恢复原生显示。
+    /// </summary>
+    [HarmonyPatch(typeof(PartyNameplateVM))]
+    public static class WarbandNameplatePatch
+    {
+        private sealed class TagState { public bool WasWarband; }
+        private static readonly ConditionalWeakTable<PartyNameplateVM, TagState> _states
+            = new ConditionalWeakTable<PartyNameplateVM, TagState>();
+                private static readonly Regex _warbandTagRx = new Regex(@"(?: \[\d+队\])+$", RegexOptions.Compiled);
+
+        private static readonly AccessTools.FieldRef<PartyNameplateVM, bool> IsArmyBindRef =
+            AccessTools.FieldRefAccess<PartyNameplateVM, bool>("_isArmyBind");
+        private static readonly AccessTools.FieldRef<PartyNameplateVM, string> CountBindRef =
+            AccessTools.FieldRefAccess<PartyNameplateVM, string>("_countBind");
+        private static readonly AccessTools.FieldRef<PartyNameplateVM, string> FullNameBindRef =
+            AccessTools.FieldRefAccess<PartyNameplateVM, string>("_fullNameBind");
+        private static readonly AccessTools.FieldRef<PartyNameplateVM, string> ExtraInfoBindRef =
+            AccessTools.FieldRefAccess<PartyNameplateVM, string>("_extraInfoTextBind");
+        private static readonly AccessTools.FieldRef<PartyNameplateVM, string> FactionColorBindRef =
+            AccessTools.FieldRefAccess<PartyNameplateVM, string>("_factionColorBind");
+
+        private static string StripTag(string extra)
+        {
+            if (string.IsNullOrEmpty(extra)) return "";
+            return _warbandTagRx.Replace(extra, "");
+        }
+
+        [HarmonyPostfix]
+        [HarmonyPatch("RefreshDynamicProperties")]
+        public static void RefreshDynamicPropertiesPostfix(PartyNameplateVM __instance, bool forceUpdate)
+        {
+            try
+            {
+                if (__instance == null) return;
+                MobileParty party = __instance.Party;
+                if (party == null) return;
+
+                var st = _states.GetOrCreateValue(__instance);
+                if (party.Army != null)
+                {
+                    if (st.WasWarband)
+                    {
+                        st.WasWarband = false;
+                        int armyHealthy = SandBoxUIHelper.GetPartyHealthyCount(party);
+                        CountBindRef(__instance) = party.IsInfoHidden ? "?" : armyHealthy.ToString();
+                        ExtraInfoBindRef(__instance) = StripTag(ExtraInfoBindRef(__instance));
+                    }
+                    return;
+                }
+
+                string leaderId = party.LeaderHero != null ? party.LeaderHero.StringId : null;
+                WarbandManager.WarbandNameplateSnapshot snap = null;
+                bool isWarband = !string.IsNullOrEmpty(leaderId)
+                    && WarbandManager.TryGetNameplateSnapshot(leaderId, out snap);
+
+                if (isWarband)
+                {
+                    st.WasWarband = true;
+                    IsArmyBindRef(__instance) = true;
+                    if (!string.IsNullOrEmpty(PartyNameplateVM.PositiveArmyIndicator))
+                        FactionColorBindRef(__instance) = PartyNameplateVM.PositiveArmyIndicator;
+
+                    CountBindRef(__instance) = party.IsInfoHidden ? "?" : snap.HealthyTotal.ToString();
+                    FullNameBindRef(__instance) = snap.WarbandName;
+
+                    string cleanExtra = StripTag(ExtraInfoBindRef(__instance));
+                    ExtraInfoBindRef(__instance) = snap.ActiveParties > 1
+                        ? (cleanExtra + string.Format(" [{0}队]", snap.ActiveParties))
+                        : cleanExtra;
+                }
+                else if (st.WasWarband)
+                {
+                    st.WasWarband = false;
+                    IsArmyBindRef(__instance) = false;
+                    if (!string.IsNullOrEmpty(PartyNameplateVM.PositiveIndicator))
+                        FactionColorBindRef(__instance) = PartyNameplateVM.PositiveIndicator;
+                    int selfHealthy = SandBoxUIHelper.GetPartyHealthyCount(party);
+                    CountBindRef(__instance) = party.IsInfoHidden ? "?" : selfHealthy.ToString();
+                    FullNameBindRef(__instance) = party.LeaderHero != null && party.LeaderHero.Name != null
+                        ? party.LeaderHero.Name.ToString()
+                        : (party.Name != null ? party.Name.ToString() : "");
+                    ExtraInfoBindRef(__instance) = StripTag(ExtraInfoBindRef(__instance));
+                }
+            }
+            catch { }
+        }
+
+        [HarmonyPostfix]
+        [HarmonyPatch("RefreshBinding")]
+        public static void RefreshBindingPostfix(PartyNameplateVM __instance)
+        {
+            try
+            {
+                if (__instance == null) return;
+                MobileParty party = __instance.Party;
+                if (party == null) return;
+
+                var st = _states.GetOrCreateValue(__instance);
+                if (party.Army != null)
+                {
+                    if (st.WasWarband)
+                    {
+                        st.WasWarband = false;
+                        int armyHealthy = SandBoxUIHelper.GetPartyHealthyCount(party);
+                        __instance.Count = party.IsInfoHidden ? "?" : armyHealthy.ToString();
+                        __instance.ExtraInfoText = StripTag(__instance.ExtraInfoText);
+                    }
+                    return;
+                }
+
+                string leaderId = party.LeaderHero != null ? party.LeaderHero.StringId : null;
+                WarbandManager.WarbandNameplateSnapshot snap = null;
+                bool isWarband = !string.IsNullOrEmpty(leaderId)
+                    && WarbandManager.TryGetNameplateSnapshot(leaderId, out snap);
+
+                if (isWarband)
+                {
+                    st.WasWarband = true;
+                    __instance.IsArmy = true;
+                    __instance.Count = party.IsInfoHidden ? "?" : snap.HealthyTotal.ToString();
+                    __instance.FullName = snap.WarbandName;
+                    string cleanExtra = StripTag(__instance.ExtraInfoText);
+                    __instance.ExtraInfoText = snap.ActiveParties > 1
+                        ? (cleanExtra + string.Format(" [{0}队]", snap.ActiveParties))
+                        : cleanExtra;
+                }
+                else if (st.WasWarband)
+                {
+                    st.WasWarband = false;
+                    __instance.IsArmy = false;
+                    int selfHealthy = SandBoxUIHelper.GetPartyHealthyCount(party);
+                    __instance.Count = party.IsInfoHidden ? "?" : selfHealthy.ToString();
+                    __instance.FullName = party.LeaderHero != null && party.LeaderHero.Name != null
+                        ? party.LeaderHero.Name.ToString()
+                        : (party.Name != null ? party.Name.ToString() : "");
+                    __instance.ExtraInfoText = StripTag(__instance.ExtraInfoText);
+                }
+            }
+            catch { }
+        }
+    }
+}

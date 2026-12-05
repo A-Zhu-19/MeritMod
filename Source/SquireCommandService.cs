@@ -148,8 +148,6 @@ namespace MeritMod.Core
                         return name + "不在玩家主队，不能从这里组建部队。";
                     if (SquireFollowBehavior.GetIndependentParty(info) != null)
                         return name + "已经有自己的部队了。";
-                    if (SquireRank.GetRank(hero) < 1)
-                        return "战功不足1000，他还没挣到见习侍从的名分，暂时带不了兵。";
                     int cap = SquireRank.GetSquirePartyCapacity();
                     int cur = SquireRank.GetCurrentSquirePartyCount();
                     if (cur >= cap)

@@ -297,6 +297,9 @@
     <Compile Include="..\Source\MeritModSubModule.cs" />
     <Compile Include="..\Source\MeritBatchService.cs" />
     <Compile Include="..\Source\MeritStateSelfHealService.cs" />
+    <Compile Include="..\Source\SquireWarbandManager.cs" />
+    <Compile Include="..\Source\WarbandNameplatePatch.cs" />
+    <Compile Include="..\Source\WarbandItemVM.cs" />
     <Compile Include="..\Source\BatchPromoteItemVM.cs" />
     <Compile Include="..\Source\BatchPromotePanelVM.cs" />
     <Compile Include="..\Source\BatchPromotePanelManager.cs" />

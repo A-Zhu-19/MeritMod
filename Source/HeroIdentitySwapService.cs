@@ -798,6 +798,41 @@ namespace MeritMod.Core
             }
             catch (Exception ex) { MeritDebug.Log(LogTag, "同步⑥附庸始祖异常: " + ex.Message); }
 
+            try
+            {
+                if (WarbandManager.Warbands != null)
+                {
+                    foreach (var wb in WarbandManager.Warbands)
+                    {
+                        if (wb == null) continue;
+                        if (wb.LeaderHeroId == oldId)
+                        {
+                            var capturedWb = wb;
+                            string prev = capturedWb.LeaderHeroId;
+                            capturedWb.LeaderHeroId = newId;
+                            changed++;
+                            if (undoActions != null) undoActions.Add(() => capturedWb.LeaderHeroId = prev);
+                        }
+                        if (wb.MemberHeroIds != null)
+                        {
+                            for (int wi = 0; wi < wb.MemberHeroIds.Count; wi++)
+                            {
+                                if (wb.MemberHeroIds[wi] == oldId)
+                                {
+                                    var capturedWb = wb;
+                                    int idx = wi;
+                                    string prev = capturedWb.MemberHeroIds[idx];
+                                    capturedWb.MemberHeroIds[idx] = newId;
+                                    changed++;
+                                    if (undoActions != null) undoActions.Add(() => capturedWb.MemberHeroIds[idx] = prev);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            catch (Exception ex) { MeritDebug.Log(LogTag, "同步⑦侍从战团异常: " + ex.Message); }
+
             MeritDebug.Log(LogTag, string.Format("[身份转换] 档案引用同步完成：{0} 处（{1} ⇒ {2}）", changed, oldId, newId));
         }
 
@@ -850,6 +885,12 @@ namespace MeritMod.Core
             try
             {
                 if (VassalClanManager.HasFounderReference(oldId)) sb.Append("附庸家族始祖;");
+            }
+            catch { }
+
+            try
+            {
+                if (WarbandManager.HasHeroReference(oldId)) sb.Append("侍从战团;");
             }
             catch { }
 

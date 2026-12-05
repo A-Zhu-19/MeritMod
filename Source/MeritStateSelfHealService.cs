@@ -27,6 +27,7 @@ namespace MeritMod.Core
                 int dupHeroesHealed = HealDuplicateHeroesInParties();
                 int dupSquiresHealed = DeduplicateSquireList();
                 int archivesHealed = HealArchiveDeathAndBinding(MeritDataManager.GetCurrentDay());
+                WarbandManager.AuditAfterLoad();
 
                 if (vassalsHealed > 0 || dupHeroesHealed > 0 || dupSquiresHealed > 0 || archivesHealed > 0)
                 {

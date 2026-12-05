@@ -2817,7 +2817,14 @@ namespace MeritMod.Core
                 if (info == null) continue;
                 if (info.PartyMode != SquirePartyMode.Follow && info.PartyMode != SquirePartyMode.ReturnHome) continue;
                 MobileParty mp = SquireFollowBehavior.GetIndependentParty(info);
-                if (mp != null && mp.IsActive) list.Add(mp);
+                if (mp == null || !mp.IsActive) continue;
+                // 战团队员随战团队长列阵（若队长带队中，不挤占玩家主队的跟随槽位）
+                if (mp.LeaderHero != null && WarbandManager.IsMember(mp.LeaderHero))
+                {
+                    var wb = WarbandManager.GetWarbandByHero(mp.LeaderHero);
+                    if (wb != null && WarbandManager.GetLeaderParty(wb) != null) continue;
+                }
+                list.Add(mp);
             }
             return list.OrderBy(p => p.LeaderHero?.StringId ?? "", StringComparer.Ordinal).ToList();
         }
@@ -2836,6 +2843,65 @@ namespace MeritMod.Core
             Vec2 local = FormationSlotLocal(n, total, self);
             Vec2 world = main.Position.ToVec2() + facing.TransformToParentUnitF(local);
             return new CampaignVec2(world, !self.IsCurrentlyAtSea);
+        }
+
+        /// <summary>战团队员的三角形队列目标点：以战团队长部队为锚点、按队长朝向排列三角阵</summary>
+        public static CampaignVec2 GetWarbandFollowTarget(MobileParty self, SquireWarband wb)
+        {
+            MobileParty anchor = WarbandManager.GetLeaderParty(wb);
+            if (anchor == null || !anchor.IsActive) return self.Position;
+
+            Vec2 facing = GetPartyFacing(anchor);
+            List<MobileParty> order = WarbandManager.GetActiveMemberParties(wb)
+                .OrderBy(p => p.LeaderHero?.StringId ?? "", StringComparer.Ordinal).ToList();
+            int n = order.FindIndex(p => p == self);
+            if (n < 0) n = 0;
+            int total = Math.Max(1, order.Count);
+
+            Vec2 local = FormationSlotLocal(n, total, self);
+            Vec2 world = anchor.Position.ToVec2() + facing.TransformToParentUnitF(local);
+            return new CampaignVec2(world, !self.IsCurrentlyAtSea);
+        }
+
+        private static readonly Dictionary<string, Vec2> _warbandFacings = new Dictionary<string, Vec2>();
+
+        private static Vec2 GetPartyFacing(MobileParty anchor)
+        {
+            if (anchor == null) return new Vec2(0f, 1f);
+            Vec2 fallback;
+            if (!_warbandFacings.TryGetValue(anchor.StringId, out fallback))
+                fallback = new Vec2(0f, 1f);
+            try
+            {
+                Vec2 dir = anchor.NextTargetPosition.ToVec2() - anchor.Position.ToVec2();
+                if (dir.LengthSquared > 1e-6f)
+                {
+                    fallback = dir.Normalized();
+                    _warbandFacings[anchor.StringId] = fallback;
+                }
+            }
+            catch { }
+            return fallback;
+        }
+
+        /// <summary>战团队员随队长进驻定居点（复用与玩家随行相同的免死金牌机制）</summary>
+        public static Settlement EnsureWarbandMemberEnterSettlement(MobileParty self, MobileParty leaderParty)
+        {
+            if (self == null || leaderParty == null) return null;
+            Settlement ls = leaderParty.CurrentSettlement;
+            if (ls == null) return null;
+            if (self.CurrentSettlement == ls)
+            {
+                EnsureStayExemptionPinned(self);
+                return ls;
+            }
+            if (self.MapEvent != null || self.SiegeEvent != null) return null;
+            try
+            {
+                EnterSettlementAction.ApplyForParty(self, ls);
+                return self.CurrentSettlement == ls ? ls : null;
+            }
+            catch { return null; }
         }
 
         private static Vec2 GetPlayerFacing(MobileParty main)

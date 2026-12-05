@@ -235,6 +235,7 @@ namespace MeritMod.Core
                 }
                 if (CampaignTime.Now < _lastReportCheck + CampaignTime.Hours(0.5f)) return;
                 _lastReportCheck = CampaignTime.Now;
+                WarbandManager.RefreshNameplateSnapshots();
                 CheckRebuilds();
                 CheckRaidReports();
                 CheckLossReports();

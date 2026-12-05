@@ -12,34 +12,75 @@ using TaleWorlds.Core.ViewModelCollection.Selector;
 
 namespace MeritMod.UI
 {
-    /// <summary>调度台只保留选择与显示，所有动作交给共享服务。</summary>
+    /// <summary>调度台只保留选择与显示，所有动作交给共享服务与战团管理器。</summary>
     public class SquireCommandPanelVM : ViewModel
     {
         private string _selectedId;
+        private string _selectedWarbandId;
+        private string _selectedWarbandMemberId;
+        private bool _isWarbandMode;
         private string _countText = "";
         private string _detailText = "请选择侍从";
         private string _feedbackText = "";
         private int _filterIndex;   // 0=全部侍从，1=带队侍从
         private CampaignOptionSelectorVM _filterSelector;
         private MBBindingList<SquireCommandItemVM> _squires = new MBBindingList<SquireCommandItemVM>();
+        private MBBindingList<WarbandGroupVM> _warbandGroups = new MBBindingList<WarbandGroupVM>();
+        private readonly HashSet<string> _expandedWarbands = new HashSet<string>(StringComparer.Ordinal);
+        private bool _warbandDefaultExpandedDone;
+
         [DataSourceProperty] public MBBindingList<SquireCommandItemVM> Squires { get => _squires; set { _squires = value; OnPropertyChanged(); } }
+        [DataSourceProperty] public MBBindingList<WarbandGroupVM> WarbandGroups { get => _warbandGroups; set { _warbandGroups = value; OnPropertyChanged(); } }
         [DataSourceProperty] public string CountText { get => _countText; set { _countText = value; OnPropertyChanged(); } }
         [DataSourceProperty] public string DetailText { get => _detailText; set { _detailText = value; OnPropertyChanged(); } }
         [DataSourceProperty] public string FeedbackText { get => _feedbackText; set { _feedbackText = value; OnPropertyChanged(); } }
         [DataSourceProperty] public CampaignOptionSelectorVM FilterSelector { get => _filterSelector; set { _filterSelector = value; OnPropertyChanged(); } }
+
+        [DataSourceProperty] public bool IsWarbandMode => _isWarbandMode;
+        [DataSourceProperty] public bool IsSquireMode => !_isWarbandMode;
+        [DataSourceProperty] public string PanelTitle => _isWarbandMode ? "战团调度台" : "侍从调度台";
+        [DataSourceProperty] public string SwitchModeText => _isWarbandMode ? "切回：侍从队伍调度" : "切换：战团调度";
+
         private string _menu = "Main";
         [DataSourceProperty] public bool IsMainMenu => _menu == "Main";
+        [DataSourceProperty] public bool IsSquireMainMenu => !_isWarbandMode && _menu == "Main";
+        [DataSourceProperty] public bool IsWarbandMainMenu => _isWarbandMode && _menu == "Main";
         [DataSourceProperty] public bool IsOrdersMenu => _menu == "Orders";
         [DataSourceProperty] public bool IsAttackMenu => _menu == "Attack";
         [DataSourceProperty] public bool IsDefenseMenu => _menu == "Defense";
         [DataSourceProperty] public bool IsRecruitMenu => _menu == "Recruit";
         [DataSourceProperty] public bool IsSubMenu => !IsMainMenu;
-        [DataSourceProperty] public string MenuTitle => IsMainMenu ? "侍从管理" : IsOrdersMenu ? "行动指令" : IsAttackMenu ? "进攻指令" : IsDefenseMenu ? "防守指令" : "募兵指令";
+        [DataSourceProperty] public string MenuTitle =>
+            IsMainMenu ? (_isWarbandMode ? "战团管理" : "侍从管理")
+            : IsOrdersMenu ? "行动指令"
+            : IsAttackMenu ? "进攻指令"
+            : IsDefenseMenu ? "防守指令" : "募兵指令";
+
+        private void NotifyMenuProps()
+        {
+            foreach (string property in new[] {
+                nameof(IsWarbandMode), nameof(IsSquireMode), nameof(PanelTitle), nameof(SwitchModeText),
+                nameof(IsMainMenu), nameof(IsSquireMainMenu), nameof(IsWarbandMainMenu),
+                nameof(IsOrdersMenu), nameof(IsAttackMenu), nameof(IsDefenseMenu), nameof(IsRecruitMenu),
+                nameof(IsSubMenu), nameof(MenuTitle)
+            }) OnPropertyChanged(property);
+        }
+
         private void SetMenu(string menu)
         {
             _menu = menu;
-            foreach (string property in new[] { nameof(IsMainMenu), nameof(IsOrdersMenu), nameof(IsAttackMenu), nameof(IsDefenseMenu), nameof(IsRecruitMenu), nameof(IsSubMenu), nameof(MenuTitle) }) OnPropertyChanged(property);
+            NotifyMenuProps();
         }
+
+        public void ExecuteToggleWarbandMode()
+        {
+            _isWarbandMode = !_isWarbandMode;
+            _menu = "Main";
+            FeedbackText = "";
+            NotifyMenuProps();
+            Refresh();
+        }
+
         public void ExecuteOrders() { SetMenu("Orders"); }
         public void ExecuteAttackMenu() { SetMenu("Attack"); }
         public void ExecuteDefenseMenu() { SetMenu("Defense"); }
@@ -51,6 +92,7 @@ namespace MeritMod.UI
             return true;
         }
         public void ExecuteBack() { GoBack(); }
+
         public SquireCommandPanelVM()
         {
             FilterSelector = new CampaignOptionSelectorVM(
@@ -63,8 +105,28 @@ namespace MeritMod.UI
             _filterIndex = selector != null ? selector.SelectedIndex : 0;
             Refresh();
         }
-        public Hero SelectedHero => string.IsNullOrEmpty(_selectedId) ? null : SquireManager.GetSquireByStringId(_selectedId)?.GetHero();
+
+        public Hero SelectedHero
+        {
+            get
+            {
+                if (_isWarbandMode)
+                {
+                    var wb = WarbandManager.FindById(_selectedWarbandId);
+                    if (wb == null || string.IsNullOrEmpty(wb.LeaderHeroId)) return null;
+                    return MeritDataManager.FindBoundHero(wb.LeaderHeroId);
+                }
+                return string.IsNullOrEmpty(_selectedId) ? null : SquireManager.GetSquireByStringId(_selectedId)?.GetHero();
+            }
+        }
+
         public void Refresh()
+        {
+            if (_isWarbandMode) RefreshWarbands();
+            else RefreshSquires();
+        }
+
+        private void RefreshSquires()
         {
             try
             {
@@ -76,19 +138,63 @@ namespace MeritMod.UI
                     if (hero == null || !hero.IsAlive || !SquireManager.IsSquire(hero)) continue;
                     total++;
 
-                    // 与 Select() 的“是否独立带队”同出口，别另写一套判据。
                     if (_filterIndex == 1 && SquireFollowBehavior.GetIndependentParty(info) == null) continue;
                     list.Add(new SquireCommandItemVM(info, Select));
                 }
                 Squires = list;
                 if (string.IsNullOrEmpty(_selectedId) || !list.Any(x => x.HeroId == _selectedId))
                     _selectedId = list.FirstOrDefault()?.HeroId;
-                CountText = string.Format("侍从 {0}/{1} 人；独立带队 {2}/{3}", list.Count, total,
-                    SquireRank.GetCurrentSquirePartyCount(), SquireRank.GetSquirePartyCapacity());
+                CountText = string.Format("侍从 {0}/{1} 人｜独立带队 {2}/{3}｜战团 {4} 支",
+                    list.Count, total, SquireRank.GetCurrentSquirePartyCount(), SquireRank.GetSquirePartyCapacity(),
+                    WarbandManager.Warbands.Count);
                 Select(_selectedId);
             }
             catch (Exception ex) { MeritModSubModule.LogError("侍从调度刷新失败", ex); FeedbackText = "刷新失败，请查看运行日志"; }
         }
+
+        private void RefreshWarbands()
+        {
+            try
+            {
+                if (_warbandGroups != null)
+                {
+                    foreach (var g in _warbandGroups) { try { g?.OnFinalize(); } catch { } }
+                }
+
+                var groups = new MBBindingList<WarbandGroupVM>();
+                int totalHealthyAll = 0;
+                int totalPartiesAll = 0;
+
+                if (string.IsNullOrEmpty(_selectedWarbandId) || WarbandManager.FindById(_selectedWarbandId) == null)
+                    _selectedWarbandId = WarbandManager.Warbands.FirstOrDefault()?.WarbandId;
+
+                if (!_warbandDefaultExpandedDone && !string.IsNullOrEmpty(_selectedWarbandId))
+                {
+                    _expandedWarbands.Add(_selectedWarbandId);
+                    _warbandDefaultExpandedDone = true;
+                }
+
+                foreach (SquireWarband wb in WarbandManager.Warbands)
+                {
+                    if (wb == null) continue;
+
+                    int h, w, lim, ap;
+                    WarbandManager.GetStrengthSummary(wb, out h, out w, out lim, out ap);
+                    totalHealthyAll += h;
+                    totalPartiesAll += ap;
+
+                    bool expanded = _expandedWarbands.Contains(wb.WarbandId);
+                    groups.Add(new WarbandGroupVM(wb, expanded, _selectedWarbandId, _selectedWarbandMemberId,
+                        SelectWarband, ToggleExpandWarband, SelectWarbandMember));
+                }
+                WarbandGroups = groups;
+                CountText = string.Format("战团编制 {0} 支｜在阵总兵力 {1} 人（{2} 支带队）",
+                    WarbandManager.Warbands.Count, totalHealthyAll, totalPartiesAll);
+                UpdateWarbandDetail();
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("战团调度刷新失败", ex); FeedbackText = "战团刷新失败，请查看运行日志"; }
+        }
+
         private void Select(string id)
         {
             _selectedId = id;
@@ -96,28 +202,375 @@ namespace MeritMod.UI
             SquireInfo info = string.IsNullOrEmpty(id) ? null : SquireManager.GetSquireByStringId(id);
             Hero hero = info?.GetHero();
             if (hero == null) { DetailText = "没有可调度的侍从"; return; }
+
             MobileParty party = SquireFollowBehavior.GetIndependentParty(info);
+            int merit = SquireRank.GetSquireMerit(hero);
+            int rank = SquireRank.GetRank(hero);
+            string warbandDesc = WarbandManager.DescribeMembership(hero);
+
             string status = hero.IsPrisoner ? "被俘" : info.PendingRebuild ? "待重建" :
                 !string.IsNullOrEmpty(info.StationedHallId) ? "荣军院驻留" : party == null ? "未独立带队" : SquirePartyBrain.GetStateShortText(info);
-            string troops = party == null ? "兵力：无独立部队" : string.Format("兵力：健康 {0} / 伤兵 {1} / 上限 {2}\n俘虏：{3}/{4}",
+            string troops = party == null ? "兵力：无独立部队" : string.Format("兵力：健康 {0} / 伤兵 {1} / 上限 {2}｜俘虏：{3}/{4}",
                 party.Party.NumberOfHealthyMembers, party.Party.NumberOfWoundedTotalMembers,
                 party.Party.PartySizeLimit, party.PrisonRoster.TotalManCount, party.Party.PrisonerSizeLimit);
             string job = SquireRecruitPartyService.HasActiveJob(hero) ? "募兵任务 " + SquireRecruitPartyService.DescribeProgress(hero) :
                 info.PartyMode == SquirePartyMode.Raid ? "待劫掠村庄 " + (info.RaidQueueIds?.Count ?? 0) :
                 info.PartyMode == SquirePartyMode.Assassinate ? "斩首目标：" + (info.AssassinateTargetName ?? "未指定") : "无募兵/劫掠/斩首进度";
-            DetailText = string.Format("{0} · {1}\n状态：{2}\n{3}\n{4}\n自动募兵：{5}\n{6}",
-                hero.Name, SquireRank.GetRankName(hero), status, troops, job, info.AutoRecruit ? "开" : "关",
+
+            DetailText = string.Format(
+                "{0} · {1}（战功 {2}｜可带战团下属 {3} 名）\n所属战团：{4}\n状态：{5}｜自动募兵：{6}\n{7}\n{8}\n{9}",
+                hero.Name, SquireRank.GetRankName(rank), merit, rank * 2, warbandDesc, status,
+                info.AutoRecruit ? "开" : "关", troops, job,
                 party == null ? "组建部队后可下达独立行动指令" : SquirePartyBrain.GetCommandSnapshot(party));
         }
+
+        private void SelectWarband(string warbandId)
+        {
+            _selectedWarbandId = warbandId;
+            _selectedWarbandMemberId = null;
+            SyncWarbandSelectionVisual();
+            UpdateWarbandDetail();
+        }
+
+        private void ToggleExpandWarband(string warbandId)
+        {
+            if (string.IsNullOrEmpty(warbandId)) return;
+            _warbandDefaultExpandedDone = true;
+            if (_expandedWarbands.Contains(warbandId)) _expandedWarbands.Remove(warbandId);
+            else _expandedWarbands.Add(warbandId);
+            if (_selectedWarbandId != warbandId)
+            {
+                _selectedWarbandId = warbandId;
+                _selectedWarbandMemberId = null;
+            }
+            RefreshWarbands();
+        }
+
+        private void SelectWarbandMember(string warbandId, string heroId)
+        {
+            _selectedWarbandId = warbandId;
+            _selectedWarbandMemberId = heroId;
+            SyncWarbandSelectionVisual();
+            UpdateWarbandDetail();
+        }
+
+        private void SyncWarbandSelectionVisual()
+        {
+            if (WarbandGroups == null) return;
+            foreach (var g in WarbandGroups)
+            {
+                g.IsSelected = g.WarbandId == _selectedWarbandId;
+                if (g.Members != null)
+                {
+                    foreach (var m in g.Members)
+                        m.IsSelected = g.IsSelected && m.HeroId == _selectedWarbandMemberId;
+                }
+            }
+        }
+
+        private void UpdateWarbandDetail()
+        {
+            var wb = WarbandManager.FindById(_selectedWarbandId);
+            if (wb == null)
+            {
+                DetailText = "当前尚未建立任何战团。\n\n点击「新建战团」创建一个永久战团番号，并任命侍从担任队长（容量 = 队长等级 × 2）。";
+                return;
+            }
+
+            Hero leader = !string.IsNullOrEmpty(wb.LeaderHeroId) ? MeritDataManager.FindBoundHero(wb.LeaderHeroId) : null;
+            int rank = leader != null ? SquireRank.GetRank(leader) : 0;
+            int cap = WarbandManager.GetCapacity(wb);
+            int subCount = wb.MemberHeroIds != null ? wb.MemberHeroIds.Count : 0;
+            int healthy, wounded, limit, activeParties;
+            WarbandManager.GetStrengthSummary(wb, out healthy, out wounded, out limit, out activeParties);
+
+            MobileParty leaderParty = WarbandManager.GetLeaderParty(wb);
+            string leaderLine = leader == null
+                ? "队长：暂无（请点击「任命队长」指定，战团番号已保留）"
+                : string.Format("队长：{0} · {1}（{2}）",
+                    leader.Name, SquireRank.GetRankName(rank),
+                    leaderParty != null ? ("独立带队中 " + leaderParty.Party.NumberOfHealthyMembers + "/" + leaderParty.Party.PartySizeLimit) : "未独立带队");
+
+            string orderLine = leaderParty == null
+                ? "战团动向：队长未独立带队"
+                : "战团动向：" + SquirePartyBrain.GetCommandSnapshot(leaderParty);
+
+            string recordLine = string.Format("番号战功：{0} 战 {1} 胜｜累计杀敌 {2}｜累计战损 {3}",
+                wb.TotalBattles, wb.TotalWins, wb.TotalKills, wb.TotalLosses);
+
+            string recent = "近期战绩：暂无参战记录";
+            if (wb.BattleRecords != null && wb.BattleRecords.Count > 0)
+            {
+                var lines = wb.BattleRecords.Take(2).Select(r => "  · " + r.ToDisplayText()).ToArray();
+                recent = "近期战绩：\n" + string.Join("\n", lines);
+            }
+
+            DetailText = string.Format(
+                "【{0}】（建团于 {1}）\n{2}\n编制容量：下属 {3}/{4} 名（容量=队长等级×2）\n总兵力：健康 {5} / 伤兵 {6} / 总上限 {7}（{8} 支活跃部队）\n{9}\n{10}\n{11}",
+                wb.Name, MeritDataManager.FormatDay(wb.CreatedDay), leaderLine,
+                subCount, cap, healthy, wounded, limit, activeParties,
+                orderLine, recordLine, recent);
+        }
+
         private void Order(string action)
         {
             Hero hero = SelectedHero;
+            if (_isWarbandMode && hero == null)
+            {
+                FeedbackText = "请先为当前战团任命一名队长。";
+                return;
+            }
             string reason = SquireCommandService.GetBlockedReason(hero, action);
             if (!string.IsNullOrEmpty(reason)) { FeedbackText = reason; MeritModSubModule.LogInfo("[侍从调度] 未执行：" + action + "｜" + reason); return; }
             bool ok = SquireCommandService.Execute(hero, action);
-            FeedbackText = ok ? "指令已受理；目标选择取消时不改变原任务" : "指令未执行，请查看提示与运行日志";
+            FeedbackText = ok ? (_isWarbandMode ? "战团指令已下达给队长，全团协同执行。" : "指令已受理；目标选择取消时不改变原任务")
+                : "指令未执行，请查看提示与运行日志";
             Refresh();
         }
+
+        // ── 战团专属操作 ──
+
+        public void ExecuteWbCreate()
+        {
+            try
+            {
+                var candidates = GetAliveSquires().Where(h => WarbandManager.GetWarbandByHero(h) == null).ToList();
+                var opts = new List<InquiryElement>();
+                opts.Add(new InquiryElement("", "暂不指定队长（仅先建立战团番号）", null));
+                foreach (Hero h in candidates)
+                {
+                    int rk = SquireRank.GetRank(h);
+                    SquireInfo si = SquireManager.GetSquireByHero(h);
+                    bool hasParty = si != null && SquireFollowBehavior.GetIndependentParty(si) != null;
+                    string hint = string.Format("{0}（容量 {1} 名｜{2}）",
+                        SquireRank.GetRankName(rk), rk * 2, hasParty ? "已带队" : "主队中");
+                    opts.Add(new InquiryElement(h.StringId, string.Format("{0} · {1}", h.Name, hint), null));
+                }
+
+                MBInformationManager.ShowMultiSelectionInquiry(new MultiSelectionInquiryData(
+                    "新建战团 · 选择队长",
+                    "所有侍从均可担任战团队长；战团下属容量 = 队长侍从等级 × 2。",
+                    opts, true, 1, 1, "下一步（命名）", "取消",
+                    selected =>
+                    {
+                        string hid = selected != null && selected.Count > 0 ? (selected[0].Identifier as string) : "";
+                        Hero leader = !string.IsNullOrEmpty(hid) ? MeritDataManager.FindBoundHero(hid) : null;
+                        string defName = leader != null ? (leader.Name + "战团") : ("第" + (WarbandManager.Warbands.Count + 1) + "战团");
+                        SquireTitleInputManager.Open(defName, inputName =>
+                        {
+                            string err;
+                            var created = WarbandManager.CreateWarband(inputName, leader, out err);
+                            if (created != null)
+                            {
+                                _selectedWarbandId = created.WarbandId;
+                                _expandedWarbands.Add(created.WarbandId);
+                                FeedbackText = string.Format("已建立战团「{0}」。", created.Name);
+                            }
+                            else FeedbackText = err;
+                            SquireCommandPanelManager.RefreshView();
+                            SquireCommandPanelManager.RestoreFocus();
+                        }, () => { SquireCommandPanelManager.RestoreFocus(); });
+                    }, null));
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("ExecuteWbCreate异常", ex); }
+        }
+
+        public void ExecuteWbRename()
+        {
+            var wb = WarbandManager.FindById(_selectedWarbandId);
+            if (wb == null) { FeedbackText = "请先选择一个战团。"; return; }
+            SquireTitleInputManager.Open(wb.Name, newName =>
+            {
+                string err;
+                FeedbackText = WarbandManager.RenameWarband(wb, newName, out err)
+                    ? string.Format("战团已更名为「{0}」。", wb.Name)
+                    : err;
+                SquireCommandPanelManager.RefreshView();
+                SquireCommandPanelManager.RestoreFocus();
+            }, () => { SquireCommandPanelManager.RestoreFocus(); });
+        }
+
+        public void ExecuteWbSetLeader()
+        {
+            var wb = WarbandManager.FindById(_selectedWarbandId);
+            if (wb == null) { FeedbackText = "请先选择一个战团。"; return; }
+            var candidates = GetAliveSquires().Where(h =>
+            {
+                var cur = WarbandManager.GetWarbandByHero(h);
+                return (cur == null || cur == wb) && wb.LeaderHeroId != h.StringId;
+            }).ToList();
+
+            if (candidates.Count == 0) { FeedbackText = "没有可任命的候选侍从。"; return; }
+            var opts = new List<InquiryElement>();
+            foreach (Hero h in candidates)
+            {
+                int rk = SquireRank.GetRank(h);
+                opts.Add(new InquiryElement(h.StringId,
+                    string.Format("{0} · {1}（战团容量 {2} 名）", h.Name, SquireRank.GetRankName(rk), rk * 2), null));
+            }
+            MBInformationManager.ShowMultiSelectionInquiry(new MultiSelectionInquiryData(
+                "任命战团队长",
+                string.Format("为「{0}」任命新队长（容量 = 队长等级 × 2）：", wb.Name),
+                opts, true, 1, 1, "确定任命", "取消",
+                selected =>
+                {
+                    if (selected == null || selected.Count == 0) return;
+                    Hero h = MeritDataManager.FindBoundHero(selected[0].Identifier as string);
+                    string err;
+                    FeedbackText = WarbandManager.SetLeader(wb, h, out err)
+                        ? string.Format("已任命 {0} 为「{1}」队长。", h?.Name, wb.Name) : err;
+                    Refresh();
+                }, null));
+        }
+
+        public void ExecuteWbAddMembers()
+        {
+            var wb = WarbandManager.FindById(_selectedWarbandId);
+            if (wb == null) { FeedbackText = "请先选择一个战团。"; return; }
+            if (string.IsNullOrEmpty(wb.LeaderHeroId)) { FeedbackText = "请先为该战团任命队长，才能确定容量并编入队员。"; return; }
+            int cap = WarbandManager.GetCapacity(wb);
+            int free = cap - (wb.MemberHeroIds != null ? wb.MemberHeroIds.Count : 0);
+            if (free <= 0) { FeedbackText = string.Format("战团已满编（{0}/{1}），请先提升队长军衔或更换高等级队长。", cap, cap); return; }
+
+            var candidates = GetAliveSquires().Where(h => WarbandManager.GetWarbandByHero(h) == null).ToList();
+            if (candidates.Count == 0) { FeedbackText = "当前没有未编入战团的空闲侍从。"; return; }
+
+            var opts = new List<InquiryElement>();
+            foreach (Hero h in candidates)
+            {
+                SquireInfo si = SquireManager.GetSquireByHero(h);
+                bool hasParty = si != null && SquireFollowBehavior.GetIndependentParty(si) != null;
+                opts.Add(new InquiryElement(h.StringId,
+                    string.Format("{0} · {1}（{2}）", h.Name, SquireRank.GetRankName(h), hasParty ? "已带队" : "未带队"), null));
+            }
+            MBInformationManager.ShowMultiSelectionInquiry(new MultiSelectionInquiryData(
+                "编入战团队员",
+                string.Format("为「{0}」选择下属侍从（最多可选 {1} 名）：", wb.Name, free),
+                opts, true, 1, free, "编入战团", "取消",
+                selected =>
+                {
+                    if (selected == null || selected.Count == 0) return;
+                    int added = 0;
+                    string lastErr = "";
+                    foreach (var el in selected)
+                    {
+                        Hero h = MeritDataManager.FindBoundHero(el.Identifier as string);
+                        string err;
+                        if (WarbandManager.AddMember(wb, h, out err)) added++;
+                        else lastErr = err;
+                    }
+                    _expandedWarbands.Add(wb.WarbandId);
+                    FeedbackText = added > 0
+                        ? string.Format("已将 {0} 名侍从编入「{1}」。", added, wb.Name)
+                        : lastErr;
+                    Refresh();
+                }, null));
+        }
+
+        public void ExecuteWbRemoveMember()
+        {
+            var wb = WarbandManager.FindById(_selectedWarbandId);
+            if (wb == null) { FeedbackText = "请先选择一个战团。"; return; }
+            if (!string.IsNullOrEmpty(_selectedWarbandMemberId))
+            {
+                Hero h = MeritDataManager.FindBoundHero(_selectedWarbandMemberId);
+                string err;
+                if (WarbandManager.RemoveMemberFromWarband(wb, h, out err))
+                {
+                    _selectedWarbandMemberId = null;
+                    FeedbackText = string.Format("已将 {0} 移出「{1}」。", h?.Name, wb.Name);
+                    Refresh();
+                    return;
+                }
+                FeedbackText = err;
+                _selectedWarbandMemberId = null;
+                return;
+            }
+            var opts = new List<InquiryElement>();
+            if (!string.IsNullOrEmpty(wb.LeaderHeroId))
+            {
+                Hero lh = MeritDataManager.FindBoundHero(wb.LeaderHeroId);
+                if (lh != null) opts.Add(new InquiryElement(lh.StringId, "【队长】" + lh.Name + "（卸任队长）", null));
+            }
+            if (wb.MemberHeroIds != null)
+            {
+                foreach (string mid in wb.MemberHeroIds)
+                {
+                    Hero mh = MeritDataManager.FindBoundHero(mid);
+                    if (mh != null) opts.Add(new InquiryElement(mh.StringId, "【队员】" + mh.Name, null));
+                }
+            }
+            if (opts.Count == 0) { FeedbackText = "该战团当前没有任何成员。"; return; }
+            MBInformationManager.ShowMultiSelectionInquiry(new MultiSelectionInquiryData(
+                "移出战团成员", "选择要移出战团的成员（战团番号保留）：", opts, true, 1, 1, "移出", "取消",
+                selected =>
+                {
+                    if (selected == null || selected.Count == 0) return;
+                    Hero h = MeritDataManager.FindBoundHero(selected[0].Identifier as string);
+                    string err;
+                    FeedbackText = WarbandManager.RemoveMemberFromWarband(wb, h, out err)
+                        ? string.Format("已将 {0} 移出「{1}」。", h?.Name, wb.Name) : err;
+                    Refresh();
+                }, null));
+        }
+
+        public void ExecuteWbOrders()
+        {
+            var wb = WarbandManager.FindById(_selectedWarbandId);
+            if (wb == null) { FeedbackText = "请先选择一个战团。"; return; }
+            if (string.IsNullOrEmpty(wb.LeaderHeroId)) { FeedbackText = "该战团暂无队长，请先任命队长后再下达战团指令。"; return; }
+            SetMenu("Orders");
+        }
+
+        public void ExecuteWbHistory()
+        {
+            var wb = WarbandManager.FindById(_selectedWarbandId);
+            if (wb == null) { FeedbackText = "请先选择一个战团。"; return; }
+            string summary = string.Format("【{0}】建团于 {1}\n累计参战：{2} 场｜胜场：{3}｜总杀敌：{4}｜总战损：{5}\n\n",
+                wb.Name, MeritDataManager.FormatDay(wb.CreatedDay),
+                wb.TotalBattles, wb.TotalWins, wb.TotalKills, wb.TotalLosses);
+            string list = (wb.BattleRecords != null && wb.BattleRecords.Count > 0)
+                ? string.Join("\n", wb.BattleRecords.Take(15).Select(r => "· " + r.ToDisplayText()))
+                : "尚无参战明细记录。";
+            InformationManager.ShowInquiry(new InquiryData(
+                wb.Name + " · 战功履历", summary + list,
+                true, false, "确定", "", null, null), false);
+        }
+
+        public void ExecuteWbDisband()
+        {
+            var wb = WarbandManager.FindById(_selectedWarbandId);
+            if (wb == null) { FeedbackText = "请先选择一个战团。"; return; }
+            InformationManager.ShowInquiry(new InquiryData(
+                "解散战团番号",
+                string.Format("确定永久删除战团「{0}」？解散后该番号及战功记录将清除，原成员保留各自独立部队。", wb.Name),
+                true, true, "确认解散", "取消",
+                () =>
+                {
+                    string err;
+                    if (WarbandManager.DeleteWarband(wb, out err))
+                    {
+                        _selectedWarbandId = null;
+                        _selectedWarbandMemberId = null;
+                        FeedbackText = string.Format("已解散战团「{0}」。", wb.Name);
+                    }
+                    else FeedbackText = err;
+                    Refresh();
+                }, null), false);
+        }
+
+        private static List<Hero> GetAliveSquires()
+        {
+            var list = new List<Hero>();
+            foreach (var info in SquireManager.Squires)
+            {
+                Hero h = info?.GetHero();
+                if (h != null && h.IsAlive && SquireManager.IsSquire(h))
+                    list.Add(h);
+            }
+            return list;
+        }
+
         public void SetFeedback(string text) { FeedbackText = text; }
         public void ExecuteFollow() { Order("Follow"); }
         public void ExecuteRecall() { Order("Recall"); }
@@ -158,7 +611,9 @@ namespace MeritMod.UI
             Hero h = info.GetHero();
             Portrait = new CharacterImageIdentifierVM(CharacterCode.CreateFrom(h.CharacterObject));
             MobileParty p = SquireFollowBehavior.GetIndependentParty(info);
-            TitleText = string.Format("{0} · {1}", h?.Name, SquireRank.GetRankName(h));
+            var wb = h != null ? WarbandManager.GetWarbandByHero(h) : null;
+            string wbTag = wb == null ? "" : (wb.LeaderHeroId == h.StringId ? " [" + wb.Name + "·长]" : " [" + wb.Name + "·员]");
+            TitleText = string.Format("{0} · {1}{2}", h?.Name, SquireRank.GetRankName(h), wbTag);
             InfoText = string.Format("{0}{1}",
                 h != null && h.IsPrisoner ? "被俘" : info.PendingRebuild ? "待重建" : p == null ? "未带队" : SquirePartyBrain.GetStateShortText(info),
                 p == null ? "" : string.Format("  {0}/{1}", p.MemberRoster.TotalManCount, p.Party.PartySizeLimit));
