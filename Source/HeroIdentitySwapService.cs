@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
@@ -260,6 +260,79 @@ namespace MeritMod.Core
             }
         }
 
+        /// <summary>
+        /// 专供自愈服务使用的历史封臣前缀迁移（squire_ -> knight_）：
+        /// 仅在已确认为玩家附庸家族成员且保留其原家族归属的前提下，安全改写 StringId 前缀并同步 6 项引用。
+        /// 不受 CanSwap 阻止附庸转职的对话保护限制，也不改 hero.Clan。
+        /// </summary>
+        internal static bool TryMigrateVassalPrefixToKnight(Hero hero, out string detail)
+        {
+            detail = "";
+            try
+            {
+                if (hero == null || !hero.IsAlive) { detail = "英雄为空或已阵亡"; return false; }
+                string oldId = hero.StringId;
+                if (string.IsNullOrEmpty(oldId) || !oldId.StartsWith(SquireManager.SquireIdPrefix, StringComparison.Ordinal))
+                {
+                    detail = "无需迁移（非 squire_ 前缀）";
+                    return false;
+                }
+
+                string newId;
+                if (!TryChangeIdPrefix(hero, SquireManager.KnightIdPrefix, out newId, out detail))
+                    return false;
+
+                var undoActions = new System.Collections.Generic.List<System.Action>();
+                SyncReferences(oldId, newId, undoActions);
+                string residual = AuditResidual(oldId);
+                if (!string.IsNullOrEmpty(residual))
+                {
+                    // 有旧 id 残留 ⇒ 只撤销本次实际改动的引用（绝不误动原本就指向 newId 的无关记录）并回滚 StringId
+                    MeritModSubModule.LogError("[身份转换] 封臣前缀迁移后旧 id 仍有残留引用，正在回滚: " + residual,
+                        new InvalidOperationException("残留引用: " + residual));
+                    bool refRollbackOk = true;
+                    for (int ui = undoActions.Count - 1; ui >= 0; ui--)
+                    {
+                        try { undoActions[ui](); }
+                        catch (Exception rex)
+                        {
+                            refRollbackOk = false;
+                            MeritModSubModule.LogError("[身份转换] 精准撤销引用异常", rex);
+                        }
+                    }
+                    string rbDetail;
+                    bool idRollbackOk = TryChangeIdPrefixRaw(hero, oldId, out rbDetail);
+                    MBObjectManager om = MBObjectManager.Instance;
+                    CharacterObject co = hero.CharacterObject;
+                    bool regVerified = om != null
+                        && hero.StringId == oldId
+                        && om.GetObject<Hero>(oldId) == hero
+                        && om.GetObject<Hero>(newId) != hero
+                        && (co == null || (co.StringId == oldId && om.GetObject<CharacterObject>(oldId) == co && om.GetObject<CharacterObject>(newId) != co));
+                    if (refRollbackOk && idRollbackOk && regVerified)
+                    {
+                        detail = "迁移后仍有旧引用残留（已回滚）: " + residual;
+                    }
+                    else
+                    {
+                        detail = string.Format("迁移后旧引用残留且回滚不完整（refOk={0}, idOk={1}, regOk={2}, {3}）",
+                            refRollbackOk, idRollbackOk, regVerified, rbDetail ?? "");
+                        MeritModSubModule.LogError("[身份转换] " + detail, new InvalidOperationException(detail));
+                    }
+                    return false;
+                }
+                MeritEquipmentGuard.RefreshHeroVisual(hero);
+                detail = string.Format("{0} 前缀已迁移为 {1}", SafeName(hero), newId);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("TryMigrateVassalPrefixToKnight异常（英雄=" + SafeName(hero) + "）", ex);
+                detail = "迁移异常（已写日志）";
+                return false;
+            }
+        }
+
         // ══════════════════════ 四、原生身份动作 ══════════════════════
 
         /// <summary>
@@ -347,25 +420,65 @@ namespace MeritMod.Core
         /// </summary>
         private static bool TryChangeIdPrefix(Hero hero, string newPrefix, out string newId, out string detail)
         {
-            newId = null;
+            newId = BuildNewId(newPrefix, hero != null ? hero.StringId : "");
+            if (hero != null && newId == hero.StringId) { detail = "id 无需变化"; newId = null; return false; }
+            if (!TryChangeIdPrefixRaw(hero, newId, out detail))
+            {
+                newId = null;
+                return false;
+            }
+            return true;
+        }
+
+        private static bool TryChangeIdPrefixRaw(Hero hero, string newId, out string detail)
+        {
             detail = "";
+            if (hero == null || string.IsNullOrEmpty(newId)) { detail = "参数无效"; return false; }
 
             MBObjectManager om = MBObjectManager.Instance;
             if (om == null) { detail = "对象管理器不可用"; return false; }
 
             string oldId = hero.StringId;
+            if (newId == oldId) { detail = "id 无需变化"; return false; }
             CharacterObject co = hero.CharacterObject;
+
+            // ⓪ 冲突预检：两张注册表的目标键任一已被其他对象占用，零写入直接退出
+            try
+            {
+                Hero conflictHero = om.GetObject<Hero>(newId);
+                if (conflictHero != null && conflictHero != hero)
+                {
+                    detail = "目标 Hero ID 已被其他英雄占用：" + newId;
+                    MeritModSubModule.LogError("[身份转换] " + detail, new InvalidOperationException(detail));
+                    return false;
+                }
+                if (co != null)
+                {
+                    CharacterObject conflictCo = om.GetObject<CharacterObject>(newId);
+                    if (conflictCo != null && conflictCo != co)
+                    {
+                        detail = "目标 CharacterObject ID 已被其他角色占用：" + newId;
+                        MeritModSubModule.LogError("[身份转换] " + detail, new InvalidOperationException(detail));
+                        return false;
+                    }
+                }
+            }
+            catch (Exception cex)
+            {
+                detail = "目标 ID 冲突预检异常：" + cex.Message;
+                MeritModSubModule.LogError("[身份转换] " + detail, cex);
+                return false;
+            }
+
             bool coRegistered = false;
             bool heroRegistered = false;
-
-            newId = BuildNewId(newPrefix, oldId);
-            if (newId == oldId) { detail = "id 无需变化"; return false; }
+            string oldCoId = co != null ? co.StringId : null;
 
             // ① 注销（旧 id）—— 仅对"确实注册过"的对象调用，避免 FailedAssert 噪声
             try
             {
-                if (co != null && !string.IsNullOrEmpty(co.StringId)
-                    && om.GetObject<CharacterObject>(co.StringId) != null)
+                if (co != null && !string.IsNullOrEmpty(oldCoId)
+                    && om.GetObject<CharacterObject>(oldCoId) == co)
                 {
                     om.UnregisterObject(co);
                     coRegistered = true;
@@ -375,7 +488,7 @@ namespace MeritMod.Core
 
             try
             {
-                if (!string.IsNullOrEmpty(oldId) && om.GetObject<Hero>(oldId) != null)
+                if (!string.IsNullOrEmpty(oldId) && om.GetObject<Hero>(oldId) == hero)
                 {
                     om.UnregisterObject(hero);
                     heroRegistered = true;
@@ -393,30 +506,84 @@ namespace MeritMod.Core
             try { om.RegisterObject(hero); }
             catch (Exception ex) { MeritDebug.Log(LogTag, "[身份转换] Hero 注册异常: " + ex.Message); }
 
-            // ④ 回读自证：新 id 能拿到自己、旧 id 拿不到任何东西
-            bool okNew = true;
-            bool okOld = true;
-            try { okNew = co == null || om.GetObject<CharacterObject>(newId) == co; }
-            catch (Exception ex) { okNew = false; MeritDebug.Log(LogTag, "[身份转换] 自证(新id)异常: " + ex.Message); }
-            try { okOld = om.GetObject<CharacterObject>(oldId) == null; }
-            catch (Exception ex) { MeritDebug.Log(LogTag, "[身份转换] 自证(旧id)异常: " + ex.Message); }
+            // ④ 回读自证：Hero 与 CharacterObject 两张表的实际 StringId、对象引用与旧键清空必须全部通过
+            bool okHeroNew = false, okHeroOld = false, okCoNew = true, okCoOld = true;
+            try
+            {
+                okHeroNew = hero.StringId == newId && om.GetObject<Hero>(newId) == hero;
+                okHeroOld = string.IsNullOrEmpty(oldId) || om.GetObject<Hero>(oldId) != hero;
+                if (co != null)
+                {
+                    okCoNew = co.StringId == newId && om.GetObject<CharacterObject>(newId) == co;
+                    okCoOld = string.IsNullOrEmpty(oldCoId) || om.GetObject<CharacterObject>(oldCoId) != co;
+                }
+            }
+            catch (Exception ex)
+            {
+                okHeroNew = false;
+                MeritDebug.Log(LogTag, "[身份转换] 自证异常: " + ex.Message);
+            }
 
-            if (!okNew || !okOld)
+            if (!okHeroNew || !okHeroOld || !okCoNew || !okCoOld)
             {
                 MeritModSubModule.LogError(string.Format(
-                    "[身份转换] 注册表回读自证失败（{0} ⇒ {1}），正在回滚｜新id可读={2}｜旧id已空={3}",
-                    oldId, newId, okNew, okOld), new InvalidOperationException("id 改写在对象管理器上未生效"));
+                    "[身份转换] 注册表回读自证失败（{0} ⇒ {1}），正在回滚｜Hero新={2}/旧空={3}｜CO新={4}/旧空={5}",
+                    oldId, newId, okHeroNew, okHeroOld, okCoNew, okCoOld), new InvalidOperationException("id 改写在对象管理器上未生效"));
 
-                // 回滚：注销新 id、改回旧 id、按原注册状态恢复
-                try { if (!string.IsNullOrEmpty(newId) && om.GetObject<CharacterObject>(newId) != null) om.UnregisterObject(co); } catch { }
-                try { if (om.GetObject<Hero>(newId) != null) om.UnregisterObject(hero); } catch { }
+                // 回滚：按实际当前 StringId 注销，再恢复旧 StringId 并按原注册状态恢复（不吞异常、逐表核查新旧键）
+                var rbIssues = new System.Collections.Generic.List<string>();
+                try
+                {
+                    if (co != null && !string.IsNullOrEmpty(co.StringId) && om.GetObject<CharacterObject>(co.StringId) == co)
+                        om.UnregisterObject(co);
+                }
+                catch (Exception uex) { rbIssues.Add("CharacterObject注销异常:" + uex.Message); }
+                try
+                {
+                    if (!string.IsNullOrEmpty(hero.StringId) && om.GetObject<Hero>(hero.StringId) == hero)
+                        om.UnregisterObject(hero);
+                }
+                catch (Exception uex) { rbIssues.Add("Hero注销异常:" + uex.Message); }
+
                 hero.StringId = oldId;
-                if (co != null) co.StringId = coRegistered ? oldId : (co.StringId);
-                if (co != null && coRegistered) { try { om.RegisterObject(co); } catch { } }
-                if (heroRegistered) { try { om.RegisterObject(hero); } catch { } }
+                if (co != null) co.StringId = oldCoId;
+                if (co != null && coRegistered)
+                {
+                    try { om.RegisterObject(co); }
+                    catch (Exception rex) { rbIssues.Add("CharacterObject恢复注册异常:" + rex.Message); }
+                }
+                if (heroRegistered)
+                {
+                    try { om.RegisterObject(hero); }
+                    catch (Exception rex) { rbIssues.Add("Hero恢复注册异常:" + rex.Message); }
+                }
 
-                detail = "改写英雄 id 失败（已回滚，未改身份）";
-                newId = null;
+                try
+                {
+                    if (hero.StringId != oldId) rbIssues.Add("Hero.StringId未恢复");
+                    if (heroRegistered && om.GetObject<Hero>(oldId) != hero) rbIssues.Add("Hero旧键缺失:" + oldId);
+                    if (om.GetObject<Hero>(newId) == hero) rbIssues.Add("Hero新键残留:" + newId);
+                    if (co != null)
+                    {
+                        if (co.StringId != oldCoId) rbIssues.Add("CharacterObject.StringId未恢复");
+                        if (coRegistered && om.GetObject<CharacterObject>(oldCoId) != co) rbIssues.Add("CharacterObject旧键缺失:" + oldCoId);
+                        if (om.GetObject<CharacterObject>(newId) == co) rbIssues.Add("CharacterObject新键残留:" + newId);
+                    }
+                }
+                catch (Exception vex)
+                {
+                    rbIssues.Add("回滚校验异常:" + vex.Message);
+                }
+
+                if (rbIssues.Count == 0)
+                {
+                    detail = "改写英雄 id 失败（已回滚，未改身份）";
+                }
+                else
+                {
+                    detail = "改写英雄 id 失败且回滚不完整：" + string.Join("; ", rbIssues.ToArray());
+                    MeritModSubModule.LogError("[身份转换] " + detail, new InvalidOperationException(detail));
+                }
                 return false;
             }
 
@@ -524,7 +691,7 @@ namespace MeritMod.Core
         ///   ⑤ `ValhallaHero.SummonedHeroStringId`（召唤在外的英灵登记）
         ///   ⑥ `VassalClanRecord.FounderHeroId`（附庸家族始祖；2026-10-03 加 —— 骑士领日结算靠它找家族领袖给钱）
         /// </summary>
-        private static void SyncReferences(string oldId, string newId)
+        private static void SyncReferences(string oldId, string newId, System.Collections.Generic.List<System.Action> undoActions = null)
         {
             if (string.IsNullOrEmpty(oldId) || string.IsNullOrEmpty(newId) || oldId == newId) return;
             int changed = 0;
@@ -532,7 +699,13 @@ namespace MeritMod.Core
             try
             {
                 SquireInfo info = SquireManager.GetSquireByStringId(oldId);
-                if (info != null) { info.HeroStringId = newId; changed++; }
+                if (info != null)
+                {
+                    string prev = info.HeroStringId;
+                    info.HeroStringId = newId;
+                    changed++;
+                    if (undoActions != null) undoActions.Add(() => info.HeroStringId = prev);
+                }
             }
             catch (Exception ex) { MeritDebug.Log(LogTag, "同步①侍从账本异常: " + ex.Message); }
 
@@ -540,7 +713,14 @@ namespace MeritMod.Core
             {
                 foreach (SquireInfo s in SquireManager.Squires)
                 {
-                    if (s != null && s.TargetHeroId == oldId) { s.TargetHeroId = newId; changed++; }
+                    if (s != null && s.TargetHeroId == oldId)
+                    {
+                        SquireInfo captured = s;
+                        string prev = captured.TargetHeroId;
+                        captured.TargetHeroId = newId;
+                        changed++;
+                        if (undoActions != null) undoActions.Add(() => captured.TargetHeroId = prev);
+                    }
                 }
             }
             catch (Exception ex) { MeritDebug.Log(LogTag, "同步②斩首目标异常: " + ex.Message); }
@@ -553,7 +733,14 @@ namespace MeritMod.Core
                     for (int i = 0; i < vets.Count; i++)
                     {
                         VeteranRecord v = vets[i];
-                        if (v != null && v.BoundHeroStringId == oldId) { v.BoundHeroStringId = newId; changed++; }
+                        if (v != null && v.BoundHeroStringId == oldId)
+                        {
+                            VeteranRecord captured = v;
+                            string prev = captured.BoundHeroStringId;
+                            captured.BoundHeroStringId = newId;
+                            changed++;
+                            if (undoActions != null) undoActions.Add(() => captured.BoundHeroStringId = prev);
+                        }
                     }
                 }
             }
@@ -563,7 +750,14 @@ namespace MeritMod.Core
             {
                 foreach (MeritHallRecord hall in MeritHallManager.Halls)
                 {
-                    if (hall != null && hall.MaidHeroStringId == oldId) { hall.MaidHeroStringId = newId; changed++; }
+                    if (hall != null && hall.MaidHeroStringId == oldId)
+                    {
+                        MeritHallRecord captured = hall;
+                        string prev = captured.MaidHeroStringId;
+                        captured.MaidHeroStringId = newId;
+                        changed++;
+                        if (undoActions != null) undoActions.Add(() => captured.MaidHeroStringId = prev);
+                    }
                 }
             }
             catch (Exception ex) { MeritDebug.Log(LogTag, "同步④侍女登记异常: " + ex.Message); }
@@ -572,7 +766,14 @@ namespace MeritMod.Core
             {
                 foreach (ValhallaHero vh in ValhallaManager.Heroes)
                 {
-                    if (vh != null && vh.SummonedHeroStringId == oldId) { vh.SummonedHeroStringId = newId; changed++; }
+                    if (vh != null && vh.SummonedHeroStringId == oldId)
+                    {
+                        ValhallaHero captured = vh;
+                        string prev = captured.SummonedHeroStringId;
+                        captured.SummonedHeroStringId = newId;
+                        changed++;
+                        if (undoActions != null) undoActions.Add(() => captured.SummonedHeroStringId = prev);
+                    }
                 }
             }
             catch (Exception ex) { MeritDebug.Log(LogTag, "同步⑤英灵召唤登记异常: " + ex.Message); }
@@ -580,7 +781,20 @@ namespace MeritMod.Core
             // ⑥ 附庸家族始祖（2026-10-03 加：骑士领靠它找家族领袖给钱；分封后他仍可被换身份 ⇒ 必须同步）
             try
             {
-                changed += VassalClanManager.SyncFounderHeroId(oldId, newId);
+                if (VassalClanManager.Vassals != null)
+                {
+                    foreach (VassalClanRecord vc in VassalClanManager.Vassals)
+                    {
+                        if (vc != null && vc.FounderHeroId == oldId)
+                        {
+                            VassalClanRecord captured = vc;
+                            string prev = captured.FounderHeroId;
+                            captured.FounderHeroId = newId;
+                            changed++;
+                            if (undoActions != null) undoActions.Add(() => captured.FounderHeroId = prev);
+                        }
+                    }
+                }
             }
             catch (Exception ex) { MeritDebug.Log(LogTag, "同步⑥附庸始祖异常: " + ex.Message); }
 

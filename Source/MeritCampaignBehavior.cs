@@ -538,6 +538,8 @@ namespace MeritMod.Core
                     MeritDataManager.ReconcileOnLoad();
                 // 兜底：补激活旧版本遗留的NotSpawned侍从
                 SquireManager.EnsureSquiresActive();
+                // 每日统一状态一致性自愈（封臣滞留主队/重复英雄/档案生死纠偏）
+                MeritStateSelfHealService.RunFullCheck("每日巡检");
                 // ⭐ 2026-10-18（计划书 T5 绝对忠诚）：把侍从与主家族的关系**每日纠回满值**。
                 //    ⚠️ 只放每日 tick：原生事件仍会改关系，但每帧纠没意义（规范 §八 第 3 条）。
                 SquireLoyaltyService.DailyTick();
@@ -1173,6 +1175,7 @@ namespace MeritMod.Core
                 //   过滤一次，读档结束就不会再补 ⇒ 不在这里做，孩子要等下一次读档才能回百科。
                 MeritAiVassalService.HealAfterLoad();
                 VassalClanManager.AuditAfterLoad();
+                MeritStateSelfHealService.RunFullCheck("读档完成");
                 // 信鸽：读档体检（目标已经不存在的在途记录 ⇒ 退钱作废；必须在对象图完整后做）
                 MeritPigeonService.AuditAfterLoad();
                 // 带队总督：读档后补一次（只认始祖本人、只限自己封地）

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -155,6 +155,8 @@ namespace MeritMod.UI
             // ⭐ 家族筛选（2026-10-04 维护者要求）：第 1 档固定 = **玩家家族**，其后 = 各附庸家族。
             //   ⚠️ 每次打开面板都重建 ⇒ 新分封的家族立刻出现在下拉里。
             BuildClanList();
+            // BuildClanList 会为新附庸补档，补档后再做一次轻量档案生死自愈
+            try { MeritStateSelfHealService.HealArchiveDeathAndBinding(MeritDataManager.GetCurrentDay()); } catch { }
             ClanSelector = new CampaignOptionSelectorVM(_clanNames, 0, OnClanSelected);
             _clanIndex = 0;
 

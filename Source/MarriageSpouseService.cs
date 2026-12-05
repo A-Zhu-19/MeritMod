@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
@@ -359,10 +359,19 @@ namespace MeritMod.Core
             try
             {
                 MobileParty main = MobileParty.MainParty;
-                if (main == null) return;
-                if (hero.PartyBelongedTo == main) return;   // 已在队里
+                if (main == null || hero == null) return;
+                if (hero.PartyBelongedTo == main)
+                {
+                    MeritStateSelfHealService.EnsureHeroUniqueInParties(hero, main, reason);
+                    return;   // 已在队里
+                }
 
+                if (hero.CharacterObject != null && main.MemberRoster.GetTroopCount(hero.CharacterObject) > 0)
+                {
+                    main.MemberRoster.RemoveTroop(hero.CharacterObject);
+                }
                 AddHeroToPartyAction.Apply(hero, main, false);   // ⚠️ 第三个参数 false：不弹"同伴加入"提示（她不是同伴）
+                MeritStateSelfHealService.EnsureHeroUniqueInParties(hero, main, reason);
                 MeritModSubModule.LogInfo(string.Format("[婚配] 配偶安置：{0} ⇒ 进入玩家队伍（{1}）", Name(hero), reason));
             }
             catch (Exception ex)

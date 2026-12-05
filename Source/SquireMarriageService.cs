@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
@@ -411,6 +411,7 @@ namespace MeritMod.Core
                 //       终审已经把"根本结不成"的组合挡掉了，此时扣款不会白扣；
                 //       放太早会出现"钱扣了、婚没结成"（本项目最忌讳的静默副作用）。
                 int dowry = GetDowry(hero, spouse);
+                Hero dowryReceiver = null;
                 if (dowry > 0)
                 {
                     int gold = MainHeroGold();
@@ -421,21 +422,7 @@ namespace MeritMod.Core
                         MeritModSubModule.LogInfo("[婚配] 放弃：" + detail);
                         return false;
                     }
-                    Hero receiver = ResolveDowryReceiver(spouse);
-                    try
-                    {
-                        GiveGoldAction.ApplyBetweenCharacters(Hero.MainHero, receiver, dowry, false);
-                        // ⭐ 给量具：金额 + 算法 + 收款人一起打（"钱去哪了"事后必须能查）
-                        MeritModSubModule.LogInfo(string.Format(
-                            "[婚配] 彩礼：{0} 金币（{1}，人物等级 {2} × {3}）⇒ 支付给 {4}",
-                            dowry, HeroName(spouse), spouse.Level, DowryPerLevel, HeroName(receiver)));
-                    }
-                    catch (Exception dex)
-                    {
-                        detail = "婚配失败：支付彩礼时发生异常，已中止（详见运行日志）。";
-                        MeritModSubModule.LogError("SquireMarriageService 彩礼支付异常", dex);
-                        return false;
-                    }
+                    dowryReceiver = ResolveDowryReceiver(spouse);
                 }
 
                 // 记录"婚配前"的家族与带队状态，供提示与婚后安置使用（原生动作会迁人/摘人，事后再读就晚了）
@@ -504,6 +491,32 @@ namespace MeritMod.Core
                 // ⭐ ①② 入籍 / 关系 / 通知全部交给原生动作（⚠️ 第三个参数 showNotification 必须显式 true）
                 MarriageAction.Apply(hero, spouse, true);
 
+                // 原生 MarriageAction.Apply 二审不通过时会静默 return；必须核对双方互为配偶后再改家族/扣彩礼/安置
+                if (hero.Spouse != spouse || spouse.Spouse != hero)
+                {
+                    detail = string.Format("婚配未生效：原生婚配检查未通过（{0} 与 {1} 未成婚）。",
+                        HeroName(hero), HeroName(spouse));
+                    MeritModSubModule.LogInfo("[婚配] 放弃：" + detail);
+                    return false;
+                }
+
+                // 确认成婚后再扣除彩礼，避免原生静默拒绝时扣错金币
+                if (dowry > 0)
+                {
+                    Hero receiver = dowryReceiver ?? ResolveDowryReceiver(spouse);
+                    try
+                    {
+                        GiveGoldAction.ApplyBetweenCharacters(Hero.MainHero, receiver, dowry, false);
+                        MeritModSubModule.LogInfo(string.Format(
+                            "[婚配] 彩礼：{0} 金币（{1}，人物等级 {2} × {3}）⇒ 支付给 {4}",
+                            dowry, HeroName(spouse), spouse.Level, DowryPerLevel, HeroName(receiver)));
+                    }
+                    catch (Exception dex)
+                    {
+                        MeritModSubModule.LogError("SquireMarriageService 彩礼支付异常（成婚已完成）", dex);
+                    }
+                }
+
                 // ⭐⭐⭐ 2026-10-04 维护者定案：**婚后归属由我们指定，不交给原生的性别规则** ——
                 //   · **侍从（未分封，还在玩家家族）** ⇒ 双方**都归玩家家族**（无论男女）；
                 //   · **已分封的骑士（自己是族长）** ⇒ 配偶进**他自己的家族**（骑士领所在那个家族）。
@@ -545,6 +558,16 @@ namespace MeritMod.Core
                 //   （被从当前队伍摘出 + 变 fugitive）⇒ 必须一并收拾，否则她卡在"无队无住处 + 状态异常"。
                 try { MarriageSpouseService.SettleOurHeroAfterMarriage(hero, heroPartyBefore, heroLeadingOwnParty); }
                 catch (Exception hex) { MeritModSubModule.LogError("婚配：重整我方异常（成婚本身已完成）", hex); }
+
+                // 婚后安置完成且双方已成婚后，只清理仍存在的重复名册项（不对正常队长做逃亡动作）
+                try
+                {
+                    if (spouse.PartyBelongedTo != null)
+                        MeritStateSelfHealService.EnsureHeroUniqueInParties(spouse, spouse.PartyBelongedTo, "婚后安置");
+                    if (hero.PartyBelongedTo != null)
+                        MeritStateSelfHealService.EnsureHeroUniqueInParties(hero, hero.PartyBelongedTo, "婚后安置");
+                }
+                catch { }
 
                 // ⭐ 婚后状态审计（只读）：把"游戏认不认"变成一行可检索日志。
                 try { MarriageSpouseService.LogMarriageStateAudit(hero, spouse); }

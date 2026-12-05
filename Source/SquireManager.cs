@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -473,16 +473,29 @@ namespace MeritMod.Core
 
                     try
                     {
+                        if (hero.CharacterObject != null
+                            && MobileParty.MainParty.MemberRoster.GetTroopCount(hero.CharacterObject) > 0)
+                        {
+                            MobileParty.MainParty.MemberRoster.RemoveTroop(hero.CharacterObject);
+                        }
                         TaleWorlds.CampaignSystem.Actions.AddHeroToPartyAction.Apply(
                             hero, MobileParty.MainParty, false);
 
                         if (hero.PartyBelongedTo != MobileParty.MainParty)
                         {
-                            MobileParty.MainParty.MemberRoster.AddToCounts(hero.CharacterObject, 1, false);
-                            TaleWorlds.CampaignSystem.Actions.AddHeroToPartyAction.Apply(
-                                hero, MobileParty.MainParty, false);
+                            if (hero.CharacterObject != null
+                                && MobileParty.MainParty.MemberRoster.GetTroopCount(hero.CharacterObject) <= 0)
+                            {
+                                MobileParty.MainParty.MemberRoster.AddToCounts(hero.CharacterObject, 1, false);
+                            }
+                            if (hero.PartyBelongedTo != MobileParty.MainParty)
+                            {
+                                TaleWorlds.CampaignSystem.Actions.AddHeroToPartyAction.Apply(
+                                    hero, MobileParty.MainParty, false);
+                            }
                         }
 
+                        MeritStateSelfHealService.EnsureHeroUniqueInParties(hero, MobileParty.MainParty, "游离侍从归队");
                         healed++;
                         MeritDebug.Log("侍从自愈", string.Format("{0} 游离状态已归队（归属={1}）",
                             hero.Name != null ? hero.Name.ToString() : hero.StringId,
@@ -541,11 +554,18 @@ namespace MeritMod.Core
             catch { /* 自愈失败不影响主流程 */ }
         }
 
-        /// <summary>注册一个新侍从</summary>
+        /// <summary>注册一个新侍从（按 HeroStringId 去重，避免重复写入侍从名录）</summary>
         public static void RegisterSquire(SquireInfo info)
         {
             if (info == null || string.IsNullOrEmpty(info.HeroStringId)) return;
             info.EnsureDefaults();
+            int existingIdx = Squires.FindIndex(s => s != null && s.HeroStringId == info.HeroStringId);
+            if (existingIdx >= 0)
+            {
+                Squires[existingIdx] = info;
+                MeritDebug.Log("侍从", string.Format("更新已有侍从注册(去重): {0} (来源:{1})", info.HeroStringId, info.SourceTroopId));
+                return;
+            }
             Squires.Add(info);
             MeritDebug.Log("侍从", string.Format("注册侍从: {0} (来源:{1})", info.HeroStringId, info.SourceTroopId));
         }

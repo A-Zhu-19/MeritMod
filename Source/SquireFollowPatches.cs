@@ -820,6 +820,12 @@ namespace MeritMod.Core
                     lid, hero != null, hero != null && SquireManager.IsSquire(hero)));
                 if (hero == null || !SquireManager.IsSquire(hero)) return;
 
+                // 建队后唯一性守卫：若已生成独立部队（!= MainParty），确保主队及其他部队零残留（防复制人）
+                if (hero.PartyBelongedTo != null && hero.PartyBelongedTo != MobileParty.MainParty)
+                {
+                    MeritStateSelfHealService.EnsureHeroUniqueInParties(hero, hero.PartyBelongedTo, "建队后");
+                }
+
                 // ⭐ 维护者定：建队后默认把「自动募兵」打开（新队默认就是要募兵的）。
                 //   只在真的建了队（fromCancel=false + 建队流程）且原来关着时才改 ⇒ 打一行转换日志。
                 SquireInfo info = SquireManager.GetSquireByHero(hero);

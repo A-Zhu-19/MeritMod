@@ -2255,7 +2255,8 @@ namespace MeritMod.Core
             try
             {
                 int healed = 0;
-                foreach (var vet in Veterans.Where(v => v.IsPromoted).ToList())
+                try { healed += MeritStateSelfHealService.HealArchiveDeathAndBinding(currentDay); } catch { }
+                foreach (var vet in Veterans.Where(v => v != null && (v.IsPromoted || v.IsHeroMeritArchive || !string.IsNullOrEmpty(v.BoundHeroStringId))).ToList())
                 {
                     Hero hero = FindBoundHero(vet.BoundHeroStringId);
                     if (hero == null) continue; // 英雄尚未加载/找不到则保持，避免误判

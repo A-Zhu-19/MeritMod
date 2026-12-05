@@ -307,6 +307,8 @@ namespace MeritMod.Core
                 {
                     case Create:
                     {
+                        // 建队前唯一性守卫：清理非主队残留与主队重复计数，避免原生建队后主队留副本（复制人）
+                        MeritStateSelfHealService.EnsureHeroUniqueInParties(hero, MobileParty.MainParty, "建队前");
                         // 建队分兵：精确转移时把玩家拨给新队的兵定向到该侍从的 clanparty 位置
                         // （与 `DoCreateOwnParty` 的收尾**同源**：撤掉「拦界面恢复」标记再开）
                         MeritScreenHelper.CancelSuppressNextOverlay();

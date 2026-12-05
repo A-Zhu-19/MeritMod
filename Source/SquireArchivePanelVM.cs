@@ -223,6 +223,13 @@ namespace MeritMod.UI
                 var hero = MeritDataManager.FindBoundHero(info.HeroStringId)
                            ?? SafeFindHero(info.HeroStringId);
                 var rec = ResolveDisplayRecord(info, hero);
+                if (hero != null && hero.IsAlive && rec.DeathDay.HasValue)
+                {
+                    rec.DeathDay = null;
+                    MeritDebug.LogPermanent("侍从档案", string.Format(
+                        "★自愈★ 侍从档案面板展示前修正 {0} 的错误阵亡标记（英雄仍存活）",
+                        info.HeroStringId));
+                }
 
                 // 以英雄真实生死为准；英雄尚未加载时按存活，不丢显示
                 bool alive = hero == null ? rec.IsAlive : hero.IsAlive;

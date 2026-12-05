@@ -296,6 +296,7 @@
     <Compile Include="..\Source\MeritBannerLibrary.cs" />
     <Compile Include="..\Source\MeritModSubModule.cs" />
     <Compile Include="..\Source\MeritBatchService.cs" />
+    <Compile Include="..\Source\MeritStateSelfHealService.cs" />
     <Compile Include="..\Source\BatchPromoteItemVM.cs" />
     <Compile Include="..\Source\BatchPromotePanelVM.cs" />
     <Compile Include="..\Source\BatchPromotePanelManager.cs" />

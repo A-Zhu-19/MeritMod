@@ -808,7 +808,7 @@ namespace MeritMod
 
         [SettingPropertyFloatingInteger(
             "自动募兵上限比例",
-            0.5f, 1.0f, "0.00",
+            0.1f, 1.0f, "0.00",
             RequireRestart = false,
             HintText = "自动募兵招到部队上限×此比例即停，默认0.80")]
         [SettingPropertyGroup("侍从带队功能/自动募兵")]

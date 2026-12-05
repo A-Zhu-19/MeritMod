@@ -449,17 +449,30 @@ namespace MeritMod.Core
                 //    只加名册计数、**不会建立 PartyBelongedTo 绑定**，会留下"游离英雄"——
                 //    表现为 SquireInfo 说 Follow、但 PartyBelongedTo/StayingInSettlement 都是 null，
                 //    家族界面状态异常、英雄点不动、不可用（2026-09-14 实测踩过）。
+                if (hero.CharacterObject != null && MobileParty.MainParty != null
+                    && MobileParty.MainParty.MemberRoster.GetTroopCount(hero.CharacterObject) > 0)
+                {
+                    MobileParty.MainParty.MemberRoster.RemoveTroop(hero.CharacterObject);
+                }
                 TaleWorlds.CampaignSystem.Actions.AddHeroToPartyAction.Apply(
                     hero, MobileParty.MainParty, false);
 
                 // 兜底：官方 Action 未生效时（满员等外部拦截）显式补一次
-                if (hero.PartyBelongedTo != MobileParty.MainParty)
+                if (hero.PartyBelongedTo != MobileParty.MainParty && MobileParty.MainParty != null)
                 {
-                    MobileParty.MainParty.MemberRoster.AddToCounts(hero.CharacterObject, 1, false);
-                    TaleWorlds.CampaignSystem.Actions.AddHeroToPartyAction.Apply(
-                        hero, MobileParty.MainParty, false);
+                    if (hero.CharacterObject != null
+                        && MobileParty.MainParty.MemberRoster.GetTroopCount(hero.CharacterObject) <= 0)
+                    {
+                        MobileParty.MainParty.MemberRoster.AddToCounts(hero.CharacterObject, 1, false);
+                    }
+                    if (hero.PartyBelongedTo != MobileParty.MainParty)
+                    {
+                        TaleWorlds.CampaignSystem.Actions.AddHeroToPartyAction.Apply(
+                            hero, MobileParty.MainParty, false);
+                    }
                 }
 
+                MeritStateSelfHealService.EnsureHeroUniqueInParties(hero, MobileParty.MainParty, "荣军院召回");
                 ClearStationFlags(info);
 
                 MeritDebug.Log("荣军院", string.Format("{0} 已从荣军院召回", hero.StringId));
