@@ -2861,9 +2861,41 @@ namespace MeritMod.Core
 
         private static CampaignVec2 ComputeNativeArmySlotTarget(MobileParty self, MobileParty anchor, Vec2 facing, int n, int total)
         {
+            // 【跨海陆不拉】一边在海上、一边在陆地时，把队员拉到对方坐标会生成地图外/海陆矛盾的点。
+            // 2026-12-06 真机：下水瞬间某支队伍 Position 非法 ⇒ DefaultMapWeatherModel.GetWeatherEventInPosition
+            // 的 xIndex/yIndex 越界（它对该坐标不做任何 clamp）⇒ IndexOutOfRangeException。
+            // ⇒ 直接返回自身位置，交给原生 AI / 脱队重连逻辑自己走港口。
+            try
+            {
+                if (self.IsCurrentlyAtSea != anchor.IsCurrentlyAtSea) return self.Position;
+            }
+            catch { return self.Position; }
+
             Vec2 local = FormationSlotLocal(n, total, anchor, facing, self);
-            Vec2 basePos = anchor.VisualPosition2DWithoutError - facing * (0.1f * total);
-            Vec2 world = basePos + facing.TransformToParentUnitF(local);
+            // 【紧贴队长】原生 Army 的 0.1*队数 后退是因为队员都 AttachedTo 叠在队长身上；
+            // 我们是独立部队（有 3D 小人+旗帜），40 人后退 4 单位会让三角阵离队长太远（2026-12-06 维护者截图）。
+            // 用队长逻辑位置作基准，三角阵从队长脚下直接向后排。
+            Vec2 world = anchor.Position.ToVec2() + facing.TransformToParentUnitF(local);
+
+            // 【夹回地图范围】DefaultMapWeatherModel.GetNodePositionForWeather 对 pos 无 clamp，
+            // 地图外点会让 _weatherDataCache[yIndex*dimension+xIndex] 越界。这里先把结果夹进地形内。
+            try
+            {
+                if (Campaign.Current != null && Campaign.Current.MapSceneWrapper != null)
+                {
+                    Vec2 terrain = Campaign.Current.MapSceneWrapper.GetTerrainSize();
+                    if (terrain.X > 2f && terrain.Y > 2f)
+                    {
+                        float mx = terrain.X - 1f;
+                        float my = terrain.Y - 1f;
+                        world = new Vec2(
+                            MathF.Clamp(world.x, 0.01f, mx),
+                            MathF.Clamp(world.y, 0.01f, my));
+                    }
+                }
+            }
+            catch { }
+
             return new CampaignVec2(world, !self.IsCurrentlyAtSea);
         }
 
@@ -2932,7 +2964,7 @@ namespace MeritMod.Core
 
             try
             {
-                CampaignVec2 center = new CampaignVec2(anchor.VisualPosition2DWithoutError - facing * (0.1f * total), !anchor.IsCurrentlyAtSea);
+                CampaignVec2 center = new CampaignVec2(anchor.Position.ToVec2(), !anchor.IsCurrentlyAtSea);
                 Vec2 edge = center.ToVec2() - MathF.Sign(side - (oddRow ? 0.5f : 0f)) * facing.LeftVec() * num4;
                 int[] invalidTypes = Campaign.Current.Models.PartyNavigationModel.GetInvalidTerrainTypesForNavigationType(
                     anchor.IsCurrentlyAtSea ? MobileParty.NavigationType.Naval : MobileParty.NavigationType.Default);
