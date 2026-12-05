@@ -4,8 +4,10 @@ using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using HarmonyLib;
 using SandBox.ViewModelCollection;
+using SandBox.ViewModelCollection.Map.Tracker;
 using SandBox.ViewModelCollection.Nameplate;
 using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.CampaignSystem.ViewModelCollection.Map.Tracker;
 
 namespace MeritMod.Core
 {
@@ -40,6 +42,9 @@ namespace MeritMod.Core
         private static FieldInfo _fExtraInfoBind;
         private static FieldInfo _fFactionColorBind;
 
+        private static FieldInfo _fTrackerNameBind;
+        private static FieldInfo _fTrackerIsVisibleBind;
+
         private static void InitFields()
         {
             var t = typeof(PartyNameplateVM);
@@ -51,6 +56,10 @@ namespace MeritMod.Core
             _fFullNameBind = AccessTools.Field(t, "_fullNameBind");
             _fExtraInfoBind = AccessTools.Field(t, "_extraInfoTextBind");
             _fFactionColorBind = AccessTools.Field(t, "_factionColorBind");
+
+            var tt = typeof(MapMobilePartyTrackItemVM);
+            _fTrackerNameBind = AccessTools.Field(tt, "_nameBind");
+            _fTrackerIsVisibleBind = AccessTools.Field(tt, "_isVisibleOnMapBind");
         }
 
         private static void SetBool(FieldInfo f, object inst, bool val) { if (f != null) f.SetValue(inst, val); }
@@ -83,10 +92,36 @@ namespace MeritMod.Core
                     harmony.Patch(mBind, postfix: new HarmonyMethod(
                         AccessTools.Method(typeof(WarbandNameplatePatch), nameof(RefreshBindingPostfix))));
                 }
+                var tt = typeof(MapMobilePartyTrackItemVM);
+                var mTrkVis = AccessTools.Method(tt, "IsVisibleOnMap");
+                var mTrkType = AccessTools.Method(tt, "GetTrackerType");
+                var mTrkUpd = AccessTools.Method(tt, "OnUpdateProperties");
+                var mTrkBind = AccessTools.Method(tt, "RefreshBinding");
+                if (mTrkVis != null)
+                {
+                    harmony.Patch(mTrkVis, postfix: new HarmonyMethod(
+                        AccessTools.Method(typeof(WarbandNameplatePatch), nameof(TrackerIsVisiblePostfix))));
+                }
+                if (mTrkType != null)
+                {
+                    harmony.Patch(mTrkType, postfix: new HarmonyMethod(
+                        AccessTools.Method(typeof(WarbandNameplatePatch), nameof(TrackerTypePostfix))));
+                }
+                if (mTrkUpd != null)
+                {
+                    harmony.Patch(mTrkUpd, postfix: new HarmonyMethod(
+                        AccessTools.Method(typeof(WarbandNameplatePatch), nameof(TrackerUpdatePropertiesPostfix))));
+                }
+                if (mTrkBind != null)
+                {
+                    harmony.Patch(mTrkBind, postfix: new HarmonyMethod(
+                        AccessTools.Method(typeof(WarbandNameplatePatch), nameof(TrackerRefreshBindingPostfix))));
+                }
+
                 _applied = true;
                 MeritModSubModule.LogInfo(string.Format(
-                    "[战团名牌] 补丁已挂载：Det={0} Dyn={1} Bind={2}｜字段 Vis={3} InArmy={4} Army={5}",
-                    mDet != null, mDyn != null, mBind != null,
+                    "[战团名牌] 补丁已挂载：Det={0} Dyn={1} Bind={2} TrkVis={3} TrkType={4} TrkBind={5}｜字段 Vis={6} InArmy={7} Army={8}",
+                    mDet != null, mDyn != null, mBind != null, mTrkVis != null, mTrkType != null, mTrkBind != null,
                     _fIsVisibleOnMapBind != null, _fIsInArmyBind != null, _fIsArmyBind != null));
             }
             catch (Exception ex)
@@ -303,6 +338,85 @@ namespace MeritMod.Core
                 }
             }
             catch (Exception ex) { LogOnce("RefreshBinding", ex); }
+        }
+
+        // ── MapTrackers（中远景追踪大旗帜与竖排部队名称）补丁：复刻原生 AttachedTo 隐藏队员、队长显示战团旗帜 ──
+
+        private static bool TryGetTrackerSnapshot(MapMobilePartyTrackItemVM item, out WarbandManager.WarbandNameplateSnapshot snap)
+        {
+            snap = null;
+            if (item == null) return false;
+            MobileParty party = item.TrackedObject;
+            if (party == null || party.Army != null) return false;
+            string leaderId = party.LeaderHero != null ? party.LeaderHero.StringId : null;
+            return !string.IsNullOrEmpty(leaderId) && WarbandManager.TryGetNameplateSnapshot(leaderId, out snap);
+        }
+
+        public static void TrackerIsVisiblePostfix(MapMobilePartyTrackItemVM __instance, ref bool __result)
+        {
+            try
+            {
+                WarbandManager.WarbandNameplateSnapshot snap;
+                if (TryGetTrackerSnapshot(__instance, out snap) && !snap.IsLeader)
+                    __result = false;
+            }
+            catch (Exception ex) { LogOnce("TrackerIsVisible", ex); }
+        }
+
+        public static void TrackerTypePostfix(MapMobilePartyTrackItemVM __instance, ref string __result)
+        {
+            try
+            {
+                WarbandManager.WarbandNameplateSnapshot snap;
+                if (TryGetTrackerSnapshot(__instance, out snap) && snap.IsLeader)
+                    __result = "Army";
+            }
+            catch (Exception ex) { LogOnce("TrackerType", ex); }
+        }
+
+        public static void TrackerUpdatePropertiesPostfix(MapMobilePartyTrackItemVM __instance)
+        {
+            try
+            {
+                WarbandManager.WarbandNameplateSnapshot snap;
+                if (!TryGetTrackerSnapshot(__instance, out snap)) return;
+                if (snap.IsLeader)
+                {
+                    string lbl = snap.ActiveParties > 1
+                        ? string.Format("{0} ({1}人·{2}队)", snap.WarbandName, snap.HealthyTotal, snap.ActiveParties)
+                        : snap.WarbandName;
+                    SetStr(_fTrackerNameBind, __instance, lbl);
+                }
+                else
+                {
+                    SetBool(_fTrackerIsVisibleBind, __instance, false);
+                }
+            }
+            catch (Exception ex) { LogOnce("TrackerUpdateProperties", ex); }
+        }
+
+        public static void TrackerRefreshBindingPostfix(MapMobilePartyTrackItemVM __instance)
+        {
+            try
+            {
+                WarbandManager.WarbandNameplateSnapshot snap;
+                if (!TryGetTrackerSnapshot(__instance, out snap)) return;
+                if (snap.IsLeader)
+                {
+                    string lbl = snap.ActiveParties > 1
+                        ? string.Format("{0} ({1}人·{2}队)", snap.WarbandName, snap.HealthyTotal, snap.ActiveParties)
+                        : snap.WarbandName;
+                    SetStr(_fTrackerNameBind, __instance, lbl);
+                    __instance.Name = lbl;
+                    __instance.TrackerType = "Army";
+                }
+                else
+                {
+                    SetBool(_fTrackerIsVisibleBind, __instance, false);
+                    __instance.IsEnabled = false;
+                }
+            }
+            catch (Exception ex) { LogOnce("TrackerRefreshBinding", ex); }
         }
     }
 }
