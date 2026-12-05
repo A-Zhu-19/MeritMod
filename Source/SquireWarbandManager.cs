@@ -101,6 +101,7 @@ namespace MeritMod.Core
 
         public sealed class WarbandNameplateSnapshot
         {
+            public bool IsLeader;
             public string WarbandName;
             public int HealthyTotal;
             public int ActiveParties;
@@ -134,25 +135,39 @@ namespace MeritMod.Core
 
                         int healthy = lp.Party.NumberOfHealthyMembers;
                         int active = 1;
+                        var activeMemberIds = new List<string>();
                         if (wb.MemberHeroIds != null)
                         {
                             for (int i = 0; i < wb.MemberHeroIds.Count; i++)
                             {
+                                string mid = wb.MemberHeroIds[i];
                                 MobileParty mp;
-                                if (partyByLeaderId.TryGetValue(wb.MemberHeroIds[i], out mp) && mp != null && mp.Party != null)
+                                if (partyByLeaderId.TryGetValue(mid, out mp) && mp != null && mp.Party != null)
                                 {
                                     healthy += mp.Party.NumberOfHealthyMembers;
                                     active++;
+                                    activeMemberIds.Add(mid);
                                 }
                             }
                         }
 
                         next[wb.LeaderHeroId] = new WarbandNameplateSnapshot
                         {
+                            IsLeader = true,
                             WarbandName = wb.Name ?? "侍从战团",
                             HealthyTotal = healthy,
                             ActiveParties = active
                         };
+                        for (int i = 0; i < activeMemberIds.Count; i++)
+                        {
+                            next[activeMemberIds[i]] = new WarbandNameplateSnapshot
+                            {
+                                IsLeader = false,
+                                WarbandName = wb.Name ?? "侍从战团",
+                                HealthyTotal = healthy,
+                                ActiveParties = active
+                            };
+                        }
                     }
                 }
                 _nameplateSnapshots = next;

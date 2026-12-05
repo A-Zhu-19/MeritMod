@@ -521,11 +521,17 @@ namespace MeritMod
             bool childWasOpen = MeritHubPanelManager.HasOpenChild();
             bool inquiry = TaleWorlds.Library.InformationManager.IsAnyInquiryActive();
             bool pref = SquireRecruitPrefPanelManager.IsOpen;
+            bool picker = SquirePickerPanelManager.IsOpen;
             bool command = SquireCommandPanelManager.IsOpen;
-            SquireCommandPanelManager.TickOverlay(inquiry || pref);
+            SquireCommandPanelManager.TickOverlay(inquiry || pref || picker);
             if (!inquiry)
             {
-                if (pref)
+                if (picker)
+                {
+                    if (TaleWorlds.InputSystem.Input.IsKeyPressed(TaleWorlds.InputSystem.InputKey.Escape))
+                        SquirePickerPanelManager.HandleEscape();
+                }
+                else if (pref)
                 {
                     if (TaleWorlds.InputSystem.Input.IsKeyPressed(TaleWorlds.InputSystem.InputKey.Escape))
                     {

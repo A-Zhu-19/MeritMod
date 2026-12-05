@@ -336,25 +336,41 @@ namespace MeritMod.UI
             try
             {
                 var candidates = GetAliveSquires().Where(h => WarbandManager.GetWarbandByHero(h) == null).ToList();
-                var opts = new List<InquiryElement>();
-                opts.Add(new InquiryElement("", "暂不指定队长（仅先建立战团番号）", null));
+                var opts = new List<SquirePickerOption>();
+                opts.Add(new SquirePickerOption
+                {
+                    Id = "",
+                    Title = "暂不指定队长",
+                    KillText = "仅先建立战团番号，稍后再任命队长",
+                    SubText = "空编制保留",
+                    RightTopText = "容量 0",
+                    RightBottomText = "可随时任命",
+                    InitialSelected = candidates.Count == 0
+                });
                 foreach (Hero h in candidates)
                 {
                     int rk = SquireRank.GetRank(h);
                     SquireInfo si = SquireManager.GetSquireByHero(h);
                     bool hasParty = si != null && SquireFollowBehavior.GetIndependentParty(si) != null;
-                    string hint = string.Format("{0}（容量 {1} 名｜{2}）",
-                        SquireRank.GetRankName(rk), WarbandManager.GetCapacityForRank(rk), hasParty ? "已带队" : "主队中");
-                    opts.Add(new InquiryElement(h.StringId, string.Format("{0} · {1}", h.Name, hint), null));
+                    opts.Add(new SquirePickerOption
+                    {
+                        Id = h.StringId,
+                        PortraitHero = h,
+                        Title = h.Name.ToString(),
+                        KillText = string.Format("{0} · 战功 {1}", SquireRank.GetRankName(rk), SquireRank.GetSquireMerit(h)),
+                        SubText = hasParty ? "当前已独立带队" : "主队中（任命后自动建队）",
+                        RightTopText = string.Format("容量 {0} 名", WarbandManager.GetCapacityForRank(rk)),
+                        RightBottomText = hasParty ? "带队中" : "自动建队"
+                    });
                 }
 
-                MBInformationManager.ShowMultiSelectionInquiry(new MultiSelectionInquiryData(
+                SquirePickerPanelManager.Open(
                     "新建战团 · 选择队长",
-                    "所有侍从均可担任战团队长；战团下属容量可在 MCM 设置调整（默认 队长等级 × 2）。",
-                    opts, true, 1, 1, "下一步（命名）", "取消",
+                    "所有侍从均可担任战团队长（任命后将自动为其建立独立部队）；容量可在 MCM 调整。",
+                    opts, 1, 1, "下一步（命名）",
                     selected =>
                     {
-                        string hid = selected != null && selected.Count > 0 ? (selected[0].Identifier as string) : "";
+                        string hid = selected != null && selected.Count > 0 ? selected[0] : "";
                         Hero leader = !string.IsNullOrEmpty(hid) ? MeritDataManager.FindBoundHero(hid) : null;
                         string defName = leader != null ? (leader.Name + "战团") : ("第" + (WarbandManager.Warbands.Count + 1) + "战团");
                         SquireTitleInputManager.Open(defName, inputName =>
@@ -371,7 +387,7 @@ namespace MeritMod.UI
                             SquireCommandPanelManager.RefreshView();
                             SquireCommandPanelManager.RestoreFocus();
                         }, () => { SquireCommandPanelManager.RestoreFocus(); });
-                    }, null));
+                    });
             }
             catch (Exception ex) { MeritModSubModule.LogError("ExecuteWbCreate异常", ex); }
         }
@@ -391,17 +407,25 @@ namespace MeritMod.UI
             }, () => { SquireCommandPanelManager.RestoreFocus(); });
         }
 
-        /// <summary>任免队长（统一弹窗：支持卸任当前队长保留番号，或任命新队长）</summary>
+        /// <summary>任免队长（复用自建人物选择小面板）</summary>
         public void ExecuteWbLeaderManage()
         {
             var wb = WarbandManager.FindById(_selectedWarbandId);
             if (wb == null) { FeedbackText = "请先选择一个战团。"; return; }
-            var opts = new List<InquiryElement>();
+            var opts = new List<SquirePickerOption>();
             Hero curLeader = !string.IsNullOrEmpty(wb.LeaderHeroId) ? MeritDataManager.FindBoundHero(wb.LeaderHeroId) : null;
             if (curLeader != null)
             {
-                opts.Add(new InquiryElement("__STEPDOWN__",
-                    string.Format("【卸任队长】{0}（保留战团番号与队员编制）", curLeader.Name), null));
+                opts.Add(new SquirePickerOption
+                {
+                    Id = "__STEPDOWN__",
+                    PortraitHero = curLeader,
+                    Title = "【卸任队长】" + curLeader.Name,
+                    KillText = "保留战团番号与队员编制",
+                    SubText = "卸任后队长位置空缺",
+                    RightTopText = "当前队长",
+                    RightBottomText = "卸任"
+                });
             }
             foreach (Hero h in GetAliveSquires())
             {
@@ -409,20 +433,30 @@ namespace MeritMod.UI
                 if ((cur == null || cur == wb) && wb.LeaderHeroId != h.StringId)
                 {
                     int rk = SquireRank.GetRank(h);
-                    opts.Add(new InquiryElement(h.StringId,
-                        string.Format("【任命】{0} · {1}（战团容量 {2} 名）", h.Name, SquireRank.GetRankName(rk), WarbandManager.GetCapacityForRank(rk)), null));
+                    SquireInfo si = SquireManager.GetSquireByHero(h);
+                    bool hasParty = si != null && SquireFollowBehavior.GetIndependentParty(si) != null;
+                    opts.Add(new SquirePickerOption
+                    {
+                        Id = h.StringId,
+                        PortraitHero = h,
+                        Title = h.Name.ToString(),
+                        KillText = string.Format("{0} · 战功 {1}", SquireRank.GetRankName(rk), SquireRank.GetSquireMerit(h)),
+                        SubText = cur == wb ? "本战团现任队员" : (hasParty ? "独立编制（已带队）" : "独立编制（自动建队）"),
+                        RightTopText = string.Format("容量 {0} 名", WarbandManager.GetCapacityForRank(rk)),
+                        RightBottomText = "任命队长"
+                    });
                 }
             }
             if (opts.Count == 0) { FeedbackText = "没有可任命或卸任的侍从。"; return; }
-            MBInformationManager.ShowMultiSelectionInquiry(new MultiSelectionInquiryData(
+            SquirePickerPanelManager.Open(
                 wb.Name + " · 任免队长",
                 string.Format("选择卸任当前队长（保留番号），或任命新队长（当前容量 = 有效等级 × {0}）：",
                     MeritModSettings.WarbandCapacityMultiplierVal),
-                opts, true, 1, 1, "确认执行", "取消",
+                opts, 1, 1, "确认执行",
                 selected =>
                 {
                     if (selected == null || selected.Count == 0) return;
-                    string id = selected[0].Identifier as string;
+                    string id = selected[0];
                     string err;
                     if (id == "__STEPDOWN__")
                     {
@@ -436,67 +470,97 @@ namespace MeritMod.UI
                             ? string.Format("已任命 {0} 为「{1}」队长。", h?.Name, wb.Name) : err;
                     }
                     Refresh();
-                }, null));
+                });
         }
 
-        /// <summary>编组调整（统一弹窗：一站式编入空闲侍从或移出本团队员）</summary>
+        /// <summary>战团侍从调度（战团调度页：复用自建多选人员面板，勾选即调入/取消即调出）</summary>
         public void ExecuteWbRosterManage()
         {
             var wb = WarbandManager.FindById(_selectedWarbandId);
             if (wb == null) { FeedbackText = "请先选择一个战团。"; return; }
-            var opts = new List<InquiryElement>();
-            if (wb.MemberHeroIds != null)
+            if (string.IsNullOrEmpty(wb.LeaderHeroId))
             {
-                foreach (string mid in wb.MemberHeroIds)
-                {
-                    Hero mh = MeritDataManager.FindBoundHero(mid);
-                    if (mh != null)
-                        opts.Add(new InquiryElement("rem:" + mh.StringId,
-                            string.Format("[- 移出队员] {0} · {1}", mh.Name, SquireRank.GetRankName(mh)), null));
-                }
-            }
-            int cap = WarbandManager.GetCapacity(wb);
-            int curSub = wb.MemberHeroIds != null ? wb.MemberHeroIds.Count : 0;
-            if (!string.IsNullOrEmpty(wb.LeaderHeroId) && curSub < cap)
-            {
-                foreach (Hero h in GetAliveSquires())
-                {
-                    if (WarbandManager.GetWarbandByHero(h) != null) continue;
-                    SquireInfo si = SquireManager.GetSquireByHero(h);
-                    bool hasParty = si != null && SquireFollowBehavior.GetIndependentParty(si) != null;
-                    opts.Add(new InquiryElement("add:" + h.StringId,
-                        string.Format("[+ 编入队员] {0} · {1}（{2}）", h.Name, SquireRank.GetRankName(h), hasParty ? "已带队" : "未带队"), null));
-                }
-            }
-            if (opts.Count == 0)
-            {
-                FeedbackText = string.IsNullOrEmpty(wb.LeaderHeroId)
-                    ? "请先任命队长，再编入队员。"
-                    : string.Format("当前无可移出或可编入的侍从（容量 {0}/{1}）。", curSub, cap);
+                FeedbackText = "请先为该战团任命队长，再调度下属侍从。";
                 return;
             }
-            MBInformationManager.ShowMultiSelectionInquiry(new MultiSelectionInquiryData(
-                wb.Name + " · 编组调整",
-                string.Format("当前编制 {0}/{1} 名；可选择编入空闲侍从或移出本团队员：", curSub, cap),
-                opts, true, 1, 1, "执行", "取消",
+            int cap = WarbandManager.GetCapacity(wb);
+            if (cap <= 0)
+            {
+                FeedbackText = string.Format("当前队长容量上限为 0（请提升队长等阶或调整 MCM 容量系数）。");
+                return;
+            }
+
+            var opts = new List<SquirePickerOption>();
+            var oldIds = new HashSet<string>(wb.MemberHeroIds ?? new List<string>(), StringComparer.Ordinal);
+            foreach (Hero h in GetAliveSquires())
+            {
+                if (h.StringId == wb.LeaderHeroId) continue;
+                var cur = WarbandManager.GetWarbandByHero(h);
+                if (cur != null && cur != wb) continue; // 只列本团队员和空闲侍从；其他团的从各自团调出
+
+                bool inThis = oldIds.Contains(h.StringId);
+                SquireInfo si = SquireManager.GetSquireByHero(h);
+                MobileParty mp = si != null ? SquireFollowBehavior.GetIndependentParty(si) : null;
+                opts.Add(new SquirePickerOption
+                {
+                    Id = h.StringId,
+                    PortraitHero = h,
+                    Title = h.Name.ToString(),
+                    KillText = string.Format("{0} · 战功 {1}", SquireRank.GetRankName(h), SquireRank.GetSquireMerit(h)),
+                    SubText = inThis ? "当前在本战团（取消勾选可调出）" : "空闲侍从（勾选可放入战团并自动建队）",
+                    RightTopText = mp == null ? "主队中" : string.Format("{0}/{1} 人", mp.Party.NumberOfHealthyMembers, mp.Party.PartySizeLimit),
+                    RightBottomText = inThis ? "已在团" : "可调入",
+                    InitialSelected = inThis
+                });
+            }
+
+            if (opts.Count == 0)
+            {
+                FeedbackText = "当前没有可调度的侍从。";
+                return;
+            }
+
+            SquirePickerPanelManager.Open(
+                wb.Name + " · 战团侍从调度",
+                string.Format("勾选要编入「{0}」的下属侍从，取消勾选则调出战团（上限 {1} 名）：", wb.Name, cap),
+                opts, 0, cap, "确认调动",
                 selected =>
                 {
-                    if (selected == null || selected.Count == 0) return;
-                    string tag = selected[0].Identifier as string;
-                    if (string.IsNullOrEmpty(tag)) return;
-                    bool isAdd = tag.StartsWith("add:");
-                    Hero h = MeritDataManager.FindBoundHero(tag.Substring(4));
-                    string err;
-                    bool ok = isAdd
-                        ? WarbandManager.AddMember(wb, h, out err)
-                        : WarbandManager.RemoveMemberFromWarband(wb, h, out err);
-                    if (ok && isAdd) _expandedWarbands.Add(wb.WarbandId);
-                    if (ok && !isAdd && _selectedWarbandMemberId == h?.StringId) _selectedWarbandMemberId = null;
-                    FeedbackText = ok
-                        ? string.Format("已{0}：{1}。", isAdd ? "编入" : "移出", h?.Name)
-                        : err;
+                    var newSet = new HashSet<string>(selected ?? new List<string>(), StringComparer.Ordinal);
+                    int added = 0, removed = 0;
+                    string lastErr = "";
+
+                    foreach (string oid in oldIds)
+                    {
+                        if (!newSet.Contains(oid))
+                        {
+                            Hero mh = MeritDataManager.FindBoundHero(oid);
+                            string err;
+                            if (WarbandManager.RemoveMemberFromWarband(wb, mh, out err))
+                            {
+                                removed++;
+                                if (_selectedWarbandMemberId == oid) _selectedWarbandMemberId = null;
+                            }
+                            else lastErr = err;
+                        }
+                    }
+                    foreach (string nid in newSet)
+                    {
+                        if (!oldIds.Contains(nid))
+                        {
+                            Hero ah = MeritDataManager.FindBoundHero(nid);
+                            string err;
+                            if (WarbandManager.AddMember(wb, ah, out err)) added++;
+                            else lastErr = err;
+                        }
+                    }
+
+                    if (added > 0) _expandedWarbands.Add(wb.WarbandId);
+                    FeedbackText = (added > 0 || removed > 0)
+                        ? string.Format("「{0}」调动完成：编入 {1} 名、调出 {2} 名。", wb.Name, added, removed)
+                        : (!string.IsNullOrEmpty(lastErr) ? lastErr : "未作成员变动。");
                     Refresh();
-                }, null));
+                });
         }
 
         /// <summary>整备选中成员（不切回侍从页，直接对当前选中成员或队长执行建队/管兵/换装/解散部队）</summary>
@@ -643,7 +707,7 @@ namespace MeritMod.UI
         }
 
         /// <summary>
-        /// 侍从队伍调度下的「战团调动」：将当前选中的侍从放入战团、调出战团或转调到其他战团。
+        /// 侍从队伍调度下的「战团侍从调度」：打开自建人员/战团选择小面板，将选中侍从放入战团、调出战团或转调其他战团。
         /// </summary>
         public void ExecuteSquireWarbandTransfer()
         {
@@ -655,14 +719,21 @@ namespace MeritMod.UI
             }
 
             SquireWarband curWb = WarbandManager.GetWarbandByHero(hero);
-            var opts = new List<InquiryElement>();
+            var opts = new List<SquirePickerOption>();
 
             if (curWb != null)
             {
-                string leaveLabel = curWb.LeaderHeroId == hero.StringId
-                    ? string.Format("[- 调出战团] 卸任「{0}」队长并离开战团（保留番号）", curWb.Name)
-                    : string.Format("[- 调出战团] 从「{0}」调出（恢复独立编制）", curWb.Name);
-                opts.Add(new InquiryElement("__LEAVE__", leaveLabel, null));
+                bool isLd = curWb.LeaderHeroId == hero.StringId;
+                opts.Add(new SquirePickerOption
+                {
+                    Id = "__LEAVE__",
+                    PortraitHero = hero,
+                    Title = "【调出战团】" + curWb.Name,
+                    KillText = isLd ? "卸任队长并离开战团（保留番号）" : "退出当前战团，恢复独立编制",
+                    SubText = "调出后不再随战团队长行动",
+                    RightTopText = isLd ? "现任队长" : "现任队员",
+                    RightBottomText = "调出"
+                });
             }
 
             foreach (var wb in WarbandManager.Warbands)
@@ -672,10 +743,16 @@ namespace MeritMod.UI
                 int cnt = wb.MemberHeroIds != null ? wb.MemberHeroIds.Count : 0;
                 if (cnt >= cap) continue;
                 Hero lh = MeritDataManager.FindBoundHero(wb.LeaderHeroId);
-                string prefix = curWb == null ? "[+ 放入战团]" : "[⇄ 调往战团]";
-                opts.Add(new InquiryElement(wb.WarbandId,
-                    string.Format("{0} {1}（队长：{2}｜{3}/{4}）",
-                        prefix, wb.Name, lh != null ? lh.Name.ToString() : "?", cnt, cap), null));
+                opts.Add(new SquirePickerOption
+                {
+                    Id = wb.WarbandId,
+                    PortraitHero = lh,
+                    Title = (curWb == null ? "【放入】" : "【转调】") + wb.Name,
+                    KillText = "队长：" + (lh != null ? lh.Name.ToString() : "待任命"),
+                    SubText = string.Format("下属容量 {0}/{1} 名（放入后自动建队）", cnt, cap),
+                    RightTopText = string.Format("{0}/{1} 人", cnt, cap),
+                    RightBottomText = curWb == null ? "放入" : "转调"
+                });
             }
 
             if (opts.Count == 0)
@@ -686,15 +763,15 @@ namespace MeritMod.UI
 
             string desc = curWb == null
                 ? string.Format("选择要将 {0} 放入哪支战团（放入后若无独立部队将自动组建）：", hero.Name)
-                : string.Format("{0} 当前隶属「{1}」，请选择调出或调往其他战团：", hero.Name, curWb.Name);
+                : string.Format("{0} 当前隶属「{1}」，请选择调出或转调至其他战团：", hero.Name, curWb.Name);
 
-            MBInformationManager.ShowMultiSelectionInquiry(new MultiSelectionInquiryData(
-                "战团人员调动 · " + hero.Name, desc,
-                opts, true, 1, 1, "确认调动", "取消",
+            SquirePickerPanelManager.Open(
+                "战团侍从调度 · " + hero.Name, desc,
+                opts, 1, 1, "确认调动",
                 selected =>
                 {
                     if (selected == null || selected.Count == 0) return;
-                    string choice = selected[0].Identifier as string;
+                    string choice = selected[0];
                     if (string.IsNullOrEmpty(choice)) return;
 
                     string err;
@@ -727,13 +804,9 @@ namespace MeritMod.UI
                         }
                         else
                         {
-                            // 调入失败：按原角色精确还原（队长恢复 LeaderHeroId，队员恢复原列表位置，避免无队长团被 AddMember 拦截）
                             if (curWb != null)
                             {
-                                if (wasLeader)
-                                {
-                                    curWb.LeaderHeroId = hero.StringId;
-                                }
+                                if (wasLeader) curWb.LeaderHeroId = hero.StringId;
                                 else if (curWb.MemberHeroIds != null && !curWb.MemberHeroIds.Contains(hero.StringId))
                                 {
                                     if (oldMemberIdx >= 0 && oldMemberIdx <= curWb.MemberHeroIds.Count)
@@ -747,7 +820,7 @@ namespace MeritMod.UI
                         }
                     }
                     Refresh();
-                }, null));
+                });
         }
 
         public void SetFeedback(string text) { FeedbackText = text; }
