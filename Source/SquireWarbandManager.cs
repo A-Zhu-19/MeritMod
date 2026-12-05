@@ -3,8 +3,10 @@ using System.Collections.Generic;
 using System.Linq;
 using Newtonsoft.Json;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.MapEvents;
 using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.CampaignSystem.Party.PartyComponents;
 using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Core;
 
@@ -248,6 +250,74 @@ namespace MeritMod.Core
             }
         }
 
+        /// <summary>
+        /// 战团内的所有侍从默认组建独立部队：被任命为队长或编入队员时，若尚未带队则自动从主队出列并建起 1 人侍从部队。
+        /// </summary>
+        public static MobileParty EnsureSquireHasIndependentParty(Hero hero, string reason)
+        {
+            if (hero == null || !hero.IsAlive || !SquireManager.IsSquire(hero)) return null;
+            if (hero.IsPrisoner || hero.PartyBelongedToAsPrisoner != null) return null;
+            SquireInfo info = SquireManager.GetSquireByHero(hero);
+            if (info == null) return null;
+
+            MobileParty existing = SquireFollowBehavior.GetIndependentParty(info);
+            if (existing != null && existing.IsActive) return existing;
+
+            try
+            {
+                // 若正在荣军院驻留，先清理驻留状态
+                if (MeritHallStationService.IsStationed(info))
+                    MeritHallStationService.FinishExternalRecall(hero, info, reason ?? "战团编入自动建队");
+
+                if (!hero.IsActive)
+                {
+                    try { hero.ChangeState(Hero.CharacterStates.Active); } catch { }
+                }
+
+                MobileParty main = MobileParty.MainParty;
+                if (main != null && hero.CharacterObject != null && main.MemberRoster != null
+                    && main.MemberRoster.GetTroopCount(hero.CharacterObject) > 0)
+                {
+                    main.MemberRoster.RemoveTroop(hero.CharacterObject, main.MemberRoster.GetTroopCount(hero.CharacterObject));
+                }
+
+                if (hero.CurrentSettlement != null)
+                {
+                    try { LeaveSettlementAction.ApplyForCharacterOnly(hero); } catch { }
+                }
+                hero.StayingInSettlement = null;
+
+                CampaignVec2 spawnPos = main != null ? main.Position : (hero.GetCampaignPosition());
+                string partyId = hero.CharacterObject.StringId + "_wb_" + Guid.NewGuid().ToString("N").Substring(0, 8);
+                MobileParty np = LordPartyComponent.CreateLordParty(partyId, hero, spawnPos, 1f, null, hero);
+                if (np == null) return null;
+
+                MeritStateSelfHealService.EnsureHeroUniqueInParties(hero, np, reason ?? "战团自动建队");
+                SquireNavalHelper.EnsureShipsForParty(np);
+                if (!info.AutoRecruit) info.AutoRecruit = true;
+                info.PendingRebuild = false;
+                SquirePartyBrain.SetMode(hero, SquirePartyMode.Follow);
+
+                // 独立带队自动撤销主队战斗职位释放名额
+                try
+                {
+                    VeteranRecord rec = HeroMeritArchiveService.FindRecord(hero);
+                    MeritCombatRoleKind had = rec != null ? MeritCombatRoleService.GetKind(rec) : null;
+                    if (had != null) MeritCombatRoleService.Revoke(rec);
+                }
+                catch { }
+
+                MeritModSubModule.LogInfo(string.Format("[{0}] 已为 {1} 自动建立独立侍从部队（{2}｜{3}）",
+                    LogTag, hero.Name, np.StringId, reason ?? ""));
+                return np;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("WarbandManager.EnsureSquireHasIndependentParty异常", ex);
+                return null;
+            }
+        }
+
         public static int GetCapacity(SquireWarband wb)
         {
             if (wb == null || string.IsNullOrEmpty(wb.LeaderHeroId)) return 0;
@@ -337,6 +407,7 @@ namespace MeritMod.Core
                 BattleRecords = new List<WarbandBattleRecord>()
             };
             Warbands.Add(wb);
+            if (leader != null) EnsureSquireHasIndependentParty(leader, "任命为战团队长");
             RefreshNameplateSnapshots();
             MeritModSubModule.LogInfo(string.Format("[{0}] 建立战团「{1}」（队长={2}）",
                 LogTag, wb.Name, leader != null ? leader.Name.ToString() : "待任命"));
@@ -412,6 +483,7 @@ namespace MeritMod.Core
             wb.LeaderHeroId = newLeader.StringId;
             if (oldLeaderStaysAsMember) wb.MemberHeroIds.Add(oldLeaderId);
 
+            EnsureSquireHasIndependentParty(newLeader, "就任战团队长");
             RefreshNameplateSnapshots();
             MeritModSubModule.LogInfo(string.Format("[{0}] 战团「{1}」任命新队长：{2}（容量={3}）",
                 LogTag, wb.Name, newLeader.Name, newCap));
@@ -457,6 +529,7 @@ namespace MeritMod.Core
             }
 
             wb.MemberHeroIds.Add(member.StringId);
+            EnsureSquireHasIndependentParty(member, "编入战团队员");
             RefreshNameplateSnapshots();
             MeritModSubModule.LogInfo(string.Format("[{0}] 战团「{1}」编入队员：{2}（{3}/{4}）",
                 LogTag, wb.Name, member.Name, wb.MemberHeroIds.Count, cap));

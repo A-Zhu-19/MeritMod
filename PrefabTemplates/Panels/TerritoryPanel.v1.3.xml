@@ -27,7 +27,7 @@
                       <Children>
                         <NavigatableListPanel Id="EstateList" DataSource="{Estates}" WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" StackLayout.LayoutMethod="VerticalTopToBottom">
                           <ItemTemplate>
-                            <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="96" MarginTop="6" MarginBottom="6" Brush="Party.TroopTupple.Right" DoNotPassEventsToChildren="true" Command.Click="ExecuteSelect">
+                            <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="96" MarginTop="6" MarginBottom="6" Brush="MeritHub.ListRow" DoNotPassEventsToChildren="true" Command.Click="ExecuteSelect">
                               <Children>
                                 <Widget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="4" HorizontalAlignment="Left" Sprite="BlankWhiteSquare_9" Color="#FFD700FF" IsVisible="@IsSelected" />
                                 <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" MarginLeft="12" MarginRight="8" VerticalAlignment="Center" StackLayout.LayoutMethod="VerticalTopToBottom">
@@ -131,7 +131,7 @@
                           <Children>
                             <NavigatableListPanel Id="HeadmanList" DataSource="{Headmen}" WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" StackLayout.LayoutMethod="VerticalTopToBottom">
                               <ItemTemplate>
-                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="34" MarginTop="2" MarginBottom="2" Brush="Party.TroopTupple.Right" DoNotPassEventsToChildren="true" Command.Click="ExecuteToggle">
+                                <ButtonWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="34" MarginTop="2" MarginBottom="2" Brush="MeritHub.ListRow" DoNotPassEventsToChildren="true" Command.Click="ExecuteToggle">
                                   <Children>
                                     <Widget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="4" HorizontalAlignment="Left" Sprite="BlankWhiteSquare_9" Color="#FFD700FF" IsVisible="@IsPicked" />
                                     <TextWidget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="250" MarginLeft="12" Brush.FontSize="15" Brush.TextVerticalAlignment="Center" Text="@NameText" />

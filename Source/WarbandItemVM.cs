@@ -9,12 +9,11 @@ using TaleWorlds.Library;
 namespace MeritMod.UI
 {
     /// <summary>
-    /// 战团折叠头 ViewModel：代表一个永久番号战团，下方挂载多条侍从成员控件。
+    /// 战团折叠头 ViewModel：整条行点击选中/切换展开，下方挂载现代英雄风格的多侍从成员控件。
     /// </summary>
     public class WarbandGroupVM : ViewModel
     {
         private readonly Action<string> _onSelectWarband;
-        private readonly Action<string> _onToggleExpand;
         private bool _isExpanded;
         private bool _isSelected;
         private string _headerTitle;
@@ -31,11 +30,10 @@ namespace MeritMod.UI
         [DataSourceProperty] public MBBindingList<WarbandMemberItemVM> Members { get => _members; set { _members = value; OnPropertyChanged(); } }
 
         public WarbandGroupVM(SquireWarband wb, bool expanded, string selectedWarbandId, string selectedMemberId,
-            Action<string> onSelectWarband, Action<string> onToggleExpand, Action<string, string> onSelectMember)
+            Action<string> onSelectWarband, Action<string, string> onSelectMember)
         {
             WarbandId = wb.WarbandId;
             _onSelectWarband = onSelectWarband;
-            _onToggleExpand = onToggleExpand;
             _isExpanded = expanded;
             _isSelected = selectedWarbandId == wb.WarbandId;
 
@@ -48,7 +46,7 @@ namespace MeritMod.UI
             int healthy, wounded, limit, activeParties;
             WarbandManager.GetStrengthSummary(wb, out healthy, out wounded, out limit, out activeParties);
 
-            HeaderTitle = string.Format("{0}  [队长：{1}]", wb.Name, leaderText);
+            HeaderTitle = string.Format("{0} {1}  [队长：{2}]", expanded ? "▼" : "▶", wb.Name, leaderText);
             HeaderSub = string.Format("下属 {0}/{1} 人｜在阵 {2} 人（{3}支带队）｜战绩 {4}战{5}胜",
                 subCount, cap, healthy, activeParties, wb.TotalBattles, wb.TotalWins);
 
@@ -71,11 +69,6 @@ namespace MeritMod.UI
             }
         }
 
-        public void ExecuteToggleExpand()
-        {
-            _onToggleExpand?.Invoke(WarbandId);
-        }
-
         public void ExecuteSelect()
         {
             _onSelectWarband?.Invoke(WarbandId);
@@ -93,7 +86,7 @@ namespace MeritMod.UI
     }
 
     /// <summary>
-    /// 战团折叠头下方的侍从成员控件（同时适用于队长与下属队员）。
+    /// 战团折叠头下方的侍从成员控件（与 HeroMeritPanel 现代英雄 UI 控件对齐）。
     /// </summary>
     public class WarbandMemberItemVM : ViewModel
     {
@@ -101,14 +94,20 @@ namespace MeritMod.UI
         private readonly Action<string, string> _onSelect;
         private bool _isSelected;
         private string _titleText;
-        private string _infoText;
+        private string _killText;
+        private string _subText;
+        private string _rightTopText;
+        private string _rightBottomText;
 
         public string HeroId { get; }
         public bool IsLeaderRole { get; }
 
         [DataSourceProperty] public CharacterImageIdentifierVM Portrait { get; private set; }
         [DataSourceProperty] public string TitleText { get => _titleText; private set { _titleText = value; OnPropertyChanged(); } }
-        [DataSourceProperty] public string InfoText { get => _infoText; private set { _infoText = value; OnPropertyChanged(); } }
+        [DataSourceProperty] public string KillText { get => _killText; private set { _killText = value; OnPropertyChanged(); } }
+        [DataSourceProperty] public string SubText { get => _subText; private set { _subText = value; OnPropertyChanged(); } }
+        [DataSourceProperty] public string RightTopText { get => _rightTopText; private set { _rightTopText = value; OnPropertyChanged(); } }
+        [DataSourceProperty] public string RightBottomText { get => _rightBottomText; private set { _rightBottomText = value; OnPropertyChanged(); } }
         [DataSourceProperty] public bool IsSelected { get => _isSelected; set { _isSelected = value; OnPropertyChanged(); } }
 
         public WarbandMemberItemVM(string warbandId, Hero hero, bool isLeader, bool selected, Action<string, string> onSelect)
@@ -124,20 +123,19 @@ namespace MeritMod.UI
 
             SquireInfo info = SquireManager.GetSquireByHero(hero);
             MobileParty party = info != null ? SquireFollowBehavior.GetIndependentParty(info) : null;
+            int merit = SquireRank.GetSquireMerit(hero);
             string roleTag = isLeader ? "【队长】" : "【队员】";
-            TitleText = string.Format("{0} {1} · {2}", roleTag, hero.Name, SquireRank.GetRankName(hero));
+            TitleText = string.Format("{0} {1}", roleTag, hero.Name);
+            KillText = string.Format("{0} · 战功 {1}", SquireRank.GetRankName(hero), merit);
+            SubText = party == null
+                ? "尚未独立带队"
+                : (isLeader ? "领衔：" + SquirePartyBrain.GetStateShortText(info) : "战团三角阵随行");
 
-            string stateStr = hero.IsPrisoner ? "被俘"
+            RightTopText = party == null ? "无部队"
+                : string.Format("{0}/{1} 人", party.Party.NumberOfHealthyMembers, party.Party.PartySizeLimit);
+            RightBottomText = hero.IsPrisoner ? "被俘"
                 : (info != null && info.PendingRebuild) ? "待重建"
-                : party == null ? "未独立带队"
-                : (isLeader ? SquirePartyBrain.GetStateShortText(info) : "战团三角阵随行");
-
-            string armyStr = party == null
-                ? "无独立部队"
-                : string.Format("兵力 {0}/{1}（伤{2}）",
-                    party.Party.NumberOfHealthyMembers, party.Party.PartySizeLimit, party.Party.NumberOfWoundedTotalMembers);
-
-            InfoText = string.Format("{0}｜{1}", stateStr, armyStr);
+                : party == null ? "主队中" : "带队中";
         }
 
         public void ExecuteSelect()

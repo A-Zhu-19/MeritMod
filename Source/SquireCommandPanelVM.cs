@@ -188,7 +188,7 @@ namespace MeritMod.UI
 
                     bool expanded = _expandedWarbands.Contains(wb.WarbandId);
                     groups.Add(new WarbandGroupVM(wb, expanded, _selectedWarbandId, _selectedWarbandMemberId,
-                        SelectWarband, ToggleExpandWarband, SelectWarbandMember));
+                        SelectWarband, SelectWarbandMember));
                 }
                 WarbandGroups = groups;
                 CountText = string.Format("战团编制 {0} 支｜在阵总兵力 {1} 人（{2} 支带队）",
@@ -229,22 +229,19 @@ namespace MeritMod.UI
 
         private void SelectWarband(string warbandId)
         {
-            _selectedWarbandId = warbandId;
-            _selectedWarbandMemberId = null;
-            SyncWarbandSelectionVisual();
-            UpdateWarbandDetail();
-        }
-
-        private void ToggleExpandWarband(string warbandId)
-        {
             if (string.IsNullOrEmpty(warbandId)) return;
             _warbandDefaultExpandedDone = true;
-            if (_expandedWarbands.Contains(warbandId)) _expandedWarbands.Remove(warbandId);
-            else _expandedWarbands.Add(warbandId);
-            if (_selectedWarbandId != warbandId)
+            bool wasSelected = (_selectedWarbandId == warbandId && string.IsNullOrEmpty(_selectedWarbandMemberId));
+            _selectedWarbandId = warbandId;
+            _selectedWarbandMemberId = null;
+            if (wasSelected)
             {
-                _selectedWarbandId = warbandId;
-                _selectedWarbandMemberId = null;
+                if (_expandedWarbands.Contains(warbandId)) _expandedWarbands.Remove(warbandId);
+                else _expandedWarbands.Add(warbandId);
+            }
+            else
+            {
+                _expandedWarbands.Add(warbandId);
             }
             RefreshWarbands();
         }
@@ -668,28 +665,39 @@ namespace MeritMod.UI
         private readonly Action<string> _select;
         private bool _selected;
         public string HeroId { get; }
-        private string _text;
         private string _titleText;
+        private string _killText;
         private string _infoText;
+        private string _rightTopText;
+        private string _rightBottomText;
         [DataSourceProperty] public CharacterImageIdentifierVM Portrait { get; private set; }
-        [DataSourceProperty] public string Text { get => _text; set { _text = value; OnPropertyChanged(); } }
         [DataSourceProperty] public string TitleText { get => _titleText; private set { _titleText = value; OnPropertyChanged(); } }
+        [DataSourceProperty] public string KillText { get => _killText; private set { _killText = value; OnPropertyChanged(); } }
         [DataSourceProperty] public string InfoText { get => _infoText; private set { _infoText = value; OnPropertyChanged(); } }
+        [DataSourceProperty] public string RightTopText { get => _rightTopText; private set { _rightTopText = value; OnPropertyChanged(); } }
+        [DataSourceProperty] public string RightBottomText { get => _rightBottomText; private set { _rightBottomText = value; OnPropertyChanged(); } }
         [DataSourceProperty] public bool IsSelected { get => _selected; set { _selected = value; OnPropertyChanged(); } }
         public SquireCommandItemVM(SquireInfo info, Action<string> select)
         {
             HeroId = info.HeroStringId;
             _select = select;
             Hero h = info.GetHero();
-            Portrait = new CharacterImageIdentifierVM(CharacterCode.CreateFrom(h.CharacterObject));
+            if (h != null && h.CharacterObject != null)
+                Portrait = new CharacterImageIdentifierVM(CharacterCode.CreateFrom(h.CharacterObject));
             MobileParty p = SquireFollowBehavior.GetIndependentParty(info);
+            int merit = h != null ? SquireRank.GetSquireMerit(h) : 0;
             var wb = h != null ? WarbandManager.GetWarbandByHero(h) : null;
-            string wbTag = wb == null ? "" : (wb.LeaderHeroId == h.StringId ? " [" + wb.Name + "·长]" : " [" + wb.Name + "·员]");
-            TitleText = string.Format("{0} · {1}{2}", h?.Name, SquireRank.GetRankName(h), wbTag);
-            InfoText = string.Format("{0}{1}",
-                h != null && h.IsPrisoner ? "被俘" : info.PendingRebuild ? "待重建" : p == null ? "未带队" : SquirePartyBrain.GetStateShortText(info),
-                p == null ? "" : string.Format("  {0}/{1}", p.MemberRoster.TotalManCount, p.Party.PartySizeLimit));
-            Text = TitleText + "\n" + InfoText;
+            string wbTag = wb == null ? "独立编制（未入战团）"
+                : (wb.LeaderHeroId == h.StringId ? "战团：" + wb.Name + "（队长）" : "战团：" + wb.Name + "（队员）");
+            TitleText = h != null ? h.Name.ToString() : info.HeroStringId;
+            KillText = string.Format("{0} · 战功 {1}", SquireRank.GetRankName(h), merit);
+            InfoText = wbTag;
+            RightTopText = p == null ? "无部队"
+                : string.Format("{0}/{1} 人", p.Party.NumberOfHealthyMembers, p.Party.PartySizeLimit);
+            RightBottomText = (h != null && h.IsPrisoner) ? "被俘"
+                : info.PendingRebuild ? "待重建"
+                : !string.IsNullOrEmpty(info.StationedHallId) ? "荣军院"
+                : p == null ? "主队中" : SquirePartyBrain.GetStateShortText(info);
         }
         public void ExecuteSelect() { _select(HeroId); }
     }
