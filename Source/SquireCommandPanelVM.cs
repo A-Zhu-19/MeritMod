@@ -534,33 +534,54 @@ namespace MeritMod.UI
                 }, null));
         }
 
-        /// <summary>全团召回主队（保留战团番号与编制）</summary>
+        /// <summary>全团解编：拆散当前战团编组（保留战团番号与战功履历），使各成员恢复为单独侍从部队并全部跟随玩家</summary>
         public void ExecuteWbRecallAll()
         {
             var wb = WarbandManager.FindById(_selectedWarbandId);
             if (wb == null) { FeedbackText = "请先选择一个战团。"; return; }
-            var parties = WarbandManager.GetAllActiveParties(wb);
-            if (parties.Count == 0) { FeedbackText = "该战团当前没有正在独立带队的部队。"; return; }
+            bool hasAnyMember = !string.IsNullOrEmpty(wb.LeaderHeroId)
+                || (wb.MemberHeroIds != null && wb.MemberHeroIds.Count > 0);
+            if (!hasAnyMember) { FeedbackText = "该战团当前没有任何成员可解编。"; return; }
 
             InformationManager.ShowInquiry(new InquiryData(
-                "全团召回主队",
-                string.Format("确定将战团「{0}」全部 {1} 支独立部队召回玩家主队？（战团番号与成员编制保留）", wb.Name, parties.Count),
-                true, true, "确认召回", "取消",
+                "全团解编",
+                string.Format("确定将战团「{0}」的所有成员解编为各自独立的侍从部队并跟随玩家？（战团番号与累计战功仍保留）", wb.Name),
+                true, true, "确认解编", "取消",
                 () =>
                 {
-                    int recalled = 0;
-                    for (int i = 0; i < parties.Count; i++)
+                    var heroes = new List<Hero>();
+                    if (!string.IsNullOrEmpty(wb.LeaderHeroId))
                     {
-                        Hero h = parties[i]?.LeaderHero;
-                        if (h == null) continue;
-                        if (string.IsNullOrEmpty(SquireCommandService.GetBlockedReason(h, SquireCommandService.Recall))
-                            && SquireCommandService.Execute(h, SquireCommandService.Recall))
+                        Hero lh = MeritDataManager.FindBoundHero(wb.LeaderHeroId);
+                        if (lh != null) heroes.Add(lh);
+                        wb.LeaderHeroId = "";
+                    }
+                    if (wb.MemberHeroIds != null)
+                    {
+                        for (int i = 0; i < wb.MemberHeroIds.Count; i++)
                         {
-                            recalled++;
+                            Hero mh = MeritDataManager.FindBoundHero(wb.MemberHeroIds[i]);
+                            if (mh != null) heroes.Add(mh);
+                        }
+                        wb.MemberHeroIds.Clear();
+                    }
+
+                    int followed = 0;
+                    for (int i = 0; i < heroes.Count; i++)
+                    {
+                        Hero h = heroes[i];
+                        SquireInfo si = SquireManager.GetSquireByHero(h);
+                        if (si != null && SquireFollowBehavior.GetIndependentParty(si) != null)
+                        {
+                            SquirePartyBrain.SetMode(h, SquirePartyMode.Follow);
+                            followed++;
                         }
                     }
+
+                    _selectedWarbandMemberId = null;
                     WarbandManager.RefreshNameplateSnapshots();
-                    FeedbackText = string.Format("已召回战团「{0}」{1} 支部队（番号保留）。", wb.Name, recalled);
+                    FeedbackText = string.Format("已对「{0}」执行全团解编（番号保留），{1} 支独立部队已改为跟随玩家。", wb.Name, followed);
+                    SetMenu("Main");
                     Refresh();
                 }, null), false);
         }
