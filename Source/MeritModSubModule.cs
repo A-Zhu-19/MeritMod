@@ -450,6 +450,10 @@ namespace MeritMod
                     //     这样原生村庄的招募 / 补给等功能全部天然保留（详见 MeritHallMenuBehavior.cs）。
                 }
 
+                // 战团大地图名牌补丁：延迟到 GameStart（GameTexts 已就绪）再挂，避免 OnSubModuleLoad 期触发 CampaignUIHelper..cctor() 崩溃
+                try { WarbandNameplatePatch.Apply(HarmonyInstance); }
+                catch (Exception wex) { LogError("WarbandNameplatePatch注册失败", wex); }
+
                 InformationManager.DisplayMessage(
                     new InformationMessage(string.Format("[{0} v{1} ]荣誉系统已加载", ModName, ModVersion), Colors.Green)
                 );

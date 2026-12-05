@@ -14,9 +14,39 @@ namespace MeritMod.Core
     /// - 战团队长显示军团样式旗帜框、战团番号与全团健康总兵力；
     /// - 卸任队长、解散战团或转入原生军团后，清理战团标签并恢复原生显示。
     /// </summary>
-    [HarmonyPatch(typeof(PartyNameplateVM))]
     public static class WarbandNameplatePatch
     {
+        private static bool _applied;
+
+        /// <summary>
+        /// 延迟到 OnGameStart 后手动挂载（禁止在 OnSubModuleLoad 期挂 PartyNameplateVM，
+        /// 否则 MonoMod 提前 JIT 会触发 CampaignUIHelper..cctor()，彼时 GameTexts 未就绪会永久炸毁 CampaignUIHelper）。
+        /// </summary>
+        public static void Apply(Harmony harmony)
+        {
+            if (_applied || harmony == null) return;
+            try
+            {
+                var t = typeof(PartyNameplateVM);
+                var mDyn = AccessTools.Method(t, "RefreshDynamicProperties");
+                var mBind = AccessTools.Method(t, "RefreshBinding");
+                if (mDyn != null)
+                {
+                    harmony.Patch(mDyn, postfix: new HarmonyMethod(
+                        AccessTools.Method(typeof(WarbandNameplatePatch), nameof(RefreshDynamicPropertiesPostfix))));
+                }
+                if (mBind != null)
+                {
+                    harmony.Patch(mBind, postfix: new HarmonyMethod(
+                        AccessTools.Method(typeof(WarbandNameplatePatch), nameof(RefreshBindingPostfix))));
+                }
+                _applied = true;
+            }
+            catch (Exception ex)
+            {
+                MeritModSubModule.LogError("WarbandNameplatePatch.Apply异常", ex);
+            }
+        }
         private sealed class TagState { public bool WasWarband; }
         private static readonly ConditionalWeakTable<PartyNameplateVM, TagState> _states
             = new ConditionalWeakTable<PartyNameplateVM, TagState>();
@@ -39,8 +69,6 @@ namespace MeritMod.Core
             return _warbandTagRx.Replace(extra, "");
         }
 
-        [HarmonyPostfix]
-        [HarmonyPatch("RefreshDynamicProperties")]
         public static void RefreshDynamicPropertiesPostfix(PartyNameplateVM __instance, bool forceUpdate)
         {
             try
@@ -99,8 +127,6 @@ namespace MeritMod.Core
             catch { }
         }
 
-        [HarmonyPostfix]
-        [HarmonyPatch("RefreshBinding")]
         public static void RefreshBindingPostfix(PartyNameplateVM __instance)
         {
             try
