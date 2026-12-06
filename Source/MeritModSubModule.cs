@@ -256,6 +256,12 @@ namespace MeritMod
                 // 手动注册海战DLC主线换兵冻结补丁（反射弱引用，未装NavalDLC时内部安全跳过）
                 try { NavalStorylineFreezePatch.Apply(HarmonyInstance); }
                 catch (Exception ex) { LogError("海战冻结补丁注册失败", ex); }
+
+                // 天气越界守卫（维护者授权）：DefaultMapWeatherModel.GetNodePositionForWeather
+                //   对传入坐标零 clamp，直接当数组下标用；任何部队 Position 越界/NaN、或地形尺寸瞬时为 0，
+                //   都会让并行行军 tick 查天气时抛 IndexOutOfRangeException 直接崩（真机两处同栈，见 内部资料）。
+                try { MeritWeatherBoundsGuard.Apply(HarmonyInstance); }
+                catch (Exception ex) { LogError("天气越界守卫注册失败", ex); }
                 // 【驻留英雄被外部路径带回队伍】的看守（2026-10-05 维护者报的 bug）：挂在唯一官方出口
                 // AddHeroToPartyAction.Apply 上（全游戏 11 处调用点全覆盖）⇒ 补做召回收尾，与「对话召回」口径一致
                 try { HallStationExternalRecallPatch.Apply(HarmonyInstance); }

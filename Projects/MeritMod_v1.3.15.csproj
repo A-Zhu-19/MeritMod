@@ -424,6 +424,7 @@
     <Compile Include="..\Source\ValhallaManager.cs" />
     <Compile Include="..\Source\TroopFreezeGuard.cs" />
     <Compile Include="..\Source\NavalStorylineFreezePatch.cs" />
+    <Compile Include="..\Source\MeritWeatherBoundsGuard.cs" />
     <Compile Include="..\Source\CaravanLeaderPatch.cs" />
     <Compile Include="..\Source\SquirePromotionService.cs" />
     <Compile Include="..\Source\SquireBackgroundData.cs" />
