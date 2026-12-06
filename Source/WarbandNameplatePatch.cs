@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
@@ -95,8 +95,12 @@ namespace MeritMod.Core
                 var tt = typeof(MapMobilePartyTrackItemVM);
                 var mTrkVis = AccessTools.Method(tt, "IsVisibleOnMap");
                 var mTrkType = AccessTools.Method(tt, "GetTrackerType");
-                var mTrkUpd = AccessTools.Method(tt, "OnUpdateProperties");
                 var mTrkBind = AccessTools.Method(tt, "RefreshBinding");
+
+                // ⚠️ 不挂 OnUpdateProperties：它是 sealed override（声明在 MapTrackerItemVM<T> 基类），
+                //   Harmony 会拒绝 patch 派生类型并抛 ArgumentException，一次 PATCH 失败会中断整个 Apply
+                //   ⇒ TrkBind 也跟着挂不上（日志实证：一次 PATCH 失败会中断整个 Apply）。
+                //   而它的效果（把队长追踪旗帜名改成战团名）RefreshBinding 已经完整覆盖，所以直接不挂。
                 if (mTrkVis != null)
                 {
                     harmony.Patch(mTrkVis, postfix: new HarmonyMethod(
@@ -107,15 +111,17 @@ namespace MeritMod.Core
                     harmony.Patch(mTrkType, postfix: new HarmonyMethod(
                         AccessTools.Method(typeof(WarbandNameplatePatch), nameof(TrackerTypePostfix))));
                 }
-                if (mTrkUpd != null)
-                {
-                    harmony.Patch(mTrkUpd, postfix: new HarmonyMethod(
-                        AccessTools.Method(typeof(WarbandNameplatePatch), nameof(TrackerUpdatePropertiesPostfix))));
-                }
                 if (mTrkBind != null)
                 {
-                    harmony.Patch(mTrkBind, postfix: new HarmonyMethod(
-                        AccessTools.Method(typeof(WarbandNameplatePatch), nameof(TrackerRefreshBindingPostfix))));
+                    try
+                    {
+                        harmony.Patch(mTrkBind, postfix: new HarmonyMethod(
+                            AccessTools.Method(typeof(WarbandNameplatePatch), nameof(TrackerRefreshBindingPostfix))));
+                    }
+                    catch (Exception tex)
+                    {
+                        MeritModSubModule.LogError("[战团名牌] TrkBind 挂载失败（队员隐藏与队长类型仍生效）", tex);
+                    }
                 }
 
                 _applied = true;
@@ -372,27 +378,6 @@ namespace MeritMod.Core
                     __result = "Army";
             }
             catch (Exception ex) { LogOnce("TrackerType", ex); }
-        }
-
-        public static void TrackerUpdatePropertiesPostfix(MapMobilePartyTrackItemVM __instance)
-        {
-            try
-            {
-                WarbandManager.WarbandNameplateSnapshot snap;
-                if (!TryGetTrackerSnapshot(__instance, out snap)) return;
-                if (snap.IsLeader)
-                {
-                    string lbl = snap.ActiveParties > 1
-                        ? string.Format("{0} ({1}人·{2}队)", snap.WarbandName, snap.HealthyTotal, snap.ActiveParties)
-                        : snap.WarbandName;
-                    SetStr(_fTrackerNameBind, __instance, lbl);
-                }
-                else
-                {
-                    SetBool(_fTrackerIsVisibleBind, __instance, false);
-                }
-            }
-            catch (Exception ex) { LogOnce("TrackerUpdateProperties", ex); }
         }
 
         public static void TrackerRefreshBindingPostfix(MapMobilePartyTrackItemVM __instance)
