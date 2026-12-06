@@ -104,7 +104,7 @@
                 <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="18" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="同伴" Brush.FontColor="#777777FF" IsVisible="@!IsCompanion" />
               </Children>
             </ButtonWidget>
-            <TextWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="260" SuggestedHeight="90" HorizontalAlignment="Right" VerticalAlignment="Top" MarginTop="392" MarginRight="24" Brush.FontSize="14" Brush.TextHorizontalAlignment="Left" Brush.TextVerticalAlignment="Top" TextWrapping="Wrap" Text="侍从：本Mod亲卫，可带队
+            <TextWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="260" SuggestedHeight="90" HorizontalAlignment="Right" VerticalAlignment="Top" MarginTop="392" MarginRight="24" Brush.FontSize="14" Brush.TextHorizontalAlignment="Left" Brush.TextVerticalAlignment="Top" Text="侍从：本Mod亲卫，可带队
 领主：家族封臣
 同伴：占同伴上限" Brush.FontColor="#AAAAAAFF" />
 
