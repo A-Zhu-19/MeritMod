@@ -304,10 +304,14 @@ namespace MeritMod.Core
                     bool idRollbackOk = TryChangeIdPrefixRaw(hero, oldId, out rbDetail);
                     MBObjectManager om = MBObjectManager.Instance;
                     CharacterObject co = hero.CharacterObject;
+                    // Hero 由 CampaignObjectManager 管理（不在 MBObjectManager 的类型表里）⇒ 只把 MBObjectManager
+                    // 的 Hero 键当「若原本收录其中则必须干净」的可选判据；主判据是 StringId + CampaignObjectManager。
+                    CampaignObjectManager com = Campaign.Current != null ? Campaign.Current.CampaignObjectManager : null;
                     bool regVerified = om != null
                         && hero.StringId == oldId
-                        && om.GetObject<Hero>(oldId) == hero
                         && om.GetObject<Hero>(newId) != hero
+                        && (com == null || com.Find<Hero>(oldId) == hero)
+                        && (com == null || com.Find<Hero>(newId) != hero)
                         && (co == null || (co.StringId == oldId && om.GetObject<CharacterObject>(oldId) == co && om.GetObject<CharacterObject>(newId) != co));
                     if (refRollbackOk && idRollbackOk && regVerified)
                     {
@@ -503,15 +507,26 @@ namespace MeritMod.Core
             // ③ 重新注册（新 id）
             try { if (co != null) om.RegisterObject(co); }
             catch (Exception ex) { MeritDebug.Log(LogTag, "[身份转换] CharacterObject 注册异常: " + ex.Message); }
-            try { om.RegisterObject(hero); }
+            try { if (heroRegistered) om.RegisterObject(hero); }
             catch (Exception ex) { MeritDebug.Log(LogTag, "[身份转换] Hero 注册异常: " + ex.Message); }
 
-            // ④ 回读自证：Hero 与 CharacterObject 两张表的实际 StringId、对象引用与旧键清空必须全部通过
+            // ④ 回读自证：Hero 与 CharacterObject 的实际 StringId、对象引用与旧键清空必须全部通过。
+            // ⚠️ Hero 由 CampaignObjectManager 管理，**不在 MBObjectManager 的类型表里**
+            //   （Hero 构造走 CampaignObjectManager.AddHero，不调 RegisterObject<Hero>）⇒
+            //   om.GetObject<Hero> 恒 null，拿它做自证会让每次转换都「自证失败 → 回滚」。
+            //   自证主看 CampaignObjectManager.Find<Hero>（按 StringId 线性查）；MBObjectManager 只在
+            //   英雄确实收录于其中时作为补充判据。
             bool okHeroNew = false, okHeroOld = false, okCoNew = true, okCoOld = true;
             try
             {
-                okHeroNew = hero.StringId == newId && om.GetObject<Hero>(newId) == hero;
-                okHeroOld = string.IsNullOrEmpty(oldId) || om.GetObject<Hero>(oldId) != hero;
+                CampaignObjectManager com = Campaign.Current != null ? Campaign.Current.CampaignObjectManager : null;
+                Hero heroInCampaignNew = com != null ? com.Find<Hero>(newId) : null;
+                Hero heroInCampaignOld = com != null ? com.Find<Hero>(oldId) : null;
+                Hero heroInOmNew = null;
+                try { heroInOmNew = om.GetObject<Hero>(newId); } catch { }
+                okHeroNew = hero.StringId == newId && (heroInCampaignNew == hero || heroInOmNew == hero);
+                okHeroOld = string.IsNullOrEmpty(oldId)
+                    || (heroInCampaignOld != hero && om.GetObject<Hero>(oldId) != hero);
                 if (co != null)
                 {
                     okCoNew = co.StringId == newId && om.GetObject<CharacterObject>(newId) == co;
@@ -563,6 +578,8 @@ namespace MeritMod.Core
                     if (hero.StringId != oldId) rbIssues.Add("Hero.StringId未恢复");
                     if (heroRegistered && om.GetObject<Hero>(oldId) != hero) rbIssues.Add("Hero旧键缺失:" + oldId);
                     if (om.GetObject<Hero>(newId) == hero) rbIssues.Add("Hero新键残留:" + newId);
+                    CampaignObjectManager comRb = Campaign.Current != null ? Campaign.Current.CampaignObjectManager : null;
+                    if (comRb != null && comRb.Find<Hero>(newId) == hero) rbIssues.Add("CampaignObject新键残留:" + newId);
                     if (co != null)
                     {
                         if (co.StringId != oldCoId) rbIssues.Add("CharacterObject.StringId未恢复");
