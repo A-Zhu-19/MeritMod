@@ -57,9 +57,10 @@ namespace MeritMod.Core
             _fExtraInfoBind = AccessTools.Field(t, "_extraInfoTextBind");
             _fFactionColorBind = AccessTools.Field(t, "_factionColorBind");
 
-            var tt = typeof(MapMobilePartyTrackItemVM);
-            _fTrackerNameBind = AccessTools.Field(tt, "_nameBind");
-            _fTrackerIsVisibleBind = AccessTools.Field(tt, "_isVisibleOnMapBind");
+            // 这两个字段声明在基类 MapTrackerItemVM（派生类没有自己的同名字段）
+            var tBase = typeof(MapTrackerItemVM);
+            _fTrackerNameBind = AccessTools.Field(tBase, "_nameBind");
+            _fTrackerIsVisibleBind = AccessTools.Field(tBase, "_isVisibleOnMapBind");
         }
 
         private static void SetBool(FieldInfo f, object inst, bool val) { if (f != null) f.SetValue(inst, val); }
@@ -95,7 +96,9 @@ namespace MeritMod.Core
                 var tt = typeof(MapMobilePartyTrackItemVM);
                 var mTrkVis = AccessTools.Method(tt, "IsVisibleOnMap");
                 var mTrkType = AccessTools.Method(tt, "GetTrackerType");
-                var mTrkBind = AccessTools.Method(tt, "RefreshBinding");
+                // ⚠️ RefreshBinding 声明在**基类** MapTrackerItemVM（派生类只实现 OnRefreshBinding）⇒
+                //   必须挂基类那个；挂派生类型上 Harmony 会拒绝（"only patch implemented methods"）。
+                var mTrkBind = AccessTools.Method(typeof(MapTrackerItemVM), "RefreshBinding");
 
                 // ⚠️ 不挂 OnUpdateProperties：它是 sealed override（声明在 MapTrackerItemVM<T> 基类），
                 //   Harmony 会拒绝 patch 派生类型并抛 ArgumentException，一次 PATCH 失败会中断整个 Apply
@@ -380,25 +383,31 @@ namespace MeritMod.Core
             catch (Exception ex) { LogOnce("TrackerType", ex); }
         }
 
-        public static void TrackerRefreshBindingPostfix(MapMobilePartyTrackItemVM __instance)
+        /// <summary>
+        /// 挂在基类 <c>MapTrackerItemVM.RefreshBinding</c> 上 ⇒ 所有追踪项都会进来，
+        /// 先按类型早退（只处理部队追踪项），其余类型零开销。
+        /// </summary>
+        public static void TrackerRefreshBindingPostfix(MapTrackerItemVM __instance)
         {
             try
             {
+                MapMobilePartyTrackItemVM item = __instance as MapMobilePartyTrackItemVM;
+                if (item == null) return;
                 WarbandManager.WarbandNameplateSnapshot snap;
-                if (!TryGetTrackerSnapshot(__instance, out snap)) return;
+                if (!TryGetTrackerSnapshot(item, out snap)) return;
                 if (snap.IsLeader)
                 {
                     string lbl = snap.ActiveParties > 1
                         ? string.Format("{0} ({1}人·{2}队)", snap.WarbandName, snap.HealthyTotal, snap.ActiveParties)
                         : snap.WarbandName;
-                    SetStr(_fTrackerNameBind, __instance, lbl);
-                    __instance.Name = lbl;
-                    __instance.TrackerType = "Army";
+                    SetStr(_fTrackerNameBind, item, lbl);
+                    item.Name = lbl;
+                    item.TrackerType = "Army";
                 }
                 else
                 {
-                    SetBool(_fTrackerIsVisibleBind, __instance, false);
-                    __instance.IsEnabled = false;
+                    SetBool(_fTrackerIsVisibleBind, item, false);
+                    item.IsEnabled = false;
                 }
             }
             catch (Exception ex) { LogOnce("TrackerRefreshBinding", ex); }
