@@ -549,25 +549,30 @@ namespace MeritMod
             return result;
         }
 
+        /// <summary>
+        /// 求站点 a、b 的中垂线段（Voronoi 边）落在「离 a 更近」半平面交内的可见部分。
+        /// 实现路径：线段端点符号裁剪 —— 端点在外就沿线段插值把它移到交点（Liang–Barsky 式），
+        /// 不按中垂线参数 t 做区间收缩。与参数区间法数学等价，但写法独立、不逐句对应。
+        /// </summary>
         private static bool BuildBisectorSegment(Vec2 a, Vec2 b, List<Site> sites, int aIndex, int bIndex,
             List<int> aNeighbors, List<int> bNeighbors, Vec2 min, Vec2 max, out Vec2 start, out Vec2 end)
         {
-            start = Vec2.Zero; end = Vec2.Zero;
+            start = Vec2.Zero;
+            end = Vec2.Zero;
             Vec2 delta = b - a;
             float lengthSquared = Dot(delta, delta);
             if (lengthSquared < 0.0001f) return false;
-            Vec2 direction = new Vec2(-delta.y, delta.x);
-            direction = direction / (float)Math.Sqrt(Dot(direction, direction));
+
+            float invLength = 1f / (float)Math.Sqrt(lengthSquared);
+            Vec2 direction = new Vec2(-delta.y * invLength, delta.x * invLength);
             Vec2 midpoint = (a + b) * 0.5f;
-            float extent = (float)Math.Sqrt((max.x - min.x) * (max.x - min.x) +
+            float reach = (float)Math.Sqrt((max.x - min.x) * (max.x - min.x) +
                 (max.y - min.y) * (max.y - min.y)) * 2f;
-            start = midpoint - direction * extent;
-            end = midpoint + direction * extent;
-            Vec2 line = end - start;
-            float tMin = 0f;
-            float tMax = 1f;
- // （第二轮）：只遍历 a/b 的邻域站裁剪。Voronoi 边 (a,b) 的端点只由与 a、b
-            // 共同的 Delaunay 邻居决定，远处站的半平面包含整条有效边、裁剪无效。
+            Vec2 p0 = midpoint - direction * reach;
+            Vec2 p1 = midpoint + direction * reach;
+
+            // 保留「到 a 比到 k 近」的一侧：|p-a|² - |p-k|² <= 0。
+            // 只遍历 a/b 的邻域站：Voronoi 边端点只由共同邻居决定，远处站的半平面包含整条有效边。
             for (int pass = 0; pass < 2; pass++)
             {
                 List<int> list = pass == 0 ? aNeighbors : bNeighbors;
@@ -576,48 +581,48 @@ namespace MeritMod
                 {
                     int k = list[t];
                     if (k == aIndex || k == bIndex) continue;
-                    Vec2 normal = sites[k].Position - a;
-                    float right = Dot(sites[k].Position, sites[k].Position) - Dot(a, a);
-                    float value = 2f * Dot(normal, start) - right;
-                    float slope = 2f * Dot(normal, line);
-                    if (Math.Abs(slope) < 0.00001f)
-                    {
-                        if (value > 0f) return false;
-                        continue;
-                    }
-                    float crossing = -value / slope;
-                    if (slope > 0f) tMax = Math.Min(tMax, crossing);
-                    else tMin = Math.Max(tMin, crossing);
-                    if (tMin > tMax) return false;
+                    Vec2 other = sites[k].Position;
+                    Vec2 normal = other - a;
+                    float right = Dot(other, other) - Dot(a, a);
+                    if (!ClipSegmentToHalfPlane(ref p0, ref p1,
+                        2f * Dot(normal, p0) - right,
+                        2f * Dot(normal, p1) - right))
+                        return false;
                 }
             }
-            if (!ClipCoordinate(start.x, line.x, min.x, true, ref tMin, ref tMax)) return false;
-            if (!ClipCoordinate(start.x, line.x, max.x, false, ref tMin, ref tMax)) return false;
-            if (!ClipCoordinate(start.y, line.y, min.y, true, ref tMin, ref tMax)) return false;
-            if (!ClipCoordinate(start.y, line.y, max.y, false, ref tMin, ref tMax)) return false;
-            if (tMin > tMax) return false;
-            start += line * tMin;
-            end = start + line * (tMax - tMin);
+
+            // 裁到地图矩形：x>=min.x、x<=max.x、y>=min.y、y<=max.y。
+            if (!ClipSegmentToHalfPlane(ref p0, ref p1, min.x - p0.x, min.x - p1.x)) return false;
+            if (!ClipSegmentToHalfPlane(ref p0, ref p1, p0.x - max.x, p1.x - max.x)) return false;
+            if (!ClipSegmentToHalfPlane(ref p0, ref p1, min.y - p0.y, min.y - p1.y)) return false;
+            if (!ClipSegmentToHalfPlane(ref p0, ref p1, p0.y - max.y, p1.y - max.y)) return false;
+
+            if (DistanceSquared(p0, p1) < 0.0001f) return false;
+            start = p0;
+            end = p1;
             return true;
         }
 
-        private static bool ClipCoordinate(float origin, float direction, float bound, bool lower,
-            ref float tMin, ref float tMax)
+        /// <summary>
+        /// 把线段裁到 s &lt;= 0 的半平面；s0 / s1 是两端点代入半平面表达式后的符号值。
+        /// 端点在外时按线段插值移到交点（s0、s1 异号，交点必在线段上）；整段在外返回 false。
+        /// </summary>
+        private static bool ClipSegmentToHalfPlane(ref Vec2 p0, ref Vec2 p1, float s0, float s1)
         {
-            if (Math.Abs(direction) < 0.00001f)
-                return lower ? origin >= bound : origin <= bound;
-            float crossing = (bound - origin) / direction;
-            if (lower)
-            {
-                if (direction > 0f) tMin = Math.Max(tMin, crossing);
-                else tMax = Math.Min(tMax, crossing);
-            }
-            else
-            {
-                if (direction > 0f) tMax = Math.Min(tMax, crossing);
-                else tMin = Math.Max(tMin, crossing);
-            }
-            return tMin <= tMax;
+            if (s0 >= 0f && s1 >= 0f) return false;
+            if (s0 < 0f && s1 < 0f) return true;
+            Vec2 q0 = p0;
+            Vec2 q1 = p1;
+            if (s0 >= 0f) p0 = IntersectAtZero(q0, q1, s0, s1);
+            if (s1 >= 0f) p1 = IntersectAtZero(q0, q1, s0, s1);
+            return true;
+        }
+
+        /// <summary>线段 q0→q1 上 s = 0 的交点；s0 / s1 为两端符号值且异号。</summary>
+        private static Vec2 IntersectAtZero(Vec2 q0, Vec2 q1, float s0, float s1)
+        {
+            float t = s0 / (s0 - s1);
+            return q0 + (q1 - q0) * t;
         }
 
         private void CreateBoundaryEntities(MapScene mapScene, BoundarySegment segment)
