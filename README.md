@@ -1,15 +1,11 @@
-# MeritMod · 荣誉系统（Bannerlord Mod）
+# MeritMod · 侍从功勋管理器（Bannerlord Mod）
 
-> ⚠️ **这份 README 是骨架**：带 `ⓘ 待维护者确认` 的地方请维护者本人拍板后替换，其余内容都是从代码/文档实测整理的事实。
-
----
+给《骑马与砍杀2：霸主》加一整套「士兵有名有姓」的玩法。
 
 ## 这是什么
 
-给《骑马与砍杀2：霸主》加一整套**「士兵有名有姓」**的玩法：
-
 - **全士兵建档 + 战功**：每个兵一条档案，战功决定谁先死、谁先升级、谁先被遣散；受伤越多越容易死，战功越高越命硬。
-- **侍从体系**：把功臣兵晋为侍从（可独立带队、听指令烧村/巡逻/驻守/斩首/募兵，回来会向你汇报）。
+- **侍从体系**：把功臣兵晋为侍从（可独立带队、听指令烧村 / 巡逻 / 驻守 / 斩首 / 募兵，回来会向你汇报）。
 - **荣军院**：安置侍从、驻军、护民队、忠诚度、酒馆收入（驻军不吃粮草，只扣军饷）。
 - **附庸家族 / 骑士领**：封出去的家族真正建队打仗，骑士领有独立驻军与调动。
 - **村庄扩展**：武力占领村庄、村庄主权、大地图号牌刷新。
@@ -17,50 +13,90 @@
 
 ## 兼容的游戏版本
 
-`v1.3.15` / `v1.4.5` / `v1.4.6` / `v1.4.7` / `v1.4.8`（同一份源码编译出五个 dll，按你的游戏版本放对应的那一个）。
+`v1.3.15` / `v1.4.5` / `v1.4.6` / `v1.4.7` / `v1.4.8` / `v1.5.7`。
+
+同一份源码编译出**六个** dll，全部放在 `bin\Win64_Shipping_Client\`，由 `Bannerlord.ModuleLoader` 按你的游戏版本自动加载 —— **不要手动删其中任何一个**，删了会导致加载失败。
 
 ## 前置 Mod
 
 `Bannerlord.Harmony` · `Bannerlord.ButterLib` · `Bannerlord.UIExtenderEx` · `Bannerlord.MBOptionScreen`（MCM）
 
+缺任何一个，游戏启动时会直接报缺模块。
+
 ## 安装
 
 1. 把 `MeritMod` 文件夹放进 `Mount & Blade II Bannerlord\Modules\`。
-2. 启动器里把 MeritMod 排在前置四件之后。
+2. 在启动器里确认上面四个前置都已启用（加载顺序由模块依赖声明决定，一般无需手动调整）。
 3. ⚠️ **面板与 dll 只在游戏启动时读一次**：更新后必须**完全退出游戏再启动**（读档 / 重开面板都不算）。
+
+## 编译
+
+| 项 | 要求 |
+|---|---|
+| 语言 / 框架 | C# 12（`LangVersion 12.0`）/ .NET Framework 4.8 |
+| 工具链 | .NET SDK 8.0.403（见 `global.json`）或 VS2022 的 MSBuild 17.x |
+| 参考 DLL | **仓库不含游戏 DLL**；需自建 `..\..\版本参考DLL\v1.3`、`v1.4`、`v1.5` 三个目录（`RefDllDir` 以仓库根再向上一级为基准） |
+| 工程 | `Projects\MeritMod_v1.3.15 / v1.4.5 / v1.4.6 / v1.4.7 / v1.4.8 / v1.5.7.csproj` |
+| 产物 | `BuildOutput\ReleasePack\bin\Win64_Shipping_Client\MeritMod.v<版本>.dll` |
+
+三个容易踩的点：
+
+1. **参考目录名不带小版本**：v1.3.15 用 `版本参考DLL\v1.3`，v1.4.x 用 `v1.4`，**v1.5.7 用 `v1.5`**。
+2. `RefDllDir` 写的是 `..\..\版本参考DLL\...`，是**相对仓库根再向上一级**，不是相对 csproj。
+3. 「自备游戏安装」不等于能直接编：游戏 DLL 分散在 `bin\Win64_Shipping_Client`、`Modules\Native`、`Modules\SandBox` 等处，要按各 csproj 的 `<HintPath>` 补进上面三个参考目录。
+
+命令示例（详见仓库内 `内部资料` §五 的完整脚本）：
+
+```powershell
+foreach ($v in 'v1.3.15','v1.4.5','v1.4.6','v1.4.7','v1.4.8','v1.5.7') {
+  MSBuild "Projects\MeritMod_$v.csproj" /t:Rebuild /p:Configuration=Release /p:Platform=x64
+}
+```
 
 ## 反馈问题
 
-请用仓库的 **Issue** 模板，务必带上：
+请用仓库的 **Issue** 模板（先搜一下有没有重复），务必带上：
 
 - Mod 版本（启动器里显示的版本号）
 - 日志：`Modules\MeritMod\logs\MeritMod.log`，以及 `C:\ProgramData\Mount and Blade II Bannerlord\logs\rgl_log_*.txt`
 - 复现步骤：做了什么 → 看到什么 → 期望什么
-- 你的 Mod 列表（尤其是同样改战斗/部队/上限的 Mod）
+- 你的 Mod 列表（尤其是同样改战斗 / 部队 / 上限的 Mod）
 
 ## 想参与开发
 
-读 [`CONTRIBUTING.md`](CONTRIBUTING.md)。项目内部有完整的技术文档、功能树与验证链，**外人也能只改一小块而不炸全局**。
+读 [`CONTRIBUTING.md`](CONTRIBUTING.md)。外部贡献者可以只改一小块而不碰全局 —— 文档里写清了哪些能改、哪些要先问。
 
-## 为什么仓库里有二进制文件
+## 仓库里的二进制文件
 
-`packages\Newtonsoft.Json*\`（csproj 用 HintPath 引用）与 `LoaderLib\Bannerlord.ModuleLoader.MeritMod.dll`（按游戏版本加载对应 dll 的 loader）是**编译/运行必需**，刻意留在仓库里以保证「clone 下来就能编、装上就能跑」。
-它们不是本项目的原创代码；游戏本体 DLL 与反编译源码**不在本仓库**。
+`packages\Newtonsoft.Json*\`（csproj 用 HintPath 引用）与 `LoaderLib\Bannerlord.ModuleLoader.MeritMod.dll`（按游戏版本加载对应 dll 的 loader）是**编译 / 运行必需**，刻意留在仓库里以保证「clone 下来就能编、装上就能跑」。
+
+它们不是本项目的原创代码，各自遵循原始许可；游戏本体 DLL 与反编译源码**不在本仓库**。
+
+## 许可
+
+**PolyForm Noncommercial 1.0.0** —— 允许个人使用、修改、二次分发（保留署名与许可文件）；**禁止任何商业用途**。
+
+完整条款见 [`LICENSE`](LICENSE)，大白话说明见 [`LICENSE-FAQ.md`](LICENSE-FAQ.md)。
 
 ## 致谢
 
 - TaleWorlds 与《骑马与砍杀2》本体 API
 - Harmony / ButterLib / UIExtenderEx / MBOptionScreen 四个前置的作者
-- 所有提交日志、反馈 Bug、帮忙测试的玩家
+- 大地图区域划分：思路参考 Artem's Better UI Visuals（阿特姆 UI 焕新）用泰森多边形给王国上色；本项目自行实现，只借鉴思路，未使用对方的文件、代码或美术资源
+- 所有反馈 Bug、帮忙测试、写攻略的玩家
 
----
+## 链接
 
-## 元信息（ⓘ 待维护者确认）
+- 官网：https://xyuan61.top
+- B 站：https://space.bilibili.com/3493265775003723
+- 爱发电：https://ifdian.net/a/XYuan61
+- QQ 群：https://qm.qq.com/q/MXOFWuPisI
+
+## 元信息
 
 | 项 | 内容 |
 |---|---|
-| 作者 | ⓘ 巴旦尼亚费奥纳冠军（B站 / 爱发电） |
-| 社区主页 | ⓘ 骑砍中文网 / B站 / 爱发电 链接 |
-| 当前版本 | ⓘ 见 `内部资料` 顶部（开发者版）与 `内部资料`（玩家版） |
-| 许可 | ⓘ **待定**：若允许他人二次分发/整合，请在此写明（常见选择：MIT / 保留所有权利但允许 PR 回贡 / CC BY-NC-SA 用于美术） |
-| 下载 | ⓘ Releases 页（每个版本附五个 dll 的 zip 与说明） |
+| 作者 | 巴旦尼亚费奥纳总冠军（Xyuan） |
+| 当前版本 | v0.6.14 |
+| 下载 | 官网 / 网盘（提取码 `XYua`） |
+| 许可 | PolyForm Noncommercial 1.0.0 |
