@@ -239,7 +239,7 @@ namespace MeritMod.Core
 
                 // ⭐ 维护者定案**恢复护民外派**：回村 ⇒ 收回；在外 ⇒ 拨兵护航。
                 //   （曾停用过；现在与押送车队共存 —— 兵被拨走后押送车队就抽不到那些兵，
-                //     这是设计取舍不是 bug ⇒ `内部资料` §6）
+                //     这是设计取舍不是 bug ⇒ 内部设计文档 §6）
                 if (inHomeVillage) Reclaim(mp, home, villageId);
                 else Dispatch(mp, home, villageId);
             }

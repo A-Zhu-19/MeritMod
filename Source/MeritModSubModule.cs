@@ -259,7 +259,7 @@ namespace MeritMod
 
                 // 天气越界守卫（维护者授权）：DefaultMapWeatherModel.GetNodePositionForWeather
                 //   对传入坐标零 clamp，直接当数组下标用；任何部队 Position 越界/NaN、或地形尺寸瞬时为 0，
-                //   都会让并行行军 tick 查天气时抛 IndexOutOfRangeException 直接崩（真机两处同栈，见 内部资料）。
+                //   都会让并行行军 tick 查天气时抛 IndexOutOfRangeException 直接崩（真机两处同栈，见内部交接记录）。
                 try { MeritWeatherBoundsGuard.Apply(HarmonyInstance); }
                 catch (Exception ex) { LogError("天气越界守卫注册失败", ex); }
                 // 【驻留英雄被外部路径带回队伍】的看守（2026-10-05 维护者报的 bug）：挂在唯一官方出口

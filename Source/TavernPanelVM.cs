@@ -275,7 +275,7 @@ namespace MeritMod.UI
 
                 Rows = rows;
                 // ⚠️ 分隔符用 **ASCII `|`**：全角 `｜`(U+FF5C) 在游戏字体里是**方框**
-                //    （`TerritoryPanelVM` 已经踩过一次，见 `内部资料` §2.0s B）。
+                //    （`TerritoryPanelVM` 已经踩过一次，见 内部交接记录 §2.0s B）。
                 //    （日志里的 `｜` 不受影响 —— 日志是写文件给维护者用编辑器看的。）
                 SummaryText = _hall != null
                     ? string.Format("{0} | 驻留侍从 {1} 人", _hall.Name != null ? _hall.Name.ToString() : _hall.StringId, stationed)
@@ -322,7 +322,7 @@ namespace MeritMod.UI
                     ? RoleName(info.TavernRoleRaw)
                     : "未指派";
                 // ⚠️ 分隔符用 **ASCII `|`**：全角 `｜`(U+FF5C) 在游戏字体里是**方框**
-                //    （`TerritoryPanelVM` 已经踩过一次，见 `内部资料` §2.0s B）。
+                //    （`TerritoryPanelVM` 已经踩过一次，见 内部交接记录 §2.0s B）。
                 return string.Format("{0} | 岗位：{1}", identity, post);
             }
             catch { return "—"; }
