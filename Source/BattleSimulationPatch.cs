@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using HarmonyLib;
 using TaleWorlds.CampaignSystem;
@@ -95,7 +95,7 @@ namespace MeritMod.Core
                 // 恢复当前实例的原observer
                 if (_originalObservers.TryGetValue(__instance, out IBattleObserver original))
                 {
-                    // ⭐⭐ 2026-10-09 改为**条件还原**（跨 mod 共用挂点 ⇒ 工作区规范 §二 末条）：
+                    // ⭐⭐ 2026-10-09 改为**条件还原**（跨 mod 共用挂点 ⇒ 项目规范 §二 末条）：
                     //   只在"现在挂着的还是我那个装饰器"时才还原。
                     //   ⚠️ ProwessMod 在**同一个方法**上挂了同款补丁（同样是"保存 → 替换 → 还原"），
                     //   两边都无条件还原时，**先跑的那个会把后跑的那个的装饰器一起抹掉** ⇒ `BattleObserver` 残留

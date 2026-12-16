@@ -178,7 +178,7 @@ Campaign.PartiesThink(dt)
 - ⚠️ **入军的原生门槛不归我们改**：玩家军团界面拉人要求队伍人数 ≥ 上限的 40%（`DefaultArmyManagementCalculationModel.CheckPartyEligibility`）；AI 军团拉人要求 `PartySizeRatio > AIMobilePartySizeRatioToCallToArmy` + 距离内 + 影响力够（`CanLordCreateArmy`）⇒ 侍从部队人少时**玩家看得到但拉不动**，这是原生规则，不是拦截补丁的问题。
 - 🔴 **已接入（首次真接管）**：`SquireFollowAiPatch.Prefix` 的**尾路**现在把**所有侍从部队**都交给本类决策 ⇒ 从这一刻起**有真实行为变化**（虽然链尾是照抄来的原生逻辑，理论上等价，仍有 12 处 `[抄改]` 差异）。
   ⇒ **出问题的退路**：关 `SquireSystemOn` —— `TryDecide` 直接返回 false ⇒ 全部放行原生 AI，等价于没接。
-- **换档清理**：`_states` 是静态缓存，接入时必须在换档处调 `Clear()`（工作区规范 §五：静态缓存按 `Campaign.Current` 换档清理）。
+- **换档清理**：`_states` 是静态缓存，接入时必须在换档处调 `Clear()`（项目规范 §五：静态缓存按 `Campaign.Current` 换档清理）。
 - **不适用于**：场景内 `Agent`（那是 `Mission` 侧）、以及非 `MobileParty` 的任何东西。
 - ⭐ **已并入的旧逻辑**：`Returning` / `ReturnHome` 的**强制避敌**已停用（`内部归档`），返航改为走 `SquireFollowAiPatch` 的**跟随分支** —— 回程目标就是玩家身边，途中避敌交给本类链尾的原生逻辑。⇒ 也正因为如此，`DirectIndependentParty` 对这两个 mode 直接 `return null`（不再自己算避敌点）。
 - ⚠️ **v1.3 与 v1.4 有 API 差异（已用 `#if VERSION_1_3` 处理）**：v1.3 的 `EncounterModel` **还没有海陆之分**（`NeededMaximumNavalDistanceForEncounteringMobileParty` 等四个属性是 v1.4 才拆出来的）⇒ 逃跑距离在老版本用合并后的单一值。⛔ 别把这段 `#if` 当成"可以简化掉的分支"。

@@ -113,7 +113,7 @@ namespace MeritMod.Core
             return st;
         }
 
-        /// <summary>换档 / 退出战役时清空（静态缓存必须按 `Campaign.Current` 换档清理，见工作区规范 §五）。</summary>
+        /// <summary>换档 / 退出战役时清空（静态缓存必须按 `Campaign.Current` 换档清理，见项目规范 §五）。</summary>
         internal static void Clear()
         {
             _states.Clear();
