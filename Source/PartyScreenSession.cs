@@ -99,7 +99,12 @@ namespace MeritMod.Core
         {
             try
             {
+                // 2026-12-10：建队流程（OpenNative.Create）先 SetPendingCreateParty 再开界面，
+                // 而本方法会 Reset() 把刚写入的 id 清掉，建队收尾（去重/撤衔/自动募兵/clanparty 定位）全部失效。
+                // Reset 只该清会话快照，不该清「本次界面要用的待建队队长」。
+                string pendingCreateParty = PendingCreatePartyLeaderId;
                 Reset();
+                PendingCreatePartyLeaderId = pendingCreateParty;
                 // 打开面板前把底层挂起减员落账，避免与精确转移基线冲突
                 RosterChangeTracker.FlushPendingLoss();
                 IsOpen = true;

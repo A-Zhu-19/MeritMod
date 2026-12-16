@@ -55,6 +55,7 @@ namespace MeritMod.Core
             {
                 CharacterObject co = hero.CharacterObject;
                 MobileParty keep = keeperParty ?? hero.PartyBelongedTo;
+                List<MobileParty> emptied = new List<MobileParty>();
 
                 if (keep == null)
                 {
@@ -94,7 +95,25 @@ namespace MeritMod.Core
                             "★自愈★ 从非归属部队「{0}」移除重复英雄 {1} x{2}（合法归属={3}｜{4}）",
                             SafePartyName(p), SafeHeroName(hero), cnt,
                             keep != null ? SafePartyName(keep) : "无", reason ?? ""));
+                        if (p.MemberRoster != null && p.MemberRoster.TotalManCount == 0
+                            && p.LeaderHero == null && p != MobileParty.MainParty)
+                            emptied.Add(p);
                     }
+                }
+
+                // 2026-12-10：被清空的非归属部队若成了 0 人空壳，立即回收 ——
+                // 空壳无队长、无成员，原生遭遇它会走 GetConversationCharacterPartyLeader 返回 null 的路径（会见崩溃）。
+                for (int i = 0; i < emptied.Count; i++)
+                {
+                    MobileParty p = emptied[i];
+                    try
+                    {
+                        if (p == null || !p.IsActive || p == MobileParty.MainParty) continue;
+                        if (p.LeaderHero != null || (p.MemberRoster != null && p.MemberRoster.TotalManCount > 0)) continue;
+                        DestroyPartyAction.Apply(null, p);
+                        MeritDebug.LogPermanent(LogTag, string.Format("★自愈★ 空壳部队已回收：{0}（{1}）", SafePartyName(p), reason ?? ""));
+                    }
+                    catch (Exception ex) { MeritModSubModule.LogError("空壳部队回收异常", ex); }
                 }
 
                 // 清除副本或扣减计数会触发原生 OnHeroRemoved 清空 PartyBelongedTo，这里按双条件统一重绑与回读校验

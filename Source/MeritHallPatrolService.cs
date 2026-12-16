@@ -92,6 +92,12 @@ namespace MeritMod.Core
             try
             {
                 ClearAll();
+                if (!IsSceneShowEnabled())
+                {
+                    // 关闭态也要留一行：否则「没进村 / 进村但开关关 / 开了但没头人」在日志上三态同形
+                    MeritDebug.Log("荣军院", string.Format("{0} 村庄场景巡逻队：MCM「村庄内巡逻队表演」已关闭，本次进村不生成", s != null ? s.StringId : "?"));
+                    return;
+                }
                 if (s == null || s.LocationComplex == null) return;
                 if (!MeritHallManager.IsMeritHall(s)) return;
 
@@ -210,6 +216,17 @@ namespace MeritMod.Core
             {
                 MeritModSubModule.LogError("MeritHallPatrolService.RegisterFormation异常", ex);
             }
+        }
+
+        /// <summary>MCM「村庄内巡逻队表演」开关；读失败按开启处理（不因配置异常丢表演）</summary>
+        private static bool IsSceneShowEnabled()
+        {
+            try
+            {
+                var st = MeritModSettings.Instance;
+                return st == null || st.PatrolSceneShowEnabled;
+            }
+            catch { return true; }
         }
 
         private static float GetTidiness()

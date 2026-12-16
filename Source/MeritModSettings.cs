@@ -776,6 +776,13 @@ namespace MeritMod
         [SettingPropertyGroup("村庄扩展/荣军院")]
         public bool MeritHallSystemEnabled { get; set; } = true;
 
+        [SettingPropertyBool(
+            "村庄内巡逻队表演",
+            RequireRestart = false,
+            HintText = "关闭后进入荣军院村庄时不再生成「贵族头人带 4 人整队行进」的场景小队；不影响巡逻队这支部队本身、也不影响队形/整齐度设置。默认开启")]
+        [SettingPropertyGroup("村庄扩展/荣军院/巡逻队")]
+        public bool PatrolSceneShowEnabled { get; set; } = true;
+
         [SettingPropertyInteger(
             "巡逻队队形", 0, 1, "0",
             RequireRestart = false,

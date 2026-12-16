@@ -780,7 +780,16 @@ namespace MeritMod.Core
                     // 新队引用尚未就绪时退化为按待建队长id取
                     string lid = PartyScreenSession.PendingCreatePartyLeaderId;
                     if (!string.IsNullOrEmpty(lid))
-                        hero = Game.Current.ObjectManager.GetObject<Hero>(lid);
+                    {
+                        // Hero 由 CampaignObjectManager 管理；MBObjectManager.GetObject<Hero> 恒 null
+                        // （同一个根因在 2026-12-08 的「分封/转职失效」已修过一次，这里是漏网的两处）。
+                        try
+                        {
+                            CampaignObjectManager com = Campaign.Current != null ? Campaign.Current.CampaignObjectManager : null;
+                            hero = com != null ? com.Find<Hero>(lid) : null;
+                        }
+                        catch { hero = null; }
+                    }
                 }
                 if (hero == null || !SquireManager.IsSquire(hero)) return;
                 int cap = SquireRank.GetLeaderCap(hero);
@@ -839,8 +848,15 @@ namespace MeritMod.Core
                 string lid = PartyScreenSession.PendingCreatePartyLeaderId;
                 if (string.IsNullOrEmpty(lid)) return;                   // 不是建队流程 ⇒ 放行
 
-                Hero hero = (Game.Current != null && Game.Current.ObjectManager != null)
-                    ? Game.Current.ObjectManager.GetObject<Hero>(lid) : null;
+                Hero hero = null;
+                // Hero 由 CampaignObjectManager 管理；MBObjectManager.GetObject<Hero> 恒 null
+                // （同一个根因在 2026-12-08 的「分封/转职失效」已修过一次，这里是漏网的两处）。
+                try
+                {
+                    CampaignObjectManager com = Campaign.Current != null ? Campaign.Current.CampaignObjectManager : null;
+                    hero = com != null ? com.Find<Hero>(lid) : null;
+                }
+                catch { hero = null; }
 
                 // ⭐⭐ 2026-10-05 纪律：**新增补丁 / 关键分支必须有「我跑到了」的正面日志** ——
                 //   否则"没执行"与"执行了但判据没过"在日志里**完全同形**（上一轮就是这么白做一轮的）。
