@@ -17,6 +17,8 @@
 
 同一份源码编译出**六个** dll，全部放在 `bin\Win64_Shipping_Client\`，由 `Bannerlord.ModuleLoader` 按你的游戏版本自动加载 —— **不要手动删其中任何一个**，删了会导致加载失败。
 
+**界面面板模板**：`PrefabTemplates\Panels\*.v1.3.xml` / `*.v1.4.xml` 是两套母本，发布包取 v1.4 母本；**v1.4.5–v1.5.7 共用 v1.4 GUI**（v1.5.7 复用 v1.4 prefab，已对照 1.5.7 原生 prefab 锚点；`PrefabTemplates\参考_v1.5原生\` 为对照样本，不参与构建）。
+
 ## 前置 Mod
 
 `Bannerlord.Harmony` · `Bannerlord.ButterLib` · `Bannerlord.UIExtenderEx` · `Bannerlord.MBOptionScreen`（MCM）
