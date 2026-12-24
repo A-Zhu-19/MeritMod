@@ -4,7 +4,7 @@
        · 底 = 原生九宫格白方块 BlankWhiteSquare_9 + 深棕半透明，所以卡片能透出
          面板底图（TextureProvider 提供）的纹理，而不是盖一块死板灰
        · ⚠️ 四态 + Selected 必须齐全：缺 Disabled 的 Brush 一置灰就「整块不渲染且点不到」
-         （WorkshopMod 2026-09 实机踩过 ⇒ 其经验库 §七）
+         （WorkshopMod 2026-09 实机踩过 ⇒ 其经验记录 §七）
        · 只影响观感：卡片仍是原来的 ButtonWidget + 原 Command.Click，功能未动
        ============================================================================ -->
   <Brush Name="MeritHub.Card">

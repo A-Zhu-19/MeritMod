@@ -154,7 +154,7 @@ namespace MeritMod
             // ⭐【军务台贴图】自备贴图的 TextureProvider 必须**在引擎建表之后、任何 prefab 被解析之前**补登记：
             //   引擎那张「名字 → 类型」表只在模块加载期建一次（WidgetInfo.Refresh），而本 mod 的 dll 由加载器
             //   延后 Assembly.LoadFrom ⇒ 赶不上那一刻；不补登记的后果是**控件整个不画、且发布版零日志**
-            //   （症状指纹与实证 ⇒ MeritTextureProviderRegistry 类注释、WorkshopMod 经验库 §十七）。
+            //   （症状指纹与实证 ⇒ MeritTextureProviderRegistry 类注释、WorkshopMod 经验记录 §十七）。
             try { MeritMod.UI.MeritTextureProviderRegistry.Apply(); }
             catch (Exception exArt) { LogError("军务台贴图：TextureProvider 补登记失败（面板退回原生画布）", exArt); }
 

@@ -167,7 +167,7 @@ namespace MeritMod.Core
     /// 【存档契约】（照 `SquireManager` / `MeritHallManager` 的既有做法，**不改 `Merit_Ver`**）
     ///   · 存：每条记录一个 JSON 字符串 ⇒ `List<string>` ⇒ `ds.SyncData("<独立键>", ref list)`；
     ///     ⚠️ **必须逐条**：原生存档器对**单个字符串**有 32767 字节上限（`WriteShort`），
-    ///     整表塞成一个 JSON 迟早会超（经验库 §一）。
+    ///     整表塞成一个 JSON 迟早会超（经验记录 §一）。
     ///   · 读：独立键在旧档里不存在 ⇒ `SyncData` 回填 `null` ⇒ 按空列表处理 ⇒ **天然向后兼容**。
     ///   · 坏条跳过、不连累全档（与 `SquireManager.LoadFromStrings` 同款）。
     ///   · 读档后 `ValidateAndHeal()`：家族 / 村庄 / 英雄任一不存在 ⇒ 记录作废并打日志（绝不静默留脏数据）。

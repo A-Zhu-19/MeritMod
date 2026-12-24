@@ -682,7 +682,7 @@ namespace MeritMod.Core
             }
         }
 
-        /// <summary>来源兵种 id：优先 `OriginalCharacter`（经验库铁律：绝不用英雄自己的 CharacterObject id）</summary>
+        /// <summary>来源兵种 id：优先 `OriginalCharacter`（经验记录铁律：绝不用英雄自己的 CharacterObject id）</summary>
         private static string ResolveSourceTroopId(Hero hero)
         {
             try

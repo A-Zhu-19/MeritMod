@@ -12,7 +12,7 @@ namespace MeritMod.Core
     ///   共 15 步）最终调 `Clan.CreateCompanionToLordClan`（`Clan.cs:1340`），而它**最后一步**是
     ///   `ChangeOwnerOfSettlementAction.ApplyByGift(settlement, hero)`（`Clan.cs:1352`）——
     ///   **把整个村庄的所有权送出去**；而且它假定了"玩家家族必属于某个王国"
-    ///   （通知里写死 `Clan.PlayerClan.Kingdom.Name` ⇒ 无王国时必 NRE，详见经验库 6.49）。
+    ///   （通知里写死 `Clan.PlayerClan.Kingdom.Name` ⇒ 无王国时必 NRE，详见经验记录 6.49）。
     ///   我们的设计是「**村庄归属不变，只把村庄绑在家族身上**（观感上是分封）」⇒ 这条路与设计冲突，必须封。
     ///
     /// 【封哪里 —— 已核实"只有一个入口"】

@@ -276,7 +276,7 @@ namespace MeritMod.Core
             ds.SyncData(MeritHallManager.SaveKeyMove, ref hallMove);
 
             // 附庸家族 / 骑士领（2026-10-02 新功能）：同样走【独立键】+ 逐条 JSON（每条一个字符串），
-            // ⚠️ 逐条而非整表塞一个 JSON —— 原生存档器对**单个字符串**有 32767 字节上限（经验库 §一）。
+            // ⚠️ 逐条而非整表塞一个 JSON —— 原生存档器对**单个字符串**有 32767 字节上限（经验记录 §一）。
             // 旧档没有这两个键 ⇒ SyncData 回填 null ⇒ 读侧按空列表处理，天然向后兼容（不动 Merit_Ver）。
             List<string> vassals = VassalClanManager.SaveVassalsToStrings();
             ds.SyncData(VassalClanManager.SaveKeyVassals, ref vassals);

@@ -13,7 +13,7 @@ namespace MeritMod.Core
     ///
     /// 【挂在哪棵树】⭐ 挂 **`squire_root`**：侍从与玩家对话时会被 `SquireDialogCampaignBehavior`
     ///   用高优先级从 `start` 截到我们自己的对话树，**根本走不到原生 `hero_main_options`**
-    ///   （这一点在身份转换那次已经踩过，见经验库 6.48 ③）。
+    ///   （这一点在身份转换那次已经踩过，见经验记录 6.48 ③）。
     ///
     /// 【流程】入口 → 他回应 → 玩家选「封你为骑士」→ **村庄列表**（原生多选弹窗）
     ///   → **二次确认**（写明费用）→ `VassalClanService.TryEnfeoff` → 屏幕提示 + 日志。

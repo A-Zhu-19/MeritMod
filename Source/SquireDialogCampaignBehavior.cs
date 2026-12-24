@@ -1325,7 +1325,7 @@ namespace MeritMod.Core
             // 侍从对话用RestartPlayerEncounter建立了遭遇，退出时标记已会面并Finish清理。
             if (PlayerEncounter.Current != null)
             {
-                // ⚠️⚠️ 判据是"是否在定居点内"，不是"遭遇是不是我们建的"（走过一次弯路，见经验库 6.1.1）：
+                // ⚠️⚠️ 判据是"是否在定居点内"，不是"遭遇是不是我们建的"（走过一次弯路，见经验记录 6.1.1）：
                 //  · 大地图（含我们自建的主动汇报遭遇、以及原生的 encounter_meeting 会面遭遇）：
                 //    必须 Finish() 收尾。否则 PlayerEncounter 残留 → 原生
                 //    game_menu_encounter_meeting_on_init 会因为 MeetingDone 而
