@@ -91,3 +91,5 @@
 
 本项目按 **MIT License** 授权：可以使用、修改、二次分发（保留署名、版权声明与 `LICENSE`）；允许商业使用。
 提交 PR 即表示你同意自己的贡献按同一许可发布。
+
+> 共创（衍生新 Mod / 子 Mod / 融合请求）见 [`CO-CREATION.md`](CO-CREATION.md)。
