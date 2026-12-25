@@ -95,3 +95,18 @@ $zipPath=Join-Path $root ("BuildOutput\MeritMod_${modTag}_${buildTag}.zip")
 if(Test-Path -LiteralPath $zipPath){ Remove-Item -LiteralPath $zipPath -Force }
 New-PortableZip -SourceDir $packRoot -ZipPath $zipPath -RootName 'MeritMod'
 Write-Host "ZIP: $zipPath" -ForegroundColor Green
+
+# 只保留本次最新包：BuildOutput 下旧 MeritMod_*.zip 在本包创建成功后清理。
+$outDir=Join-Path $root 'BuildOutput'
+if(Test-Path -LiteralPath $outDir){
+  $keepFull=[IO.Path]::GetFullPath($zipPath)
+  $oldPackages=@(Get-ChildItem -LiteralPath $outDir -File -Filter 'MeritMod_*.zip' | Where-Object { [IO.Path]::GetFullPath($_.FullName) -ne $keepFull })
+  foreach($old in $oldPackages){
+    try{
+      Remove-Item -LiteralPath $old.FullName -Force
+      Write-Host "  removed old package: $($old.Name)" -ForegroundColor DarkGray
+    }catch{
+      Write-Warning "旧包未删除（可能被占用）：$($old.Name)：$($_.Exception.Message)"
+    }
+  }
+}

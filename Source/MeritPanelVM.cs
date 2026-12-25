@@ -139,7 +139,7 @@ namespace MeritMod.UI
         public VeteranItemVM SelectedVeteran
         {
             get => _selectedVeteran;
-            set { _selectedVeteran = value; OnPropertyChanged(); OnPropertyChanged(nameof(HasSelectedVeteran)); OnPropertyChanged(nameof(FormationProtectionButtonText)); }
+            set { _selectedVeteran = value; OnPropertyChanged(); OnPropertyChanged(nameof(HasSelectedVeteran)); OnPropertyChanged(nameof(FormationProtectionButtonText)); OnPropertyChanged(nameof(IsFormationProtectionManual)); }
         }
 
         [DataSourceProperty]
@@ -157,6 +157,17 @@ namespace MeritMod.UI
                 string mode = v.FormationProtection == MeritMod.Core.Formations.FormationProtection.ManualProtect ? "手动"
                     : v.FormationProtection == MeritMod.Core.Formations.FormationProtection.ManualUnprotect ? "手动解除" : "自动";
                 return (on ? "禁止整编：是" : "禁止整编：否") + "（" + mode + "）";
+            }
+        }
+
+        /// <summary>当前选中士兵是否为手动保护/手动解除（非自动）；控制“恢复自动”按钮的显隐。</summary>
+        [DataSourceProperty]
+        public bool IsFormationProtectionManual
+        {
+            get
+            {
+                var v = _selectedVeteran != null ? _selectedVeteran.Record : null;
+                return v != null && v.FormationProtection != MeritMod.Core.Formations.FormationProtection.Auto;
             }
         }
 
@@ -538,9 +549,33 @@ namespace MeritMod.UI
                 v.FormationProtection = on ? MeritMod.Core.Formations.FormationProtection.ManualUnprotect
                     : MeritMod.Core.Formations.FormationProtection.ManualProtect;
                 OnPropertyChanged(nameof(FormationProtectionButtonText));
+                OnPropertyChanged(nameof(IsFormationProtectionManual));
                 InformationManager.DisplayMessage(new InformationMessage(on ? "已解除该士兵的整编保护（手动解除）。" : "已禁止该士兵参与自动整编（手动保护）。"));
             }
             catch (Exception ex) { MeritModSubModule.LogError("MeritPanelVM.ExecuteToggleFormationProtection异常", ex); }
+        }
+
+        /// <summary>“恢复自动”：清除手动保护/手动解除，让赐名与战斗职位重新决定是否受自动保护。</summary>
+        public void ExecuteResetFormationProtectionAuto()
+        {
+            try
+            {
+                var v = _selectedVeteran != null ? _selectedVeteran.Record : null;
+                if (v == null)
+                {
+                    InformationManager.DisplayMessage(new InformationMessage("先在左侧选择一个士兵。"));
+                    return;
+                }
+                if (v.FormationProtection == MeritMod.Core.Formations.FormationProtection.Auto) return;
+                MeritMod.Core.Formations.FormationService.SetProtection(v, MeritMod.Core.Formations.FormationProtection.Auto);
+                OnPropertyChanged(nameof(FormationProtectionButtonText));
+                OnPropertyChanged(nameof(IsFormationProtectionManual));
+                bool on = MeritMod.Core.Formations.FormationService.IsProtectedVeteran(v);
+                InformationManager.DisplayMessage(new InformationMessage(on
+                    ? "已恢复自动模式：该士兵已赐名或有战斗职位，按自动规则仍受整编保护。"
+                    : "已恢复自动模式：该士兵未赐名且无战斗职位，按自动规则不禁止整编。"));
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("MeritPanelVM.ExecuteResetFormationProtectionAuto异常", ex); }
         }
 
         public void ExecuteShowHistory()

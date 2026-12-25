@@ -102,6 +102,7 @@ namespace MeritMod.Core
         private MBBindingList<SquireRecruitPrefItemVM> _configuredRows = new MBBindingList<SquireRecruitPrefItemVM>();
         private MBBindingList<SquireRecruitPrefItemVM> _availableRows = new MBBindingList<SquireRecruitPrefItemVM>();
         private string _summaryText = "";
+        private string _selectedMinimumInputText = "";
         private string _squireNameText = "";
         private string _hintText = "";
         private SquireRecruitPrefItemVM _selectedConfigured;
@@ -285,7 +286,7 @@ namespace MeritMod.Core
         [DataSourceProperty] public string DeleteTemplateButtonText { get { return _armedTemplateAction == "delete" ? "确认删除" : "删除模板"; } }
         [DataSourceProperty] public string TemplateModeText
         {
-            get { return CurrentTemplateForManage() == null ? "未选模板 · 保存为新建" : "已选模板 · 保存为修订"; }
+            get { return CurrentTemplateForManage() == null ? "未选模板 · 保存为新建" : "已选模板 · 保存并更新"; }
         }
 
         private void ClearTemplateArmed()
@@ -452,7 +453,7 @@ namespace MeritMod.Core
                     {
                         if (t == null) continue;
                         _templateOptionIds.Add(t.Id ?? "");
-                        templateNames.Add(string.Format("{0} · 修订 {1}", t.Name ?? "?", t.Revision));
+                        templateNames.Add(string.IsNullOrWhiteSpace(t.Name) ? "?" : t.Name.Trim());
                     }
                 int tIdx = _templateOptionIds.IndexOf(_templatePickId ?? "");
                 if (tIdx < 0) { tIdx = 0; _templatePickId = ""; _templateNameInput = ""; }
@@ -547,7 +548,7 @@ namespace MeritMod.Core
                 ClearTemplateArmed();
                 OnPropertyChanged("TemplateNameInput");
                 RefreshKeepSelection();
-                InformationManager.DisplayMessage(new InformationMessage("【部队编制】已载入模板「" + t.Name + "」（跟随）。点「保存并评估」生效；修改后点「保存模板」会发布该模板修订，不再新建模板。"));
+                InformationManager.DisplayMessage(new InformationMessage("【部队编制】已载入模板「" + t.Name + "」（跟随）。点「保存并评估」生效；修改后点「保存模板」会更新该模板，不再新建模板。"));
             }
             catch (Exception ex) { MeritModSubModule.LogError("SquireRecruitPrefPanelVM.OnTemplateSelected异常", ex); }
         }
@@ -617,6 +618,68 @@ namespace MeritMod.Core
 
         [DataSourceProperty] public bool HasSelectedConfigured { get { return _selectedConfigured != null; } }
 
+        /// <summary>
+        /// 左栏底部“选中行最低人数”输入框。与行内百分比输入一致：完整整数即时生效（0–999），
+        /// 正在清空或输入“-”等未成整数时不提交；换选/刷新时由 SyncSelectedMinimumInput 回填当前行的值。
+        /// </summary>
+        [DataSourceProperty]
+        public string SelectedMinimumInput
+        {
+            get { return _selectedMinimumInputText; }
+            set
+            {
+                string v = value ?? "";
+                if (v == _selectedMinimumInputText) return;
+                _selectedMinimumInputText = v;
+                OnPropertyChanged("SelectedMinimumInput");
+                if (_selectedConfigured == null) return;
+                int parsed;
+                if (!int.TryParse(v.Trim(), out parsed)) return;
+                SetSelectedMinimum(parsed);
+                int clamped = Math.Max(0, Math.Min(999, parsed));
+                string normalized = clamped.ToString();
+                if (_selectedMinimumInputText != normalized)
+                {
+                    _selectedMinimumInputText = normalized;
+                    OnPropertyChanged("SelectedMinimumInput");
+                }
+            }
+        }
+
+        private void SyncSelectedMinimumInput()
+        {
+            string text = "";
+            if (_selectedConfigured != null)
+            {
+                int m;
+                _draftMinimum.TryGetValue(_selectedConfigured.Key ?? "", out m);
+                text = m.ToString();
+            }
+            if (text == _selectedMinimumInputText) return;
+            _selectedMinimumInputText = text;
+            OnPropertyChanged("SelectedMinimumInput");
+        }
+
+        private void SetSelectedMinimum(int target)
+        {
+            try
+            {
+                if (_selectedConfigured == null) return;
+                string key = _selectedConfigured.Key;
+                int oldMin;
+                _draftMinimum.TryGetValue(key, out oldMin);
+                target = Math.Max(0, Math.Min(999, target));
+                if (target == oldMin) return;
+                _draftMinimum[key] = target;
+                _draftDirty = true;
+                ClearTemplateArmed();
+                _selectedConfigured.ApplyMinimumFromOwner(target);
+                SummaryText = string.Format("已设 {0} 种 · 合计比例 100% · 未保存", _prefs.Count);
+                OnPropertyChanged("SaveButtonText");
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("SquireRecruitPrefPanelVM.SetSelectedMinimum异常", ex); }
+        }
+
         [DataSourceProperty] public string AutoButtonText { get { return _draftAuto ? "自动整编：开" : "自动整编：关"; } }
         [DataSourceProperty] public string SaveButtonText { get { return _draftDirty ? "保存并评估 *" : "保存并评估"; } }
         [DataSourceProperty] public string TeamButtonText { get { return "切换队伍 ▶"; } }
@@ -625,7 +688,7 @@ namespace MeritMod.Core
             get
             {
                 var t = CurrentTemplateForManage();
-                return t == null ? "模板：未选择（先套用或存为模板）" : ("模板：" + t.Name + " · 修订 " + t.Revision);
+                return t == null ? "模板：未选择（先套用或存为模板）" : ("模板：" + t.Name);
             }
         }
 
@@ -744,11 +807,16 @@ namespace MeritMod.Core
                     : "队列：" + queueText;
                 HintText = !string.IsNullOrEmpty(_armedTemplateAction)
                     ? _armedTemplateMessage
-                    : "拖动比例条；点兵种名选中；选模板即载入草稿并跟随；保存模板：已选模板=发布修订、未选=新建；删除模板保留已设兵种；关闭放弃未保存草稿。";
+                    : "拖动比例条；点兵种名选中；选模板即载入草稿并跟随；保存模板：已选模板=更新模板、未选=新建；删除模板保留已设兵种；关闭放弃未保存草稿。";
 
                 _configuredRows.Clear();
                 _availableRows.Clear();
                 _selectedConfigured = null;
+                if (_selectedMinimumInputText.Length != 0)
+                {
+                    _selectedMinimumInputText = "";
+                    OnPropertyChanged("SelectedMinimumInput");
+                }
 
                 // ── 左栏：已设置（顺序 = 玩家加入的顺序） ──
                 var chosen = new HashSet<string>(StringComparer.Ordinal);
@@ -767,11 +835,11 @@ namespace MeritMod.Core
                         ? string.Format("最低 {0}", rowMin)
                         : string.Format("最低 {0} · 无来源", rowMin);
 
-                    // ── 已选兵种可展开显示「同阶前置」：与评估日志的“前置”同口径，排除已单列成目标的行 ──
+                    // ── 已选兵种可展开显示「前置兵种」：与评估日志的“前置”同口径（全部正规祖先，不限阶级），排除已单列成目标的行 ──
                     var prereqIds = new List<string>();
                     try
                     {
-                        foreach (var pid in FormationCatalog.SameTierPrerequisites(id))
+                        foreach (var pid in FormationCatalog.PrerequisiteTroops(id))
                         {
                             if (string.IsNullOrEmpty(pid)) continue;
                             if (_prefs.Exists(p => p.Key == pid)) continue;
@@ -784,7 +852,8 @@ namespace MeritMod.Core
                     _configuredRows.Add(new SquireRecruitPrefItemVM(this, id, ResolveTroopName(id),
                         weightText, null, false, false, SquireRecruitPrefRowKind.Configured,
                         percent: percents[i], isLocked: _locks.Contains(id),
-                        hasPrerequisites: prereqIds.Count > 0, isExpanded: expanded));
+                        hasPrerequisites: prereqIds.Count > 0, isExpanded: expanded,
+                        hasSource: hasSource));
 
                     if (!expanded) continue;
                     if (rosterCounts == null)
@@ -811,8 +880,11 @@ namespace MeritMod.Core
                     foreach (var pid in ordered)
                     {
                         int have = rosterCounts.TryGetValue(pid, out int n1) ? n1 : 0;
+                        int ptier = 0;
+                        try { FormationCatalog.Tiers.TryGetValue(pid, out ptier); } catch { }
+                        string prereqDetail = ptier > 0 ? ("前置 T" + ptier) : "前置兵种";
                         _configuredRows.Add(new SquireRecruitPrefItemVM(this, pid, "↳ " + ResolveTroopName(pid),
-                            string.Format("现有 {0} 人", have), "同阶前置", false, false,
+                            string.Format("现有 {0} 人", have), prereqDetail, false, false,
                             SquireRecruitPrefRowKind.Prerequisite, parentKey: id));
                     }
                 }
@@ -917,6 +989,7 @@ namespace MeritMod.Core
                 for (int i = 0; i < _configuredRows.Count; i++)
                     _configuredRows[i].IsSelected = ReferenceEquals(_configuredRows[i], item);
                 OnPropertyChanged("HasSelectedConfigured");
+                SyncSelectedMinimumInput();
 
                 FormationService.Log(string.Format("[募兵] 左栏选中：{0} 的 {1}", _heroName, item.NameText));
             }
@@ -1031,40 +1104,6 @@ namespace MeritMod.Core
 
         /// <summary>左栏底部按钮：把选中项权重 -1</summary>
         public void ExecuteLowerWeight() { ChangeWeight(-5); }
-
-        public void ExecuteRaiseMinimum()
-        {
-            try
-            {
-                if (_selectedConfigured == null) { InformationManager.DisplayMessage(new InformationMessage("先在左栏选一个兵种。")); return; }
-                string key = _selectedConfigured.Key;
-                int m; _draftMinimum.TryGetValue(key, out m);
-                if (m >= 999) { InformationManager.DisplayMessage(new InformationMessage("最低人数已达上限 999。")); return; }
-                _draftMinimum[key] = m + 1;
-                _draftDirty = true;
-                ClearTemplateArmed();
-                Refresh();
-                SelectByKey(key);
-            }
-            catch (Exception ex) { MeritModSubModule.LogError("SquireRecruitPrefPanelVM.ExecuteRaiseMinimum异常", ex); }
-        }
-
-        public void ExecuteLowerMinimum()
-        {
-            try
-            {
-                if (_selectedConfigured == null) { InformationManager.DisplayMessage(new InformationMessage("先在左栏选一个兵种。")); return; }
-                string key = _selectedConfigured.Key;
-                int m; _draftMinimum.TryGetValue(key, out m);
-                if (m <= 0) return;
-                _draftMinimum[key] = Math.Max(0, m - 1);
-                _draftDirty = true;
-                ClearTemplateArmed();
-                Refresh();
-                SelectByKey(key);
-            }
-            catch (Exception ex) { MeritModSubModule.LogError("SquireRecruitPrefPanelVM.ExecuteLowerMinimum异常", ex); }
-        }
 
         private static string FormatDuration(int hours)
         {
@@ -1405,7 +1444,7 @@ namespace MeritMod.Core
             }
         }
 
-        /// <summary>左栏已选兵种行的 [+] / [-]：展开/收起该目标的所有同阶前置兵种。</summary>
+        /// <summary>左栏已选兵种行的 [+] / [-]：展开/收起该目标的所有前置兵种（不限阶级）。</summary>
         public void TogglePrerequisites(SquireRecruitPrefItemVM row)
         {
             try
@@ -1452,7 +1491,7 @@ namespace MeritMod.Core
                     // 草稿与模板不一致时，明确引导去发布模板修订，或先选“未选择”来保存独立配置。
                     if (!SlotsMatch(draftSlots, selectedTemplate.Slots))
                     {
-                        InformationManager.DisplayMessage(new InformationMessage("当前草稿与模板「" + selectedTemplate.Name + "」不一致：请点「保存模板」发布修订；若要保存为本队独立配置，请把模板设为「未选择」后再保存。"));
+                        InformationManager.DisplayMessage(new InformationMessage("当前草稿与模板「" + selectedTemplate.Name + "」不一致：请点「保存模板」更新该模板；若要保存为本队独立配置，请把模板设为「未选择」后再保存。"));
                         return;
                     }
                     ok = FormationTemplates.ApplyTemplate(_ctx, _plan, selectedTemplate.Id, true, _draftAuto);
@@ -1517,11 +1556,15 @@ namespace MeritMod.Core
                     return;
                 }
                 var t = CurrentTemplateForManage();
-                string name = (_templateNameInput ?? "").Trim();
-                if (name.Length == 0 && t == null) name = _heroName + "·编制 " + (FormationStore.Data.Templates.Count + 1);
-                if (name.Length < 1 || name.Length > 30)
+                string name;
+                if (!FormationTemplates.TryNormalizeName(_templateNameInput, out name))
                 {
-                    InformationManager.DisplayMessage(new InformationMessage("模板名须为 1~30 个字符。"));
+                    InformationManager.DisplayMessage(new InformationMessage("模板名不能为空，且须为 1~30 个字符；未保存模板。"));
+                    return;
+                }
+                if (FormationTemplates.NameExists(name, t != null ? t.Id : null))
+                {
+                    InformationManager.DisplayMessage(new InformationMessage("已有同名模板「" + name + "」，请换一个名称；未保存模板。"));
                     return;
                 }
                 var draftSlots = BuildDraftSlots();
@@ -1545,10 +1588,14 @@ namespace MeritMod.Core
                         _draftDirty = false;
                         ClearTemplateArmed();
                         Refresh();
-                        InformationManager.DisplayMessage(new InformationMessage("【部队编制】模板「" + t.Name + "」内容未变化，未新增修订；本队已跟随该模板。"));
+                        InformationManager.DisplayMessage(new InformationMessage("【部队编制】模板「" + t.Name + "」内容未变化；本队已跟随该模板。"));
                         return;
                     }
-                    if (nameChanged) FormationTemplates.Rename(t, name);
+                    if (nameChanged && !FormationTemplates.Rename(t, name))
+                    {
+                        InformationManager.DisplayMessage(new InformationMessage("模板名称未保存：为空、超过 30 个字符或与现有模板重名。"));
+                        return;
+                    }
                     int applied = 0;
                     if (slotsChanged) applied = FormationTemplates.PublishRevision(t.Id, draftSlots);
                     bool ok = true;
@@ -1566,14 +1613,18 @@ namespace MeritMod.Core
                     ClearTemplateArmed();
                     Refresh();
                     string msg = slotsChanged
-                        ? "模板「" + t.Name + "」已保存为修订 " + t.Revision + "，刷新 " + applied + " 支跟随队伍；本队跟随该模板。"
-                        : "模板「" + t.Name + "」已保存新名称（内容未变化，未新增修订）；本队跟随该模板。";
+                        ? "模板「" + t.Name + "」已保存，刷新 " + applied + " 支跟随队伍；本队跟随该模板。"
+                        : "模板「" + t.Name + "」已保存新名称（内容未变化）；本队跟随该模板。";
                     InformationManager.DisplayMessage(new InformationMessage("【部队编制】" + msg));
                 }
                 else
                 {
                     var nt = FormationTemplates.SaveAsTemplate(draftSlots, name);
-                    if (nt == null) return;
+                    if (nt == null)
+                    {
+                        InformationManager.DisplayMessage(new InformationMessage("模板未创建：名称不能为空、超过 30 个字符或与现有模板重名。"));
+                        return;
+                    }
                     _templatePickId = nt.Id;
                     _templateNameInput = nt.Name ?? name;
                     bool ok = FormationTemplates.ApplyTemplate(_ctx, _plan, nt.Id, true, _draftAuto);
@@ -1586,7 +1637,7 @@ namespace MeritMod.Core
                     _draftDirty = false;
                     ClearTemplateArmed();
                     Refresh();
-                    InformationManager.DisplayMessage(new InformationMessage("【部队编制】已新建模板「" + nt.Name + "」（修订 1），本队已设为跟随；再次点「保存模板」将更新这张模板，不再重复新建。"));
+                    InformationManager.DisplayMessage(new InformationMessage("【部队编制】已新建模板「" + nt.Name + "」，本队已设为跟随；再次点「保存模板」将更新这张模板，不再重复新建。"));
                 }
             }
             catch (Exception ex) { MeritModSubModule.LogError("SquireRecruitPrefPanelVM.ExecuteSaveTemplate异常", ex); }
@@ -1743,7 +1794,7 @@ namespace MeritMod.Core
         GroupHeader = 3,
         /// <summary>右栏顶部：「显示全部」开关（点 = 切换口径）</summary>
         ShowAllToggle = 4,
-        /// <summary>左栏：已选兵种展开后的同阶前置兵种（只读信息行）</summary>
+        /// <summary>左栏：已选兵种展开后的前置兵种（只读信息行，显示阶级）</summary>
         Prerequisite = 5
     }
 
@@ -1766,6 +1817,7 @@ namespace MeritMod.Core
         private readonly bool _hasPrerequisites;
         private readonly bool _isExpanded;
         private readonly string _parentKey;
+        private readonly bool _hasSource;
 
         public SquireRecruitPrefItemVM(SquireRecruitPrefPanelVM owner, string key, string name,
             string weightText, string detailText, bool isAvailableRow,
@@ -1777,7 +1829,8 @@ namespace MeritMod.Core
             bool isLocked = false,
             string parentKey = null,
             bool hasPrerequisites = false,
-            bool isExpanded = false)
+            bool isExpanded = false,
+            bool hasSource = true)
         {
             _owner = owner;
             _rowKind = rowKind == SquireRecruitPrefRowKind.Auto
@@ -1788,6 +1841,7 @@ namespace MeritMod.Core
             _isUpgradeOnly = upgradeOnly;
             _isNoSource = noSource;
             _parentKey = parentKey ?? "";
+            _hasSource = hasSource;
             _hasPrerequisites = hasPrerequisites;
             _isExpanded = isExpanded;
 
@@ -1828,7 +1882,7 @@ namespace MeritMod.Core
         [DataSourceProperty]
         public string WeightText { get; private set; }
 
-        /// <summary>右栏第二行：档位 · 文化（灰）；前置行：同阶前置</summary>
+        /// <summary>右栏第二行：档位 · 文化（灰）；前置行：前置 Tn / 前置兵种</summary>
         [DataSourceProperty]
         public string DetailText { get; private set; }
 
@@ -1888,6 +1942,16 @@ namespace MeritMod.Core
             }
         }
 
+        /// <summary>最低人数输入框在 owner 原地提交后，只刷新本行“最低 N [· 无来源]”文本，不重建列表。</summary>
+        public void ApplyMinimumFromOwner(int minimum)
+        {
+            int m = Math.Max(0, Math.Min(999, minimum));
+            string text = _hasSource ? string.Format("最低 {0}", m) : string.Format("最低 {0} · 无来源", m);
+            if (WeightText == text) return;
+            WeightText = text;
+            OnPropertyChanged("WeightText");
+        }
+
         [DataSourceProperty] public float SliderMax { get { return 100f; } }
         [DataSourceProperty] public bool CanSlide { get { return _owner != null && _owner.CanChangePercentForKey(Key) && !IsLocked; } }
         [DataSourceProperty] public bool IsLocked { get; private set; }
@@ -1900,7 +1964,7 @@ namespace MeritMod.Core
         [DataSourceProperty] public bool CanExpand { get { return _rowKind == SquireRecruitPrefRowKind.Configured && _hasPrerequisites; } }
         [DataSourceProperty] public bool IsExpanded { get { return _isExpanded; } }
         [DataSourceProperty] public string PrerequisiteToggleText { get { return !CanExpand ? "" : (_isExpanded ? "[-]" : "[+]"); } }
-        [DataSourceProperty] public string PrerequisiteHintText { get { return CanExpand ? (_isExpanded ? "收起同阶前置" : "展开同阶前置兵种") : ""; } }
+        [DataSourceProperty] public string PrerequisiteHintText { get { return CanExpand ? (_isExpanded ? "收起前置兵种" : "展开前置兵种") : ""; } }
 
         public void ExecuteToggleLock() { if (_owner != null) _owner.ToggleLock(this); }
         public void ExecuteRemoveRow() { if (_owner != null) _owner.RemoveByKey(Key); }

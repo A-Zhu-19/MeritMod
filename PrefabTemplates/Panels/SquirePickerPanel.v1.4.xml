@@ -19,10 +19,10 @@
             <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="42" MarginTop="58" MarginLeft="28" MarginRight="28" Brush.FontSize="15" Brush.TextVerticalAlignment="Center" Text="@DescText" Brush.FontColor="#CCCCCCFF" />
             <TextWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="220" SuggestedHeight="24" HorizontalAlignment="Right" MarginTop="82" MarginRight="28" Brush.FontSize="14" Brush.TextHorizontalAlignment="Right" Brush.TextVerticalAlignment="Center" Text="@SelectionCountText" Brush.FontColor="#FFD700FF" />
 
-            <!-- 侍从筛选：仅「战团侍从调度」等多选场景启用（默认带队侍从；可切其他侍从/全部侍从） -->
+            <!-- 调度情况筛选：仅「战团侍从调度」多选界面显示；选项=全部（默认）/未调度/已调度（当前在本战团，可取消勾选移出） -->
             <ListPanel IsVisible="@IsFilterVisible" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="520" SuggestedHeight="30" HorizontalAlignment="Left" MarginLeft="24" MarginTop="108" StackLayout.LayoutMethod="HorizontalLeftToRight">
               <Children>
-                <TextWidget WidthSizePolicy="Fixed" SuggestedWidth="50" HeightSizePolicy="StretchToParent" Brush.FontSize="14" Brush.TextVerticalAlignment="Center" Text="筛选" Brush.FontColor="#AAAAAAFF" />
+                <TextWidget WidthSizePolicy="Fixed" SuggestedWidth="64" HeightSizePolicy="StretchToParent" Brush.FontSize="14" Brush.TextVerticalAlignment="Center" Text="调度情况" Brush.FontColor="#AAAAAAFF" />
                 <Widget WidthSizePolicy="Fixed" HeightSizePolicy="CoverChildren" SuggestedWidth="240">
                   <Children>
         <AnimatedDropdownWidget DataSource="{SquireFilterSelector}" Id="SpFilterDropdownParent" WidthSizePolicy="Fixed" HeightSizePolicy="CoverChildren" SuggestedWidth="240" DropdownContainerWidget="SpFilterClipWidget\SpFilterContainerWidget" ListPanel="SpFilterClipWidget\SpFilterContainerWidget\SpFilterScroll\SpFilterClipRect\SpFilterList" Button="SpFilterBtnContainer\SpFilterButton" CurrentSelectedIndex="@SelectedIndex" TextWidget="SpFilterBtnContainer\SpFilterButton\SpFilterSelectedText" DropdownClipWidget="SpFilterClipWidget" ScrollbarWidget="SpFilterClipWidget\SpFilterContainerWidget\SpFilterScrollbar">
@@ -90,13 +90,15 @@
                                 <BrushWidget IsVisible="@HasPortrait" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="120" SuggestedHeight="60" HorizontalAlignment="Left" VerticalAlignment="Top" MarginLeft="8" MarginTop="8" Brush="Party.TroopBack">
                                   <Children><ImageIdentifierWidget DataSource="{Portrait}" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" MarginLeft="2" MarginRight="2" MarginTop="2" MarginBottom="2" AdditionalArgs="@AdditionalArgs" ImageId="@Id" TextureProviderName="@TextureProviderName" IsBig="true" /></Children>
                                 </BrushWidget>
-                                <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" MarginLeft="136" MarginRight="130" StackLayout.LayoutMethod="VerticalTopToBottom">
+                                <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" MarginLeft="136" MarginRight="164" StackLayout.LayoutMethod="VerticalTopToBottom">
                                   <Children>
                                     <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="24" Brush.FontSize="17" Brush.TextVerticalAlignment="Center" Text="@TitleText" />
                                     <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="20" Brush.FontSize="14" Brush.TextVerticalAlignment="Center" Text="@KillText" Brush.FontColor="#FF6347FF" />
                                     <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="18" Brush.FontSize="12" Brush.TextVerticalAlignment="Center" Text="@SubText" Brush.FontColor="#AAAAAAFF" />
                                   </Children>
                                 </ListPanel>
+                                <!-- 勾选态：已调度成员初始选中；点行切换为未勾选再确认 = 移出本战团 -->
+                                <TextWidget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="28" HorizontalAlignment="Right" MarginRight="136" Brush.FontSize="22" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="@SelectMark" Brush.FontColor="#F0C060FF" />
                                 <ListPanel WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="122" HorizontalAlignment="Right" MarginRight="10" StackLayout.LayoutMethod="VerticalTopToBottom">
                                   <Children>
                                     <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="36" Brush.FontSize="14" Brush.TextVerticalAlignment="Center" Brush.TextHorizontalAlignment="Right" Text="@RightTopText" Brush.FontColor="#87CEEBFF" />

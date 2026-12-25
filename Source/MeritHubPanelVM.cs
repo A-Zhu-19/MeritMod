@@ -21,6 +21,8 @@ namespace MeritMod.UI
         private string _headerText;
         private string _lastActionText;
         private int _refreshCount;
+        private bool _dispatchFilterKnown;
+        private int _dispatchFilterIndex;
 
         /// <summary>顶部副标题：带队的侍从数量这类"一眼看清"的活数据</summary>
         [DataSourceProperty]
@@ -45,6 +47,18 @@ namespace MeritMod.UI
         }
 
         /// <summary>
+        /// 由侍从调度台通过 `MeritHubPanelManager.NotifyDispatchView` 回写当前筛选索引；
+        /// 军务台顶部固定显示侍从模式的计数行（不显示战团统计），按此筛选索引重算。
+        /// 只在当前 Hub 实例内记住；新开军务台从头默认侍从·带队侍从。
+        /// </summary>
+        public void SetDispatchFilterState(int filterIndex)
+        {
+            _dispatchFilterKnown = true;
+            _dispatchFilterIndex = Math.Max(0, Math.Min(2, filterIndex));
+            Refresh();
+        }
+
+        /// <summary>
         /// 刷新 Hub 上的活数据（打开时 / 从子面板回到 Hub 时由 Manager 调用）。
         /// ⚠️ 这里**只读**，绝不改任何游戏状态。
         /// </summary>
@@ -54,29 +68,32 @@ namespace MeritMod.UI
             {
                 _refreshCount++;
 
-                int total = 0;
-                int independent = 0;
+                string dispatchSummary = "";
                 try
                 {
-                    var squires = MeritMod.Core.SquireManager.Squires;
-                    if (squires != null)
+                    // 军务台不再自建统计：固定复用侍从调度台侍从模式的 CountText 口径（不显示战团统计）。
+                    // 打开过调度台的侍从模式后按它最后的筛选索引重算；切到战团模式不回写；
+                    // 切回侍从模式时 RefreshSquires 会按当前筛选索引再次回写。
+                    // 本次军务台会话从未打开过调度台时，按默认（侍从·带队侍从）。
+                    if (_dispatchFilterKnown)
                     {
-                        foreach (MeritMod.Core.SquireInfo info in squires)
-                        {
-                            if (info == null) continue;
-                            total++;
-                            if (MeritMod.Core.SquireFollowBehavior.GetIndependentParty(info) != null) independent++;
-                        }
+                        dispatchSummary = SquireCommandPanelVM.BuildSquireSummaryTextForFilter(_dispatchFilterIndex);
+                    }
+                    else
+                    {
+                        dispatchSummary = SquireCommandPanelVM.BuildDefaultSquireSummaryText();
                     }
                 }
                 catch (Exception ex)
                 {
-                    MeritModSubModule.LogError("[军务台] 统计带队侍从异常（副标题退化为占位）", ex);
+                    MeritModSubModule.LogError("[军务台] 统计调度台顶部信息异常（副标题退化为占位）", ex);
                 }
 
-                HeaderText = total > 0
-                    ? string.Format("部队界面功能总入口 · 带队侍从 {0}/{1}", independent, total)
+                HeaderText = !string.IsNullOrEmpty(dispatchSummary)
+                    ? "部队界面功能总入口 · " + dispatchSummary
                     : "部队界面功能总入口";
+                if (!string.IsNullOrEmpty(dispatchSummary))
+                    MeritModSubModule.LogInfo("[军务台] 调度台顶部统计：" + dispatchSummary);
 
                 if (string.IsNullOrEmpty(LastActionText))
                 {

@@ -21,6 +21,8 @@ namespace MeritMod.UI
         public string RightTopText;
         public string RightBottomText;
         public bool InitialSelected;
+        /// <summary>“调度情况”筛选口径：当前是否已被本次打开的战团调度（已在该战团成员名单中）。</summary>
+        public bool IsDispatched;
     }
 
     public class SquirePickerItemVM : ViewModel
@@ -38,8 +40,8 @@ namespace MeritMod.UI
         [DataSourceProperty] public string RightBottomText { get; private set; }
         [DataSourceProperty] public bool IsSelected { get => _isSelected; set { _isSelected = value; OnPropertyChanged(); OnPropertyChanged(nameof(SelectMark)); } }
         [DataSourceProperty] public string SelectMark => _isSelected ? "✓" : "";
-        /// <summary>“带队侍从”筛选口径：当前是否拥有独立带队部队（由筛选项构建时冻结，列表刷新时不再高频计算）。</summary>
-        public bool IsLeading { get; private set; }
+        /// <summary>“调度情况”筛选口径：已调度 = 当前在本战团；由调用方构建选项时冻结，筛选时不再查战团。</summary>
+        [DataSourceProperty] public bool IsDispatched { get; private set; }
 
         public SquirePickerItemVM(SquirePickerOption opt, Action<SquirePickerItemVM> onToggle)
         {
@@ -51,12 +53,7 @@ namespace MeritMod.UI
             SubText = opt.SubText ?? "";
             RightTopText = opt.RightTopText ?? "";
             RightBottomText = opt.RightBottomText ?? "";
-            try
-            {
-                var si = opt.PortraitHero != null ? SquireManager.GetSquireByHero(opt.PortraitHero) : null;
-                IsLeading = si != null && SquireFollowBehavior.GetIndependentParty(si) != null;
-            }
-            catch { IsLeading = false; }
+            IsDispatched = opt.IsDispatched;
 
             if (opt.PortraitHero != null && opt.PortraitHero.CharacterObject != null)
             {
@@ -121,8 +118,9 @@ namespace MeritMod.UI
                 }
             }
             // 即使本 picker 不显示筛选，也给控件一个非空 selector，避免隐藏控件的数据源为空。
+            // 仅「战团侍从调度」多选界面显示：按当前战团的调度情况筛选，默认「全部」。
             SquireFilterSelector = new CampaignOptionSelectorVM(
-                new List<string> { "带队侍从", "其他侍从", "全部侍从" }, 0, OnSquireFilterSelected);
+                new List<string> { "全部", "未调度", "已调度" }, 0, OnSquireFilterSelected);
             ApplySquireFilter();
             UpdateSelectionCount();
         }
@@ -133,7 +131,10 @@ namespace MeritMod.UI
             ApplySquireFilter();
         }
 
-        /// <summary>筛选只影响可见行；已选中的隐藏行仍保留，确认时一并提交，避免调走已选成员。</summary>
+        /// <summary>
+        /// 筛选只影响可见行；已选中的隐藏行仍保留，确认时一并提交，避免调走已选成员。
+        /// 0=全部；1=未调度（不在本战团）；2=已调度（当前在本战团，可取消勾选后确认移出）。
+        /// </summary>
         private void ApplySquireFilter()
         {
             var visible = new MBBindingList<SquirePickerItemVM>();
@@ -142,8 +143,8 @@ namespace MeritMod.UI
                 if (it == null) continue;
                 if (_enableSquireFilter)
                 {
-                    if (_squireFilterIndex == 0 && !it.IsLeading) continue;
-                    if (_squireFilterIndex == 1 && it.IsLeading) continue;
+                    if (_squireFilterIndex == 1 && it.IsDispatched) continue;
+                    if (_squireFilterIndex == 2 && !it.IsDispatched) continue;
                 }
                 visible.Add(it);
             }

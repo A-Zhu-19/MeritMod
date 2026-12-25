@@ -20,6 +20,32 @@ namespace MeritMod.Core.Formations
             t.Slots = CloneSlots(slots);
         }
 
+        /// <summary>模板名规范化：去首尾空白；空名称或超过 30 个字符均不接受。</summary>
+        public static bool TryNormalizeName(string raw, out string name)
+        {
+            name = (raw ?? "").Trim();
+            return name.Length >= 1 && name.Length <= 30;
+        }
+
+        /// <summary>是否已有同名模板（去空白后按不区分大小写比较；exceptId 为正在改名的模板自身）。</summary>
+        public static bool NameExists(string rawName, string exceptId = null)
+        {
+            string name = (rawName ?? "").Trim();
+            if (name.Length == 0) return false;
+            try
+            {
+                var templates = FormationStore.Data.Templates;
+                if (templates == null) return false;
+                foreach (var t in templates)
+                {
+                    if (t == null || t.Id == exceptId) continue;
+                    if (string.Equals((t.Name ?? "").Trim(), name, StringComparison.OrdinalIgnoreCase)) return true;
+                }
+            }
+            catch { }
+            return false;
+        }
+
         public static FormationTemplate SaveAsTemplate(FormationPartyPlan plan, string name)
         {
             if (plan == null) return null;
@@ -28,20 +54,26 @@ namespace MeritMod.Core.Formations
 
         public static FormationTemplate SaveAsTemplate(IEnumerable<FormationSlot> slots, string name)
         {
+            string cleanName;
+            if (!TryNormalizeName(name, out cleanName)) return null;
+            if (NameExists(cleanName)) return null;
             string id = "FTPL" + FormationStore.TakeNumber().ToString();
             var t = new FormationTemplate
             {
-                Id = id, Name = string.IsNullOrWhiteSpace(name) ? id : name.Trim(), Revision = 1,
+                Id = id, Name = cleanName, Revision = 1,
                 Slots = CloneSlots(slots),
             };
             FormationStore.Data.Templates.Add(t);
             return t;
         }
 
-        public static void Rename(FormationTemplate t, string newName)
+        public static bool Rename(FormationTemplate t, string newName)
         {
-            if (t == null || string.IsNullOrWhiteSpace(newName)) return;
-            t.Name = newName.Trim();
+            string cleanName;
+            if (t == null || !TryNormalizeName(newName, out cleanName)) return false;
+            if (NameExists(cleanName, t.Id)) return false;
+            t.Name = cleanName;
+            return true;
         }
 
         /// <summary>套用模板到指定队伍：follow=true 为“跟随模板”，false 为“独立复制”。</summary>

@@ -237,6 +237,18 @@ namespace MeritMod.UI
         }
 
         /// <summary>
+        /// 侍从调度台的侍从模式刷新/切换筛选后调用：把当前筛选索引回写给仍打开的军务台，
+        /// 使 Hub 顶部计数与调度台侍从模式的 CountText 同口径（Hub 未打开时直接忽略）。
+        /// 战团模式不调用：军务台顶部不需要战团统计，切到战团时保持侍从排行，切回侍从时再同步当前筛选。
+        /// </summary>
+        public static void NotifyDispatchView(int filterIndex)
+        {
+            if (!IsOpen || _vm == null) return;
+            try { _vm.SetDispatchFilterState(filterIndex); }
+            catch (Exception ex) { MeritModSubModule.LogError("[军务台] 同步调度台顶部信息异常", ex); }
+        }
+
+        /// <summary>
         /// 关闭 Hub 能打开的全部子面板。
         /// ⚠️ 口径（维护者 2026-10-14 定）：带队的侍从>0 **必然**要"四旧 + 调度台"。
         ///   `SquireRecruitPrefPanel`（募兵兵种比例）是**全局层**、属于"侍从对话"那条链，不是 Hub 的子面板 ——

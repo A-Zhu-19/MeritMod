@@ -139,6 +139,48 @@ namespace MeritMod.UI
             else RefreshSquires();
         }
 
+        /// <summary>调度台顶部计数行的统一格式（默认筛选与军务台共用）。</summary>
+        private static string FormatSquireCountText(int shownSquires, int aliveSquires)
+        {
+            return string.Format("侍从 {0}/{1} 人｜独立带队 {2}/{3}｜战团 {4} 支",
+                shownSquires, aliveSquires, SquireRank.GetCurrentSquirePartyCount(), SquireRank.GetSquirePartyCapacity(),
+                WarbandManager.Warbands.Count);
+        }
+
+        /// <summary>
+        /// 军务台复用：按调度台侍从模式的指定筛选索引生成计数行（0带队侍从/1其他侍从/2全部侍从）。
+        /// 只统计能取到 Hero、Hero 存活且 SquireManager.IsSquire 为真的侍从；
+        /// 口径与 RefreshSquires 的 total / list.Count 相同（不是含阵亡登记的全量注册表）。
+        /// </summary>
+        public static string BuildSquireSummaryTextForFilter(int filterIndex)
+        {
+            int total = 0, shown = 0;
+            int f = Math.Max(0, Math.Min(2, filterIndex));
+            var squires = SquireManager.Squires;
+            if (squires != null)
+            {
+                foreach (SquireInfo info in squires.ToArray())
+                {
+                    Hero hero = info?.GetHero();
+                    if (hero == null || !hero.IsAlive || !SquireManager.IsSquire(hero)) continue;
+                    total++;
+                    bool leading = SquireFollowBehavior.GetIndependentParty(info) != null;
+                    if (f == 0 && !leading) continue;
+                    if (f == 1 && leading) continue;
+                    shown++;
+                }
+            }
+            return FormatSquireCountText(shown, total);
+        }
+
+        public static string BuildDefaultSquireSummaryText() { return BuildSquireSummaryTextForFilter(0); }
+
+        private static string FormatWarbandCountText(int warbandCount, int totalHealthy, int totalParties)
+        {
+            return string.Format("战团编制 {0} 支｜在阵总兵力 {1} 人（{2} 支带队）",
+                warbandCount, totalHealthy, totalParties);
+        }
+
         private void RefreshSquires()
         {
             try
@@ -159,9 +201,8 @@ namespace MeritMod.UI
                 Squires = list;
                 if (string.IsNullOrEmpty(_selectedId) || !list.Any(x => x.HeroId == _selectedId))
                     _selectedId = list.FirstOrDefault()?.HeroId;
-                CountText = string.Format("侍从 {0}/{1} 人｜独立带队 {2}/{3}｜战团 {4} 支",
-                    list.Count, total, SquireRank.GetCurrentSquirePartyCount(), SquireRank.GetSquirePartyCapacity(),
-                    WarbandManager.Warbands.Count);
+                CountText = FormatSquireCountText(list.Count, total);
+                MeritHubPanelManager.NotifyDispatchView(_filterIndex);
                 Select(_selectedId);
             }
             catch (Exception ex) { MeritModSubModule.LogError("侍从调度刷新失败", ex); FeedbackText = "刷新失败，请查看运行日志"; }
@@ -204,8 +245,7 @@ namespace MeritMod.UI
                         SelectWarband, SelectWarbandMember));
                 }
                 WarbandGroups = groups;
-                CountText = string.Format("战团编制 {0} 支｜在阵总兵力 {1} 人（{2} 支带队）",
-                    WarbandManager.Warbands.Count, totalHealthyAll, totalPartiesAll);
+                CountText = FormatWarbandCountText(WarbandManager.Warbands.Count, totalHealthyAll, totalPartiesAll);
                 UpdateWarbandDetail();
             }
             catch (Exception ex) { MeritModSubModule.LogError("战团调度刷新失败", ex); FeedbackText = "战团刷新失败，请查看运行日志"; }
@@ -547,10 +587,11 @@ namespace MeritMod.UI
                     PortraitHero = h,
                     Title = h.Name.ToString(),
                     KillText = string.Format("{0} · 战功 {1}", SquireRank.GetRankName(h), SquireRank.GetSquireMerit(h)),
-                    SubText = inThis ? "当前在本战团（取消勾选可调出）" : "空闲侍从（勾选可放入战团并自动建队）",
+                    SubText = inThis ? "当前在本战团（取消勾选可移出）" : "空闲侍从（勾选可编入本战团，必要时自动建队）",
                     RightTopText = mp == null ? "主队中" : string.Format("{0}/{1} 人", mp.Party.NumberOfHealthyMembers, mp.Party.PartySizeLimit),
-                    RightBottomText = inThis ? "已在团" : "可调入",
-                    InitialSelected = inThis
+                    RightBottomText = inThis ? "已调度 · 可移出" : "未调度",
+                    InitialSelected = inThis,
+                    IsDispatched = inThis
                 });
             }
 
@@ -562,7 +603,7 @@ namespace MeritMod.UI
 
             SquirePickerPanelManager.Open(
                 wb.Name + " · 战团侍从调度",
-                string.Format("勾选要编入「{0}」的下属侍从，取消勾选则调出战团（上限 {1} 名）：", wb.Name, cap),
+                string.Format("勾选要编入「{0}」的下属侍从，取消勾选则移出本战团（上限 {1} 名）；可用上方筛选查看「全部 / 未调度 / 已调度」。", wb.Name, cap),
                 opts, 0, cap, "确认调动",
                 selected =>
                 {

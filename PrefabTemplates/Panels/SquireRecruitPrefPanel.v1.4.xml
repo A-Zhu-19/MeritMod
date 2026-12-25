@@ -34,7 +34,7 @@
             <!-- 左栏：已设兵种 -->
             <Widget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="!Column.Width" HorizontalAlignment="Left" VerticalAlignment="Top" MarginLeft="24" MarginTop="164" MarginBottom="140">
               <Children>
-                <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="26" Brush.FontSize="17" Brush.TextVerticalAlignment="Center" Text="已设兵种（点 [+] 看同阶前置；拖条或输入百分比）" Brush.FontColor="#CCCCCCFF" />
+                <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="26" Brush.FontSize="17" Brush.TextVerticalAlignment="Center" Text="已设兵种（点 [+] 看前置兵种；拖条或输入百分比）" Brush.FontColor="#CCCCCCFF" />
 
                 <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" VerticalAlignment="Top" MarginTop="32" MarginBottom="44" Sprite="scrollable_field_9">
                   <Children>
@@ -128,18 +128,19 @@
                 <ListPanel WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="500" SuggestedHeight="30" VerticalAlignment="Bottom" HorizontalAlignment="Center" StackLayout.LayoutMethod="HorizontalLeftToRight">
                   <Children>
                     <TextWidget WidthSizePolicy="Fixed" SuggestedWidth="126" HeightSizePolicy="StretchToParent" Brush.FontSize="13" Brush.TextVerticalAlignment="Center" Text="选中行最低人数" Brush.FontColor="#AAAAAAFF" />
-                    <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="92" MarginRight="6" Command.Click="ExecuteLowerMinimum" Brush="MeritHub.ActionButton" UpdateChildrenStates="true">
+                    <Widget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="100" SuggestedHeight="30">
                       <Children>
-                        <TextureWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" DoNotAcceptEvents="true" Brush="MeritHub.PaintedButton" TextureProviderName="MeritButtonArtWideProvider" />
-                        <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="14" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="最低-1" />
+                        <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Sprite="BlankWhiteSquare_9" Color="#17120EFF" AlphaFactor="0.96" />
+                        <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="1" VerticalAlignment="Top" Sprite="BlankWhiteSquare_9" Color="#C7A563FF" AlphaFactor="0.65" />
+                        <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="1" VerticalAlignment="Bottom" Sprite="BlankWhiteSquare_9" Color="#7A5C38FF" AlphaFactor="0.45" />
+                        <Widget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="1" HorizontalAlignment="Left" Sprite="BlankWhiteSquare_9" Color="#7A5C38FF" AlphaFactor="0.45" />
+                        <Widget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="1" HorizontalAlignment="Right" Sprite="BlankWhiteSquare_9" Color="#7A5C38FF" AlphaFactor="0.45" />
+                        <EditableTextWidget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="68" HorizontalAlignment="Left" MarginLeft="8" MarginTop="3" MarginBottom="3" Brush="CustomBattle.Search.TextBox" Brush.FontSize="15" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Brush.FontColor="#F0C060FF" RealText="@SelectedMinimumInput" KeyboardInfoText="输入整数最低人数 0-999" MaxLength="3" DefaultSearchText="" IsEnabled="@HasSelectedConfigured" />
+                        <TextWidget WidthSizePolicy="Fixed" SuggestedWidth="16" HeightSizePolicy="StretchToParent" HorizontalAlignment="Right" MarginRight="5" Brush.FontSize="14" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="人" Brush.FontColor="#D8C8A0FF" />
                       </Children>
-                    </ButtonWidget>
-                    <ButtonWidget DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="92" Command.Click="ExecuteRaiseMinimum" Brush="MeritHub.ActionButton" UpdateChildrenStates="true">
-                      <Children>
-                        <TextureWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" DoNotAcceptEvents="true" Brush="MeritHub.PaintedButton" TextureProviderName="MeritButtonArtWideProvider" />
-                        <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="14" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="最低+1" />
-                      </Children>
-                    </ButtonWidget>
+                    </Widget>
+                    <Widget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="10" />
+                    <TextWidget WidthSizePolicy="Fixed" SuggestedWidth="150" HeightSizePolicy="StretchToParent" Brush.FontSize="12" Brush.TextVerticalAlignment="Center" Text="0-999，输入即生效" Brush.FontColor="#888888FF" />
                   </Children>
                 </ListPanel>
               </Children>

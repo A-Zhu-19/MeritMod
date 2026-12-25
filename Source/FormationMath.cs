@@ -32,7 +32,7 @@ namespace MeritMod.Core.Formations
         public int HigherBranch { get; set; }
         /// <summary>可培养的前置兵（含能直接升级到目标的多阶前置）。</summary>
         public int Prerequisite { get; set; }
-        /// <summary>本轮计划从编制外转入该兵系（转入的是同阶目标或同阶前置兵，不一定直接是最终目标）。</summary>
+        /// <summary>本轮计划从编制外转入该兵系（转入的是同阶高阶分支，或升级树上的前置兵；前置兵实际匹配时按与来源同阶）。</summary>
         public int ConvertedIn { get; set; }
         /// <summary>新增转训前、但已含已批准队列的兵系人数。</summary>
         public int CurrentFamily { get { return OwnTarget + HigherBranch + Prerequisite; } }

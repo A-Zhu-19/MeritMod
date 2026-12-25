@@ -4,7 +4,7 @@
 > **这一篇回答**：自有 Gauntlet 面板怎么搭、原生控件怎么用、输入框/下拉框/按钮/动态列表怎么复用、面板生命周期和 ESC/焦点怎么排、哪些坑已经踩过。
 > **不是这一篇的范围**：某个具体功能的业务规则（看 `部队编制.md` 等对应文档）；原生界面 Mixin/PrefabExtension 的完整历史（看 `面板与原生界面.md`）。
 
-最后核对：2026-12-25 · v0.6.23。当前工作区的 18 个 v1.4 面板母本与 15 个 `*PanelManager.cs` 是核对对象。
+最后核对：2026-12-25 · v0.6.29。当前工作区的 18 个 v1.4 面板母本与 15 个 `*PanelManager.cs` 是核对对象。
 
 ---
 
@@ -47,8 +47,8 @@ Gauntlet 控件树 ← DataSource / @属性 / Command.Click 绑定 → ViewModel
 | 管理器 | 层类型/顺序 | 备注 |
 |---|---|---|
 | `MeritHubPanelManager` | 宿主 `ScreenManager.TopScreen` 的 Screen 层，`HubLayerOrder = 90` | Hub 自己只管入口墙；子面板是否开着由 `HasOpenChild()` 并集判断。 |
-| `SquireCommandPanelManager` | Screen 层 `PanelLayerOrder = 103` | 侍从/战团调度台；可从 Hub 子面板打开，也可在“管理士兵”返回时直接挂到 MapScreen。 |
-| `SquirePickerPanelManager` | Screen 层 `PanelLayerOrder = 104` | 单选/多选人员面板；`enableSquireFilter=true` 时显示侍从筛选。 |
+| `SquireCommandPanelManager` | Screen 层 `PanelLayerOrder = 103` | 侍从/战团调度台；可从 Hub 子面板打开，也可在“管理士兵 / 管理装备”关闭后直接挂回 MapScreen（恢复原页面与选中项）。 |
+| `SquirePickerPanelManager` | Screen 层 `PanelLayerOrder = 104` | 单选/多选人员面板；`enableSquireFilter=true` 时显示“调度情况”筛选（全部/未调度/已调度，仅战团侍从调度多选启用）。 |
 | `SquireRecruitPrefPanelManager` | 全局层 `TopLayerOrder = 1_000_000` | 通常从对话/大地图环境打开；不随宿主 Screen 切换被带走。 |
 | `FormationTodoPanelManager` | 全局层 `TopLayerOrder = 1_000_100` | 待办独立窗口；比编制面板高一层，自动弹窗也走这里。 |
 
@@ -85,7 +85,7 @@ Gauntlet 控件树 ← DataSource / @属性 / Command.Click 绑定 → ViewModel
 | 次级文字 | `#AAAAAAFF` / `#B8A98FFF` | 说明、提示、行内次要信息。 |
 | 选中/强调 | `#F0C060FF` | 比例输入、按钮文字、当前选中索引。 |
 | 正向/可升级 | `#90EE90FF` | 右栏可升级兵种或正向状态。 |
-| 前置兵种子行 | `#A8BED4FF` + 底 `#101826FF` Alpha 0.55 | “↳ 兵种名 · 同阶前置 · 现有 N 人”。 |
+| 前置兵种子行 | `#A8BED4FF` + 底 `#101826FF` Alpha 0.55 | “↳ 兵种名 · 前置 Tn · 现有 N 人”。 |
 | 禁用/无来源 | `#AAAAAAFF` | 可加入行的 `NameColor`。 |
 
 ### 2.2 画刷（`MeritHub.xml`）
@@ -322,16 +322,17 @@ VM 端模式（`SquireRecruitPrefItemVM.ApplyPercentFromOwner` + `SquireRecruitP
 - 基础行用 `RowKind` 区分（Configured/Troop/GroupHeader/Prerequisite…），而 `IsConfiguredRow`、`IsPrerequisiteRow`、`RowHeight` 等只读属性供绑定。
 - 子行不可点、不可拖、不可锁、不可移除；不要给它挂只对主行有意义的 `Command.Click`。
 - 行内点击方法（`ExecuteTogglePrerequisites`、`ExecuteSelect` 等）必须在**行 VM** 上。
-- 展开时只在需要时扫描一次名册并构造统计字典；不要每次 `Refresh` 全量扫名册。`FormationCatalog.SameTierPrerequisites` 结果和升级反向图都做了缓存，`Invalidate()` 时清空。
+- 展开时只在需要时扫描一次名册并构造统计字典；不要每次 `Refresh` 全量扫名册。`FormationCatalog.PrerequisiteTroops`（升级树全部正规祖先，不限阶级、不含目标自身）结果和升级反向图都做了缓存，`Invalidate()` 时清空。v0.6.22 曾错误地只保留同阶祖先，导致高阶兵没有 `[+]`、看不到前置；v0.6.25 已改回与引擎「前置」人数一致的全祖先口径。
 
 ### 5.2 筛选：可见列表 ≠ 选中集合
 
 `SquirePickerPanelVM`（战团侍从调度多选）的经验：
 
 - 保留 `_allItems` 作为唯一全量真源，`Items` 只是当前筛选的可见子集；切换筛选只替换 `Items`（`MBBindingList`）。
-- `SelectionCountText`、上限判断、`ExecuteConfirm` 全部遍历 `_allItems`，不要遍历 `Items`；否则默认“带队侍从”筛选会把隐藏的已选成员丢掉，确认时漏提交。
-- 筛选条件用构建时冻结的 item 属性（`IsLeading`），不要在每次显示/切换时反复查 `SquireFollowBehavior`。
-- 命令行筛选索引含义固定：`0=带队侍从（默认）`、`1=其他侍从（全部−带队）`、`2=全部侍从`；档案面板的「存活/阵亡」与「全部/带队/其他」是 AND。
+- `SelectionCountText`、上限判断、`ExecuteConfirm` 全部遍历 `_allItems`，不要遍历 `Items`；否则切换筛选会把隐藏的已选成员丢掉，确认时漏提交。
+- **“调度情况”筛选（v0.6.24 起，仅此多选 picker）**：`0=全部（默认）`、`1=未调度（不在本战团成员名单）`、`2=已调度（当前在本战团）`。筛选字段 `SquirePickerOption.IsDispatched` 由 `ExecuteWbRosterManage` 按 `inThis = wb.MemberHeroIds.Contains(heroId)` 构建时冻结，不要在筛选时反复查战团。
+- 已调度成员在打开时 `InitialSelected=true`（左金条 + 右侧 `@SelectMark` 的 ✓ + “已调度 · 可移出”）；中栏 `MarginRight` 130→164 给 28px 勾选列让位（右栏保持 122px）。点它取消勾选（✓ 消失）、再点「确认调动」即由回调按 `oldIds − newSet` 调 `RemoveMemberFromWarband` 移出。切换“未调度”筛选只隐藏该行，不丢它的选中状态；要移出必须先切到“全部/已调度”取消勾选。
+- 侍从调度台自己的筛选仍是 `0=带队侍从（默认）`、`1=其他侍从（全部−带队）`、`2=全部侍从`，它是另一套 selector（`SquireCommandPanelVM.FilterSelector`），别和战团调度的“调度情况”混用；档案面板的「存活/阵亡」与「全部/带队/其他」仍是 AND。
 - 若 picker 不显示筛选，也给它一个非空 selector 并让 `ApplySquireFilter` 在 `_enableSquireFilter=false` 时放行全部，避免隐藏控件的数据源为 null。
 
 ### 5.3 其余可复用行/菜单模式
@@ -340,6 +341,24 @@ VM 端模式（`SquireRecruitPrefItemVM.ApplyPercentFromOwner` + `SquireRecruitP
 - **空态/提示**：`CountText`、`HintText`、`QueueText` 都是纯 VM 字符串；不要让空列表去撑一个可见空框。提示行在列表空时直接显示“无…”文案。
 - **右栏标题/计数**：随筛选变化重新计算并 `OnPropertyChanged`；不要只改列表不更新计数。
 - **只读摘要与根 VM**：`Plan.LastSummary`、`QueueText`、`HintText` 统一由 VM 生成；不要把业务字段拼装散落在 prefab 的多个 `TextWidget` 里。
+- **展示层不要把存档 ID 直接拼给玩家**：`VeteranHistoryEntry.EntryType==6` 的 `TransferFromTroop/TransferToTroop` 存的是兵种 StringId；`ToHistoryText()` 显示时经 `FormationService.CatalogName(id)` 翻成当前语言的兵种名（旧档无需迁移；目录不可用才回退 ID）。同理，凡展示 `TroopId / HeroStringId / SettlementId` 的文本都要走各自的名字解析函数。
+- **模板只展示名称，且名称非空唯一（v0.6.25）**：模板下拉与模板状态只显示 `t.Name`，不要再拼 ` · 修订 N`；模板改名/保存前先用 `FormationTemplates.TryNormalizeName` 校验 1~30 字（去首尾空白），再用 `NameExists(name, t.Id)` 查重（Trim 后不区分大小写）。空名不得自动生成 `队伍·编制 N` 之类的名字，也不得创建模板；重名直接提示并保持面板不动。后端 `SaveAsTemplate` 对空/重名返回 `null`，`Rename` 返回 `bool`，UI 与后端双重拦截；内部 `Revision` 仍用于跟随刷新与日志/存档，不再做成玩家可见文案。
+- **选中行最低人数输入框（v0.6.25）**：底部原来「最低-1 / 最低+1」两个按钮已删；改为一个 `EditableTextWidget`，绑定根 VM 的 `@SelectedMinimumInput`（`RealText`，`MaxLength=3`，`IsEnabled="@HasSelectedConfigured"`），样式复用行内百分比输入（暗底、金边、`CustomBattle.Search.TextBox`、单位“人”）。输入完整整数 0–999 即原地生效并夹到范围；空/非数字不提交。`SetSelectedMinimum` 只更新 `_draftMinimum[key]`、`_draftDirty` 和选中行 `ApplyMinimumFromOwner(target)`（更新“最低 N [· 无来源]”文本），不 `Refresh`、不丢焦点。换选/刷新由 `SyncSelectedMinimumInput` 回填当前行值；无选中行时清空并禁用。
+- **三态整编保护与「恢复自动」（v0.6.26）**：`MeritPanelVM` 的 `FormationProtection` 是 0自动 / 1手动保护 / 2手动解除 三态；原“禁止整编”按钮只按最终 bool 在 1↔2 间切换，0 一旦离开就没有入口回去。现在 `IsFormationProtectionManual` = `选中记录.FormationProtection != Auto`，手动状态下在按钮旁显示「恢复自动」（`IsVisible="@IsFormationProtectionManual"`，`Command.Click="ExecuteResetFormationProtectionAuto"`）；点击调 `FormationService.SetProtection(v, Auto)`，并同时通知 `FormationProtectionButtonText` 与 `IsFormationProtectionManual`，按“已赐名或有战斗职位”重算最终是否受保护并用消息说明结果。`SelectedVeteran` 切换、原切换按钮点击也必须通知手动态显隐。底栏新增按钮 110 宽 + `MarginRight=12`，原保护按钮 `MarginRight` 40→12，总宽 1064/1100（隐藏时 942），不要加到溢出。
+- **军务台顶部固定复用调度台侍从模式的 CountText（v0.6.27 初版 / v0.6.28 按澄清修正）**：Hub 顶部不再自建统计、也不显示战团模式统计，固定为 `部队界面功能总入口 · 侍从 {shown}/{alive} 人｜独立带队 {cur}/{cap}｜战团 {N} 支`。`SquireCommandPanelVM` 提供 `BuildSquireSummaryTextForFilter(filterIndex)`（0=带队侍从/1=其他侍从/2=全部侍从；`alive` 与 `total` 同口径，`shown` 与 `RefreshSquires` 的 `list.Count` 同口径）与 `BuildDefaultSquireSummaryText()`（筛选 0 wrapper）；`FormatSquireCountText` 为唯一格式。`RefreshSquires` 设置 `CountText` 后调 `MeritHubPanelManager.NotifyDispatchView(_filterIndex)`；`RefreshWarbands` **不调用**。Manager → Hub VM `SetDispatchFilterState(filterIndex)`，Hub VM 只记 `_dispatchFilterKnown/_dispatchFilterIndex` 并在 `Refresh()` 用 `BuildSquireSummaryTextForFilter` 重算（从未开过调度台用默认筛选 0；新开 Hub 重置）。因此切到战团模式时 Hub 顶部保持侍从行不做战团统计，切回侍从（`RefreshSquires` 用当前筛选索引）或改筛选时同步为当前侍从行；关闭调度台后返回 Hub 仍按最后侍从筛选重算。Hub 日志为 `[军务台] 调度台顶部统计：…`。
+
+### 5.4 原生管理界面关闭后返回来源面板（管理士兵 / 管理装备）
+
+从 `SquireCommandPanelManager.RequestNative` 进入原生界面时，**调度台会被关闭**，所以要在关闭前保存现场并在原生界面退栈后重开：
+
+1. `var panelState = _vm.CaptureState()`：记录侍从/战团模式、菜单、选中侍从、选中战团与成员、筛选索引。
+2. `MeritHubPanelManager.CloseAll(); Close();`；若来源是 `PartyState`，先 `PartyScreenClosePatch.ForceClosePartyPresentation(true,false)` 并等旧 `PartyState` 退出；若已经是 `MapState`（上一次返回后挂在地图上），直接进入第 3 步（`Troops` 与 `Equipment` 都允许）。
+3. `MeritDeferredAction` 中调用 `SquireCommandService.OpenNative(hero, action)`；返回 true 后再写 `_pendingReturn = panelState; _pendingReturnKind = action; _returnArmedAt = TickCount`。**一定要在打开成功之后才登记**——否则旧界面强关时的 hook 会误触发返回。
+4. 关闭信号分两条：`Troops` 走 `PartyScreenClosePatch.Postfix(bool isForced,bool fromCancel)` → `SquireCommandPanelManager.OnPartyScreenClosed(fromCancel)`；`Equipment` 走 `InventoryVMFinalizePatch.Postfix`（`SPInventoryVM.OnFinalize`，Done/Cancel 共同出口）→ `OnInventoryScreenClosed()`。两个 hook 都只在自己 `_pendingReturnKind` 匹配时才继续；Inventory 的 `OnFinalize` 也会被仓库/交易/战利品界面触发，必须用 kind 过滤。
+5. `BeginReopenAfterNative` 清掉 pending（防重入）并 `MeritDeferredAction.Enqueue`；`TryReopenAfterNative` 逐帧等到 `ActiveState` **既不是 `PartyState` 也不是 `InventoryState`**、`TopScreen` 可用、无 Inquiry、无其它我方面板，再 `Open(panelState)`（内部 `RestoreState` 恢复选择并 Refresh），并显示返回反馈。8 秒超时放弃，已有其它界面则让位。
+6. 返回后的调度台宿主是 `MapScreen`；再次点管理士兵/装备仍可走同一条链。超过 60 秒未收到关闭信号的 pending 作废。
+
+**反面教材**：只对 `Troops` 写 pending；`OnPartyScreenClosed` 不判 kind 就消费 pending（Inventory 关闭不会触发 Party hook，但其它 Party 关闭可能误消费）；`OnFinalize` 里不判 kind 就重开（仓库/交易关闭也会弹调度台）；`ActiveState` 只等 `PartyState` 不等 `InventoryState`（会在关闭动画/退栈过程中重开，宿主异常）。
 
 ---
 
@@ -412,6 +431,9 @@ VM 端模式（`SquireRecruitPrefItemVM.ApplyPercentFromOwner` + `SquireRecruitP
 4. 输入框字号 14–15；标题 30、区标题 17、正文 13–16、提示 12；避免旧 `Review.NameInput.Text` 那种过大的字体撑坏行高。
 5. 控件树用固定宽/高 + `HorizontalAlignment`/`VerticalAlignment` 时，先在纸上加一遍 x/y；图上“看起来能放”不等于 Gauntlet 不裁切。所有新行都按“最大选项长度 + 左右边距 + 箭头”预留。
 
+**侍从调度台顶部对齐（v0.6.24）**：筛选与“切换战团调度”按钮在**同一行**：都从 y=108 开始、高 36。筛选组 = 标签 40 + 间距 4 + 按钮/弹层 210/240（`MarginLeft=25`，x=25..279）；切换按钮宽 220、`MarginLeft=287`（x=287..507，距右侧详情区 x=515 留 8px）。`CmdFilter2BtnContainer` 高度 30→36，筛选标签改为 `HeightSizePolicy="StretchToParent"`；不要再把“筛选”标签+下拉做成竖排或保留旧的 y=100 竖排布局。侍从调度台自己的筛选选项仍是带队/其他/全部；战团调度 picker 的“调度”筛选是另一回事（§5.2）。 **v0.6.28/29 补漏**：拆为 `MhSwitchToWarbandButton`（侍从模式，MarginLeft=287）与 `MhSwitchToSquireButton`（战团模式）两个按钮；v0.6.29 最终确认两者共用**同一布局位置**，均 MarginLeft=287、220×36、MarginTop=108，只随 IsSquireMode/IsWarbandMode 切换显隐和文字（v0.6.28 曾把切回按钮左移到 25，已改回 287）。
+**最低人数输入（v0.6.25）**：底部行总宽 500：标签“选中行最低人数”126 + 输入容器 100 + 间距 10 + 提示“0-999，输入即生效”150。输入容器内 `EditableTextWidget` 宽 68、左距 8、右距由宽 100 与“人”16+右边距 5 留出；不要改回两个 92px 按钮，也不要把它挪进行模板（它不是行内控件，值跟随当前选中行）。
+
 ---
 
 ## 8. 新增一个面板/组件的标准步骤
@@ -462,9 +484,17 @@ foreach ($f in $files) {
 4. **输入框**：名称筛选输入/清除；百分比输入 1..100、非整数/空/超界；模板名 1..30；失焦/保存/重开后的显示。
 5. **滑条**：连续拖动不中断、整数值与输入框实时同步、锁定上限生效、合计恒 100。
 6. **前置展开**：有/无前置、多个前置、展开后折叠、新增/移除兵种后保持或清理状态。
-7. **筛选**：侍从调度台/战团侍从调度多选/侍从档案三处默认值；隐藏已选项仍计数并在确认时提交；档案存活/阵亡与侍从筛选 AND。
-8. **焦点/ESC**：待办打开时 ESC 只关待办；编制/待办/自动弹窗互不误关；管理士兵确认/取消后回到原调度台。
+7. **筛选**：侍从调度台默认带队侍从；战团侍从调度多选显示“调度情况”全部（默认）/未调度/已调度，已调度成员可取消勾选→确认移出，隐藏已选项仍计数并在确认时提交；侍从档案存活/阵亡与全部/带队/其他 AND。三处语义不要混。
+8. **焦点/ESC/原生返回**：待办打开时 ESC 只关待办；编制/待办/自动弹窗互不误关；管理士兵与管理装备的确认/取消都回到原调度台并保留模式/选中项；返回后再次打开原生界面也能回来。
 9. **热键**：默认 Ctrl+P 与改写后的组合；与原生 P 同时出现时的稳定落点；编辑控件/其它面板打开时不误触。
+10. **履历显示**：打开侍从档案/履历，确认 EntryType=6 整编记录显示中文兵种名（不再是 `vlandian_banner_knight` 等 StringId）；切换语言后应随游戏本地化名称。
+11. **军务台顶部信息**：打开军务台（此前未开调度台）顶部应显示与调度台默认一致的 `部队界面功能总入口 · 侍从 X/Y 人｜独立带队 X/Y｜战团 N 支`；X/Y 与调度台当前筛选口径一致（0默认带队/1其他/2全部），不是旧的“带队侍从/全部登记”写法；日志写 `[军务台] 调度台顶部统计`。
+12. **模板命名**：模板下拉只显示名称（无“· 修订 N”）；空名称点保存必须提示且不创建/不改名；输入已有模板名（含大小写/首尾空格差异）必须拦截；改名成功/仅改内容/未变化三种反馈均不再带修订号。
+13. **已设兵种前置**：选高阶已设兵种（如巴旦尼亚费奥纳冠军、库赛特可汗卫士、瓦兰迪亚方旗骑士、诺德侍卫）应出现 `[+]`；展开后列出升级树全部前置兵种（含低阶）及各自“前置 Tn / 现有 N 人”，可 `[-]` 收起；已在编制中单列为目标的兵种不重复出现在子行。
+14. **最低人数输入**：左右点选已设兵种，底部输入框应回填该行最低人数；输入 0/5/999 立即更新该行“最低 N”，`保存并评估 *` 与未保存摘要同步变化；清空/非数字/负数/超过 999 不应破坏原值；切换选中行与刷新后输入框显示正确；无选中时禁用。
+15. **结业日志合并**：同一批同一队伍 21 人同一种 `A→B` 完成时，游戏消息只出现一条“【部队整编】xx队 已完成 21 人转训：A→B，…”；`MeritMod.log` 同批同转换只有一条 `[部队整编] xx队 已完成 21 人转训` 汇总，逐人“结业明细”只有打开 MCM 调试日志才出现；不同转换/不同队仍各一条。
+16. **整编保护恢复自动**：选中已赐名/有战斗职位或普通士兵 → 点“禁止整编”进入手动保护/手动解除（按钮旁出现「恢复自动」）；点「恢复自动」应回到“（自动）”，最终是/否按赐名/战斗职位重新判定，按钮立即隐藏，消息说明依据；再次切到手动后仍可恢复；切换选中士兵时按钮显隐正确，底部按钮不挤出 1100 面板。
+17. **军务台顶部同步 + 切换按钮同位置（v0.6.28/29）**：只在 Hub 打开、未开调度台时记下默认侍从行；打开调度台切到战团，Hub 顶部应**仍为侍从行**（不出现“战团编制…”）；切回侍从并分别试 0/1/2 筛选后关闭，Hub 顶部应同步为该筛选下的侍从行；重新开军务台应回到默认侍从·带队侍从。布局：侍从模式筛选组在 x=25..279 + 切换战团按钮在 x=287..507；切到战团后筛选组隐藏，显示“切回：侍从队伍调度”按钮且仍在 **x=287..507**（MarginLeft=287，220×36，顶 108）；切回侍从后筛选组恢复，按钮仍原位。
 
 ---
 
@@ -485,14 +515,32 @@ foreach ($f in $files) {
 | 弹窗叠层/ESC 关错 | ESC 优先级链（Todo→Picker→RecruitPref→Hub）；新全局层是否插对位置；`IsOpen` 与焦点恢复是否成对。 |
 | 待办/界面在战斗或看板中弹出 | 自动打开是否经过 `MeritDeferredAction` + 门禁（Campaign/Inquiry/我方其它面板）；不要从 Campaign tick 直接加层。 |
 | 选中项切换后列表计数不对 | 是否从可见 `Items` 统计而应遍历 `_allItems`；筛选后是否丢了隐藏的已选项。 |
+| 履历里整编显示成 `vlandian_banner_knight` 这类 ID | 展示层是否直接拼了 `TransferFromTroop/TransferToTroop`；必须经 `FormationService.CatalogName` 翻名称，ID 只存数据层。 |
+| 管理装备正常，关闭后却回大地图/回不来 | 是否把 `Equipment` 纳入可返回动作；是否在 `SPInventoryVM.OnFinalize`（`InventoryVMFinalizePatch`）里通知；重开前是否同时等 `PartyState` 和 `InventoryState` 退出；hook 是否按 `_pendingReturnKind` 只消费一次。 |
+| 战团侍从调度看不到要移出的成员 | 看筛选是否仍在旧的带队/其他/全部；v0.6.24 起是 全部/未调度/已调度，“已调度”= 在本战团；取消勾选后确认才会移出。 |
+| 军务台顶部与调度台显示不一致 | v0.6.28 起 Hub 顶部固定为侍从模式计数（**不显示战团统计**）：`部队界面功能总入口 · 侍从 shown/alive 人｜独立带队 cur/cap｜战团 N 支`；`shown` 按调度台当前筛选索引 0/1/2，`alive` = 存活且 IsSquire 的侍从总数；不要再写旧的“带队侍从 X/Y（全部侍从）”。 |
+| 切到战团再切回侍从后军务台顶部不对 | 只在 `RefreshSquires` 设置 CountText 后调 `MeritHubPanelManager.NotifyDispatchView(_filterIndex)`；`RefreshWarbands` 不调用（切战团不改 Hub 顶部）；Hub VM 存 `_dispatchFilterIndex`，Refresh 用 `BuildSquireSummaryTextForFilter` 重算；切回侍从时 `RefreshSquires` 用当前 `_filterIndex` 再回写。 |
+| 切回：侍从队伍调度按钮位置与切换战团调度不同 | 两个按钮必须共用同一布局位置：`MhSwitchToSquireButton`（`IsVisible="@IsWarbandMode"`）和 `MhSwitchToWarbandButton`（`IsVisible="@IsSquireMode"`）均 `MarginLeft=287`、220×36、`MarginTop=108`；模式切换只换显隐和 `SwitchModeText`，不移动位置（v0.6.28 曾左移到 25，v0.6.29 已改回）。 |
+| 切到战团再切回侍从后军务台顶部没跟着变 | `RefreshSquires`/`RefreshWarbands` 设置 CountText 后必须调 `MeritHubPanelManager.NotifyDispatchView(isWarband,_filterIndex)`；Hub VM 用 `_dispatchWarbandMode/_dispatchFilterIndex` 重算，新 Hub 实例默认“侍从·带队侍从”；检查是否只在打开时算了一次。 |
+| 模板下拉仍出现“· 修订 2” / 模板改名反馈带版本号 | 检查模板选择器构造、`TemplateNameText`、`ExecuteSaveTemplate` 的提示；只准拼 `t.Name`，`Revision` 仅内部用。 |
+| 模板空名被自动保存 / 出现同名模板 | 是否还保留旧的 `_heroName + "·编制 N"` 自动命名；必须先 `TryNormalizeName` 再 `NameExists(name, exceptId)`；后端 Save/Rename 同样失败返回。 |
+| 已设兵种没有 `[+]`、展不开前置 | 是否仍只返回同阶祖先（`SameTierPrerequisites` 旧实现）；应为 `FormationCatalog.PrerequisiteTroops` 全祖先，且 `CanExpand` 仅排除已在 `_prefs` 的目标；`[+]` 文本只在 `CanExpand=true` 时输出。 |
+| 最低人数输入框改了但行内“最低 N”不更新 / 焦点丢失 | 不要调 `Refresh`；应走 `SetSelectedMinimum` → `_draftMinimum` + `ApplyMinimumFromOwner` 原地改 `WeightText`；换选/刷新靠 `SyncSelectedMinimumInput` 回填；检查 `hasSource` 是否随行传入。 |
+| 21 人同转换仍刷出十几条完成通知/日志 | 是否在循环内直接 `Say`；应先按 `(FromTroopId, ToTroopId)` 聚合，循环结束每组只发一条；逐人“结业明细”只在 `MeritDebug.MasterEnabled` 时用 `MeritDebug.Log` 输出。 |
 
 ---
 
 ## 11. 版本记录与仍未验证
 
 - **v0.6.22**：新增原生风格名称/模板名/百分比输入框；六个下拉重做（不透明 `MeritHub.Popup`、加宽/加高）；模板行合并为单行；左栏前置展开、整数输入、实时滑条；三处侍从筛选；军务台可配置快捷键；主队隐藏侍从自费；管理士兵返回调度台；待办自动弹窗；小时推进性能优化。
-- **v0.6.23（本轮）**：修复自绘贴图 provider 反复新建 GPU 纹理的显存泄漏（共享缓存）；模板工具栏从底部移到顶部第二行，避免原生下拉向下展开越出面板而被裁；队列状态文字移到底部；新增本篇 UI 设计/组件复用指南。构建和 `FormationTests` 结果以发布说明为准。
-- **仍未实机验证**：共享缓存在真实长时间刷选/重建下的显存曲线（仅静态代码+日志证据，需重启后复测）；模板下拉在最低/最高分辨率的实际显示；新的顶部模板行与底部队列文字的全分辨率布局；其余 v0.6.22 实机交互项。实机验收由维护者在 1.5.7 中进行，本文不把“编译通过/静态检查通过”写成“已验收”。
+- **v0.6.23**：修复自绘贴图 provider 反复新建 GPU 纹理的显存泄漏（共享缓存）；模板工具栏从底部移到顶部第二行，避免原生下拉向下展开越出面板而被裁；队列状态文字移到底部；新增本篇 UI 设计/组件复用指南。构建和 `FormationTests` 结果以发布说明为准。
+- **v0.6.24**：履历整编记录显示本地化兵种名；侍从调度台筛选/切换战团同一行对齐；管理装备关闭后返回原调度台（与士兵同一套 pending 状态机 + `SPInventoryVM.OnFinalize` hook）；战团侍从调度改为 全部/未调度/已调度 筛选并支持取消勾选移出；军务台带队侍从分母明确为全部登记侍从（按 HeroStringId 去重）并写统计日志。
+- **v0.6.25**：整编结业同队同转换按数量合并（游戏消息与永久汇总日志各一条/组，逐人明细降为调试级）；模板下拉/状态只显示名称、不显示修订号，模板名称非空且不可重名（前后端双重校验，空名不再自动命名）；已设兵种 `[+]` 恢复并展开升级树全部前置兵种（含低阶，显示 `前置 Tn`、现有 N 人）；选中行最低人数由“最低±1”按钮改为 0–999 实时整数输入框。
+- **v0.6.26**：个人整编保护新增「恢复自动」入口（手动保护/手动解除 → Auto，重新按赐名/战斗职位判定）；同步清理文档中的旧来源与独立插件表述，统一为 MeritMod 内置实现。
+- **v0.6.27**：军务台顶部改为复用调度台顶部 CountText 的首版实现（当时误把战团模式也纳入）。
+- **v0.6.28**：按澄清补齐前面遗漏——军务台顶部只显示侍从模式 `侍从 shown/alive 人｜独立带队 cur/cap｜战团 N 支`（不显示战团统计；切战团不回写、切回侍从/切筛选再同步）；拆分切换按钮：侍从模式「切换：战团调度」在 x=287，战团模式「切回：侍从队伍调度」最初在 x=25（后于 v0.6.29 改回与切换按钮同位置 x=287），随 IsSquireMode/IsWarbandMode 同步显隐布局。
+- **v0.6.29（本轮）**：最终确认切回侍从调度按钮与切换战团调度按钮共用同一布局位置（均 MarginLeft=287、x=287..507、y=108..144、220×36）；v0.6.28 的左移理解作废；军务台顶部固定侍从计数修正保留。
+- **仍未实机验证**：共享缓存在真实长时间刷选/重建下的显存曲线（仅静态代码+日志证据，需重启后复测）；模板下拉在最低/最高分辨率的实际显示；新的顶部模板行与底部队列文字的全分辨率布局；其余 v0.6.22 实机交互项；以及 v0.6.24 五项、v0.6.25 四项、v0.6.26 的整编保护恢复自动和 v0.6.28/29 的军务台顶部/切换按钮补漏（见 §9.2 第 12–17 条）。实机验收由维护者在 1.5.7 中进行，本文不把“编译通过/静态检查通过”写成“已验收”。
 - **已知边界**：共享缓存按贴图文件 key 保留到进程结束（一个图一份）；它是显示资源缓存，不是可热替换资源的机制，换图后必须重启。缓存纹理不逐个 `Release`，否则会导致其它控件悬空引用；若引擎主动标记 `IsReleased` 会自动重载。只维护 1.5.7 与 v1.4 母本，其它版本不在此文档范围。
 
 ---
@@ -501,5 +549,5 @@ foreach ($f in $files) {
 
 - `面板与原生界面.md`：旧面板历史、层序/ESC 历史、自绘底图铺设、原生界面扩展（本篇的架构补充，但有“五版本/双母本”历史基线，当前以本篇和 1.5.7 工程为准）。
 - `装备与渲染.md`：装备贴图/渲染链路，不要与本文的 UI 贴图 provider 混用。
-- `部队编制.md`：本次 v0.6.22/v0.6.23 组件所在的业务面板、模板/比例/性能/待办的完整规则与验证边界。
+- `部队编制.md`：v0.6.22–v0.6.26 组件所在的业务面板、模板/比例/性能/待办/整编记录、返回流程与整编保护规则的完整规则与验证边界。
 - `_功能索引.md`：功能入口、源文件和对应文档的总索引。

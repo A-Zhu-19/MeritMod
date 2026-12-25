@@ -20,6 +20,38 @@ namespace MeritMod.Core.Formations
             public int N, W, X;
         }
 
+        /// <summary>一次结算内按“来源兵种→目标兵种”合并的结业统计（仅统计本次真实完成的任务）。</summary>
+        private sealed class CompletionGroup
+        {
+            public string FromTroopId;
+            public string ToTroopId;
+            public int Count;
+            public int PlayerPaid;
+            public int CaptainPaid;
+        }
+
+        private static void AddCompletion(List<CompletionGroup> groups, FormationTrainingTask task, int playerPay, int captainPay)
+        {
+            if (groups == null || task == null) return;
+            for (int i = 0; i < groups.Count; i++)
+            {
+                var g = groups[i];
+                if (g == null || g.FromTroopId != task.FromTroopId || g.ToTroopId != task.ToTroopId) continue;
+                g.Count++;
+                g.PlayerPaid += Math.Max(0, playerPay);
+                g.CaptainPaid += Math.Max(0, captainPay);
+                return;
+            }
+            groups.Add(new CompletionGroup
+            {
+                FromTroopId = task.FromTroopId ?? "",
+                ToTroopId = task.ToTroopId ?? "",
+                Count = 1,
+                PlayerPaid = Math.Max(0, playerPay),
+                CaptainPaid = Math.Max(0, captainPay),
+            });
+        }
+
         private static bool Read(TroopRoster r, CharacterObject c, out Agg a)
         {
             a = new Agg();
@@ -108,13 +140,14 @@ namespace MeritMod.Core.Formations
                 }
             }
             // 逐项结业（每次写入后重新读名册；健康名额不足时自然暂停后面的席位）。
+            var completionGroups = new List<CompletionGroup>();
             foreach (var t in plan.Training.ToList())
             {
                 if (t == null || !plan.Training.Contains(t)) continue;
                 if (t.Status != (int)FormationTrainingStatus.ReadyWaitingFunds) continue;
                 string reason;
                 bool permanent;
-                if (!TryComplete(ctx, plan, t, day, out reason, out permanent, records))
+                if (!TryComplete(ctx, plan, t, day, out reason, out permanent, records, completionGroups))
                 {
                     if (permanent)
                     {
@@ -131,11 +164,47 @@ namespace MeritMod.Core.Formations
                     // 资金/健康名额等阻塞保留 ReadyWaitingFunds，下一安全小时重试。
                 }
             }
+            // 同一批次里相同兵种转换只输出一条结业通知/汇总日志；逐人明细仍保留在结业日志中。
+            if (completionGroups.Count > 0)
+            {
+                try
+                {
+                    bool includeCaptain = ctx.IsSquireParty;
+                    int totalCount = 0, totalPlayerPaid = 0, totalCaptainPaid = 0;
+                    var parts = new List<string>();
+                    foreach (var g in completionGroups)
+                    {
+                        if (g == null || g.Count <= 0) continue;
+                        string fromName = FormationService.CatalogName(g.FromTroopId);
+                        string toName = FormationService.CatalogName(g.ToTroopId);
+                        string payReport = FormationRules.PaymentReport(g.PlayerPaid, g.CaptainPaid, includeCaptain);
+                        FormationService.Say(string.Format("{0} 已完成 {1} 人转训：{2}→{3}，{4}。",
+                            ctx.DisplayName, g.Count, fromName, toName, payReport));
+                        FormationService.Log(string.Format("{0} 已完成 {1} 人转训：{2}→{3}，{4}",
+                            ctx.DisplayName, g.Count, fromName, toName, payReport));
+                        totalCount += g.Count;
+                        totalPlayerPaid += g.PlayerPaid;
+                        totalCaptainPaid += g.CaptainPaid;
+                        parts.Add(string.Format("{0}→{1} ×{2}", fromName, toName, g.Count));
+                    }
+                    if (totalCount > 0)
+                    {
+                        plan.LastSummary = string.Format("已完成 {0} 人同阶转训：{1}，{2}",
+                            totalCount, string.Join("；", parts.ToArray()),
+                            FormationRules.PaymentReport(totalPlayerPaid, totalCaptainPaid, includeCaptain));
+                    }
+                }
+                catch (Exception ex)
+                {
+                    try { MeritModSubModule.LogError("FormationExecution.AdvanceAndSettle 汇总通知异常", ex); } catch { }
+                }
+            }
         }
 
         /// <summary>尝试结业一个士兵；返回 false 时 permanent=false 表示保留待重试。</summary>
         private static bool TryComplete(FormationPartyContext ctx, FormationPartyPlan plan, FormationTrainingTask task,
-            int day, out string reason, out bool permanent, List<VeteranRecord> activeRecords = null)
+            int day, out string reason, out bool permanent, List<VeteranRecord> activeRecords = null,
+            List<CompletionGroup> completionGroups = null)
         {
             reason = null; permanent = false;
             var mp = ctx.Party;
@@ -264,13 +333,16 @@ namespace MeritMod.Core.Formations
                 plan.TotalPlayerPaid += playerPay;
                 bool showCaptainSelfPay = ctx != null && ctx.IsSquireParty;
                 string payReport = FormationRules.PaymentReport(playerPay, captainPay, showCaptainSelfPay);
-                plan.LastSummary = string.Format("已完成 {0} 人同阶转训：{1}→{2}，{3}",
-                    1, FormationService.CatalogName(task.FromTroopId), FormationService.CatalogName(task.ToTroopId), payReport);
-                FormationService.Log(string.Format("{0} 结业：{1} {2}→{3}，单价 {4} 第纳尔，{5}；任务 {6} 批次 {7}",
-                    ctx.DisplayName, task.SoldierInstanceId, task.FromTroopId, task.ToTroopId, task.UnitPrice, payReport, task.TaskId, task.ApprovalId));
-                FormationService.Say(ctx.DisplayName + " 已完成 " + 1 + " 人转训："
-                    + FormationService.CatalogName(task.FromTroopId) + "→" + FormationService.CatalogName(task.ToTroopId)
-                    + "，单价 " + task.UnitPrice + " 第纳尔，" + payReport + "。");
+                // 逐人明细降到调试级（默认关闭）：正常日志只保留下面每“来源→目标”一组的汇总，
+                // 需要追查单个士兵的任务/批次/单价时再开 MCM 调试日志。
+                if (MeritDebug.MasterEnabled)
+                {
+                    MeritDebug.Log(FormationService.LogTag, string.Format(
+                        "{0} 结业明细：{1} {2}→{3}，单价 {4} 第纳尔，{5}；任务 {6} 批次 {7}",
+                        ctx.DisplayName, task.SoldierInstanceId, task.FromTroopId, task.ToTroopId,
+                        task.UnitPrice, payReport, task.TaskId, task.ApprovalId));
+                }
+                AddCompletion(completionGroups, task, playerPay, captainPay);
                 return true;
             }
             catch (Exception ex)

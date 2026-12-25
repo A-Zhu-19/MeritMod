@@ -345,6 +345,9 @@ namespace MeritMod.Core
         static void Postfix()
         {
             InventoryResetManager.ClearBackup();
+            // 管理装备由调度台发起时，OnFinalize 是原生 Done/Cancel 的共同出口；只处理当前待返回的那一次。
+            try { MeritMod.UI.SquireCommandPanelManager.OnInventoryScreenClosed(); }
+            catch (Exception ex) { MeritModSubModule.LogError("InventoryVMFinalizePatch 通知调度台返回异常", ex); }
         }
     }
 }

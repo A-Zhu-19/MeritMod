@@ -173,6 +173,17 @@ namespace MeritMod.Core
             };
         }
 
+        /// <summary>
+        /// 履历里的整编兵种必须显示本地化兵种名，而不是存档里的 StringId。
+        /// 旧档案仍保存 ID（不迁移数据）；展示时统一经编制兵种目录翻译，目录暂时不可用则保留 ID 兜底。
+        /// </summary>
+        private static string FormationTroopDisplayName(string troopId)
+        {
+            if (string.IsNullOrEmpty(troopId)) return "未知兵种";
+            try { return Formations.FormationService.CatalogName(troopId); }
+            catch { return troopId; }
+        }
+
         /// <summary>格式化为履历文本</summary>
         public string ToHistoryText()
         {
@@ -222,7 +233,7 @@ namespace MeritMod.Core
             {
                 return string.Format("在{0}，因部队整编由{1}转训为{2}。",
                     MeritDataManager.FormatDay(Day),
-                    TransferFromTroop ?? "未知兵种", TransferToTroop ?? "未知兵种");
+                    FormationTroopDisplayName(TransferFromTroop), FormationTroopDisplayName(TransferToTroop));
             }
 
             // 斩将挪到句末，作为独立短句（TextWidget不支持行内颜色标签，故不再着色）

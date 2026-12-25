@@ -30,6 +30,7 @@ namespace MeritMod.UI
         private static GauntletMovieIdentifier _movie;
         private static bool _hadOverlay;
         private static SquireCommandPanelState _pendingReturn;
+        private static string _pendingReturnKind = "";
         private static int _returnArmedAt;
         private static int _reopenStartedAt;
 
@@ -141,14 +142,15 @@ namespace MeritMod.UI
                 if (!string.IsNullOrEmpty(reason)) { _vm?.SetFeedback(reason); return; }
                 var state = Game.Current?.GameStateManager?.ActiveState;
                 bool fromMap = state is MapState;
-                if (!(state is PartyState) && !(fromMap && action == SquireCommandService.Troops))
+                bool returnableAction = action == SquireCommandService.Troops || action == SquireCommandService.Equipment;
+                if (!(state is PartyState) && !(fromMap && returnableAction))
                 {
                     _vm?.SetFeedback("当前不在部队界面，管理操作未执行。");
                     MeritModSubModule.LogInfo("[侍从调度] 原生管理未执行：ActiveState=" + state?.GetType().Name);
                     return;
                 }
-                // 管理士兵：记录点击时的页面/选中项，原生界面确认或取消关闭后返回同一个调度台界面。
-                var panelState = action == SquireCommandService.Troops && _vm != null ? _vm.CaptureState() : null;
+                // 管理士兵/管理装备：记录点击时的页面/选中项，原生界面确认或取消关闭后返回同一个调度台界面。
+                var panelState = returnableAction && _vm != null ? _vm.CaptureState() : null;
                 MeritHubPanelManager.CloseAll();
                 Close();
                 // 先让当前部队界面完成对账，避免 PartyScreenSession 被下一层覆盖。
@@ -165,36 +167,61 @@ namespace MeritMod.UI
                     if (opened && panelState != null)
                     {
                         _pendingReturn = panelState;
+                        _pendingReturnKind = action;
                         _returnArmedAt = Environment.TickCount;
-                        MeritModSubModule.LogInfo("[侍从调度] 已进入原生管理士兵界面；关闭后返回调度台");
+                        MeritModSubModule.LogInfo("[侍从调度] 已进入原生" + NativeActionLabel(action) + "界面；关闭后返回调度台");
                     }
                 });
             }
             catch (Exception ex) { MeritModSubModule.LogError("侍从调度原生管理跳转失败", ex); }
         }
 
+        private static string NativeActionLabel(string action)
+        {
+            return action == SquireCommandService.Equipment ? "管理装备" : (action == SquireCommandService.Troops ? "管理士兵" : action);
+        }
+
         /// <summary>由 PartyScreenClosePatch.Postfix 调用；只有“从调度台进入管理士兵”这一次关闭才安排返回。</summary>
         public static void OnPartyScreenClosed(bool fromCancel)
+        {
+            if (_pendingReturn == null || _pendingReturnKind != SquireCommandService.Troops) return;
+            BeginReopenAfterNative(fromCancel ? "取消" : "确认");
+        }
+
+        /// <summary>
+        /// 由 InventoryVMFinalizePatch.Postfix 调用：管理装备界面关闭（确认或取消都走 OnFinalize）后返回调度台。
+        /// 原生物品栏/仓库/交易等其它装备界面关闭时也会触发本回调，但 _pendingReturnKind 不是 Equipment 就直接忽略。
+        /// </summary>
+        public static void OnInventoryScreenClosed()
+        {
+            if (_pendingReturn == null || _pendingReturnKind != SquireCommandService.Equipment) return;
+            BeginReopenAfterNative("关闭");
+        }
+
+        private static void BeginReopenAfterNative(string how)
         {
             if (_pendingReturn == null) return;
             if (Environment.TickCount - _returnArmedAt > 60000)
             {
                 _pendingReturn = null;
+                _pendingReturnKind = "";
                 return;
             }
             var st = _pendingReturn;
+            string kind = _pendingReturnKind;
             _pendingReturn = null;
+            _pendingReturnKind = "";
             _reopenStartedAt = Environment.TickCount;
             try
             {
-                MeritModSubModule.LogInfo(string.Format("[侍从调度] 原生管理界面已关闭（{0}），准备返回调度台",
-                    fromCancel ? "取消" : "确认"));
-                MeritDeferredAction.Enqueue(() => TryReopenAfterNative(st, 0));
+                MeritModSubModule.LogInfo(string.Format("[侍从调度] 原生{0}界面已关闭（{1}），准备返回调度台",
+                    NativeActionLabel(kind), how));
+                MeritDeferredAction.Enqueue(() => TryReopenAfterNative(st, 0, kind));
             }
-            catch (Exception ex) { MeritModSubModule.LogError("SquireCommandPanelManager.OnPartyScreenClosed异常", ex); }
+            catch (Exception ex) { MeritModSubModule.LogError("SquireCommandPanelManager.BeginReopenAfterNative异常", ex); }
         }
 
-        private static void TryReopenAfterNative(SquireCommandPanelState st, int frames)
+        private static void TryReopenAfterNative(SquireCommandPanelState st, int frames, string kind)
         {
             try
             {
@@ -210,15 +237,19 @@ namespace MeritMod.UI
                     return;
                 }
                 var active = Game.Current?.GameStateManager?.ActiveState;
-                if (active is PartyState || active == null || ScreenManager.TopScreen == null
+                // 等原生 PartyState / InventoryState 完全退栈后再重开，避免把调度台叠在正在关闭的原生界面之上。
+                if (active is PartyState || active is InventoryState || active == null || ScreenManager.TopScreen == null
                     || InformationManager.IsAnyInquiryActive())
                 {
-                    MeritDeferredAction.Enqueue(() => TryReopenAfterNative(st, frames + 1));
+                    MeritDeferredAction.Enqueue(() => TryReopenAfterNative(st, frames + 1, kind));
                     return;
                 }
                 Open(st);
-                if (_vm != null) _vm.SetFeedback("已从管理士兵返回；部队人数与名单已刷新。");
-                if (IsOpen) MeritModSubModule.LogInfo("[侍从调度] 已返回点击“管理士兵”的调度台界面");
+                if (_vm != null)
+                    _vm.SetFeedback(kind == SquireCommandService.Equipment
+                        ? "已从管理装备返回；装备与部队状态已刷新。"
+                        : "已从管理士兵返回；部队人数与名单已刷新。");
+                if (IsOpen) MeritModSubModule.LogInfo("[侍从调度] 已返回点击“" + NativeActionLabel(kind) + "”的调度台界面");
                 else MeritModSubModule.LogInfo("[侍从调度] 返回调度台失败（宿主 Screen 不可用）");
             }
             catch (Exception ex) { MeritModSubModule.LogError("SquireCommandPanelManager.TryReopenAfterNative异常", ex); }

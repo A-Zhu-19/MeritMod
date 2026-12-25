@@ -16,22 +16,29 @@
             <Widget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="2" HorizontalAlignment="Right" MarginRight="8" MarginTop="10" MarginBottom="10" Sprite="BlankWhiteSquare_9" Color="#D8B878FF" AlphaFactor="0.30" />
             <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="55" MarginTop="10" Brush.FontSize="28" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="@PanelTitle" />
             <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="30" MarginTop="65" MarginLeft="30" Brush.FontSize="18" Text="@CountText" />
-            <!-- 模式切换按钮：侍从队伍调度 / 战团调度 -->
-            <ButtonWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="220" SuggestedHeight="36" MarginLeft="270" MarginTop="108" Brush="MeritHub.ActionButton" DoNotPassEventsToChildren="true" Command.Click="ExecuteToggleWarbandMode" UpdateChildrenStates="true">
+            <!-- 侍从模式：筛选组 x=25..279 + 切换战团按钮 x=287..507 同一行（高 36） -->
+            <ButtonWidget Id="MhSwitchToWarbandButton" IsVisible="@IsSquireMode" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="220" SuggestedHeight="36" MarginLeft="287" MarginTop="108" Brush="MeritHub.ActionButton" DoNotPassEventsToChildren="true" Command.Click="ExecuteToggleWarbandMode" UpdateChildrenStates="true">
+              <Children>
+                <TextureWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" DoNotAcceptEvents="true" Brush="MeritHub.PaintedButton" TextureProviderName="MeritButtonArtWideProvider" />
+                <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="16" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="@SwitchModeText" />
+              </Children>
+            </ButtonWidget>
+            <!-- 战团模式：切回侍从按钮与侍从模式的切换战团按钮保持同一布局位置（x=287..507，y=108..144，220x36），仅随模式切换显隐与文字 -->
+            <ButtonWidget Id="MhSwitchToSquireButton" IsVisible="@IsWarbandMode" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="220" SuggestedHeight="36" MarginLeft="287" MarginTop="108" Brush="MeritHub.ActionButton" DoNotPassEventsToChildren="true" Command.Click="ExecuteToggleWarbandMode" UpdateChildrenStates="true">
               <Children>
                 <TextureWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" DoNotAcceptEvents="true" Brush="MeritHub.PaintedButton" TextureProviderName="MeritButtonArtWideProvider" />
                 <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="16" Brush.TextHorizontalAlignment="Center" Brush.TextVerticalAlignment="Center" Text="@SwitchModeText" />
               </Children>
             </ButtonWidget>
             <!-- 带队侍从（默认）/ 其他侍从 / 全部侍从 筛选下拉（侍从模式显示） -->
-            <ListPanel IsVisible="@IsSquireMode" WidthSizePolicy="Fixed" HeightSizePolicy="CoverChildren" SuggestedWidth="300" HorizontalAlignment="Left" VerticalAlignment="Top" MarginTop="100" MarginLeft="25" StackLayout.LayoutMethod="VerticalTopToBottom">
+            <ListPanel IsVisible="@IsSquireMode" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="254" SuggestedHeight="36" HorizontalAlignment="Left" VerticalAlignment="Top" MarginTop="108" MarginLeft="25" StackLayout.LayoutMethod="HorizontalLeftToRight">
               <Children>
-                <TextWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="60" SuggestedHeight="20" Brush.FontSize="14" Brush.TextVerticalAlignment="Center" Text="筛选" Brush.FontColor="#AAAAAAFF" />
-                <Widget WidthSizePolicy="Fixed" HeightSizePolicy="CoverChildren" SuggestedWidth="240" MarginTop="2">
+                <TextWidget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="40" Brush.FontSize="14" Brush.TextVerticalAlignment="Center" Text="筛选" Brush.FontColor="#AAAAAAFF" />
+                <Widget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="210" SuggestedHeight="36" MarginLeft="4">
                   <Children>
-            <AnimatedDropdownWidget DataSource="{FilterSelector}" Id="CmdFilter2DropdownParent" WidthSizePolicy="Fixed" HeightSizePolicy="CoverChildren" SuggestedWidth="240" DropdownContainerWidget="CmdFilter2ClipWidget\CmdFilter2ContainerWidget" ListPanel="CmdFilter2ClipWidget\CmdFilter2ContainerWidget\CmdFilter2Scroll\CmdFilter2ClipRect\CmdFilter2List" Button="CmdFilter2BtnContainer\CmdFilter2Button" CurrentSelectedIndex="@SelectedIndex" TextWidget="CmdFilter2BtnContainer\CmdFilter2Button\CmdFilter2SelectedText" DropdownClipWidget="CmdFilter2ClipWidget" ScrollbarWidget="CmdFilter2ClipWidget\CmdFilter2ContainerWidget\CmdFilter2Scrollbar">
+            <AnimatedDropdownWidget DataSource="{FilterSelector}" Id="CmdFilter2DropdownParent" WidthSizePolicy="Fixed" HeightSizePolicy="CoverChildren" SuggestedWidth="210" DropdownContainerWidget="CmdFilter2ClipWidget\CmdFilter2ContainerWidget" ListPanel="CmdFilter2ClipWidget\CmdFilter2ContainerWidget\CmdFilter2Scroll\CmdFilter2ClipRect\CmdFilter2List" Button="CmdFilter2BtnContainer\CmdFilter2Button" CurrentSelectedIndex="@SelectedIndex" TextWidget="CmdFilter2BtnContainer\CmdFilter2Button\CmdFilter2SelectedText" DropdownClipWidget="CmdFilter2ClipWidget" ScrollbarWidget="CmdFilter2ClipWidget\CmdFilter2ContainerWidget\CmdFilter2Scrollbar">
                                   <Children>
-                                    <Widget Id="CmdFilter2BtnContainer" WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="30" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <Widget Id="CmdFilter2BtnContainer" WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="36" HorizontalAlignment="Center" VerticalAlignment="Center">
                                       <Children>
                                         <ButtonWidget Id="CmdFilter2Button" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" DoNotPassEventsToChildren="true" Brush="MeritHub.ActionButton" UpdateChildrenStates="true">
                                           <Children>
@@ -43,7 +50,7 @@
                                     </Widget>
                                     <Widget Id="CmdFilter2ClipWidget" WidthSizePolicy="CoverChildren" HeightSizePolicy="Fixed" ClipContents="true" WidgetToCopyHeightFrom="CmdFilter2ContainerWidget\CmdFilter2Scroll">
                                       <Children>
-                                        <BrushWidget Id="CmdFilter2ContainerWidget" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" VerticalAlignment="Bottom" SuggestedWidth="260" SuggestedHeight="160" HorizontalAlignment="Center" Brush="MeritHub.Popup">
+                                        <BrushWidget Id="CmdFilter2ContainerWidget" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" VerticalAlignment="Bottom" SuggestedWidth="240" SuggestedHeight="160" HorizontalAlignment="Center" Brush="MeritHub.Popup">
                                           <Children>
                                             <ScrollablePanel Id="CmdFilter2Scroll" WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" AutoHideScrollBars="true" ClipRect="CmdFilter2ClipRect" MarginBottom="10" VerticalAlignment="Bottom" InnerPanel="CmdFilter2ClipRect\CmdFilter2List" MaxHeight="140" VerticalScrollbar="..\CmdFilter2Scrollbar">
                                               <Children>

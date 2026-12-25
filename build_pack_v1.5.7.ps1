@@ -108,3 +108,18 @@ try {
 } finally { $zip.Dispose() }
 Write-Host "PACK OK: $packRoot" -ForegroundColor Green
 Write-Host "ZIP OK: $zipPath" -ForegroundColor Green
+
+# 只保留本次最新包：必须在 ZIP 创建并验证通过后执行，避免本次失败反而删掉上一版。
+$outDir = Join-Path $root 'BuildOutput'
+if (Test-Path -LiteralPath $outDir) {
+    $keepFull = [IO.Path]::GetFullPath($zipPath)
+    $oldPackages = @(Get-ChildItem -LiteralPath $outDir -File -Filter 'MeritMod_*.zip' | Where-Object { [IO.Path]::GetFullPath($_.FullName) -ne $keepFull })
+    foreach ($old in $oldPackages) {
+        try {
+            Remove-Item -LiteralPath $old.FullName -Force
+            Write-Host "  removed old package: $($old.Name)" -ForegroundColor DarkGray
+        } catch {
+            Write-Warning "旧包未删除（可能被占用）：$($old.Name)：$($_.Exception.Message)"
+        }
+    }
+}

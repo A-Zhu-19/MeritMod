@@ -19,12 +19,12 @@ namespace MeritMod.Core.Formations
         private static HashSet<string> _noble;
         private static Dictionary<string, List<string>> _reverse;
         private static readonly Dictionary<string, HashSet<string>> _reach = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-        private static readonly Dictionary<string, List<string>> _sameTierPrereq = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        private static readonly Dictionary<string, List<string>> _prerequisiteCache = new Dictionary<string, List<string>>(StringComparer.Ordinal);
 
         public static void Invalidate()
         {
             _upgrades = null; _tiers = null; _noble = null; _reverse = null; _reach.Clear();
-            _sameTierPrereq.Clear();
+            _prerequisiteCache.Clear();
         }
 
         private static void EnsureBuilt()
@@ -101,20 +101,20 @@ namespace MeritMod.Core.Formations
         }
 
         /// <summary>
-        /// 「同阶前置」：升级树里能（经任意多跳）升到目标、且与目标同阶的正规兵种。
-        /// 口径与 FormationEngine 的「前置兵」统计一致：同阶不满足时不会自动转训，只会把同阶前置兵纳入该兵系。
+        /// 「前置兵种」：升级树里能（经任意多跳）升到目标的所有正规兵种祖先（不限阶级、不含目标自身）。
+        /// 口径与 FormationEngine 行汇总的「前置」人数一致（所有可培养的祖先都计入该兵系）；
+        /// 实际自动转训时还会按“来源与去路同阶”筛选，跨阶不会自动转训。
         /// 按目标 ID 缓存；FormationCatalog.Invalidate() 时清空，避免大地图/面板反复遍历升级图。
         /// </summary>
-        public static List<string> SameTierPrerequisites(string targetId)
+        public static List<string> PrerequisiteTroops(string targetId)
         {
             EnsureBuilt();
             List<string> cached;
-            if (!string.IsNullOrEmpty(targetId) && _sameTierPrereq.TryGetValue(targetId, out cached)) return cached;
+            if (!string.IsNullOrEmpty(targetId) && _prerequisiteCache.TryGetValue(targetId, out cached)) return cached;
             var result = new List<string>();
             try
             {
-                int targetTier;
-                if (!string.IsNullOrEmpty(targetId) && _tiers != null && _tiers.TryGetValue(targetId, out targetTier) && _upgrades != null)
+                if (!string.IsNullOrEmpty(targetId) && _upgrades != null)
                 {
                     var visited = new HashSet<string>(StringComparer.Ordinal);
                     var queue = new Queue<string>();
@@ -127,8 +127,7 @@ namespace MeritMod.Core.Formations
                         foreach (var p in preds)
                         {
                             if (string.IsNullOrEmpty(p) || !visited.Add(p)) continue;
-                            int pt;
-                            if (_tiers.TryGetValue(p, out pt) && pt == targetTier) result.Add(p);
+                            result.Add(p);
                             queue.Enqueue(p);
                         }
                     }
@@ -136,7 +135,7 @@ namespace MeritMod.Core.Formations
                 }
             }
             catch { result.Clear(); }
-            if (!string.IsNullOrEmpty(targetId)) _sameTierPrereq[targetId] = result;
+            if (!string.IsNullOrEmpty(targetId)) _prerequisiteCache[targetId] = result;
             return result;
         }
 
