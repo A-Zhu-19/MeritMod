@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using TaleWorlds.Engine.GauntletUI;
 using TaleWorlds.GauntletUI;
@@ -14,8 +15,9 @@ namespace MeritMod.UI
     /// ==================== 为什么走 TextureProvider（不是 Sprite） ====================
     /// 骑砍的 `Sprite="分类\名字"` 只认**图集资源**：官方图集打在 `AssetPackages\*.tpac` 里，
     /// 松散 PNG（`GUI\SpriteParts\` / `GUI\Sprites\`）在运行期**不是资源**（WorkshopMod 实机推翻过，见其经验记录 §十一 / §十四）。
-    /// 引擎给控件留的正路是 `TextureWidget` + `TextureProvider`：控件每帧向 provider 要纹理，
-    /// provider 自己去读文件 ⇒ 不碰图集、不碰 tpac、换图不必重编。
+    /// 引擎给控件留的正路是 `TextureWidget` + `TextureProvider`：控件要纹理由 provider 自己读文件
+    /// ⇒ 不碰图集、不碰 tpac、换图不必重编。读取结果按「图片文件」在进程内共享（v0.6.23 显存泄漏修复，
+    /// 见 `SharedCache`），不是每个控件各载一张。
     /// ⚠️ provider 靠**类名**登记（`TextureProviderFactory.CreateInstance(type.Name)`），
     ///   而本 mod 的 dll 由加载器延后加载、晚于引擎建表 ⇒ 必须自己补登记，
     ///   见 `MeritTextureProviderRegistry`（漏了就是"什么都没画 + 零日志"）。
@@ -64,12 +66,32 @@ namespace MeritMod.UI
         /// </summary>
         protected virtual string LogPrefix { get { return "[军务台贴图]"; } }
 
+        private sealed class SharedTextureEntry
+        {
+            public TaleWorlds.Engine.Texture Engine;
+            public TaleWorlds.TwoDimension.Texture Wrapped;
+        }
+
+        // 【v0.6.23 显存泄漏修复】同一张图可能被几十~上百个控件同时使用（每个按钮都是一个 TextureWidget +
+        // 独立的 TextureProvider 实例），列表每次 Refresh 还会重建一批按钮。旧实现里每个 provider 都
+        // 调一次 CreateTextureFromPath 并 SetTextureAsAlwaysValid，既不共享也不释放：实机一次 15 分钟的
+        // 会话日志里同一张 560x140 按钮底图被加载 198 次（约 59 MB 原始 RGBA，另加多份 1100x720 面板底图）。
+        // 这里按「用户镜像子目录 + 文件名」做进程级共享缓存：无论创建多少个 provider/控件，一个图只申请
+        // 一份 GPU 纹理；TextureProvider 实例本身仍由各控件各自持有（它只包着共享的二维纹理壳，开销极小）。
+        // ⚠️ 不要在这里把缓存纹理 Release 掉：它们同时被多个控件引用。SetTextureAsAlwaysValid 已让引擎把
+        //    它们保留到进程结束；缓存条目若发现被引擎标记 IsReleased，会丢弃并重新加载。
+        private static readonly object SharedCacheLock = new object();
+        private static readonly Dictionary<string, SharedTextureEntry> SharedCache =
+            new Dictionary<string, SharedTextureEntry>(StringComparer.Ordinal);
+        private static readonly HashSet<string> SharedCacheHitLogged =
+            new HashSet<string>(StringComparer.Ordinal);
+        private static readonly HashSet<string> SharedSizeLogged =
+            new HashSet<string>(StringComparer.Ordinal);
+
         private TaleWorlds.Engine.Texture _engineTexture;
         private TaleWorlds.TwoDimension.Texture _wrapped;
         private bool _failed;
         private bool _loggedReady;
-        private int _lastLoggedW = -1;
-        private int _lastLoggedH = -1;
 
         /// <summary>要加载的 PNG 文件名（相对 `GUI\Sprites\MeritHub\`）。</summary>
         protected abstract string FileName { get; }
@@ -82,10 +104,13 @@ namespace MeritMod.UI
         {
             try
             {
-                if (width != _lastLoggedW || height != _lastLoggedH)
+                // 同一种 provider 的同一个布局尺寸只记一次；否则每新建一个按钮控件都会多一行尺寸日志，
+                // 把“贴图到底加载了几次”的量具淹没（v0.6.23 之前一次会话 198 个按钮就有 198 行）。
+                string sizeKey = (GetType().Name ?? "") + "|" + width + "x" + height;
+                bool firstSizeLog;
+                lock (SharedCacheLock) firstSizeLog = SharedSizeLogged.Add(sizeKey);
+                if (firstSizeLog)
                 {
-                    _lastLoggedW = width;
-                    _lastLoggedH = height;
                     MeritModSubModule.LogInfo(string.Format(
                         LogPrefix + " {0} 控件尺寸 = {1}x{2}（纹理原生 {3}）", Tag, width, height, Describe(_engineTexture)));
                 }
@@ -104,91 +129,119 @@ namespace MeritMod.UI
                 if (_failed) return null;
                 if (_wrapped != null) return _wrapped;
 
-                TaleWorlds.Engine.Texture tex = null;
-
-                // ① 正路：先镜像到用户目录，再用原生 CreateTextureFromPath 读。
-                //    原生这条是 OnlineImageTextureProvider 显示联网图片用的路 —— 通道与纹理标识都由引擎保证。
-                try
+                string cacheKey = (ModuleSubDir ?? "") + "|" + (UserSubDir ?? "") + "|" + (FileName ?? "");
+                lock (SharedCacheLock)
                 {
-                    string mirrorAbs;
-                    string mirrorErr;
-                    if (EnsureUserMirror(FileName, out mirrorAbs, out mirrorErr))
+                    // 已有共享条目：直接返回同一个二维纹理。只有第一次命中时写一行日志（避免刷屏）。
+                    SharedTextureEntry cached;
+                    if (SharedCache.TryGetValue(cacheKey, out cached)
+                        && cached != null && cached.Engine != null && cached.Wrapped != null && !cached.Engine.IsReleased)
                     {
-                        PlatformFilePath path = new PlatformFilePath(
-                            new PlatformDirectoryPath(PlatformFileType.User, UserSubDir), FileName);
-                        tex = TaleWorlds.Engine.Texture.CreateTextureFromPath(path);
-                        MeritModSubModule.LogInfo(string.Format(
-                            LogPrefix + " {0} ①原生路径 => {1}（{2}，文件字节={3}）",
-                            Tag, Describe(tex), path.FileFullPath, SafeLength(mirrorAbs)));
+                        _engineTexture = cached.Engine;
+                        _wrapped = cached.Wrapped;
+                        if (SharedCacheHitLogged.Add(cacheKey))
+                        {
+                            MeritModSubModule.LogInfo(string.Format(
+                                LogPrefix + " {0} 复用共享贴图缓存（{1}；同一张图只保留一份 GPU 纹理，不再因控件/列表重建重复申请）",
+                                Tag, Describe(_engineTexture)));
+                        }
+                        return _wrapped;
                     }
-                    else
-                    {
-                        MeritModSubModule.LogError(LogPrefix + " " + Tag + " ①镜像失败：" + mirrorErr, null);
-                    }
-                }
-                catch (Exception ex)
-                {
-                    MeritModSubModule.LogError(LogPrefix + " " + Tag + " ①原生路径异常（改走兜底）", ex);
-                }
+                    if (cached != null) SharedCache.Remove(cacheKey);
 
-                // ② 兜底：把 PNG 字节直接交给引擎。
-                //    ⚠️ 这条路**只适合单张图**：多张同尺寸时会互相顶替，且通道可能颠倒（实机踩过）。
-                if (tex == null)
-                {
+                    TaleWorlds.Engine.Texture tex = null;
+
+                    // ① 正路：先镜像到用户目录，再用原生 CreateTextureFromPath 读。
+                    //    原生这条是 OnlineImageTextureProvider 显示联网图片用的路 —— 通道与纹理标识都由引擎保证。
                     try
                     {
-                        string abs = IOPath.Combine(GetModuleRoot(), "GUI", "Sprites", "MeritHub", FileName);
-                        if (File.Exists(abs))
+                        string mirrorAbs;
+                        string mirrorErr;
+                        if (EnsureUserMirror(FileName, out mirrorAbs, out mirrorErr))
                         {
-                            byte[] bytes = File.ReadAllBytes(abs);
-                            tex = TaleWorlds.Engine.Texture.CreateFromMemory(bytes);
+                            PlatformFilePath path = new PlatformFilePath(
+                                new PlatformDirectoryPath(PlatformFileType.User, UserSubDir), FileName);
+                            tex = TaleWorlds.Engine.Texture.CreateTextureFromPath(path);
                             MeritModSubModule.LogInfo(string.Format(
-                                LogPrefix + " {0} ②内存直读 => {1}（{2} 字节；⚠️此路可能通道颠倒/同尺寸串图）",
-                                Tag, Describe(tex), bytes.Length));
+                                LogPrefix + " {0} ①原生路径 => {1}（{2}，文件字节={3}）",
+                                Tag, Describe(tex), path.FileFullPath, SafeLength(mirrorAbs)));
                         }
                         else
                         {
-                            MeritModSubModule.LogError(LogPrefix + " " + Tag + " 找不到文件：" + abs, null);
+                            MeritModSubModule.LogError(LogPrefix + " " + Tag + " ①镜像失败：" + mirrorErr, null);
                         }
                     }
                     catch (Exception ex)
                     {
-                        MeritModSubModule.LogError(LogPrefix + " " + Tag + " CreateFromMemory 失败", ex);
+                        MeritModSubModule.LogError(LogPrefix + " " + Tag + " ①原生路径异常（改走兜底）", ex);
                     }
-                }
 
-                // ③ 兜底：按"文件夹 + 文件名"载（全源码 0 调用点的冷门入口，只作最后一条）
-                if (tex == null)
-                {
-                    try
+                    // ② 兜底：把 PNG 字节直接交给引擎。
+                    //    ⚠️ 这条路**只适合单张图**：多张同尺寸时会互相顶替，且通道可能颠倒（实机踩过）。
+                    if (tex == null)
                     {
-                        tex = TaleWorlds.Engine.Texture.LoadTextureFromPath(
-                            FileName, "Modules/MeritMod/GUI/Sprites/MeritHub");
-                        MeritModSubModule.LogInfo(LogPrefix + " " + Tag + " ③LoadTextureFromPath => " + Describe(tex));
+                        try
+                        {
+                            string abs = IOPath.Combine(GetModuleRoot(), ModuleSubDir.Replace('/', IOPath.DirectorySeparatorChar), FileName);
+                            if (File.Exists(abs))
+                            {
+                                byte[] bytes = File.ReadAllBytes(abs);
+                                tex = TaleWorlds.Engine.Texture.CreateFromMemory(bytes);
+                                MeritModSubModule.LogInfo(string.Format(
+                                    LogPrefix + " {0} ②内存直读 => {1}（{2} 字节；⚠️此路可能通道颠倒/同尺寸串图）",
+                                    Tag, Describe(tex), bytes.Length));
+                            }
+                            else
+                            {
+                                MeritModSubModule.LogError(LogPrefix + " " + Tag + " 找不到文件：" + abs, null);
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            MeritModSubModule.LogError(LogPrefix + " " + Tag + " CreateFromMemory 失败", ex);
+                        }
                     }
-                    catch (Exception ex)
+
+                    // ③ 兜底：按"文件夹 + 文件名"载（全源码 0 调用点的冷门入口，只作最后一条）
+                    if (tex == null)
                     {
-                        MeritModSubModule.LogError(LogPrefix + " " + Tag + " LoadTextureFromPath 失败", ex);
+                        try
+                        {
+                            tex = TaleWorlds.Engine.Texture.LoadTextureFromPath(
+                                FileName, "Modules/MeritMod/" + ModuleSubDir);
+                            MeritModSubModule.LogInfo(LogPrefix + " " + Tag + " ③LoadTextureFromPath => " + Describe(tex));
+                        }
+                        catch (Exception ex)
+                        {
+                            MeritModSubModule.LogError(LogPrefix + " " + Tag + " LoadTextureFromPath 失败", ex);
+                        }
                     }
-                }
 
-                if (tex == null)
-                {
-                    _failed = true;
-                    MeritModSubModule.LogError(LogPrefix + " " + Tag + " 三种载图方式全失败（这张图不会显示，面板退回原生画布）", null);
-                    return null;
-                }
+                    if (tex == null)
+                    {
+                        _failed = true;
+                        MeritModSubModule.LogError(LogPrefix + " " + Tag + " 三种载图方式全失败（这张图不会显示，面板退回原生画布）", null);
+                        return null;
+                    }
 
-                try { tex.SetTextureAsAlwaysValid(); } catch { /* 尽力而为：防止场景切换被判为可释放 */ }
+                    try { tex.SetTextureAsAlwaysValid(); } catch { /* 尽力而为：防止场景切换被判为可释放 */ }
 
-                _engineTexture = tex;
-                _wrapped = new TaleWorlds.TwoDimension.Texture(new EngineTexture(tex));
-                if (!_loggedReady)
-                {
-                    _loggedReady = true;
-                    MeritModSubModule.LogInfo(LogPrefix + " " + Tag + " 就绪：" + Describe(tex));
+                    // 关键：缓存「引擎纹理 + 二维纹理壳」这一对，让后续所有 provider 复用；只创建一次 wrapper。
+                    var shared = new SharedTextureEntry
+                    {
+                        Engine = tex,
+                        Wrapped = new TaleWorlds.TwoDimension.Texture(new EngineTexture(tex)),
+                    };
+                    SharedCache[cacheKey] = shared;
+                    _engineTexture = tex;
+                    _wrapped = shared.Wrapped;
+                    if (!_loggedReady)
+                    {
+                        _loggedReady = true;
+                        MeritModSubModule.LogInfo(LogPrefix + " " + Tag + " 就绪：" + Describe(tex));
+                    }
+                    return _wrapped;
                 }
-                return _wrapped;
             }
             catch (Exception ex)
             {

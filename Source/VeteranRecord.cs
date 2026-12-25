@@ -486,6 +486,13 @@ namespace MeritMod.Core
         }
 
         /// <summary>保存前快照：把当前服役天数写回兜底字段，避免EnlistDay缺失时兜底值恒为0</summary>
+        // 部队编制·个人整编保护：0=自动（默认保护已赐名或已授战斗职位者），1=手动保护，2=手动解除。
+        // 旧档没有该字段时反序列化为 0，即自动判定，不会把所有人都锁死。
+        public int FormationProtection { get; set; }
+
+        // 最近一次成功的整编转训（仅日志/排错，不参与保护判定）。
+        public int LastFormationTransferDay { get; set; }
+
         public void CacheServiceDays()
         {
             _serviceDays = ServiceDays;

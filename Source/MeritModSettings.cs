@@ -1044,5 +1044,91 @@ namespace MeritMod
             get { return _testChildbirthButton; }
             set { }
         }
+
+        // ══════════════ 部队编制（《部队编制整合方案》首版）══════════════
+        [SettingPropertyInteger("相对误差 (%)", 0, 100, RequireRestart = false,
+            HintText = "任一兵系预计人数与目标人数的相对偏差严格超过该值时触发整编。默认 20%，等于阈值不触发。")]
+        [SettingPropertyGroup("部队编制")]
+        public int FormationRelativeErrorPercent { get; set; } = 20;
+
+        [SettingPropertyInteger("编制外人数上限", 0, 1000, RequireRestart = false,
+            HintText = "新增转训前编制外人数严格超过该值时独立触发整编。默认 20 人。")]
+        [SettingPropertyGroup("部队编制")]
+        public int FormationOverflowLimit { get; set; } = 20;
+
+        [SettingPropertyInteger("玩家支付确认阈值（第纳尔）", 0, 1000000, RequireRestart = false,
+            HintText = "只比较玩家累计承担额；严格超过才弹确认，等于阈值自动执行。默认 10,000。")]
+        [SettingPropertyGroup("部队编制")]
+        public int FormationPlayerConfirmThreshold { get; set; } = 10000;
+
+        [SettingPropertyBool("启用每日自动支出上限", RequireRestart = false,
+            HintText = "开启后累计所有队伍的当日玩家实付超过上限时需要玩家确认。默认关闭。")]
+        [SettingPropertyGroup("部队编制")]
+        public bool FormationDailySpendCapEnabled { get; set; } = false;
+
+        [SettingPropertyInteger("每日自动支出上限（第纳尔）", 0, 1000000, RequireRestart = false,
+            HintText = "仅在启用每日自动支出上限后生效。默认 0（需先启用并设置）。")]
+        [SettingPropertyGroup("部队编制")]
+        public int FormationDailySpendCap { get; set; } = 0;
+
+        [SettingPropertyBool("启用最低余额保留", RequireRestart = false,
+            HintText = "开启后自动结算会导致玩家余额低于保留额时需要确认。默认关闭。")]
+        [SettingPropertyGroup("部队编制")]
+        public bool FormationKeepBalanceEnabled { get; set; } = false;
+
+        [SettingPropertyInteger("最低余额（第纳尔）", 0, 1000000, RequireRestart = false,
+            HintText = "仅在启用最低余额保留后生效。默认 0。")]
+        [SettingPropertyGroup("部队编制")]
+        public int FormationKeepBalance { get; set; } = 0;
+
+        [SettingPropertyInteger("基础换装费率 (%)", 0, 100, RequireRestart = false,
+            HintText = "按实际转入兵种原生招募价的百分比计算。默认 50%。")]
+        [SettingPropertyGroup("部队编制")]
+        public int FormationBaseExchangeRatePercent { get; set; } = 50;
+
+        [SettingPropertyInteger("普通兵转贵族兵额外天数", 0, 30, RequireRestart = false,
+            HintText = "仅适用于普通兵转贵族兵。默认 2 天。")]
+        [SettingPropertyGroup("部队编制")]
+        public int FormationNobleExtraDays { get; set; } = 2;
+
+        [SettingPropertyInteger("普通兵转贵族兵额外费用 (%)", 0, 100, RequireRestart = false,
+            HintText = "仅适用于普通兵转贵族兵。默认 +50%。")]
+        [SettingPropertyGroup("部队编制")]
+        public int FormationNobleExtraCostPercent { get; set; } = 50;
+
+        [SettingPropertyInteger("基础适应天数", 0, 30, RequireRestart = false,
+            HintText = "同阶转训的基础训练天数。默认 1 天。")]
+        [SettingPropertyGroup("部队编制")]
+        public int FormationBaseAdaptationDays { get; set; } = 1;
+
+        [SettingPropertyInteger("每日技能差", 1, 1000, RequireRestart = false,
+            HintText = "技能差每多少点折算 1 天训练。默认 25 点。")]
+        [SettingPropertyGroup("部队编制")]
+        public int FormationDailySkillGap { get; set; } = 25;
+
+        [SettingPropertyInteger("队长缩短训练时间上限 (%)", 0, 100, RequireRestart = false,
+            HintText = "统御与专项技能合计的时间缩短上限。默认 30%。")]
+        [SettingPropertyGroup("部队编制")]
+        public int FormationLeadershipTimeCapPercent { get; set; } = 30;
+
+        [SettingPropertyInteger("队长管理降低换装费上限 (%)", 0, 100, RequireRestart = false,
+            HintText = "只影响转训换装费，不影响正常招募与军饷。默认 20%。")]
+        [SettingPropertyGroup("部队编制")]
+        public int FormationManagementDiscountCapPercent { get; set; } = 20;
+
+        // ══════════════ 军务台快捷键 ══════════════
+        [SettingPropertyText(
+            "军务台快捷键",
+            RequireRestart = false,
+            HintText = "默认 Ctrl+P。可改成 Ctrl/Alt/Shift + A-Z、0-9 或 F1-F12 的单键组合，例如 Alt+H、Ctrl+Shift+F8；留空关闭快捷键。")]
+        [SettingPropertyGroup("基础功能/军务台")]
+        public string HubHotkey { get; set; } = "Ctrl+P";
+
+        [SettingPropertyBool(
+            "新待审批自动弹出待办",
+            RequireRestart = false,
+            HintText = "大地图安全评估生成了新的转训待审批时，自动弹出「部队编制 · 待办」窗口供批准/稍后/拒绝。默认开启；关闭后仍可随时点主面板的「待办」按钮。")]
+        [SettingPropertyGroup("部队编制")]
+        public bool FormationTodoAutoPopup { get; set; } = true;
     }
 }

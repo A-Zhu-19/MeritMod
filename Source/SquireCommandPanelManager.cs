@@ -29,6 +29,9 @@ namespace MeritMod.UI
         private static ScreenBase _hostScreen;
         private static GauntletMovieIdentifier _movie;
         private static bool _hadOverlay;
+        private static SquireCommandPanelState _pendingReturn;
+        private static int _returnArmedAt;
+        private static int _reopenStartedAt;
 
         public static void TickOverlay(bool overlay)
         {
@@ -39,7 +42,7 @@ namespace MeritMod.UI
 
         public static bool IsOpen => _layer != null;
 
-        public static void Open()
+        public static void Open(SquireCommandPanelState restoreState = null)
         {
             if (IsOpen) return;
 
@@ -53,6 +56,7 @@ namespace MeritMod.UI
                 }
 
                 _vm = new SquireCommandPanelVM();
+                if (restoreState != null) _vm.RestoreState(restoreState);
                 _layer = new GauntletLayer("SquireCommandPanelLayer", PanelLayerOrder, false);
                 _movie = _layer.LoadMovie("SquireCommandPanel", _vm);
                 _layer.IsFocusLayer = true;
@@ -136,28 +140,88 @@ namespace MeritMod.UI
                 string reason = SquireCommandService.GetBlockedReason(hero, action);
                 if (!string.IsNullOrEmpty(reason)) { _vm?.SetFeedback(reason); return; }
                 var state = Game.Current?.GameStateManager?.ActiveState;
-                if (!(state is PartyState))
+                bool fromMap = state is MapState;
+                if (!(state is PartyState) && !(fromMap && action == SquireCommandService.Troops))
                 {
                     _vm?.SetFeedback("当前不在部队界面，管理操作未执行。");
                     MeritModSubModule.LogInfo("[侍从调度] 原生管理未执行：ActiveState=" + state?.GetType().Name);
                     return;
                 }
+                // 管理士兵：记录点击时的页面/选中项，原生界面确认或取消关闭后返回同一个调度台界面。
+                var panelState = action == SquireCommandService.Troops && _vm != null ? _vm.CaptureState() : null;
                 MeritHubPanelManager.CloseAll();
                 Close();
                 // 先让当前部队界面完成对账，避免 PartyScreenSession 被下一层覆盖。
-                PartyScreenClosePatch.ForceClosePartyPresentation(true, false);
+                if (!fromMap) PartyScreenClosePatch.ForceClosePartyPresentation(true, false);
                 MeritDeferredAction.Enqueue(() =>
                 {
-                    if (ReferenceEquals(Game.Current?.GameStateManager?.ActiveState, state))
+                    if (!fromMap && ReferenceEquals(Game.Current?.GameStateManager?.ActiveState, state))
                     {
                         MeritModSubModule.LogInfo("[侍从调度] 旧部队界面尚未退出，原生管理未执行：" + action);
                         InformationManager.DisplayMessage(new InformationMessage("部队界面尚未关闭，本次管理未执行。"));
                         return;
                     }
-                    SquireCommandService.OpenNative(hero, action);
+                    bool opened = SquireCommandService.OpenNative(hero, action);
+                    if (opened && panelState != null)
+                    {
+                        _pendingReturn = panelState;
+                        _returnArmedAt = Environment.TickCount;
+                        MeritModSubModule.LogInfo("[侍从调度] 已进入原生管理士兵界面；关闭后返回调度台");
+                    }
                 });
             }
             catch (Exception ex) { MeritModSubModule.LogError("侍从调度原生管理跳转失败", ex); }
+        }
+
+        /// <summary>由 PartyScreenClosePatch.Postfix 调用；只有“从调度台进入管理士兵”这一次关闭才安排返回。</summary>
+        public static void OnPartyScreenClosed(bool fromCancel)
+        {
+            if (_pendingReturn == null) return;
+            if (Environment.TickCount - _returnArmedAt > 60000)
+            {
+                _pendingReturn = null;
+                return;
+            }
+            var st = _pendingReturn;
+            _pendingReturn = null;
+            _reopenStartedAt = Environment.TickCount;
+            try
+            {
+                MeritModSubModule.LogInfo(string.Format("[侍从调度] 原生管理界面已关闭（{0}），准备返回调度台",
+                    fromCancel ? "取消" : "确认"));
+                MeritDeferredAction.Enqueue(() => TryReopenAfterNative(st, 0));
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("SquireCommandPanelManager.OnPartyScreenClosed异常", ex); }
+        }
+
+        private static void TryReopenAfterNative(SquireCommandPanelState st, int frames)
+        {
+            try
+            {
+                if (frames > 300 || Environment.TickCount - _reopenStartedAt > 8000)
+                {
+                    MeritModSubModule.LogInfo("[侍从调度] 返回调度台超时，未自动重开（可重新打开军务台）");
+                    return;
+                }
+                if (MeritHubPanelManager.IsOpen || SquirePickerPanelManager.IsOpen || SquireRecruitPrefPanelManager.IsOpen
+                    || MeritMod.UI.FormationTodoPanelManager.IsOpen)
+                {
+                    MeritModSubModule.LogInfo("[侍从调度] 已有其它界面打开，放弃自动返回调度台");
+                    return;
+                }
+                var active = Game.Current?.GameStateManager?.ActiveState;
+                if (active is PartyState || active == null || ScreenManager.TopScreen == null
+                    || InformationManager.IsAnyInquiryActive())
+                {
+                    MeritDeferredAction.Enqueue(() => TryReopenAfterNative(st, frames + 1));
+                    return;
+                }
+                Open(st);
+                if (_vm != null) _vm.SetFeedback("已从管理士兵返回；部队人数与名单已刷新。");
+                if (IsOpen) MeritModSubModule.LogInfo("[侍从调度] 已返回点击“管理士兵”的调度台界面");
+                else MeritModSubModule.LogInfo("[侍从调度] 返回调度台失败（宿主 Screen 不可用）");
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("SquireCommandPanelManager.TryReopenAfterNative异常", ex); }
         }
 
         public static void HandleEscape()

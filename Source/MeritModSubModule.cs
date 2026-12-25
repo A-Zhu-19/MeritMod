@@ -36,7 +36,7 @@ namespace MeritMod
         /// <summary>
         /// 模组版本号，用于日志追踪与问题排查
         /// </summary>
-        public const string ModVersion = "0.6.14";
+        public const string ModVersion = "0.6.23";
 
         /// <summary>
         /// Harmony 全局实例，供所有补丁类统一使用
@@ -518,6 +518,10 @@ namespace MeritMod
 
             if (!IsPrimaryHere) return;   // 副份不驱动面板与每帧服务
 
+            // 军务台快捷键（默认 Ctrl+P，可在 MCM 修改；内部自限流/异常自停）
+            try { MeritMod.UI.MeritHubHotkey.Tick(); }
+            catch (Exception ex) { LogError("军务台热键Tick异常", ex); }
+
             // 批量服务：批量晋升队列（每帧只处理 1 个，见 MeritBatchService 类注释）
             try { MeritBatchService.Tick(); } catch (Exception ex) { LogError("批量服务 Tick 异常", ex); }
 
@@ -529,10 +533,16 @@ namespace MeritMod
             bool pref = SquireRecruitPrefPanelManager.IsOpen;
             bool picker = SquirePickerPanelManager.IsOpen;
             bool command = SquireCommandPanelManager.IsOpen;
+            bool todoOpen = FormationTodoPanelManager.IsOpen;
             SquireCommandPanelManager.TickOverlay(inquiry || pref || picker);
             if (!inquiry)
             {
-                if (picker)
+                if (todoOpen)
+                {
+                    if (TaleWorlds.InputSystem.Input.IsKeyPressed(TaleWorlds.InputSystem.InputKey.Escape))
+                        FormationTodoPanelManager.Close();
+                }
+                else if (picker)
                 {
                     if (TaleWorlds.InputSystem.Input.IsKeyPressed(TaleWorlds.InputSystem.InputKey.Escape))
                         SquirePickerPanelManager.HandleEscape();

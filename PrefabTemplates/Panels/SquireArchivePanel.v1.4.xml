@@ -55,7 +55,7 @@
                         </Widget>
                         <Widget Id="SqFilterClipWidget" WidthSizePolicy="CoverChildren" HeightSizePolicy="Fixed" ClipContents="true" WidgetToCopyHeightFrom="SqFilterContainerWidget\SqFilterScroll">
                           <Children>
-                            <BrushWidget Id="SqFilterContainerWidget" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" VerticalAlignment="Bottom" SuggestedWidth="!FilterDropdown.Width" SuggestedHeight="100" HorizontalAlignment="Center" Brush="MeritHub.Card">
+                            <BrushWidget Id="SqFilterContainerWidget" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" VerticalAlignment="Bottom" SuggestedWidth="!FilterDropdown.Width" SuggestedHeight="100" HorizontalAlignment="Center" Brush="MeritHub.Popup">
                               <Children>
                                 <ScrollablePanel Id="SqFilterScroll" WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" AutoHideScrollBars="true" ClipRect="SqFilterClipRect" MarginBottom="10" VerticalAlignment="Bottom" InnerPanel="SqFilterClipRect\SqFilterList" MaxHeight="80" VerticalScrollbar="..\SqFilterScrollbar">
                                   <Children>
@@ -112,7 +112,7 @@
                         </Widget>
                         <Widget Id="SqSortClipWidget" WidthSizePolicy="CoverChildren" HeightSizePolicy="Fixed" ClipContents="true" WidgetToCopyHeightFrom="SqSortContainerWidget\SqSortScroll">
                           <Children>
-                            <BrushWidget Id="SqSortContainerWidget" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" VerticalAlignment="Bottom" SuggestedWidth="180" SuggestedHeight="120" HorizontalAlignment="Center" Brush="MeritHub.Card">
+                            <BrushWidget Id="SqSortContainerWidget" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" VerticalAlignment="Bottom" SuggestedWidth="180" SuggestedHeight="120" HorizontalAlignment="Center" Brush="MeritHub.Popup">
                               <Children>
                                 <ScrollablePanel Id="SqSortScroll" WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" AutoHideScrollBars="true" ClipRect="SqSortClipRect" MarginBottom="10" VerticalAlignment="Bottom" InnerPanel="SqSortClipRect\SqSortList" MaxHeight="120" VerticalScrollbar="..\SqSortScrollbar">
                                   <Children>
@@ -136,6 +136,64 @@
                                   <Children>
                                     <Widget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="4" HorizontalAlignment="Center" Sprite="BlankWhiteSquare_9" AlphaFactor="0.2" Color="#5A4033FF" />
                                     <ImageWidget Id="SqSortScrollHandle" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="8" SuggestedHeight="10" HorizontalAlignment="Center" Brush="FaceGen.Scrollbar.Handle" />
+                                  </Children>
+                                </ScrollbarWidget>
+                              </Children>
+                            </BrushWidget>
+                          </Children>
+                        </Widget>
+                      </Children>
+                    </AnimatedDropdownWidget>
+                  </Children>
+                </Widget>
+              </Children>
+
+            </ListPanel>
+
+            <!-- 侍从筛选（默认全部侍从） -->
+            <ListPanel WidthSizePolicy="CoverChildren" HeightSizePolicy="CoverChildren" HorizontalAlignment="Left" VerticalAlignment="Top" MarginTop="116" MarginLeft="450" StackLayout.LayoutMethod="VerticalTopToBottom">
+              <Children>
+                <TextWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="60" SuggestedHeight="20" Brush.FontSize="14" Brush.TextVerticalAlignment="Center" Text="侍从" Brush.FontColor="#AAAAAAFF" />
+                <Widget WidthSizePolicy="Fixed" HeightSizePolicy="CoverChildren" SuggestedWidth="190" MarginTop="2">
+                  <Children>
+                    <AnimatedDropdownWidget DataSource="{SquireFilterSelector}" Id="SqSquireFilterDropdownParent" WidthSizePolicy="Fixed" HeightSizePolicy="CoverChildren" SuggestedWidth="190" DropdownContainerWidget="SqSquireFilterClipWidget\SqSquireFilterContainerWidget" ListPanel="SqSquireFilterClipWidget\SqSquireFilterContainerWidget\SqSquireFilterScroll\SqSquireFilterClipRect\SqSquireFilterList" Button="SqSquireFilterBtnContainer\SqSquireFilterButton" CurrentSelectedIndex="@SelectedIndex" TextWidget="SqSquireFilterBtnContainer\SqSquireFilterButton\SqSquireFilterSelectedText" DropdownClipWidget="SqSquireFilterClipWidget" ScrollbarWidget="SqSquireFilterClipWidget\SqSquireFilterContainerWidget\SqSquireFilterScrollbar">
+                      <Children>
+                        <Widget Id="SqSquireFilterBtnContainer" WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="30" HorizontalAlignment="Center" VerticalAlignment="Center">
+                          <Children>
+                            <ButtonWidget Id="SqSquireFilterButton" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" DoNotPassEventsToChildren="true" Brush="MeritHub.ActionButton" UpdateChildrenStates="true">
+                              <Children>
+                                <TextureWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" DoNotAcceptEvents="true" Brush="MeritHub.PaintedButton" TextureProviderName="MeritButtonArtWideProvider" />
+                                <ScrollingRichTextWidget Id="SqSquireFilterSelectedText" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" HorizontalAlignment="Center" VerticalAlignment="Center" MarginLeft="7" MarginRight="7" PositionYOffset="1" Brush="SPOptions.Dropdown.Center.Text" IsAutoScrolling="false" ScrollOnHoverWidget="..\..\SqSquireFilterButton" />
+                              </Children>
+                            </ButtonWidget>
+                          </Children>
+                        </Widget>
+                        <Widget Id="SqSquireFilterClipWidget" WidthSizePolicy="CoverChildren" HeightSizePolicy="Fixed" ClipContents="true" WidgetToCopyHeightFrom="SqSquireFilterContainerWidget\SqSquireFilterScroll">
+                          <Children>
+                            <BrushWidget Id="SqSquireFilterContainerWidget" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" VerticalAlignment="Bottom" SuggestedWidth="190" SuggestedHeight="120" HorizontalAlignment="Center" Brush="MeritHub.Popup">
+                              <Children>
+                                <ScrollablePanel Id="SqSquireFilterScroll" WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" AutoHideScrollBars="true" ClipRect="SqSquireFilterClipRect" MarginBottom="10" VerticalAlignment="Bottom" InnerPanel="SqSquireFilterClipRect\SqSquireFilterList" MaxHeight="120" VerticalScrollbar="..\SqSquireFilterScrollbar">
+                                  <Children>
+                                    <Widget Id="SqSquireFilterClipRect" WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" ClipContents="true" MaxHeight="120">
+                                      <Children>
+                                        <ListPanel Id="SqSquireFilterList" DataSource="{ItemList}" WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" HorizontalAlignment="Center" StackLayout.LayoutMethod="VerticalTopToBottom">
+                                          <ItemTemplate>
+                                            <ButtonWidget Id="SqSquireFilterItemButton" DoNotUseCustomScale="true" DoNotPassEventsToChildren="true" WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="29" MarginLeft="10" MarginRight="10" HorizontalAlignment="Center" VerticalAlignment="Bottom" ButtonType="Radio" UpdateChildrenStates="true" IsEnabled="@CanBeSelected" Brush="MeritHub.ListRow">
+                                              <Children>
+                                                <ImageWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" MarginLeft="5" MarginRight="5" Brush="MeritHub.ListRow" />
+                                                <ScrollingRichTextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" HorizontalAlignment="Center" MarginLeft="7" MarginRight="7" VerticalAlignment="Center" Brush="SPOptions.Dropdown.Item.Text" Text="@StringItem" IsAutoScrolling="false" ScrollOnHoverWidget="..\..\SqSquireFilterItemButton" />
+                                              </Children>
+                                            </ButtonWidget>
+                                          </ItemTemplate>
+                                        </ListPanel>
+                                      </Children>
+                                    </Widget>
+                                  </Children>
+                                </ScrollablePanel>
+                                <ScrollbarWidget Id="SqSquireFilterScrollbar" WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="8" HorizontalAlignment="Right" VerticalAlignment="Center" MarginTop="10" MarginBottom="10" AlignmentAxis="Vertical" Handle="SqSquireFilterScrollHandle" IsVisible="false" MaxValue="100" MinValue="0">
+                                  <Children>
+                                    <Widget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="4" HorizontalAlignment="Center" Sprite="BlankWhiteSquare_9" AlphaFactor="0.2" Color="#5A4033FF" />
+                                    <ImageWidget Id="SqSquireFilterScrollHandle" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="8" SuggestedHeight="10" HorizontalAlignment="Center" Brush="FaceGen.Scrollbar.Handle" />
                                   </Children>
                                 </ScrollbarWidget>
                               </Children>

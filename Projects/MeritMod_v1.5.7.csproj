@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
   <PropertyGroup>
@@ -436,7 +436,6 @@
     <Compile Include="..\Source\ClanMembersSquirePrefabExtensions.cs" />
     <Compile Include="..\Source\SquireDialogCampaignBehavior.cs" />
     <Compile Include="..\Source\SquireNavalHelper.cs" />
-    <Compile Include="..\Source\SquireDailyRecruitService.cs" />
     <Compile Include="..\Source\SquireVirtualRecruit.cs" />
     <Compile Include="..\Source\SquireFollowBehavior.cs" />
     <Compile Include="..\Source\SquirePartyBrain.cs" />
@@ -507,9 +506,24 @@
     <Compile Include="..\Source\SquireTitleInputVM.cs" />
     <Compile Include="..\Source\SquireTitleInputManager.cs" />
     <Compile Include="..\Source\SquireRecruitPrefStore.cs" />
+    <Compile Include="..\Source\FormationModels.cs" />
+    <Compile Include="..\Source\FormationMath.cs" />
+    <Compile Include="..\Source\FormationRules.cs" />
+    <Compile Include="..\Source\FormationGameData.cs" />
+    <Compile Include="..\Source\FormationStore.cs" />
+    <Compile Include="..\Source\FormationParties.cs" />
+    <Compile Include="..\Source\FormationService.cs" />
+    <Compile Include="..\Source\FormationExecution.cs" />
+    <Compile Include="..\Source\FormationRecruitBridge.cs" />
+    <Compile Include="..\Source\FormationTemplates.cs" />
+    <Compile Include="..\Source\FormationOverview.cs" />
+    <Compile Include="..\Source\FormationBatchService.cs" />
     <Compile Include="..\Source\SquireRecruitPrefPanelVM.cs" />
     <Compile Include="..\Source\SquireRecruitSourcePool.cs" />
     <Compile Include="..\Source\SquireRecruitPrefPanelManager.cs" />
+    <Compile Include="..\Source\FormationTodoPanelVM.cs" />
+    <Compile Include="..\Source\FormationTodoPanelManager.cs" />
+    <Compile Include="..\Source\MeritHubHotkey.cs" />
     <Compile Include="..\Source\SquireRecruitPartyService.cs" />
     <Compile Include="..\Source\MeritHallNobleVolunteerService.cs" />
     <Compile Include="..\Source\HeroDeveloperPatch.cs" />

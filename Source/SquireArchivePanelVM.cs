@@ -21,6 +21,7 @@ namespace MeritMod.UI
         public static SquireArchivePanelVM Current { get; private set; }
 
         private CampaignOptionSelectorVM _filterSelector;
+        private CampaignOptionSelectorVM _squireFilterSelector;
         private CampaignOptionSelectorVM _sortSelector;
         private MBBindingList<VeteranItemVM> _squires;
         private VeteranItemVM _selectedSquire;
@@ -29,6 +30,7 @@ namespace MeritMod.UI
         private string _combatText;
         private string _lifeText;
         private int _filter; // 0=存活, 1=阵亡
+        private int _squireFilter; // 0=全部侍从（默认）, 1=带队侍从, 2=其他侍从
         private int _sortMode; // 0战功 1击杀 2重大战功 3服役
 
         [DataSourceProperty]
@@ -43,6 +45,13 @@ namespace MeritMod.UI
         {
             get => _sortSelector;
             set { _sortSelector = value; OnPropertyChanged(); }
+        }
+
+        [DataSourceProperty]
+        public CampaignOptionSelectorVM SquireFilterSelector
+        {
+            get => _squireFilterSelector;
+            set { _squireFilterSelector = value; OnPropertyChanged(); }
         }
 
         [DataSourceProperty]
@@ -118,6 +127,8 @@ namespace MeritMod.UI
 
             FilterSelector = new CampaignOptionSelectorVM(
                 new List<string> { "存活侍从", "阵亡侍从" }, 0, OnFilterSelected);
+            SquireFilterSelector = new CampaignOptionSelectorVM(
+                new List<string> { "全部侍从", "带队侍从", "其他侍从" }, 0, OnSquireFilterSelected);
             SortSelector = new CampaignOptionSelectorVM(
                 new List<string> { "按战功", "按击杀", "按重大战功", "按服役" }, 0, OnSortSelected);
 
@@ -133,6 +144,12 @@ namespace MeritMod.UI
         private void OnSortSelected(SelectorVM<SelectorItemVM> selector)
         {
             _sortMode = selector.SelectedIndex;
+            Refresh();
+        }
+
+        private void OnSquireFilterSelected(SelectorVM<SelectorItemVM> selector)
+        {
+            _squireFilter = selector != null ? selector.SelectedIndex : 0;
             Refresh();
         }
 
@@ -234,6 +251,11 @@ namespace MeritMod.UI
                 // 以英雄真实生死为准；英雄尚未加载时按存活，不丢显示
                 bool alive = hero == null ? rec.IsAlive : hero.IsAlive;
                 if (alive != wantAlive) continue;
+
+                bool leading = false;
+                try { leading = SquireFollowBehavior.GetIndependentParty(info) != null; } catch { }
+                if (_squireFilter == 1 && !leading) continue;
+                if (_squireFilter == 2 && leading) continue;
 
                 CharacterObject character = hero?.CharacterObject ?? GetCharacterObject(rec.TroopId);
                 if (character == null) continue;

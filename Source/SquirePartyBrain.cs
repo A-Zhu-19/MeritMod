@@ -1227,6 +1227,20 @@ namespace MeritMod.Core
                 if (jobDriven) SquireRecruitPartyService.FinishRecruitByCapacity(mp, info.HeroStringId, current, target);
                 return NoTakeover(mp, string.Format("队伍人数已达目标（{0}/{1}）", current, target));
             }
+            // 统一编制：配额已满足（或已无可招缺口）时不再跑村空转；进村分兵种招募由 TryFill 的桥接完成。
+            if (!jobDriven)
+            {
+                try
+                {
+                    if (MeritMod.Core.Formations.FormationRecruitBridge.IsUnifiedFor(info)
+                        && !MeritMod.Core.Formations.FormationRecruitBridge.HasPotentialRecruitGap(info, mp, target - current))
+                    {
+                        _consecutiveEmptyCount = 0;
+                        return NoTakeover(mp, "统一编制配额已满足，无需继续自动募兵");
+                    }
+                }
+                catch { }
+            }
 
             Hero leader = mp.LeaderHero;
             if (leader == null) return false;
@@ -1235,6 +1249,16 @@ namespace MeritMod.Core
             // 只在本方法取一次再往下传：这段跑在「每小时 + 每帧 AI」两条高频路径上，
             // 不能在定居点循环里反复取（SquireRecruitPrefStore.Get 每次都要新建一个 List）。
             List<KeyValuePair<string, int>> recruitPrefs = SquireRecruitPrefStore.Get(info.HeroStringId);
+            // 统一编制首次保存后：产地圈用新模板目标兵种，不再沿用旧偏好；首次保存前仍用旧权重。
+            try
+            {
+                if (!jobDriven)
+                {
+                    var unifiedPrefs = MeritMod.Core.Formations.FormationRecruitBridge.GetAutoRecruitPrefs(info);
+                    if (unifiedPrefs != null) recruitPrefs = unifiedPrefs;
+                }
+            }
+            catch { }
             // 【专属募兵队】本次要招的兵种是玩家派队时选的那一棵树 ⇒ 按它覆盖面板里的常规偏好。
             // 不覆盖的话，「面板偏好」与「派队时选的兵种」不一致时侍从会招回一堆用不上的兵，
             // 而募兵队那边按树收货，永远等不到自己要的人。
@@ -2185,6 +2209,8 @@ namespace MeritMod.Core
         private static int TrimToRatio(MobileParty mp, SquireInfo info, List<KeyValuePair<string, int>> prefs, int budget)
         {
             if (mp == null || info == null || prefs == null || prefs.Count == 0 || budget <= 0) return 0;
+            // 统一编制的队伍禁止再遣散裁剪：补员按编制配额入队，整编只走同阶转训。
+            try { if (MeritMod.Core.Formations.FormationRecruitBridge.ShouldSkipTrim(info)) return 0; } catch { }
             try
             {
                 Dictionary<string, PrefPick> prefIndex;

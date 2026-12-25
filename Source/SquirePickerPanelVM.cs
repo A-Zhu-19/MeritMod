@@ -1,8 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using MeritMod.Core;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.ViewModelCollection;
 using TaleWorlds.Core;
+using TaleWorlds.Core.ViewModelCollection.Selector;
 using TaleWorlds.Core.ViewModelCollection.ImageIdentifiers;
 using TaleWorlds.Library;
 
@@ -35,6 +38,8 @@ namespace MeritMod.UI
         [DataSourceProperty] public string RightBottomText { get; private set; }
         [DataSourceProperty] public bool IsSelected { get => _isSelected; set { _isSelected = value; OnPropertyChanged(); OnPropertyChanged(nameof(SelectMark)); } }
         [DataSourceProperty] public string SelectMark => _isSelected ? "✓" : "";
+        /// <summary>“带队侍从”筛选口径：当前是否拥有独立带队部队（由筛选项构建时冻结，列表刷新时不再高频计算）。</summary>
+        public bool IsLeading { get; private set; }
 
         public SquirePickerItemVM(SquirePickerOption opt, Action<SquirePickerItemVM> onToggle)
         {
@@ -46,6 +51,12 @@ namespace MeritMod.UI
             SubText = opt.SubText ?? "";
             RightTopText = opt.RightTopText ?? "";
             RightBottomText = opt.RightBottomText ?? "";
+            try
+            {
+                var si = opt.PortraitHero != null ? SquireManager.GetSquireByHero(opt.PortraitHero) : null;
+                IsLeading = si != null && SquireFollowBehavior.GetIndependentParty(si) != null;
+            }
+            catch { IsLeading = false; }
 
             if (opt.PortraitHero != null && opt.PortraitHero.CharacterObject != null)
             {
@@ -75,6 +86,10 @@ namespace MeritMod.UI
         private readonly Action _onCancel;
         private string _feedbackText = "";
         private MBBindingList<SquirePickerItemVM> _items = new MBBindingList<SquirePickerItemVM>();
+        private readonly List<SquirePickerItemVM> _allItems = new List<SquirePickerItemVM>();
+        private CampaignOptionSelectorVM _squireFilterSelector;
+        private int _squireFilterIndex;
+        private readonly bool _enableSquireFilter;
 
         [DataSourceProperty] public string TitleText { get; private set; }
         [DataSourceProperty] public string DescText { get; private set; }
@@ -82,9 +97,12 @@ namespace MeritMod.UI
         [DataSourceProperty] public string SelectionCountText { get; private set; }
         [DataSourceProperty] public string FeedbackText { get => _feedbackText; set { _feedbackText = value; OnPropertyChanged(); } }
         [DataSourceProperty] public MBBindingList<SquirePickerItemVM> Items { get => _items; set { _items = value; OnPropertyChanged(); } }
+        [DataSourceProperty] public CampaignOptionSelectorVM SquireFilterSelector { get => _squireFilterSelector; set { _squireFilterSelector = value; OnPropertyChanged(); } }
+        [DataSourceProperty] public bool IsFilterVisible => _enableSquireFilter;
 
         public SquirePickerPanelVM(string title, string desc, List<SquirePickerOption> options,
-            int minSelect, int maxSelect, string confirmText, Action<List<string>> onConfirm, Action onCancel)
+            int minSelect, int maxSelect, string confirmText, Action<List<string>> onConfirm, Action onCancel,
+            bool enableSquireFilter = false)
         {
             TitleText = string.IsNullOrEmpty(title) ? "人员选择" : title;
             DescText = desc ?? "";
@@ -93,15 +111,43 @@ namespace MeritMod.UI
             ConfirmText = string.IsNullOrEmpty(confirmText) ? "确认" : confirmText;
             _onConfirm = onConfirm;
             _onCancel = onCancel;
+            _enableSquireFilter = enableSquireFilter;
 
             if (options != null)
             {
                 foreach (var opt in options)
                 {
-                    if (opt != null) Items.Add(new SquirePickerItemVM(opt, OnItemToggle));
+                    if (opt != null) _allItems.Add(new SquirePickerItemVM(opt, OnItemToggle));
                 }
             }
+            // 即使本 picker 不显示筛选，也给控件一个非空 selector，避免隐藏控件的数据源为空。
+            SquireFilterSelector = new CampaignOptionSelectorVM(
+                new List<string> { "带队侍从", "其他侍从", "全部侍从" }, 0, OnSquireFilterSelected);
+            ApplySquireFilter();
             UpdateSelectionCount();
+        }
+
+        private void OnSquireFilterSelected(SelectorVM<SelectorItemVM> selector)
+        {
+            _squireFilterIndex = selector != null ? selector.SelectedIndex : 0;
+            ApplySquireFilter();
+        }
+
+        /// <summary>筛选只影响可见行；已选中的隐藏行仍保留，确认时一并提交，避免调走已选成员。</summary>
+        private void ApplySquireFilter()
+        {
+            var visible = new MBBindingList<SquirePickerItemVM>();
+            foreach (var it in _allItems)
+            {
+                if (it == null) continue;
+                if (_enableSquireFilter)
+                {
+                    if (_squireFilterIndex == 0 && !it.IsLeading) continue;
+                    if (_squireFilterIndex == 1 && it.IsLeading) continue;
+                }
+                visible.Add(it);
+            }
+            Items = visible;
         }
 
         private void OnItemToggle(SquirePickerItemVM item)
@@ -110,7 +156,7 @@ namespace MeritMod.UI
             FeedbackText = "";
             if (_maxSelect == 1)
             {
-                foreach (var it in Items) it.IsSelected = ReferenceEquals(it, item);
+                foreach (var it in _allItems) it.IsSelected = ReferenceEquals(it, item);
             }
             else
             {
@@ -120,7 +166,7 @@ namespace MeritMod.UI
                 }
                 else
                 {
-                    int cur = Items.Count(x => x.IsSelected);
+                    int cur = _allItems.Count(x => x.IsSelected);
                     if (cur >= _maxSelect)
                     {
                         FeedbackText = string.Format("最多只能选择 {0} 项。", _maxSelect);
@@ -134,7 +180,7 @@ namespace MeritMod.UI
 
         private void UpdateSelectionCount()
         {
-            int cur = Items.Count(x => x.IsSelected);
+            int cur = _allItems.Count(x => x.IsSelected);
             SelectionCountText = _maxSelect == 1
                 ? (cur > 0 ? "已选 1 项" : "请选择 1 项")
                 : string.Format("已选 {0}/{1} 项", cur, _maxSelect);
@@ -143,7 +189,7 @@ namespace MeritMod.UI
 
         public void ExecuteConfirm()
         {
-            var picked = Items.Where(x => x.IsSelected).Select(x => x.OptionId).ToList();
+            var picked = _allItems.Where(x => x.IsSelected).Select(x => x.OptionId).ToList();
             if (picked.Count < _minSelect)
             {
                 FeedbackText = string.Format("请至少选择 {0} 项。", _minSelect);

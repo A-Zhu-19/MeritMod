@@ -24,7 +24,7 @@ namespace MeritMod.UI
         public static bool IsOpen => _layer != null;
 
         public static void Open(string title, string desc, List<SquirePickerOption> options,
-            int minSelect, int maxSelect, string confirmText, Action<List<string>> onConfirm, Action onCancel = null)
+            int minSelect, int maxSelect, string confirmText, Action<List<string>> onConfirm, Action onCancel = null, bool enableSquireFilter = false)
         {
             if (IsOpen) Close(true);
             try
@@ -37,7 +37,7 @@ namespace MeritMod.UI
                 }
 
                 _onCancelCb = onCancel;
-                _vm = new SquirePickerPanelVM(title, desc, options, minSelect, maxSelect, confirmText, onConfirm, onCancel);
+                _vm = new SquirePickerPanelVM(title, desc, options, minSelect, maxSelect, confirmText, onConfirm, onCancel, enableSquireFilter);
                 _layer = new GauntletLayer("SquirePickerPanelLayer", PanelLayerOrder, false);
                 _movie = _layer.LoadMovie("SquirePickerPanel", _vm);
                 _layer.IsFocusLayer = true;

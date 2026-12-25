@@ -5,6 +5,7 @@ using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.Core;
+using MeritMod.Core.Formations;
 
 namespace MeritMod.Core
 {
@@ -68,6 +69,13 @@ namespace MeritMod.Core
                 if (n > room) n = room;
                 if (n <= 0) return 0;
 
+                // ③ 统一编制：首次保存新配置后按编制配额分兵种招募；任务指定兵种与已付款任务仍走原逻辑。
+                if (forcedTroop == null && !paidByJob)
+                {
+                    bool handledByFormation;
+                    int formationAdded = FormationRecruitBridge.TryAutoFill(party, info, n, trigger, placeName, out handledByFormation);
+                    if (handledByFormation) return formationAdded;
+                }
                 // ③ 选兵：任务指定兵种优先；否则虚空生成
                 CharacterObject troop = forcedTroop != null ? forcedTroop : PickTroop(info, party);
                 if (troop == null) return 0;

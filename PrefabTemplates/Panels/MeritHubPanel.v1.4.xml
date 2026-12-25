@@ -1,7 +1,7 @@
 <Prefab>
   <Constants>
     <Constant Name="Panel.Width" Value="780" />
-    <Constant Name="Panel.Height" Value="700" />
+    <Constant Name="Panel.Height" Value="860" />
     <Constant Name="Card.Width" Value="340" />
     <Constant Name="Card.Height" Value="150" />
     <Constant Name="CloseButton.Size" Value="40" />
@@ -46,7 +46,7 @@
                  ⇒ 任何"换顺序"都只会出现在"我给子元素写的先后"，不会出现"同一个文件里两种方向打架"
                  ⚠️ 每张卡里只放**一个** TextureWidget（整图含徽章）：同容器两个的显示问题至今未解
                  图没读到时的兜底 = 按钮自身 Brush="MeritHub.Card" 的深棕底 -->
-            <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="540" VerticalAlignment="Top" MarginTop="120" MarginLeft="40" MarginRight="40" StackLayout.LayoutMethod="VerticalTopToBottom">
+            <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="710" VerticalAlignment="Top" MarginTop="120" MarginLeft="40" MarginRight="40" StackLayout.LayoutMethod="VerticalTopToBottom">
               <Children>
 
                 <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="20" Brush.FontSize="16" Brush.TextVerticalAlignment="Center" Text="点卡片打开对应面板；关掉子面板会回到这里" Brush.FontColor="#AAAAAAFF" />
@@ -140,6 +140,25 @@
                             <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="34" Brush.FontSize="26" Brush.TextVerticalAlignment="Center" Text="领地管理" Brush.FontColor="#90EE90FF" />
                             <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="22" MarginTop="6" Brush.FontSize="15" Brush.TextVerticalAlignment="Center" Text="荣军院与骑士领" Brush.FontColor="#CCCCCCFF" />
                             <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="13" Brush.TextVerticalAlignment="Top" Text="看主城与归属、管驻军与护民队、取货与押送" Brush.FontColor="#999999FF" />
+                          </Children>
+                        </ListPanel>
+                      </Children>
+                    </ButtonWidget>
+                  </Children>
+                </ListPanel>
+
+                <!-- 第四行：部队编制（与前面卡片同尺寸、同卡片样式） -->
+                <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="!Card.Height" MarginTop="10" StackLayout.LayoutMethod="HorizontalLeftToRight">
+                  <Children>
+                    <ButtonWidget Id="MhFormationButton" DoNotPassEventsToChildren="true" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="!Card.Width" SuggestedHeight="!Card.Height" Command.Click="ExecuteOpenFormation" Brush="MeritHub.Card" UpdateChildrenStates="true">
+                      <Children>
+                        <TextureWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" TextureProviderName="MeritHubArtCardFormationProvider" />
+                        <BrushWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush="MeritHub.CardHover" />
+                        <ListPanel WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" MarginLeft="100" MarginRight="16" MarginTop="12" MarginBottom="12" StackLayout.LayoutMethod="VerticalTopToBottom">
+                          <Children>
+                            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="34" Brush.FontSize="26" Brush.TextVerticalAlignment="Center" Text="部队编制" Brush.FontColor="#FFD27FFF" />
+                            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="22" MarginTop="6" Brush.FontSize="15" Brush.TextVerticalAlignment="Center" Text="比例 / 转训 / 模板" Brush.FontColor="#CCCCCCFF" />
+                            <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" Brush.FontSize="13" Brush.TextVerticalAlignment="Top" Text="配置兵种比例与自动整编，管理模板和待审批" Brush.FontColor="#999999FF" />
                           </Children>
                         </ListPanel>
                       </Children>

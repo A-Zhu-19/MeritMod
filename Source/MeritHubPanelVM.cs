@@ -116,6 +116,17 @@ namespace MeritMod.UI
         [DataSourceMethod]
         public void ExecuteOpenSquireCommand()
         {
+            // 没有侍从的玩家：同一入口改为打开「部队编制」，默认玩家主队，不要求先招侍从。
+            try
+            {
+                var squires = MeritMod.Core.SquireManager.GetAllSquireHeroes();
+                if (squires == null || squires.Count == 0)
+                {
+                    MeritMod.UI.SquireRecruitPrefPanelManager.OpenTeam(MeritMod.Core.Formations.FormationParties.MainKey);
+                    return;
+                }
+            }
+            catch { }
             OpenChild("侍从调度", () => SquireCommandPanelManager.Open());
         }
 
@@ -131,6 +142,14 @@ namespace MeritMod.UI
         public void ExecuteOpenTerritory()
         {
             OpenChild("领地管理", () => TerritoryPanelManager.Open());
+        }
+
+        /// <summary>部队编制独立入口：直接打开“部队编制”面板（默认玩家主队，可在面板内切换队伍）。</summary>
+        [DataSourceMethod]
+        public void ExecuteOpenFormation()
+        {
+            OpenChild("部队编制", () =>
+                MeritMod.UI.SquireRecruitPrefPanelManager.OpenTeam(MeritMod.Core.Formations.FormationParties.MainKey));
         }
 
         /// <summary>关闭军务台（连同还开着的子面板）</summary>

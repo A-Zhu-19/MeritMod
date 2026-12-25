@@ -51,6 +51,12 @@ namespace MeritMod.UI
         protected override string Tag { get { return "领地管理卡"; } }
     }
 
+    public class MeritHubArtCardFormationProvider : MeritHubArtProviderBase
+    {
+        protected override string FileName { get { return "card-formation.png"; } }
+        protected override string Tag { get { return "部队编制卡"; } }
+    }
+
     public class MeritHubArtCloseProvider : MeritHubArtProviderBase
     {
         protected override string FileName { get { return "close.png"; } }

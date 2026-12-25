@@ -139,11 +139,26 @@ namespace MeritMod.UI
         public VeteranItemVM SelectedVeteran
         {
             get => _selectedVeteran;
-            set { _selectedVeteran = value; OnPropertyChanged(); OnPropertyChanged(nameof(HasSelectedVeteran)); }
+            set { _selectedVeteran = value; OnPropertyChanged(); OnPropertyChanged(nameof(HasSelectedVeteran)); OnPropertyChanged(nameof(FormationProtectionButtonText)); }
         }
 
         [DataSourceProperty]
         public bool HasSelectedVeteran => _selectedVeteran != null;
+
+        /// <summary>部队编制·个人整编保护：界面显示最终是否“禁止整编”及内部三态（自动/手动/手动解除）。</summary>
+        [DataSourceProperty]
+        public string FormationProtectionButtonText
+        {
+            get
+            {
+                var v = _selectedVeteran != null ? _selectedVeteran.Record : null;
+                if (v == null) return "禁止整编";
+                bool on = MeritMod.Core.Formations.FormationService.IsProtectedVeteran(v);
+                string mode = v.FormationProtection == MeritMod.Core.Formations.FormationProtection.ManualProtect ? "手动"
+                    : v.FormationProtection == MeritMod.Core.Formations.FormationProtection.ManualUnprotect ? "手动解除" : "自动";
+                return (on ? "禁止整编：是" : "禁止整编：否") + "（" + mode + "）";
+            }
+        }
 
         [DataSourceProperty]
         public bool HasVeterans => _veterans != null && _veterans.Count > 0;
@@ -509,6 +524,25 @@ namespace MeritMod.UI
         /// <summary>
         /// 显示选中老兵的履历（底部"履历"按钮）
         /// </summary>
+        public void ExecuteToggleFormationProtection()
+        {
+            try
+            {
+                var v = _selectedVeteran != null ? _selectedVeteran.Record : null;
+                if (v == null)
+                {
+                    InformationManager.DisplayMessage(new InformationMessage("先在左侧选择一个士兵。"));
+                    return;
+                }
+                bool on = MeritMod.Core.Formations.FormationService.IsProtectedVeteran(v);
+                v.FormationProtection = on ? MeritMod.Core.Formations.FormationProtection.ManualUnprotect
+                    : MeritMod.Core.Formations.FormationProtection.ManualProtect;
+                OnPropertyChanged(nameof(FormationProtectionButtonText));
+                InformationManager.DisplayMessage(new InformationMessage(on ? "已解除该士兵的整编保护（手动解除）。" : "已禁止该士兵参与自动整编（手动保护）。"));
+            }
+            catch (Exception ex) { MeritModSubModule.LogError("MeritPanelVM.ExecuteToggleFormationProtection异常", ex); }
+        }
+
         public void ExecuteShowHistory()
         {
             if (_selectedVeteran != null)

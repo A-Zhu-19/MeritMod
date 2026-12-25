@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>12.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <Compile Include="..\..\Source\FormationModels.cs" Link="FormationModels.cs" />
+    <Compile Include="..\..\Source\FormationMath.cs" Link="FormationMath.cs" />
+    <Compile Include="..\..\Source\FormationRules.cs" Link="FormationRules.cs" />
+  </ItemGroup>
+</Project>

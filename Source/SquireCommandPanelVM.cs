@@ -12,6 +12,17 @@ using TaleWorlds.Core.ViewModelCollection.Selector;
 
 namespace MeritMod.UI
 {
+    /// <summary>原生“管理士兵”关闭后要恢复的调度台现场（只存选择状态，不存任何游戏对象）。</summary>
+    public sealed class SquireCommandPanelState
+    {
+        public string SelectedId = "";
+        public string SelectedWarbandId = "";
+        public string SelectedWarbandMemberId = "";
+        public bool IsWarbandMode;
+        public string Menu = "Main";
+        public int FilterIndex;
+    }
+
     /// <summary>调度台只保留选择与显示，所有动作交给共享服务与战团管理器。</summary>
     public class SquireCommandPanelVM : ViewModel
     {
@@ -22,7 +33,7 @@ namespace MeritMod.UI
         private string _countText = "";
         private string _detailText = "请选择侍从";
         private string _feedbackText = "";
-        private int _filterIndex;   // 0=全部侍从，1=带队侍从
+        private int _filterIndex;   // 0=带队侍从（默认），1=其他侍从（全部−带队），2=全部侍从
         private CampaignOptionSelectorVM _filterSelector;
         private MBBindingList<SquireCommandItemVM> _squires = new MBBindingList<SquireCommandItemVM>();
         private MBBindingList<WarbandGroupVM> _warbandGroups = new MBBindingList<WarbandGroupVM>();
@@ -98,7 +109,7 @@ namespace MeritMod.UI
         public SquireCommandPanelVM()
         {
             FilterSelector = new CampaignOptionSelectorVM(
-                new List<string> { "全部侍从", "带队侍从" }, 0, OnFilterSelected);
+                new List<string> { "带队侍从", "其他侍从", "全部侍从" }, 0, OnFilterSelected);
             Refresh();
         }
 
@@ -140,7 +151,9 @@ namespace MeritMod.UI
                     if (hero == null || !hero.IsAlive || !SquireManager.IsSquire(hero)) continue;
                     total++;
 
-                    if (_filterIndex == 1 && SquireFollowBehavior.GetIndependentParty(info) == null) continue;
+                    bool leading = SquireFollowBehavior.GetIndependentParty(info) != null;
+                    if (_filterIndex == 0 && !leading) continue;
+                    if (_filterIndex == 1 && leading) continue;
                     list.Add(new SquireCommandItemVM(info, Select));
                 }
                 Squires = list;
@@ -587,7 +600,7 @@ namespace MeritMod.UI
                         ? string.Format("「{0}」调动完成：编入 {1} 名、调出 {2} 名。", wb.Name, added, removed)
                         : (!string.IsNullOrEmpty(lastErr) ? lastErr : "未作成员变动。");
                     Refresh();
-                });
+                }, enableSquireFilter: true);
         }
 
         /// <summary>整备选中成员（不切回侍从页，直接对当前选中成员或队长执行建队/管兵/换装/解散部队）</summary>
@@ -868,6 +881,41 @@ namespace MeritMod.UI
         public void ExecuteEquipment() { SquireCommandPanelManager.RequestNative(SelectedHero, "Equipment"); }
         public void ExecuteRefresh() { Refresh(); }
         public void ExecuteClose() { SquireCommandPanelManager.Close(); }
+
+        /// <summary>进入原生部队管理界面前记录当前页面/选中项，返回时可原样回到点击“管理士兵”的界面。</summary>
+        public SquireCommandPanelState CaptureState()
+        {
+            return new SquireCommandPanelState
+            {
+                SelectedId = _selectedId ?? "",
+                SelectedWarbandId = _selectedWarbandId ?? "",
+                SelectedWarbandMemberId = _selectedWarbandMemberId ?? "",
+                IsWarbandMode = _isWarbandMode,
+                Menu = _menu ?? "Main",
+                FilterIndex = _filterIndex,
+            };
+        }
+
+        public void RestoreState(SquireCommandPanelState st)
+        {
+            if (st == null) return;
+            _selectedId = st.SelectedId ?? "";
+            _selectedWarbandId = st.SelectedWarbandId ?? "";
+            _selectedWarbandMemberId = st.SelectedWarbandMemberId ?? "";
+            _isWarbandMode = st.IsWarbandMode;
+            _menu = string.IsNullOrEmpty(st.Menu) ? "Main" : st.Menu;
+            _filterIndex = Math.Max(0, Math.Min(2, st.FilterIndex));
+            _expandedWarbands.Clear();
+            if (!string.IsNullOrEmpty(_selectedWarbandId)) { _expandedWarbands.Add(_selectedWarbandId); _warbandDefaultExpandedDone = true; }
+            try
+            {
+                if (FilterSelector != null && FilterSelector.SelectedIndex != _filterIndex)
+                    FilterSelector.SelectedIndex = _filterIndex;
+            }
+            catch { }
+            NotifyMenuProps();
+            Refresh();
+        }
     }
 
     public class SquireCommandItemVM : ViewModel

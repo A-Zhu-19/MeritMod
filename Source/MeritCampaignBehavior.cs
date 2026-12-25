@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Newtonsoft.Json;
+using MeritMod.Core.Formations;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.MapEvents;
@@ -25,6 +26,7 @@ namespace MeritMod.Core
         {
             // 每日结算：服役天数+1
             CampaignEvents.DailyTickEvent.AddNonSerializedListener(this, OnDailyTick);
+            CampaignEvents.HourlyTickEvent.AddNonSerializedListener(this, OnFormationHourlyTick);
 
             // 玩家战斗结束
             CampaignEvents.OnPlayerBattleEndEvent.AddNonSerializedListener(this, OnPlayerBattleEnd);
@@ -129,6 +131,7 @@ namespace MeritMod.Core
                 {
                     MeritDataManager.ClearAll();
                     WarbandManager.ClearForNewGame();
+                    FormationStore.Clear();
                     // 优先读内嵌；任何异常或无数据都安全回退外部文件迁移
                     bool loaded = false;
                     try { loaded = LoadFromGameStore(dataStore); }
@@ -264,6 +267,10 @@ namespace MeritMod.Core
             ds.SyncData("Merit_PayloadHash", ref hash);
             int rawLen = payloadBytes.Length;
             ds.SyncData("Merit_PayloadLength", ref rawLen);
+
+            // 部队编制：独立键 + 整条 JSON 分片；旧档无此键 → null → 空集合，不动主载荷版本。
+            List<string> formationChunks = FormationStore.SaveToStrings();
+            ds.SyncData(FormationStore.SaveKey, ref formationChunks);
 
             // 荣军院记录：刻意用【独立键】而不塞进上面的 payload —— 改动最小、不触碰既有格式校验逻辑；
             // 旧档没有这个键时 SyncData 会回填 null，读侧按空列表处理，天然向后兼容（无需升 Merit_Ver）。
@@ -435,6 +442,11 @@ namespace MeritMod.Core
             ds.SyncData(MeritHallManager.SaveKeyMove, ref hallMove);
             MeritHallManager.LoadMoveFromStrings(hallMove);
 
+            // 部队编制（独立键；旧档缺键 → 空集合；有键但损坏由 FormationStore 标记只读）
+            List<string> formationChunks = null;
+            ds.SyncData(FormationStore.SaveKey, ref formationChunks);
+            FormationStore.LoadFromStrings(formationChunks);
+
             // 英灵殿名录（独立键；旧档无此键 → null）
             List<string> valhallas = null;
             ds.SyncData(ValhallaManager.SaveKey, ref valhallas);
@@ -535,6 +547,12 @@ namespace MeritMod.Core
 
         // ─── 事件回调 ───
 
+        private void OnFormationHourlyTick()
+        {
+            try { FormationService.HourlyTick(); }
+            catch (Exception ex) { MeritModSubModule.LogError("部队编制小时推进异常", ex); }
+        }
+
         private void OnDailyTick()
         {
             try
@@ -553,9 +571,6 @@ namespace MeritMod.Core
                 // ⭐ 2026-10-18（计划书 T5 绝对忠诚）：把侍从与主家族的关系**每日纠回满值**。
                 //    ⚠️ 只放每日 tick：原生事件仍会改关系，但每帧纠没意义（规范 §八 第 3 条）。
                 SquireLoyaltyService.DailyTick();
-                // 【侍从巡检补员】每个侍从队每天补一次（min(10, 缺口)，按偏好比例，扣侍从金库）
-                try { SquireDailyRecruitService.DailyTick(); }
-                catch (Exception sdex) { MeritModSubModule.LogError("侍从巡检补员异常", sdex); }
                 // 【信鸽】到点的弹确认（不受任何功能开关控制：钱已经付过了，必须给玩家一个交代）
                 try { MeritPigeonService.DailyTick(); }
                 catch (Exception pgex) { MeritModSubModule.LogError("信鸽每日到点异常", pgex); }
@@ -593,6 +608,10 @@ namespace MeritMod.Core
                 //      已生成的家族仍在世界上跑；关掉开关后它们从所有视野里消失不是"干净"，是"瞎"。
                 //   ⚠️ 它自身受 `MeritDebug.MasterEnabled` 门控，且**只在状态变化时**打印（不刷屏）。
                 MeritAiVassalProbe.DailyTick();
+
+                // 部队编制：补员、交付与对账完成后的每日评估窗口（未开启自动整编的队伍不触发）。
+                try { FormationService.DailyTick(); }
+                catch (Exception fex) { MeritModSubModule.LogError("部队编制每日评估异常", fex); }
 
             }
             catch (Exception ex)
@@ -1120,7 +1139,8 @@ namespace MeritMod.Core
             //    跟档的召唤状态从零开始（新战役不该有任何"英灵已在外面"）
             ValhallaManager.LoadAll(null, null);
             ValhallaSnapshotService.ClearRebuildCache();   // 按配方重建的锻造武器属于上一个战役，必须一起清
-            SquirePartyDisbandService.Clear();             // 「解散部队」的待收尾登记也不该跨战役残留
+                SquirePartyDisbandService.Clear();             // 「解散部队」的待收尾登记也不该跨战役残留
+                FormationService.ResetForNewGame();
 
                 // ── 其余「静态存档态」的统一清理──
                 // 【为什么必须补】「开新档」是在**同一个游戏进程**里做的（主菜单 → 新战役），
@@ -1238,6 +1258,7 @@ namespace MeritMod.Core
                 SquireManager.FixDoubleAttachedCompanions();
                 // 旧档自愈：为缺老兵档案的侍从补建真实持久化晋升档案（面板不再只靠临时合成展示）
                 SquireManager.EnsureSquireVeteranRecords();
+                FormationService.AuditAfterLoad();
                 // 旧档兼容：侍从已达成等阶静默初始化为当前阶（不补历史履历），须在补建档案之后
                 MeritDataManager.InitializeAchievedRanksSilently();
 

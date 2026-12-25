@@ -54,6 +54,9 @@ namespace MeritMod.UI
             if (entry.EntryType == 5)
                 return "#9AD8FFFF"; // 英灵殿召唤：淡青蓝
 
+            if (entry.EntryType == 6)
+                return "#FFCC66FF"; // 部队整编·转编：橙金色
+
             return "#FFFFFFFF"; // 兜底：白色
         }
     }

@@ -156,6 +156,23 @@ namespace MeritMod.Core
             };
         }
 
+        /// <summary>部队编制·转编（与正常升级、侍从晋升、赐名等严格分开）。</summary>
+        public string TransferFromTroop { get; set; }
+        public string TransferToTroop { get; set; }
+        public string TransferPlanId { get; set; }
+
+        public static VeteranHistoryEntry CreateFormationTransfer(int day, string fromTroop, string toTroop, string planId = null)
+        {
+            return new VeteranHistoryEntry
+            {
+                EntryType = 6,
+                Day = day,
+                TransferFromTroop = fromTroop,
+                TransferToTroop = toTroop,
+                TransferPlanId = planId
+            };
+        }
+
         /// <summary>格式化为履历文本</summary>
         public string ToHistoryText()
         {
@@ -199,6 +216,13 @@ namespace MeritMod.Core
             if (EntryType == 5)
             {
                 return string.Format("在{0}，自英灵殿召唤而来。", MeritDataManager.FormatDay(Day));
+            }
+
+            if (EntryType == 6)
+            {
+                return string.Format("在{0}，因部队整编由{1}转训为{2}。",
+                    MeritDataManager.FormatDay(Day),
+                    TransferFromTroop ?? "未知兵种", TransferToTroop ?? "未知兵种");
             }
 
             // 斩将挪到句末，作为独立短句（TextWidget不支持行内颜色标签，故不再着色）

@@ -19,7 +19,64 @@
             <TextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="42" MarginTop="58" MarginLeft="28" MarginRight="28" Brush.FontSize="15" Brush.TextVerticalAlignment="Center" Text="@DescText" Brush.FontColor="#CCCCCCFF" />
             <TextWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="220" SuggestedHeight="24" HorizontalAlignment="Right" MarginTop="82" MarginRight="28" Brush.FontSize="14" Brush.TextHorizontalAlignment="Right" Brush.TextVerticalAlignment="Center" Text="@SelectionCountText" Brush.FontColor="#FFD700FF" />
 
-            <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="430" MarginLeft="24" MarginRight="24" MarginTop="110" Sprite="scrollable_field_9">
+            <!-- 侍从筛选：仅「战团侍从调度」等多选场景启用（默认带队侍从；可切其他侍从/全部侍从） -->
+            <ListPanel IsVisible="@IsFilterVisible" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="520" SuggestedHeight="30" HorizontalAlignment="Left" MarginLeft="24" MarginTop="108" StackLayout.LayoutMethod="HorizontalLeftToRight">
+              <Children>
+                <TextWidget WidthSizePolicy="Fixed" SuggestedWidth="50" HeightSizePolicy="StretchToParent" Brush.FontSize="14" Brush.TextVerticalAlignment="Center" Text="筛选" Brush.FontColor="#AAAAAAFF" />
+                <Widget WidthSizePolicy="Fixed" HeightSizePolicy="CoverChildren" SuggestedWidth="240">
+                  <Children>
+        <AnimatedDropdownWidget DataSource="{SquireFilterSelector}" Id="SpFilterDropdownParent" WidthSizePolicy="Fixed" HeightSizePolicy="CoverChildren" SuggestedWidth="240" DropdownContainerWidget="SpFilterClipWidget\SpFilterContainerWidget" ListPanel="SpFilterClipWidget\SpFilterContainerWidget\SpFilterScroll\SpFilterClipRect\SpFilterList" Button="SpFilterBtnContainer\SpFilterButton" CurrentSelectedIndex="@SelectedIndex" TextWidget="SpFilterBtnContainer\SpFilterButton\SpFilterSelectedText" DropdownClipWidget="SpFilterClipWidget" ScrollbarWidget="SpFilterClipWidget\SpFilterContainerWidget\SpFilterScrollbar">
+                              <Children>
+                                <Widget Id="SpFilterBtnContainer" WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="30" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                  <Children>
+                                    <ButtonWidget Id="SpFilterButton" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" DoNotPassEventsToChildren="true" Brush="MeritHub.ActionButton" UpdateChildrenStates="true">
+                                      <Children>
+                                        <TextureWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" DoNotAcceptEvents="true" Brush="MeritHub.PaintedButton" TextureProviderName="MeritButtonArtWideProvider" />
+                                        <ScrollingRichTextWidget Id="SpFilterSelectedText" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" HorizontalAlignment="Center" VerticalAlignment="Center" MarginLeft="4" MarginRight="4" PositionYOffset="1" Brush.FontSize="14" Brush="SPOptions.Dropdown.Center.Text" IsAutoScrolling="false" ScrollOnHoverWidget="..\..\SpFilterButton" />
+                                      </Children>
+                                    </ButtonWidget>
+                                  </Children>
+                                </Widget>
+                                <Widget Id="SpFilterClipWidget" WidthSizePolicy="CoverChildren" HeightSizePolicy="Fixed" ClipContents="true" WidgetToCopyHeightFrom="SpFilterContainerWidget\SpFilterScroll">
+                                  <Children>
+                                    <BrushWidget Id="SpFilterContainerWidget" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" VerticalAlignment="Bottom" SuggestedWidth="260" SuggestedHeight="160" HorizontalAlignment="Center" Brush="MeritHub.Popup">
+                                      <Children>
+                                        <ScrollablePanel Id="SpFilterScroll" WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" AutoHideScrollBars="true" ClipRect="SpFilterClipRect" MarginBottom="10" VerticalAlignment="Bottom" InnerPanel="SpFilterClipRect\SpFilterList" MaxHeight="140" VerticalScrollbar="..\SpFilterScrollbar">
+                                          <Children>
+                                            <Widget Id="SpFilterClipRect" WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" ClipContents="true" MaxHeight="140">
+                                              <Children>
+                                                <ListPanel Id="SpFilterList" DataSource="{ItemList}" WidthSizePolicy="StretchToParent" HeightSizePolicy="CoverChildren" HorizontalAlignment="Center" StackLayout.LayoutMethod="VerticalTopToBottom">
+                                                  <ItemTemplate>
+                                                    <ButtonWidget Id="SpFilterItemButton" DoNotUseCustomScale="true" DoNotPassEventsToChildren="true" WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="29" MarginLeft="10" MarginRight="10" HorizontalAlignment="Center" VerticalAlignment="Bottom" ButtonType="Radio" UpdateChildrenStates="true" IsEnabled="@CanBeSelected" Brush="MeritHub.ListRow">
+                                                      <Children>
+                                                        <ImageWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" MarginLeft="5" MarginRight="5" Brush="MeritHub.ListRow" />
+                                                        <ScrollingRichTextWidget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" HorizontalAlignment="Center" MarginLeft="5" MarginRight="5" VerticalAlignment="Center" Brush.FontSize="14" Brush="SPOptions.Dropdown.Item.Text" Text="@StringItem" IsAutoScrolling="false" ScrollOnHoverWidget="..\..\SpFilterItemButton" />
+                                                      </Children>
+                                                    </ButtonWidget>
+                                                  </ItemTemplate>
+                                                </ListPanel>
+                                              </Children>
+                                            </Widget>
+                                          </Children>
+                                        </ScrollablePanel>
+                                        <ScrollbarWidget Id="SpFilterScrollbar" WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="8" HorizontalAlignment="Right" VerticalAlignment="Center" MarginTop="10" MarginBottom="10" AlignmentAxis="Vertical" Handle="SpFilterScrollHandle" IsVisible="false" MaxValue="100" MinValue="0">
+                                          <Children>
+                                            <Widget WidthSizePolicy="Fixed" HeightSizePolicy="StretchToParent" SuggestedWidth="4" HorizontalAlignment="Center" Sprite="BlankWhiteSquare_9" AlphaFactor="0.2" Color="#5A4033FF" />
+                                            <ImageWidget Id="SpFilterScrollHandle" WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="8" SuggestedHeight="10" HorizontalAlignment="Center" Brush="FaceGen.Scrollbar.Handle" />
+                                          </Children>
+                                        </ScrollbarWidget>
+                                      </Children>
+                                    </BrushWidget>
+                                  </Children>
+                                </Widget>
+                              </Children>
+                            </AnimatedDropdownWidget>
+                  </Children>
+                </Widget>
+              </Children>
+            </ListPanel>
+
+            <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="Fixed" SuggestedHeight="394" MarginLeft="24" MarginRight="24" MarginTop="146" Sprite="scrollable_field_9">
               <Children>
                 <ScrollablePanel Id="PickerScroll" WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent" MarginRight="6" ClipRect="PickerClip" InnerPanel="PickerClip\PickerList" AutoHideScrollBars="true" MouseScrollAxis="Vertical" VerticalScrollbar="..\PickerScrollbar">
                   <Children>

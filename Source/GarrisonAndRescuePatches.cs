@@ -120,6 +120,8 @@ namespace MeritMod.Core
                 PartyScreenSnapshotPatch.IsApplying = false;
                 _capturedLogic = null;
                 LootPrisonersPatch.EndPanel();
+                try { MeritMod.UI.SquireCommandPanelManager.OnPartyScreenClosed(fromCancel); }
+                catch (Exception hookEx) { MeritModSubModule.LogError("通知调度台返回异常", hookEx); }
             }
         }
 

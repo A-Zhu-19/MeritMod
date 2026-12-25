@@ -6,6 +6,7 @@ BuildOutput/
 
 # ---- IDE / editor ----
 .vs/
+.idea/
 *.user
 *.suo
 *.swp
