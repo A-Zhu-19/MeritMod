@@ -13,5 +13,6 @@
     <Compile Include="..\..\Source\FormationMath.cs" Link="FormationMath.cs" />
     <Compile Include="..\..\Source\FormationRules.cs" Link="FormationRules.cs" />
     <Compile Include="..\..\Source\FormationLifecycle.cs" Link="FormationLifecycle.cs" />
+    <Compile Include="..\..\Source\FormationRecruitPlanner.cs" Link="FormationRecruitPlanner.cs" />
   </ItemGroup>
 </Project>

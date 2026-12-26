@@ -1312,6 +1312,18 @@ namespace MeritMod.Core
                 }
             }
 
+            // 自动募兵（非已付指令）才走真实村庄志愿者；已付清指令保留原交付路径。
+            bool paidByJob = jobDriven;
+            try { if (!paidByJob) paidByJob = SquireRecruitPartyService.HasActiveJob(mp.LeaderHero); } catch { }
+            bool realVillageAuto = destParty == mp && !paidByJob;
+            List<KeyValuePair<string, int>> villageVolunteerFilter = null;
+            if (realVillageAuto)
+            {
+                try { villageVolunteerFilter = MeritMod.Core.Formations.FormationRecruitBridge.IsUnifiedFor(info) ? recruitPrefs : new List<KeyValuePair<string, int>>(); }
+                catch { villageVolunteerFilter = new List<KeyValuePair<string, int>>(); }
+                if (villageVolunteerFilter == null) villageVolunteerFilter = new List<KeyValuePair<string, int>>();
+            }
+
             // 已在定居点内 → 执行招募
             Settlement here = mp.CurrentSettlement;
             // ⭐【被踢量具】上一帧刚进村成功、这一帧又空了 ⇒ 是被原生每帧的「踢出定居点」赶出来的。
@@ -1334,7 +1346,7 @@ namespace MeritMod.Core
                 // 当前村不在「这棵树产地的圈」内（例如从 Patrol 切来、人恰在圈外村）：不在此招，先去下一个圈内村
                 if (targetScopes.Count > 0 && !IsInTargetScope(here, targetScopes))
                 {
-                    Settlement outOfScopeNext = PickNextRecruitSettlement(mp, here, buyer ?? leader, targetScopes);
+                    Settlement outOfScopeNext = PickNextRecruitSettlement(mp, here, buyer ?? leader, targetScopes, villageVolunteerFilter);
                     if (outOfScopeNext != null)
                     {
                         RecruitDiag(mp, "圈外换村", "下一个=" + (outOfScopeNext.Name?.ToString() ?? outOfScopeNext.StringId));
@@ -1350,29 +1362,33 @@ namespace MeritMod.Core
                 int recruited;
                 if (destParty == mp)
                 {
-                    // 【虚空补兵 · 维护者定案】兵从虚空生成：不看村池、不看关系、不清槽。
-                    //   指令（下单已付清）⇒ paidByJob=true，执行期不扣钱；自动募兵 ⇒ false，逐兵扣到 0 为止。
-                    CharacterObject jobTroop = null;
-                    if (jobDriven)
-                    {
-                        try
-                        {
-                            string jobTroopId = SquireRecruitPartyService.GetJobTroopId(info.HeroStringId);
-                            if (!string.IsNullOrEmpty(jobTroopId)) jobTroop = SquireRecruitPartyService.FindTroopById(jobTroopId);
-                            if (jobTroop == null)
-                            {
-                                MeritDebug.LogPermanent("募兵",
-                                    "[募兵] ⚠ 任务兵种取不到，回落按偏好虚空补兵（不会去取村兵）");
-                            }
-                        }
-                        catch { }
-                    }
                     string placeName = here.Name != null ? here.Name.ToString() : here.StringId;
-                    // 【判据安全】paidByJob 不只信 PartyMode：任务行还在（HasActiveJob）就按「已付清」处理，
-                    //   免得模式与任务行不同步时，已付款的任务又被扣一次侍从金库。
-                    bool paidByJob = jobDriven || SquireRecruitPartyService.HasActiveJob(mp.LeaderHero);
-                    recruited = SquireVirtualRecruit.TryFill(mp, info, destMaxCount, jobTroop,
-                        paidByJob, jobDriven ? "指令募兵" : "自动募兵", placeName);
+                    if (realVillageAuto)
+                    {
+                        // 自动募兵：从当前村庄权贵真实志愿者槽位取兵，逐人校验/扣除侍从金库成功后才入队。
+                        recruited = SquireVillageRecruit.TryRecruit(mp, info, here, destMaxCount, "自动募兵");
+                    }
+                    else
+                    {
+                        // 玩家已下单付清的指令募兵（或活动任务兼容）：保留原交付路径与已付订单口径。
+                        CharacterObject jobTroop = null;
+                        if (jobDriven)
+                        {
+                            try
+                            {
+                                string jobTroopId = SquireRecruitPartyService.GetJobTroopId(info.HeroStringId);
+                                if (!string.IsNullOrEmpty(jobTroopId)) jobTroop = SquireRecruitPartyService.FindTroopById(jobTroopId);
+                                if (jobTroop == null)
+                                {
+                                    MeritDebug.LogPermanent("募兵",
+                                        "[募兵] ⚠ 任务兵种取不到，回落按偏好虚空补兵（不会去取村兵）");
+                                }
+                            }
+                            catch { }
+                        }
+                        recruited = SquireVirtualRecruit.TryFill(mp, info, destMaxCount, jobTroop,
+                            paidByJob, jobDriven ? "指令募兵" : "自动募兵", placeName);
+                    }
                 }
                 else
                 {
@@ -1413,17 +1429,17 @@ namespace MeritMod.Core
                     }
                     else
                     {
-                        // 【虚空补兵】新口径不再事后裁剪：补兵时已按玩家比例选兵，
-                        //   裁掉再补会变成「补 10 裁 10」的永动跑村（净人数不涨、队伍一直在路上）。
+                        // 【真实村庄招募】新口径不再事后裁剪：招募只取当前村实际志愿者槽位，
+                        //   裁掉再补没有意义，也会破坏村池真实性。
                         // 【补完即离村】找不到下一村（scope 只剩本村 / 全在冷却）时也不能停在原地：
-                        //   村内分支每帧都会走，不离村就会逐帧补 10 —— 一村几帧把 Need 招满，装样子失效。
+                        //   村内分支每帧都会走，不离村就会逐帧继续取村里的剩余志愿者。
                         try { LeaveSettlementAction.ApplyForParty(mp); } catch { }
                     }
                 }
                 else
                 {
-                    // 【指令招募】不再按「无兵员」给村子记冷却：虚空补兵与村子无关。
-                    //   这里补 0 只可能是兵种解析失败/异常；「进村失败」有它自己的冷却（见村口分支），不混用。
+                    // 自动招募补 0：真实村池暂时没有符合编制目标的志愿者（或金库不足/异常），
+                    // 由上方换村逻辑继续轮转；不把「进村失败」的冷却与村池无兵混用。
                     RecruitDiag(mp, "村内补0", here.Name?.ToString() ?? here.StringId);
                 }
                 // 招满了 → 不接管，交给 `TickJob` 判返航
@@ -1433,7 +1449,7 @@ namespace MeritMod.Core
                 // 本村本轮已处理过 ⇒ 记下来，换村时不再选它（一圈跑完才清空重来）
                 MarkRecruitRoundVisited(mp, here);
                 // 没招满 → 下一个村（轮转不停；一圈跑完从第一个重新开始）
-                Settlement next = PickNextRecruitSettlement(mp, here, buyer ?? leader, targetScopes);
+                Settlement next = PickNextRecruitSettlement(mp, here, buyer ?? leader, targetScopes, villageVolunteerFilter);
                 if (next == null) { LogNoRecruitTargetOnce(mp, recruitPrefs); return false; }
                 RecruitDiag(mp, "换村", "下一个=" + (next.Name != null ? next.Name.ToString() : next.StringId));
                 MoveToRecruitSettlement(mp, next);
@@ -1441,7 +1457,7 @@ namespace MeritMod.Core
             }
 
             // 不在定居点 → 下一个村（同一套轮转：跑完一圈从第一个重新开始）
-            Settlement targetSettlement = PickNextRecruitSettlement(mp, null, buyer ?? leader, targetScopes);
+            Settlement targetSettlement = PickNextRecruitSettlement(mp, null, buyer ?? leader, targetScopes, villageVolunteerFilter);
             if (targetSettlement == null) { LogNoRecruitTargetOnce(mp, recruitPrefs); return false; }
 
             // ⚠️⚠️ 【走到村口就要**显式进村**】这是「侍从一直待在村庄旁边、却一个兵都不招」的真正原因：
@@ -2753,13 +2769,14 @@ namespace MeritMod.Core
         /// ③ 仍没有（只剩进村失败冷却）⇒ 暂时忽略冷却再选。
         /// ⚠️ 全程**不出圈**：返回 null 只表示圈内这一帧没有合法村（调用方打日志后原地等）。
         /// </summary>
-        private static Settlement PickNextRecruitSettlement(MobileParty mp, Settlement exclude, Hero leader, List<TargetScope> scopes)
+        private static Settlement PickNextRecruitSettlement(MobileParty mp, Settlement exclude, Hero leader, List<TargetScope> scopes,
+            List<KeyValuePair<string, int>> requiredVolunteerPrefs = null)
         {
-            Settlement next = FindNearestRecruitableSettlement(mp, exclude, leader, scopes, true);
+            Settlement next = FindNearestRecruitableSettlement(mp, exclude, leader, scopes, true, false, requiredVolunteerPrefs);
             if (next != null) return next;
 
             ResetRecruitRound(mp);   // ② 一圈跑完，从第一个村重新开始
-            next = FindNearestRecruitableSettlement(mp, exclude, leader, scopes, true);
+            next = FindNearestRecruitableSettlement(mp, exclude, leader, scopes, true, false, requiredVolunteerPrefs);
             if (next != null)
             {
                 MeritDebug.LogPermanent("募兵", "[募兵] 产地圈本轮已跑完，从第一个村重新开始（继续跑，不结束）");
@@ -2767,7 +2784,7 @@ namespace MeritMod.Core
             }
 
             // ③ 只剩「进村失败」冷却中的村：忽略冷却重选（不排除当前村 ⇒ 单点圈也能回到它）
-            next = FindNearestRecruitableSettlement(mp, null, leader, scopes, true, true);
+            next = FindNearestRecruitableSettlement(mp, null, leader, scopes, true, true, requiredVolunteerPrefs);
             if (next != null) return next;
 
             // 圈内没有合法定居点：调用方打「这棵树没有产地」日志，原地等下一帧（不出圈、不结束）
@@ -2775,7 +2792,8 @@ namespace MeritMod.Core
         }
 
         private static Settlement FindNearestRecruitableSettlement(MobileParty mp, Settlement exclude, Hero leader,
-            List<TargetScope> scopes = null, bool skipThisRound = false, bool ignoreCooldown = false)
+            List<TargetScope> scopes = null, bool skipThisRound = false, bool ignoreCooldown = false,
+            List<KeyValuePair<string, int>> requiredVolunteerPrefs = null)
         {
             Settlement best = null;
             float bestSq = float.MaxValue;
@@ -2799,16 +2817,14 @@ namespace MeritMod.Core
                 if (scopes != null && scopes.Count > 0 && !IsInTargetScope(s, scopes)) continue;
                 // 【指令招募·轮转】本轮已当过一次目标的村先跳过；全跳过 ⇒ 调用方清空本轮、从第一个重来
                 if (skipThisRound && IsRecruitRoundVisited(mp, s)) continue;
-                // 【模拟募兵】圈只回答「这个定居点是不是该树的产地」，**不查村里有没有志愿兵**：
-                //   兵是我们自己塞的，村子池子早已无关。
                 if (!ignoreCooldown && IsInNoRecruitCooldown(s)) continue;
                 if (s.IsUnderSiege) continue;
                 if (s.Village != null && (s.Village.VillageState == Village.VillageStates.Looted
                     || s.Village.VillageState == Village.VillageStates.BeingRaided)) continue;
                 if (mf != null && s.MapFaction != null && mf.IsAtWarWith(s.MapFaction)) continue;
                 if (!s.IsTown && !s.IsVillage) continue;
-                // 兵员检查：必须有可招募的志愿者，避免围着空村子打转；设了偏好时只认同树的兵员
-                // 【模拟募兵】不再检查村里的志愿兵池（塞兵不看池子）
+                // 自动募兵走真实村池：只有当前确实有可招志愿者（统一编制时还要求属于模板目标树）的村才前往。
+                if (requiredVolunteerPrefs != null && !HasRecruitableVolunteers(s, leader, requiredVolunteerPrefs)) continue;
 
                 float dSq = pos.DistanceSquared(s.Position.ToVec2());
 

@@ -39,6 +39,7 @@ class Program
         TestTriggerExamples();
         TestPricingAndTime();
         TestTrainingLifecycle();
+        TestRecruitPlanner();
         TestRandom();
         Console.WriteLine("FormationTests OK: " + checks + " checks");
     }
@@ -307,6 +308,69 @@ class Program
         {
             Check(inv == FormationTrainingInvalidity.None || !string.IsNullOrEmpty(FormationLifecycle.CancelReason(inv)), "reason exists for " + inv);
         }
+    }
+
+    static void TestRecruitPlanner()
+    {
+        bool CanReach(string from, string to)
+        {
+            if (from == to) return true;
+            // 简单链：任何 "*_low" 兵都可沿升级链到达对应 "*_high" 目标；shared 可到 a/high 与 b/high。
+            if (from == "a_low" && to == "a_high") return true;
+            if (from == "b_low" && to == "b_high") return true;
+            if (from == "c_low" && to == "c_high") return true;
+            if (from == "d_low" && to == "d_high") return true;
+            if (from == "shared" && (to == "a_high" || to == "b_high")) return true;
+            return false;
+        }
+        int CountSlot(int[] assignment, int slot)
+        {
+            int n = 0;
+            for (int i = 0; i < assignment.Length; i++) if (assignment[i] == slot) n++;
+            return n;
+        }
+        var slots = new[] { "a_high", "b_high", "c_high", "d_high" };
+
+        // 四类 6 阶模板目标：村庄真实槽位只有各系低阶兵时，只能分配这些实际候选，绝不产生 6 阶目标。
+        var candidates = new List<string>();
+        for (int i = 0; i < 4; i++) candidates.Add("a_low");
+        for (int i = 0; i < 2; i++) candidates.Add("b_low");
+        for (int i = 0; i < 2; i++) candidates.Add("c_low");
+        for (int i = 0; i < 2; i++) candidates.Add("d_low");
+        var assigned = FormationRecruitPlanner.AssignCandidates(new[] { 4, 2, 2, 2 }, candidates, slots, CanReach, 10);
+        Check(CountSlot(assigned, 0) == 4 && CountSlot(assigned, 1) == 2 && CountSlot(assigned, 2) == 2 && CountSlot(assigned, 3) == 2, "four targets consume only actual low-tier candidates");
+        Check(Array.FindAll(assigned, x => x == -1).Length == 0, "all ten actual candidates selected");
+        Check(!candidates.Contains("a_high") && !candidates.Contains("b_high"), "planner never invents target troops");
+
+        // 人数少于缺口/批上限时只能选实际存在的人；不能凑数。
+        var onlyThree = new List<string> { "a_low", "b_low", "c_low" };
+        var a3 = FormationRecruitPlanner.AssignCandidates(new[] { 4, 2, 2, 2 }, onlyThree, slots, CanReach, 10);
+        Check(Array.FindAll(a3, x => x >= 0).Length == 3, "only actual volunteers are selected");
+        Check(CountSlot(a3, 3) == 0, "no d troop invented when village lacks d");
+
+        // 批上限生效：即使候选与缺口更多，也只取 maxCount。
+        var many = new List<string>();
+        for (int i = 0; i < 20; i++) many.Add("a_low");
+        var capped = FormationRecruitPlanner.AssignCandidates(new[] { 9, 0, 0, 0 }, many, slots, CanReach, 3);
+        Check(Array.FindAll(capped, x => x >= 0).Length == 3, "batch cap limits selected candidates");
+        Check(CountSlot(capped, 0) == 3, "capped candidates assigned to eligible slot");
+
+        // 共享前置：a_low 可填 a_high/b_high，带容量匹配应同时填满两个目标（简单贪心可能少一人）。
+        var sharedCandidates = new List<string> { "shared", "a_low" };
+        var sharedSlots = new[] { "a_high", "b_high" };
+        var shared = FormationRecruitPlanner.AssignCandidates(new[] { 1, 1 }, sharedCandidates, sharedSlots, CanReach, 2);
+        Check(CountSlot(shared, 0) == 1 && CountSlot(shared, 1) == 1, "shared prerequisite fills both rows via augmenting path");
+        Check(shared[0] >= 0 && shared[1] >= 0, "both shared-row candidates selected");
+
+        // 无可用候选、无缺口、非法/空输入都不异常、不生成。
+        var none = FormationRecruitPlanner.AssignCandidates(new[] { 1, 1 }, new List<string> { "x" }, sharedSlots, (x, y) => false, 2);
+        Check(Array.FindAll(none, x => x >= 0).Length == 0, "ineligible villagers selected zero");
+        var zeroGap = FormationRecruitPlanner.AssignCandidates(new[] { 0, 0 }, sharedCandidates, sharedSlots, CanReach, 2);
+        Check(Array.FindAll(zeroGap, x => x >= 0).Length == 0, "zero gaps select zero");
+        var nullSafe = FormationRecruitPlanner.AssignCandidates(null, sharedCandidates, sharedSlots, CanReach, 2);
+        Check(nullSafe.Length == 2 && Array.FindAll(nullSafe, x => x == -1).Length == 2, "null gaps return unassigned array");
+        var mismatchSafe = FormationRecruitPlanner.AssignCandidates(new[] { 1 }, sharedCandidates, sharedSlots, CanReach, 2);
+        Check(Array.FindAll(mismatchSafe, x => x == -1).Length == 2, "mismatched gaps/slots return unassigned array");
     }
 
     static void TestRandom()

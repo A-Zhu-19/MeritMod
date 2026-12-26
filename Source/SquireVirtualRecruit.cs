@@ -5,17 +5,17 @@ using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.Core;
-using MeritMod.Core.Formations;
 
 namespace MeritMod.Core
 {
     /// <summary>
-    /// 【虚空补兵】唯一内核。结构照抄原生 `RecruitmentCampaignBehavior.CheckRecruiting`（原生 CheckRecruiting）：
+    /// 【指令/旧路径的虚空补兵内核】仅供玩家已下单付清的指令募兵与兼容旧路径使用；侍从自动募兵已改走
+    /// `SquireVillageRecruit`（真实村庄权贵志愿者槽位、逐人先扣款后入队）。结构照抄原生 `RecruitmentCampaignBehavior.CheckRecruiting`：
     /// ① 资格 ② 人数门槛 ③ 选兵 ④ 付钱 ⑤ 入队 —— 只把 ③ 换成虚空生成、④ 换成「扣到 0」、⑤ 去掉清槽。
     ///
     /// ⚠️ 兵的来源与村子无关：不读 `VolunteerTypes`、不清槽、不看关系。
     /// ⚠️ 建档位置统一挂 `clanparty:&lt;队长Id&gt;`（与原生 `OnTroopRecruited` 口径一致），村名只进 origin 文案。
-    /// ⚠️ 指令募兵（下单已付清）传 `paidByJob = true`，执行期不扣钱；自动募兵/每日兜底传 false，逐兵扣到 0 为止。
+    /// ⚠️ 指令募兵（下单已付清）传 `paidByJob = true`，执行期不扣钱；自动募兵不再调用本内核。
     /// </summary>
     internal static class SquireVirtualRecruit
     {
@@ -41,7 +41,7 @@ namespace MeritMod.Core
             catch { return 0; }
         }
 
-        /// <summary>虚空补兵唯一出口。返回实际补了几人（0 = 没补）。</summary>
+        /// <summary>指令/旧路径的虚空补兵出口（自动募兵已改走 SquireVillageRecruit）。返回实际补了几人（0 = 没补）。</summary>
         internal static int TryFill(MobileParty party, SquireInfo info, int want,
             CharacterObject forcedTroop, bool paidByJob, string trigger, string placeName)
         {
@@ -69,13 +69,6 @@ namespace MeritMod.Core
                 if (n > room) n = room;
                 if (n <= 0) return 0;
 
-                // ③ 统一编制：首次保存新配置后按编制配额分兵种招募；任务指定兵种与已付款任务仍走原逻辑。
-                if (forcedTroop == null && !paidByJob)
-                {
-                    bool handledByFormation;
-                    int formationAdded = FormationRecruitBridge.TryAutoFill(party, info, n, trigger, placeName, out handledByFormation);
-                    if (handledByFormation) return formationAdded;
-                }
                 // ③ 选兵：任务指定兵种优先；否则虚空生成
                 CharacterObject troop = forcedTroop != null ? forcedTroop : PickTroop(info, party);
                 if (troop == null) return 0;

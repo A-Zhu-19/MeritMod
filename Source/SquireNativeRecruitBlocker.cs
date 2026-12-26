@@ -8,10 +8,10 @@ using TaleWorlds.CampaignSystem.Party;
 namespace MeritMod.Core
 {
     /// <summary>
-    /// 拦掉原生 AI 对「侍从部队」的招募。侍从补员统一由 `Source\SquireVirtualRecruit.cs` 负责
-    /// （虚空补兵：不看村池、不消耗槽位、不看关系）。
+    /// 拦掉原生 AI 对「侍从部队」的招募。侍从自动补员由 `Source\SquireVillageRecruit.cs` 负责
+    /// （只取当前村真实志愿者槽位并消费槽位）；已付清的指令募兵仍走 `Source\SquireVirtualRecruit.cs` 的既有交付路径。
     /// ⚠️ 只拦不发：本补丁只挡住原生随机招募；补兵发生在 `SquirePartyBrain.TryAutoRecruit` 的
-    ///   村内分支与每日兜底里。
+    ///   自动募兵入口在 `SquirePartyBrain.TryAutoRecruit` 的村内分支；已付指令走 `SquireVirtualRecruit`。
     ///   ⚠️ 队伍不增兵时按顺序查：募兵开关（AutoRecruit）→ 是否任务期间（自动让位）→
     ///      内核资格门（战斗 / 围城 / 满员）。
     ///
@@ -56,8 +56,8 @@ namespace MeritMod.Core
         /// </summary>
         private static bool Prefix(MobileParty mobileParty)
         {
-            // 【维护者定案】原生对侍从队的招募（停村每小时 / 城镇雇佣兵）一律拦下；
-            //   侍从补员改由虚空内核负责。其他部队放行；异常照旧兜底放行。
+                // 原生对侍从队的招募（停村每小时 / 城镇雇佣兵）一律拦下，由侍从自己的募兵内核按配置接管；
+                //   其他部队放行；异常照旧兜底放行。
             try
             {
                 if (mobileParty == null) return true;

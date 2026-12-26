@@ -10,8 +10,9 @@ namespace MeritMod.Core
     /// <summary>
     /// 进村拦截：侍从队**进入定居点**时，直接跳过原生
     /// `RecruitmentCampaignBehavior.OnBeforeSettlementEntered` 的 7 轮随机招募。
-    /// ⚠️ 只拦不发：本补丁不调用任何我们的招募逻辑。侍从补员由 `SquireVirtualRecruit` 负责
-    ///    （虚空补兵，不读村池）——入口在 `SquirePartyBrain.TryAutoRecruit` 的村内分支与每日兜底。
+    /// ⚠️ 只拦不发：本补丁不调用任何我们的招募逻辑。侍从自动补员由 `SquireVillageRecruit` 负责
+    ///    （只取当前村真实志愿者槽位并消费）；已付清的指令募兵仍走 `SquireVirtualRecruit`。
+    ///    入口在 `SquirePartyBrain.TryAutoRecruit` 的村内分支。
     ///
     /// 【为什么挂这里】原生招募有两条触发，都绕开我们的 AI 决策层：
     ///   · `OnBeforeSettlementEntered`（进村瞬间 7 轮）⇒ **本补丁拦下**；
@@ -26,7 +27,7 @@ namespace MeritMod.Core
     {
         private static bool Prefix(MobileParty mobileParty, Settlement settlement)
         {
-            // 【维护者定案】侍从队进村：拦掉原生那 7 轮招募，补员改由虚空内核负责（不读村池）。
+            // 侍从队进村：拦掉原生那 7 轮招募，自动补员改由 SquireVillageRecruit 按真实村池接管。
             //   其他部队（玩家主队 / 领主 / 商队）一律放行；异常照旧兜底放行。
             try
             {
