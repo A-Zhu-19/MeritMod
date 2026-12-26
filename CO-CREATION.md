@@ -46,5 +46,5 @@
 ## 本仓库（MeritMod Fork）补充说明
 
 - 本仓库是 MeritMod 的独立分支版，展示名 **MeritMod Fork**，分支维护者/署名：**阿著**；基于上游 MeritMod v0.6.14（commit `495f758`）修改。
-- 上游原共创约定继续保留并适用于本仓库；本分支的功能差异见 [`玩家版功能区别.md`](玩家版功能区别.md)，版本/发布与文档维护规则见 [`AGENTS.md`](AGENTS.md)。
+- 上游原共创约定继续保留并适用于本仓库；本分支的功能差异见 [`功能区别.md`](功能区别.md)，版本/发布与文档维护规则见 [`AGENTS.md`](AGENTS.md)。
 - 上游原项目：**MeritMod**（https://xyuan61.top ，https://github.com/XYuan61/MeritMod ）。本分支的问题反馈请走当前仓库 Issue。

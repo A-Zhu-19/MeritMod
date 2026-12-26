@@ -25,29 +25,29 @@
 
 ## 3. 版本号规则
 
-- 当前格式：**`v{上游版本}-fork.{本分支语义版本}`**，例如首个分支版本 `v0.6.14-fork.1.0.0`。
-- 上游版本 = 当前已同步/适配的上游 MeritMod 主版本，目前基线为 **MeritMod v0.6.14**（上游 commit `495f758`）。
-- 本分支语义版本从 `fork.1.0.0` 起；按 `主.次.修` 原则，只在正式发布或里程碑时递增（修复型 `fork.1.0.1`、功能型 `fork.1.1.0`、大变动 `fork.2.0.0`）。
-- 将来适配/合并上游新的主版本时，前缀改为新的上游版本号；在 README/发布说明记录新的上游基线 commit。
+- 实际格式：**`v{上游主.次.修订}.{分支发布序号}`**；当前首版为 **`v0.6.14.1`**（前 3 段 = 上游基线 MeritMod v0.6.14，第 4 段 = 本分支第 1 次发布）。
+- **Bannerlord 引擎限制**：`SubModule.xml` 的 `<Version>` 由 `ApplicationVersion.FromString` 解析，只接受“首字符前缀字母 + 3 或 4 段纯数字（点分隔）”；带 `-fork`、字母后缀等会被判为 `Wrong version as string`，导致启动报错。分支身份由显示名 **MeritMod Fork**、上游基线说明和本文档体现，不要再往 `<Version>` 里加连字符或字母。
+- 当前上游基线：**MeritMod v0.6.14**（commit `495f758`）。将来适配/合并上游新的主版本时，前 3 段改为新的上游版本号，第 4 段从 1 重新计（例如 `v0.7.0.1`）；并在 README/发布说明记录新的上游基线 commit。
+- 第 4 段（分支发布序号）只在正式发布或里程碑时递增（1 → 2 → 3 …）；不要给日常修复递增它。
 - **不再每次修改/每个提交/每次打包都升版本号。** 日常 bug 修复、功能调整、文档改动只提交代码与测试；不要动 `SubModule.xml` 版本、README 当前版本、CHANGELOG 版本条目标题或 zip 版本名。
-- 只有用户明确要求“发布/升版本/一个里程碑”时，才做一次完整发版：改版本号 + 更新 README 当前版本 + 更新 CHANGELOG + 检查更新玩家版功能区别文档 + 构建/打包/打标签。
-- 同一版本号内重新构建或重新打包**不算新版本**，不要改版本号，也不强求更新玩家版功能区别文档。
+- 只有用户明确要求“发布/升版本/一个里程碑”时，才做一次完整发版：改版本号 + 更新 README 当前版本 + 更新 CHANGELOG + 检查更新功能区别文档 + 构建/打包/打标签。
+- 同一版本号内重新构建或重新打包**不算新版本**，不要改版本号，也不强求更新功能区别文档。
 - 权威版本值在 `Packaging/SubModule.xml` 的 `<Version>`；C# 统一引用 `MeritModSubModule.ModVersion`（`MeritModCrashDiag` 不得再写第二份），`build_pack_v1.5.7.ps1` 会校验 XML、源码常量、README 当前版本三者一致。
 
-## 4. 玩家版功能区别文档
+## 4. 功能区别文档
 
-- 文件：**`玩家版功能区别.md`**（仓库根）。用玩家能听懂的话说明本分支相对主版本 MeritMod 的功能区别，不写实现细节、类名、代码路径。
-- **每次发布新版本（版本号变更）前，必须检查并更新 `玩家版功能区别.md`**；在文末版本记录表中追加/修改对应版本，并核对新增、调整、移除、已知限制。
+- 文件：**`功能区别.md`**（仓库根）。用通俗易懂的话说明本分支相对主版本 MeritMod 的功能区别，不写实现细节、类名、代码路径。
+- **每次发布新版本（版本号变更）前，必须检查并更新 `功能区别.md`**；在文末版本记录表中追加/修改对应版本，并核对新增、调整、移除、已知限制。
 - 仅重新打包同一版本不需要更新本文档；日常日常修复除非用户要求，不要顺手给本文档加未发布版本号。
-- 玩家可见的行为变化若尚未到发版，先记到 `CHANGELOG.md` 的 `[Unreleased]` 区；正式发版时并入版本条目，并同步进 `玩家版功能区别.md`。
+- 玩家可见的行为变化若尚未到发版，先记到 `CHANGELOG.md` 的 `[Unreleased]` 区；正式发版时并入版本条目，并同步进 `功能区别.md`。
 - 文档里不要写内部验证限制之外的“保证未验证功能”；玩家向措辞只描述已落地行为。
 
 ## 5. 文档与变更记录
 
 - `CHANGELOG.md`：`[Unreleased]` 记录日常玩家可感知的改动；只有发版才生成版本标题和日期。
-- 行为变化时同步修改对应的 `技术文档/` 功能篇与源码注释；不要只改玩家文档。
+- 行为变化时同步修改对应的 `技术文档/` 功能篇与源码注释；不要只改功能区别文档。
 - 历史章节中的 `v0.6.23`–`v0.6.35` 是分支正式命名前的历史版本号，只作历史记录保留，不用于新发布、不在新文档页头继续沿用。
-- 当前对外入口：`README.md`、`AGENTS.md`（本文件）、`NOTICE.md`、`玩家版功能区别.md`、`CHANGELOG.md`。
+- 当前对外入口：`README.md`、`AGENTS.md`（本文件）、`NOTICE.md`、`功能区别.md`、`CHANGELOG.md`。
 - 不把原作者的官网、QQ 群、爱发电写成当前分支的支持渠道；这些只放在上游致谢链接中。分支反馈走当前仓库 Issue。
 
 ## 6. 构建、测试与打包
@@ -60,12 +60,12 @@
   `& 'C:\Users\nijia\.dotnet\dotnet.exe' msbuild 'Projects\MeritMod_v1.5.7.csproj' /t:Build /p:Configuration=Release /p:Platform=x64 /p:TargetFrameworkRootPath='C:\Users\nijia\.nuget\packages\microsoft.netframework.referenceassemblies.net48\1.0.3\build' /p:RefDllDir='E:\Wrok\game\mount & blade 2\版本参考DLL\v1.5' /v:minimal /nologo`
 - 打包（仅发版/用户要求时运行，会删除旧包只保留最新包）：
   `powershell.exe -NoProfile -ExecutionPolicy Bypass -File '.\build_pack_v1.5.7.ps1' -DotNet 'C:\Users\nijia\.dotnet\dotnet.exe' -TargetFrameworkRootPath 'C:\Users\nijia\.nuget\packages\microsoft.netframework.referenceassemblies.net48\1.0.3\build' -RefDllDir='E:\Wrok\game\mount & blade 2\版本参考DLL\v1.5'`
-- 包名：`BuildOutput\MeritModFork_{SubModule.Version}_Bannerlord1.5.7.zip`（当前版本即 `MeritModFork_v0.6.14-fork.1.0.0_Bannerlord1.5.7.zip`）；包内根目录仍为 `MeritMod/`，保留 Loader/DLL 名，并包含 `LICENSE`、`NOTICE.md`、`README.md`、`CHANGELOG.md`、`玩家版功能区别.md`。
+- 包名：`BuildOutput\MeritModFork_{SubModule.Version}_Bannerlord1.5.7.zip`（当前版本即 `MeritModFork_v0.6.14.1_Bannerlord1.5.7.zip`）；包内根目录仍为 `MeritMod/`，保留 Loader/DLL 名，并包含 `LICENSE`、`NOTICE.md`、`README.md`、`CHANGELOG.md`、`功能区别.md`。
 - 编译通过不等于实机通过。没有实际进入游戏验证时，必须写“尚未实机验证”，不要写成已验证。
 - 发布新版本时的检查清单：
   1. 确认版本号/上游基线（`AGENTS.md` §3、README 元信息）。
-  2. 检查并更新 `玩家版功能区别.md`，在版本记录表加入本版本。
+  2. 检查并更新 `功能区别.md`，在版本记录表加入本版本。
   3. 整理 `CHANGELOG.md`（把 Unreleased 归入本版本）。
   4. 跑 `FormationTests` 与 Release/x64 构建。
-  5. 运行 `build_pack_v1.5.7.ps1`，验证 zip 的版本、文件、许可/署名/玩家文档与旧包清理。
+  5. 运行 `build_pack_v1.5.7.ps1`，验证 zip 的版本、文件、许可/署名/功能区别文档与旧包清理。
   6. 本地 git commit；需要时打发布 tag 并推送。

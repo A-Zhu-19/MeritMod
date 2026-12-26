@@ -21,5 +21,5 @@
 - 本分支是 MeritMod 的**独立分支版**（完整 Mod，不依赖主版本作为前置），基于上游 MeritMod v0.6.14（commit `495f758`）修改；上游原作者与项目署名见本文开头及 `LICENSE` 原文。
 - 本分支继续按 **MIT License** 分发；上游原版权声明与本分支维护者版权声明见 [`LICENSE`](LICENSE)。本分支对上游原有署名与致谢全部保留。
 - 本分支保留了主版本的技术目录、模块 Id、DLL 名、存档键和 MCM 设置键以兼容旧存档与旧设置；安装目录仍为 `Modules\MeritMod`。请勿同时安装主版本和本分支两份完整 Mod。
-- 本分支与主版本 MeritMod 的玩家向功能区别见 [`玩家版功能区别.md`](玩家版功能区别.md)；版本变化见 [`CHANGELOG.md`](CHANGELOG.md)；版本与署名规则见 [`AGENTS.md`](AGENTS.md)。
+- 本分支与主版本 MeritMod 的功能区别见 [`功能区别.md`](功能区别.md)；版本变化见 [`CHANGELOG.md`](CHANGELOG.md)；版本与署名规则见 [`AGENTS.md`](AGENTS.md)。
 - 上游原项目：**MeritMod**，官网 https://xyuan61.top ，仓库 https://github.com/XYuan61/MeritMod 。本分支问题反馈请走当前仓库 Issue，不要把上游公开渠道当成本分支支持入口。

@@ -79,7 +79,7 @@ if (Test-Path -LiteralPath $packBase) { Remove-Item -LiteralPath $packBase -Recu
 New-Item -ItemType Directory -Force -Path $binOut | Out-Null
 Copy-Item -LiteralPath (Join-Path $root 'Packaging\SubModule.xml') -Destination (Join-Path $packRoot 'SubModule.xml') -Force
 # 分发内含许可/署名/玩家差异文档，便于玩家在本地直接查看。
-foreach ($doc in @('LICENSE', 'NOTICE.md', 'README.md', 'CHANGELOG.md', '玩家版功能区别.md')) {
+foreach ($doc in @('LICENSE', 'NOTICE.md', 'README.md', 'CHANGELOG.md', '功能区别.md')) {
     $docSrc = Join-Path $root $doc
     if (-not (Test-Path -LiteralPath $docSrc)) { throw "Missing attribution/player document: $doc" }
     Copy-Item -LiteralPath $docSrc -Destination (Join-Path $packRoot $doc) -Force
@@ -123,7 +123,7 @@ try {
     $badSeparators = @($zip.Entries | Where-Object { $_.FullName.Contains('\') })
     if ($badSeparators.Count -gt 0) { throw "ZIP contains backslash entry names (not standard): $($badSeparators[0].FullName)" }
     if ($names -notcontains 'MeritMod/SubModule.xml') { throw 'ZIP layout is wrong: expected MeritMod/SubModule.xml at archive root' }
-    foreach ($need in @('MeritMod/SubModule.xml', 'MeritMod/bin/Win64_Shipping_Client/MeritMod.v1.5.7.dll', 'MeritMod/bin/Win64_Shipping_Client/Bannerlord.ModuleLoader.MeritMod.dll', 'MeritMod/GUI/Prefabs/SquireRecruitPrefPanel.xml', 'MeritMod/GUI/Prefabs/SquireCommandPanel.xml', 'MeritMod/GUI/Prefabs/MeritPanel.xml', 'MeritMod/LICENSE', 'MeritMod/NOTICE.md', 'MeritMod/README.md', 'MeritMod/CHANGELOG.md', 'MeritMod/玩家版功能区别.md')) {
+    foreach ($need in @('MeritMod/SubModule.xml', 'MeritMod/bin/Win64_Shipping_Client/MeritMod.v1.5.7.dll', 'MeritMod/bin/Win64_Shipping_Client/Bannerlord.ModuleLoader.MeritMod.dll', 'MeritMod/GUI/Prefabs/SquireRecruitPrefPanel.xml', 'MeritMod/GUI/Prefabs/SquireCommandPanel.xml', 'MeritMod/GUI/Prefabs/MeritPanel.xml', 'MeritMod/LICENSE', 'MeritMod/NOTICE.md', 'MeritMod/README.md', 'MeritMod/CHANGELOG.md', 'MeritMod/功能区别.md')) {
         if ($names -notcontains $need) { throw "ZIP verification failed; missing $need" }
     }
     Write-Host "  zip entries: $($names.Count)"

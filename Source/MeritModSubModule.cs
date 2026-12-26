@@ -38,10 +38,11 @@ namespace MeritMod
         public const string ModDisplayName = "MeritMod Fork";
 
         /// <summary>
-        /// 分支版本号（v{上游基线版本}-fork.{本分支语义版本}），用于日志追踪与问题排查。
+        /// 分支版本号（v{上游主.次.修订}.{分支发布序号}，当前 v0.6.14.1），用于日志追踪与问题排查。
+        /// Bannerlord 的 ApplicationVersion 只接受前缀字母 + 3/4 段纯数字，不能带 -fork 等后缀（否则启动报 Wrong version as string）。
         /// 必须与 Packaging/SubModule.xml 的 &lt;Version&gt; 去掉前导 v 后一致；仅正式发版时更新，日常修复不升版本。
         /// </summary>
-        public const string ModVersion = "0.6.14-fork.1.0.0";
+        public const string ModVersion = "0.6.14.1";
 
         /// <summary>
         /// Harmony 全局实例，供所有补丁类统一使用
