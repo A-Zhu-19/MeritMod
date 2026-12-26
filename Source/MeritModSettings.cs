@@ -16,7 +16,7 @@ namespace MeritMod
     public sealed class MeritModSettings : AttributeGlobalSettings<MeritModSettings>
     {
         public override string Id => "MeritMod_GlobalSettings";
-        public override string DisplayName => "MeritMod Fork";
+        public override string DisplayName => "MeritMod Fork 功勋晋升";
         public override string FolderName => "MeritMod";
         public override string FormatType => "json";
 

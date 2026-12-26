@@ -23,6 +23,8 @@
 
 只改**展示层**：`SubModule.xml` 的 `<Name>` 与 `<Version>`、启动横幅、日志前缀/文件头、MCM `DisplayName`、README/发布包名称及文档。若确实需要改技术 Id/目录/程序集，必须先向用户说明存档与兼容影响并获得明确同意。
 
+- **MCM 菜单显示名必须使用中文说明**：当前为 `MeritMod Fork 功勋晋升`，不能只写英文分支名 `MeritMod Fork`；MCM 的 `Id`（`MeritMod_GlobalSettings`）与 `FolderName`（`MeritMod`）是技术标识，保持不变。
+
 ## 3. 版本号规则
 
 - 实际格式：**`v{上游主.次.修订}.{分支发布序号}`**；当前首版为 **`v0.6.14.1`**（前 3 段 = 上游基线 MeritMod v0.6.14，第 4 段 = 本分支第 1 次发布）。
