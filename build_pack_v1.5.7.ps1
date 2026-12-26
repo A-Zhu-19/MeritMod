@@ -1,4 +1,4 @@
-﻿# MeritMod single-target packaging for Bannerlord v1.5.7 (other game targets intentionally not built).
+﻿# MeritMod Fork single-target packaging for Bannerlord v1.5.7 (other game targets intentionally not built).
 param(
     [string]$DotNet = 'dotnet',
     [string]$TargetFrameworkRootPath = '',
@@ -43,7 +43,25 @@ function New-PortableZip {
 $gameVersion = 'v1.5.7'
 $proj = Join-Path $root "Projects\MeritMod_$gameVersion.csproj"
 
-Write-Host "=== [1/4] Build MeritMod $gameVersion (Release/x64) ===" -ForegroundColor Cyan
+# 分支版本单一权威：SubModule.xml 的 <Version>；打包前校验源码常量和 README 当前版本行。
+$modXmlPath = Join-Path $root 'Packaging\SubModule.xml'
+$modXml = [xml]([IO.File]::ReadAllText($modXmlPath, [Text.Encoding]::UTF8))
+$modTag = [string]$modXml.Module.Version.value
+$modName = [string]$modXml.Module.Name.value
+$modId = [string]$modXml.Module.Id.value
+if ($modId -ne 'MeritMod') { throw "Fork must keep technical module Id=MeritMod (found '$modId')" }
+if ($modName -ne 'MeritMod Fork') { throw "SubModule.xml Name must be 'MeritMod Fork' (found '$modName')" }
+$sourceText = [IO.File]::ReadAllText((Join-Path $root 'Source\MeritModSubModule.cs'), [Text.Encoding]::UTF8)
+$sourceVer = [regex]::Match($sourceText, 'public const string ModVersion = "([^"]+)"')
+if (-not $sourceVer.Success -or $sourceVer.Groups[1].Value -ne $modTag.TrimStart('v')) {
+    throw "Version mismatch: SubModule.xml=$modTag, MeritModSubModule.ModVersion=$(if ($sourceVer.Success) { $sourceVer.Groups[1].Value } else { '<missing>' })"
+}
+$readmeText = [IO.File]::ReadAllText((Join-Path $root 'README.md'), [Text.Encoding]::UTF8)
+if ($readmeText -notmatch [regex]::Escape("| 当前版本 | $modTag |")) {
+    throw "README.md current version row must match SubModule.xml: | 当前版本 | $modTag |"
+}
+
+Write-Host "=== [1/4] Build MeritMod Fork $modTag ($gameVersion, Release/x64) ===" -ForegroundColor Cyan
 $msbuildArgs = @('msbuild', $proj, '/t:Rebuild', '/p:Configuration=Release', '/p:Platform=x64', '/v:minimal', '/nologo')
 if ($TargetFrameworkRootPath) { $msbuildArgs += "/p:TargetFrameworkRootPath=$TargetFrameworkRootPath" }
 if ($RefDllDir) { $msbuildArgs += "/p:RefDllDir=$RefDllDir" }
@@ -54,12 +72,18 @@ $builtDll = Join-Path $root "BuildOutput\ReleasePack\bin\Win64_Shipping_Client\M
 if (-not (Test-Path -LiteralPath $builtDll)) { throw "Built DLL not found: $builtDll" }
 
 Write-Host "=== [2/4] Prepare package directory ===" -ForegroundColor Cyan
-$packBase = Join-Path $root 'BuildOutput\MeritMod_Pack'
+$packBase = Join-Path $root 'BuildOutput\MeritModFork_Pack'
 $packRoot = Join-Path $packBase 'MeritMod'
 $binOut = Join-Path $packRoot 'bin\Win64_Shipping_Client'
 if (Test-Path -LiteralPath $packBase) { Remove-Item -LiteralPath $packBase -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $binOut | Out-Null
 Copy-Item -LiteralPath (Join-Path $root 'Packaging\SubModule.xml') -Destination (Join-Path $packRoot 'SubModule.xml') -Force
+# 分发内含许可/署名/玩家差异文档，便于玩家在本地直接查看。
+foreach ($doc in @('LICENSE', 'NOTICE.md', 'README.md', 'CHANGELOG.md', '玩家版功能区别.md')) {
+    $docSrc = Join-Path $root $doc
+    if (-not (Test-Path -LiteralPath $docSrc)) { throw "Missing attribution/player document: $doc" }
+    Copy-Item -LiteralPath $docSrc -Destination (Join-Path $packRoot $doc) -Force
+}
 Copy-Item -LiteralPath (Join-Path $root 'LoaderLib\Bannerlord.ModuleLoader.MeritMod.dll') -Destination $binOut -Force
 Copy-Item -LiteralPath $builtDll -Destination (Join-Path $binOut "MeritMod.$gameVersion.dll") -Force
 foreach ($d in @('GUI', 'ModuleData')) {
@@ -86,9 +110,7 @@ if (-not (Test-Path -LiteralPath (Join-Path $panelDst 'EquipmentSelectPanel.xml'
 Write-Host "  copied $($panelMasters.Count) v1.4 panel templates"
 
 Write-Host "=== [4/4] Versioned ZIP ===" -ForegroundColor Cyan
-$modXml = [xml]([IO.File]::ReadAllText((Join-Path $root 'Packaging\SubModule.xml'), [Text.Encoding]::UTF8))
-$modTag = [string]$modXml.Module.Version.value
-$zipPath = Join-Path $root "BuildOutput\MeritMod_${modTag}_Bannerlord1.5.7.zip"
+$zipPath = Join-Path $root "BuildOutput\MeritModFork_${modTag}_Bannerlord1.5.7.zip"
 if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
 New-PortableZip -SourceDir $packRoot -ZipPath $zipPath -RootName 'MeritMod'
 if (-not (Test-Path -LiteralPath $zipPath)) { throw 'ZIP was not created' }
@@ -101,7 +123,7 @@ try {
     $badSeparators = @($zip.Entries | Where-Object { $_.FullName.Contains('\') })
     if ($badSeparators.Count -gt 0) { throw "ZIP contains backslash entry names (not standard): $($badSeparators[0].FullName)" }
     if ($names -notcontains 'MeritMod/SubModule.xml') { throw 'ZIP layout is wrong: expected MeritMod/SubModule.xml at archive root' }
-    foreach ($need in @('MeritMod/SubModule.xml', 'MeritMod/bin/Win64_Shipping_Client/MeritMod.v1.5.7.dll', 'MeritMod/bin/Win64_Shipping_Client/Bannerlord.ModuleLoader.MeritMod.dll', 'MeritMod/GUI/Prefabs/SquireRecruitPrefPanel.xml', 'MeritMod/GUI/Prefabs/SquireCommandPanel.xml', 'MeritMod/GUI/Prefabs/MeritPanel.xml')) {
+    foreach ($need in @('MeritMod/SubModule.xml', 'MeritMod/bin/Win64_Shipping_Client/MeritMod.v1.5.7.dll', 'MeritMod/bin/Win64_Shipping_Client/Bannerlord.ModuleLoader.MeritMod.dll', 'MeritMod/GUI/Prefabs/SquireRecruitPrefPanel.xml', 'MeritMod/GUI/Prefabs/SquireCommandPanel.xml', 'MeritMod/GUI/Prefabs/MeritPanel.xml', 'MeritMod/LICENSE', 'MeritMod/NOTICE.md', 'MeritMod/README.md', 'MeritMod/CHANGELOG.md', 'MeritMod/玩家版功能区别.md')) {
         if ($names -notcontains $need) { throw "ZIP verification failed; missing $need" }
     }
     Write-Host "  zip entries: $($names.Count)"
@@ -113,7 +135,7 @@ Write-Host "ZIP OK: $zipPath" -ForegroundColor Green
 $outDir = Join-Path $root 'BuildOutput'
 if (Test-Path -LiteralPath $outDir) {
     $keepFull = [IO.Path]::GetFullPath($zipPath)
-    $oldPackages = @(Get-ChildItem -LiteralPath $outDir -File -Filter 'MeritMod_*.zip' | Where-Object { [IO.Path]::GetFullPath($_.FullName) -ne $keepFull })
+    $oldPackages = @(Get-ChildItem -LiteralPath $outDir -File -Filter 'MeritMod*.zip' | Where-Object { [IO.Path]::GetFullPath($_.FullName) -ne $keepFull })
     foreach ($old in $oldPackages) {
         try {
             Remove-Item -LiteralPath $old.FullName -Force

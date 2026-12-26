@@ -29,14 +29,19 @@ namespace MeritMod
         public const string ModUniqueId = "com.meritmod.core";
 
         /// <summary>
-        /// 模组模块名称，必须与 SubModule.xml 中 <Id value="MeritMod" /> 完全一致
+        /// 技术模块名，必须与 SubModule.xml 中 <Id value="MeritMod" /> 完全一致（用于 UIExtender、补丁与存档身份）。
+        /// 面向玩家的分支显示名见 ModDisplayName；两者刻意不同，不要为改名而破坏技术标识。
         /// </summary>
         public const string ModName = "MeritMod";
 
+        /// <summary>面向玩家、启动信息与日志头使用的分支显示名；与 SubModule.xml 的 &lt;Name&gt; 一致。</summary>
+        public const string ModDisplayName = "MeritMod Fork";
+
         /// <summary>
-        /// 模组版本号，用于日志追踪与问题排查
+        /// 分支版本号（v{上游基线版本}-fork.{本分支语义版本}），用于日志追踪与问题排查。
+        /// 必须与 Packaging/SubModule.xml 的 &lt;Version&gt; 去掉前导 v 后一致；仅正式发版时更新，日常修复不升版本。
         /// </summary>
-        public const string ModVersion = "0.6.35";
+        public const string ModVersion = "0.6.14-fork.1.0.0";
 
         /// <summary>
         /// Harmony 全局实例，供所有补丁类统一使用
@@ -461,7 +466,7 @@ namespace MeritMod
                 catch (Exception wex) { LogError("WarbandNameplatePatch注册失败", wex); }
 
                 InformationManager.DisplayMessage(
-                    new InformationMessage(string.Format("[{0} v{1} ]荣誉系统已加载", ModName, ModVersion), Colors.Green)
+                    new InformationMessage(string.Format("[{0} v{1} ]荣誉系统已加载", ModDisplayName, ModVersion), Colors.Green)
                 );
                 LogInfo("游戏会话启动，模组已在游戏内生效");
             }
@@ -677,7 +682,7 @@ namespace MeritMod
         /// </summary>
         public static void LogInfo(string message)
         {
-            MeritModLogFile.WriteInfo($"[{ModName} v{ModVersion}] {message}");
+            MeritModLogFile.WriteInfo($"[{ModDisplayName} v{ModVersion}] {message}");
         }
 
         /// <summary>
@@ -687,7 +692,7 @@ namespace MeritMod
         /// </summary>
         public static void LogTrace(string message)
         {
-            MeritModLogFile.WriteTrace($"[{ModName} v{ModVersion}] {message}");
+            MeritModLogFile.WriteTrace($"[{ModDisplayName} v{ModVersion}] {message}");
         }
 
         /// <summary>
@@ -696,7 +701,7 @@ namespace MeritMod
         /// </summary>
         public static void LogWarn(string message)
         {
-            MeritModLogFile.WriteWarn($"[{ModName} v{ModVersion}] {message}");
+            MeritModLogFile.WriteWarn($"[{ModDisplayName} v{ModVersion}] {message}");
         }
 
         /// <summary>
@@ -710,11 +715,11 @@ namespace MeritMod
             //   错误日志是取证链的最后一环，**不许它自己成为事故**。
             if (ex == null)
             {
-                MeritModLogFile.WriteError($"[{ModName} v{ModVersion}] [错误] {message}（异常对象为 null，调用方未提供堆栈）");
+                MeritModLogFile.WriteError($"[{ModDisplayName} v{ModVersion}] [错误] {message}（异常对象为 null，调用方未提供堆栈）");
                 return;
             }
 
-            MeritModLogFile.WriteError($"[{ModName} v{ModVersion}] [错误] {message}: {ex.Message}");
+            MeritModLogFile.WriteError($"[{ModDisplayName} v{ModVersion}] [错误] {message}: {ex.Message}");
             MeritModLogFile.WriteError($"异常堆栈: {ex.StackTrace}");
 
             if (ex.InnerException != null)

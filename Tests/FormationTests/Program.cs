@@ -351,7 +351,7 @@ class Program
         Check(Array.FindAll(assigned, x => x == -1).Length == 0, "all ten actual candidates selected");
         Check(!candidates.Contains("a_high") && !candidates.Contains("b_high"), "planner never invents target troops");
 
-        // v0.6.35：比例按自动募兵目标人数算，不按本批 10 人算。目标 100 的完整缺口为 40/20/20/20 时，
+        // 比例按自动募兵目标人数算，不按本批 10 人算。目标 100 的完整缺口为 40/20/20/20 时，
         // A 村 10 个步兵可全数作为本批 10 人的上限选走，不再因“本批 10 人比例 4/2/2/2”只取 4 个。
         var tenInfantry = new List<string>();
         for (int i = 0; i < 10; i++) tenInfantry.Add("a_low");

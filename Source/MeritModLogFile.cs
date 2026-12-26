@@ -62,7 +62,7 @@ namespace MeritMod.Core
                     firstInProcess ? FileMode.Create : FileMode.Append,
                     FileAccess.Write, FileShare.ReadWrite);
                 _writer = new StreamWriter(stream, new UTF8Encoding(false)) { AutoFlush = true };
-                _writer.WriteLine("=== " + ModName + " v" + MeritModSubModule.ModVersion
+                _writer.WriteLine("=== " + MeritModSubModule.ModDisplayName + " v" + MeritModSubModule.ModVersion
                     + " | pid=" + System.Diagnostics.Process.GetCurrentProcess().Id
                     + " | 启动 " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")
                     + " | 本文件只保留本次运行 ===");

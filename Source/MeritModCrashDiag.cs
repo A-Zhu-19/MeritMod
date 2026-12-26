@@ -59,8 +59,8 @@ namespace MeritMod
     internal static class MeritModCrashDiag
     {
         // ── 由复制者改写的项 ───────────────────────────────────────────────
-        private const string ModName = "MeritMod 士兵功勋";                 // 例如 "MountMod 骑兵增强"
-        private const string ModVersion = "0.6.35";          // 必须与该项目 ModVersion 一致
+        private const string ModName = MeritModSubModule.ModDisplayName; // 显示名统一引用 SubModule 常量
+        private const string ModVersion = MeritModSubModule.ModVersion;   // 版本统一引用 SubModule 常量，禁止各写一份
         /// <summary>
         /// 模块 id（= 游戏里 <c>Modules\&lt;id&gt;\</c> 的文件夹名）。
         /// ⚠️ 它是「责任方」那行的**字面量来源** ⇒ 全工作区各 mod 写出的同一行完全相同。
