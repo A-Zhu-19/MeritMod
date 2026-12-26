@@ -38,6 +38,7 @@ class Program
         TestPlanExamples();
         TestTriggerExamples();
         TestPricingAndTime();
+        TestTrainingLifecycle();
         TestRandom();
         Console.WriteLine("FormationTests OK: " + checks + " checks");
     }
@@ -237,6 +238,75 @@ class Program
             Check(payReport == "玩家实付 70 第纳尔，侍从部队自费 164 第纳尔", "payment report wording: " + payReport);
             Check(FormationRules.PaymentReport(70, 164, false) == "玩家实付 70 第纳尔", "main party payment report hides squire self-pay");
             Check(FormationRules.PaymentReport(-3, -2) == "玩家实付 0 第纳尔，侍从部队自费 0 第纳尔", "payment report clamp");
+    }
+
+    static void TestTrainingLifecycle()
+    {
+        FormationTrainingState Active() => new FormationTrainingState { RecordExists = true, ActiveInParty = true };
+        FormationTrainingState Inactive() => new FormationTrainingState { RecordExists = true, ActiveInParty = false };
+        string Reason(FormationTrainingState s) => FormationLifecycle.CancelReason(FormationLifecycle.ClassifyTrainingTask(s));
+
+        Check(FormationLifecycle.ClassifyTrainingTask(Active()) == FormationTrainingInvalidity.None, "active same troop task valid");
+        Check(Reason(Active()) == "", "valid task has no cancel reason");
+
+        var s = Active(); s.TemplateChanged = true;
+        Check(FormationLifecycle.ClassifyTrainingTask(s) == FormationTrainingInvalidity.TemplateChanged, "template revision invalidates task");
+        Check(Reason(s) == "模板已变更", "template changed reason");
+
+        s = Active(); s.IsProtected = true;
+        Check(FormationLifecycle.ClassifyTrainingTask(s) == FormationTrainingInvalidity.Protected, "protection invalidates training");
+        Check(Reason(s) == "士兵已受整编保护", "protected reason");
+
+        s = Active(); s.TroopChanged = true;
+        Check(FormationLifecycle.ClassifyTrainingTask(s) == FormationTrainingInvalidity.TroopChanged, "native upgrade invalidates training");
+        Check(Reason(s).Contains("兵种已变化") && Reason(s).Contains("升级"), "upgrade reason names troop change");
+
+        // 活跃档案的优先级：兵种变化（升级/转训） > 受保护 > 模板修订。
+        s = Active(); s.TroopChanged = true; s.IsProtected = true; s.TemplateChanged = true;
+        Check(FormationLifecycle.ClassifyTrainingTask(s) == FormationTrainingInvalidity.TroopChanged, "troop change precedence");
+        s = Active(); s.IsProtected = true; s.TemplateChanged = true;
+        Check(FormationLifecycle.ClassifyTrainingTask(s) == FormationTrainingInvalidity.Protected, "protection precedence over template");
+
+        s = Inactive(); s.IsDead = true;
+        Check(FormationLifecycle.ClassifyTrainingTask(s) == FormationTrainingInvalidity.Dead, "dead soldier invalidates training");
+        Check(Reason(s) == "士兵已阵亡", "dead reason");
+
+        s = Inactive(); s.IsDismissed = true;
+        Check(FormationLifecycle.ClassifyTrainingTask(s) == FormationTrainingInvalidity.Dismissed, "dismissed soldier invalidates training");
+        Check(Reason(s) == "士兵已遣散", "dismissed reason");
+
+        s = Inactive(); s.IsPromoted = true;
+        Check(FormationLifecycle.ClassifyTrainingTask(s) == FormationTrainingInvalidity.Promoted, "promoted soldier invalidates training");
+        Check(Reason(s) == "士兵已晋升侍从", "promoted reason");
+
+        s = Inactive(); s.IsHeroArchive = true;
+        Check(FormationLifecycle.ClassifyTrainingTask(s) == FormationTrainingInvalidity.HeroArchive, "hero archive invalidates training");
+        Check(Reason(s) == "士兵已转入英雄档案", "hero archive reason");
+
+        s = Inactive(); s.Transferred = true;
+        Check(FormationLifecycle.ClassifyTrainingTask(s) == FormationTrainingInvalidity.Transferred, "transferred soldier invalidates training");
+        Check(Reason(s) == "士兵已调离本队", "transferred reason");
+
+        s = Inactive();
+        Check(FormationLifecycle.ClassifyTrainingTask(s) == FormationTrainingInvalidity.LeftOrMissing, "unknown inactive soldier invalidates training");
+        Check(Reason(s) == "士兵档案已离队或缺失", "left or missing reason");
+        Check(FormationLifecycle.ClassifyTrainingTask(new FormationTrainingState { RecordExists = false }) == FormationTrainingInvalidity.LeftOrMissing, "missing record invalidates training");
+
+        // 非活跃档案的优先级：阵亡 > 遣散 > 晋升 > 英雄档案 > 调离。
+        s = Inactive(); s.IsDead = true; s.IsDismissed = true; s.IsPromoted = true; s.IsHeroArchive = true; s.Transferred = true;
+        Check(FormationLifecycle.ClassifyTrainingTask(s) == FormationTrainingInvalidity.Dead, "dead precedence");
+        s = Inactive(); s.IsDismissed = true; s.IsPromoted = true; s.IsHeroArchive = true; s.Transferred = true;
+        Check(FormationLifecycle.ClassifyTrainingTask(s) == FormationTrainingInvalidity.Dismissed, "dismissed precedence");
+        s = Inactive(); s.IsPromoted = true; s.IsHeroArchive = true; s.Transferred = true;
+        Check(FormationLifecycle.ClassifyTrainingTask(s) == FormationTrainingInvalidity.Promoted, "promoted precedence");
+        s = Inactive(); s.IsHeroArchive = true; s.Transferred = true;
+        Check(FormationLifecycle.ClassifyTrainingTask(s) == FormationTrainingInvalidity.HeroArchive, "hero archive precedence");
+
+        // 所有失效类型都有非空原因，避免取消日志出现空原因。
+        foreach (FormationTrainingInvalidity inv in Enum.GetValues(typeof(FormationTrainingInvalidity)))
+        {
+            Check(inv == FormationTrainingInvalidity.None || !string.IsNullOrEmpty(FormationLifecycle.CancelReason(inv)), "reason exists for " + inv);
+        }
     }
 
     static void TestRandom()

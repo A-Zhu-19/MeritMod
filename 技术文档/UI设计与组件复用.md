@@ -4,7 +4,7 @@
 > **这一篇回答**：自有 Gauntlet 面板怎么搭、原生控件怎么用、输入框/下拉框/按钮/动态列表怎么复用、面板生命周期和 ESC/焦点怎么排、哪些坑已经踩过。
 > **不是这一篇的范围**：某个具体功能的业务规则（看 `部队编制.md` 等对应文档）；原生界面 Mixin/PrefabExtension 的完整历史（看 `面板与原生界面.md`）。
 
-最后核对：2026-12-25 · v0.6.29。当前工作区的 18 个 v1.4 面板母本与 15 个 `*PanelManager.cs` 是核对对象。
+最后核对：2026-12-26 · v0.6.30。当前工作区的 18 个 v1.4 面板母本与 15 个 `*PanelManager.cs` 是核对对象。
 
 ---
 
@@ -344,7 +344,7 @@ VM 端模式（`SquireRecruitPrefItemVM.ApplyPercentFromOwner` + `SquireRecruitP
 - **展示层不要把存档 ID 直接拼给玩家**：`VeteranHistoryEntry.EntryType==6` 的 `TransferFromTroop/TransferToTroop` 存的是兵种 StringId；`ToHistoryText()` 显示时经 `FormationService.CatalogName(id)` 翻成当前语言的兵种名（旧档无需迁移；目录不可用才回退 ID）。同理，凡展示 `TroopId / HeroStringId / SettlementId` 的文本都要走各自的名字解析函数。
 - **模板只展示名称，且名称非空唯一（v0.6.25）**：模板下拉与模板状态只显示 `t.Name`，不要再拼 ` · 修订 N`；模板改名/保存前先用 `FormationTemplates.TryNormalizeName` 校验 1~30 字（去首尾空白），再用 `NameExists(name, t.Id)` 查重（Trim 后不区分大小写）。空名不得自动生成 `队伍·编制 N` 之类的名字，也不得创建模板；重名直接提示并保持面板不动。后端 `SaveAsTemplate` 对空/重名返回 `null`，`Rename` 返回 `bool`，UI 与后端双重拦截；内部 `Revision` 仍用于跟随刷新与日志/存档，不再做成玩家可见文案。
 - **选中行最低人数输入框（v0.6.25）**：底部原来「最低-1 / 最低+1」两个按钮已删；改为一个 `EditableTextWidget`，绑定根 VM 的 `@SelectedMinimumInput`（`RealText`，`MaxLength=3`，`IsEnabled="@HasSelectedConfigured"`），样式复用行内百分比输入（暗底、金边、`CustomBattle.Search.TextBox`、单位“人”）。输入完整整数 0–999 即原地生效并夹到范围；空/非数字不提交。`SetSelectedMinimum` 只更新 `_draftMinimum[key]`、`_draftDirty` 和选中行 `ApplyMinimumFromOwner(target)`（更新“最低 N [· 无来源]”文本），不 `Refresh`、不丢焦点。换选/刷新由 `SyncSelectedMinimumInput` 回填当前行值；无选中行时清空并禁用。
-- **三态整编保护与「恢复自动」（v0.6.26）**：`MeritPanelVM` 的 `FormationProtection` 是 0自动 / 1手动保护 / 2手动解除 三态；原“禁止整编”按钮只按最终 bool 在 1↔2 间切换，0 一旦离开就没有入口回去。现在 `IsFormationProtectionManual` = `选中记录.FormationProtection != Auto`，手动状态下在按钮旁显示「恢复自动」（`IsVisible="@IsFormationProtectionManual"`，`Command.Click="ExecuteResetFormationProtectionAuto"`）；点击调 `FormationService.SetProtection(v, Auto)`，并同时通知 `FormationProtectionButtonText` 与 `IsFormationProtectionManual`，按“已赐名或有战斗职位”重算最终是否受保护并用消息说明结果。`SelectedVeteran` 切换、原切换按钮点击也必须通知手动态显隐。底栏新增按钮 110 宽 + `MarginRight=12`，原保护按钮 `MarginRight` 40→12，总宽 1064/1100（隐藏时 942），不要加到溢出。
+- **三态整编保护与「恢复自动」（v0.6.26；v0.6.30 阵亡/已遣散士兵不显示按钮）**：`MeritPanelVM` 的 `FormationProtection` 是 0自动 / 1手动保护 / 2手动解除 三态；原“禁止整编”按钮只按最终 bool 在 1↔2 间切换，0 一旦离开就没有入口回去。现在 `ShowFormationProtectionControls` = 选中记录 `Record != null && Record.IsAlive`，主按钮 `IsVisible="@ShowFormationProtectionControls"`：阵亡、已遣散或无选中时不显示；`IsFormationProtectionManual` = `选中记录.IsAlive && FormationProtection != Auto`，仅存活且手动状态下在按钮旁显示「恢复自动」（`IsVisible="@IsFormationProtectionManual"`，`Command.Click="ExecuteResetFormationProtectionAuto"`）；点击调 `FormationService.SetProtection(v, Auto)` 并通知 `FormationProtectionButtonText`/`IsFormationProtectionManual`，按“已赐名或有战斗职位”重算最终是否受保护并说明结果。`SelectedVeteran` 切换必须通知 `ShowFormationProtectionControls`、`FormationProtectionButtonText`、`IsFormationProtectionManual`。两个 Execute 方法遇到非存活记录时提示“已阵亡/已遣散，无需设置…”并直接返回，不写字段。底栏新增按钮 110 宽 + `MarginRight=12`，原保护按钮 `MarginRight` 40→12，总宽 1064/1100（隐藏时更短），不要加到溢出。
 - **军务台顶部固定复用调度台侍从模式的 CountText（v0.6.27 初版 / v0.6.28 按澄清修正）**：Hub 顶部不再自建统计、也不显示战团模式统计，固定为 `部队界面功能总入口 · 侍从 {shown}/{alive} 人｜独立带队 {cur}/{cap}｜战团 {N} 支`。`SquireCommandPanelVM` 提供 `BuildSquireSummaryTextForFilter(filterIndex)`（0=带队侍从/1=其他侍从/2=全部侍从；`alive` 与 `total` 同口径，`shown` 与 `RefreshSquires` 的 `list.Count` 同口径）与 `BuildDefaultSquireSummaryText()`（筛选 0 wrapper）；`FormatSquireCountText` 为唯一格式。`RefreshSquires` 设置 `CountText` 后调 `MeritHubPanelManager.NotifyDispatchView(_filterIndex)`；`RefreshWarbands` **不调用**。Manager → Hub VM `SetDispatchFilterState(filterIndex)`，Hub VM 只记 `_dispatchFilterKnown/_dispatchFilterIndex` 并在 `Refresh()` 用 `BuildSquireSummaryTextForFilter` 重算（从未开过调度台用默认筛选 0；新开 Hub 重置）。因此切到战团模式时 Hub 顶部保持侍从行不做战团统计，切回侍从（`RefreshSquires` 用当前筛选索引）或改筛选时同步为当前侍从行；关闭调度台后返回 Hub 仍按最后侍从筛选重算。Hub 日志为 `[军务台] 调度台顶部统计：…`。
 
 ### 5.4 原生管理界面关闭后返回来源面板（管理士兵 / 管理装备）
@@ -495,6 +495,8 @@ foreach ($f in $files) {
 15. **结业日志合并**：同一批同一队伍 21 人同一种 `A→B` 完成时，游戏消息只出现一条“【部队整编】xx队 已完成 21 人转训：A→B，…”；`MeritMod.log` 同批同转换只有一条 `[部队整编] xx队 已完成 21 人转训` 汇总，逐人“结业明细”只有打开 MCM 调试日志才出现；不同转换/不同队仍各一条。
 16. **整编保护恢复自动**：选中已赐名/有战斗职位或普通士兵 → 点“禁止整编”进入手动保护/手动解除（按钮旁出现「恢复自动」）；点「恢复自动」应回到“（自动）”，最终是/否按赐名/战斗职位重新判定，按钮立即隐藏，消息说明依据；再次切到手动后仍可恢复；切换选中士兵时按钮显隐正确，底部按钮不挤出 1100 面板。
 17. **军务台顶部同步 + 切换按钮同位置（v0.6.28/29）**：只在 Hub 打开、未开调度台时记下默认侍从行；打开调度台切到战团，Hub 顶部应**仍为侍从行**（不出现“战团编制…”）；切回侍从并分别试 0/1/2 筛选后关闭，Hub 顶部应同步为该筛选下的侍从行；重新开军务台应回到默认侍从·带队侍从。布局：侍从模式筛选组在 x=25..279 + 切换战团按钮在 x=287..507；切到战团后筛选组隐藏，显示“切回：侍从队伍调度”按钮且仍在 **x=287..507**（MarginLeft=287，220×36，顶 108）；切回侍从后筛选组恢复，按钮仍原位。
+18. **阵亡/已遣散士兵隐藏整编保护按钮（v0.6.30）**：在士兵功勋面板分别筛选存活、阵亡、已遣散：选中阵亡或已遣散的士兵时，底栏「禁止整编」与「恢复自动」都不显示；切到存活士兵且其为手动保护/手动解除时两按钮恢复按原规则显示；未选中时主按钮也不显示；如有旧绑定/脚本调用 `ExecuteToggleFormationProtection`/`ExecuteResetFormationProtectionAuto`，应提示“该士兵已阵亡/已遣散，无需设置…”且不修改 `FormationProtection`。
+19. **训练中阵亡/遣散/升级等失效清理（v0.6.30）**：安排至少一名在训士兵，分别测试：① 演练/战斗阵亡；② 被遣散/移出本队；③ 原生升级（TroopId 变化）；④ 晋升侍从或转入英雄档案（如可触发）；⑤ 改模板修订/手动保护。在自动整编开启、自动关闭、因最低人数暂停三种状态下，下一次小时轮询后或直接重开编制面板时，对应任务都应从 `plan.Training` 移除，队列不再计入该人、预计玩家支出/侍从自费同步减少；永久日志显示 `取消未完成转训：…，原因：士兵已阵亡` / `士兵已遣散` / `士兵兵种已变化（已升级或已转训）` 等，而不是统一“离队或缺失”。其他有效任务继续原进度，已结业任务不回滚，同一实例不把进度转给其他士兵。
 
 ---
 
@@ -521,6 +523,8 @@ foreach ($f in $files) {
 | 军务台顶部与调度台显示不一致 | v0.6.28 起 Hub 顶部固定为侍从模式计数（**不显示战团统计**）：`部队界面功能总入口 · 侍从 shown/alive 人｜独立带队 cur/cap｜战团 N 支`；`shown` 按调度台当前筛选索引 0/1/2，`alive` = 存活且 IsSquire 的侍从总数；不要再写旧的“带队侍从 X/Y（全部侍从）”。 |
 | 切到战团再切回侍从后军务台顶部不对 | 只在 `RefreshSquires` 设置 CountText 后调 `MeritHubPanelManager.NotifyDispatchView(_filterIndex)`；`RefreshWarbands` 不调用（切战团不改 Hub 顶部）；Hub VM 存 `_dispatchFilterIndex`，Refresh 用 `BuildSquireSummaryTextForFilter` 重算；切回侍从时 `RefreshSquires` 用当前 `_filterIndex` 再回写。 |
 | 切回：侍从队伍调度按钮位置与切换战团调度不同 | 两个按钮必须共用同一布局位置：`MhSwitchToSquireButton`（`IsVisible="@IsWarbandMode"`）和 `MhSwitchToWarbandButton`（`IsVisible="@IsSquireMode"`）均 `MarginLeft=287`、220×36、`MarginTop=108`；模式切换只换显隐和 `SwitchModeText`，不移动位置（v0.6.28 曾左移到 25，v0.6.29 已改回）。 |
+| 阵亡士兵仍显示禁止整编/恢复自动按钮 | v0.6.30：`ShowFormationProtectionControls` 要求选中 `Record.IsAlive`；`MeritPanel.v1.4.xml` 主保护按钮绑定它，`IsFormationProtectionManual` 也要求 `IsAlive`；两个 Execute 方法对非存活记录提示“已阵亡/已遣散，无需设置…”且不写字段；无选中同样隐藏。 |
+| 自动关闭或最低人数暂停后，阵亡/遣散/升级的在训任务不清理 | v0.6.30：`HourlyTick` 先对全部有 `Training` 的方案执行 `FormationExecution.ReconcileInvalidTasks`，再筛活跃方案；`FormationService.ReconcileTrainingQueue` 在编制面板构造时也会调用；原因由 `FormationLifecycle` 区分（阵亡/遣散/晋升/英雄档案/调离/兵种变化等）；不要只在 `AdvanceAndSettle` 的自动推进分支里校验。 |
 | 切到战团再切回侍从后军务台顶部没跟着变 | `RefreshSquires`/`RefreshWarbands` 设置 CountText 后必须调 `MeritHubPanelManager.NotifyDispatchView(isWarband,_filterIndex)`；Hub VM 用 `_dispatchWarbandMode/_dispatchFilterIndex` 重算，新 Hub 实例默认“侍从·带队侍从”；检查是否只在打开时算了一次。 |
 | 模板下拉仍出现“· 修订 2” / 模板改名反馈带版本号 | 检查模板选择器构造、`TemplateNameText`、`ExecuteSaveTemplate` 的提示；只准拼 `t.Name`，`Revision` 仅内部用。 |
 | 模板空名被自动保存 / 出现同名模板 | 是否还保留旧的 `_heroName + "·编制 N"` 自动命名；必须先 `TryNormalizeName` 再 `NameExists(name, exceptId)`；后端 Save/Rename 同样失败返回。 |
@@ -539,8 +543,9 @@ foreach ($f in $files) {
 - **v0.6.26**：个人整编保护新增「恢复自动」入口（手动保护/手动解除 → Auto，重新按赐名/战斗职位判定）；同步清理文档中的旧来源与独立插件表述，统一为 MeritMod 内置实现。
 - **v0.6.27**：军务台顶部改为复用调度台顶部 CountText 的首版实现（当时误把战团模式也纳入）。
 - **v0.6.28**：按澄清补齐前面遗漏——军务台顶部只显示侍从模式 `侍从 shown/alive 人｜独立带队 cur/cap｜战团 N 支`（不显示战团统计；切战团不回写、切回侍从/切筛选再同步）；拆分切换按钮：侍从模式「切换：战团调度」在 x=287，战团模式「切回：侍从队伍调度」最初在 x=25（后于 v0.6.29 改回与切换按钮同位置 x=287），随 IsSquireMode/IsWarbandMode 同步显隐布局。
-- **v0.6.29（本轮）**：最终确认切回侍从调度按钮与切换战团调度按钮共用同一布局位置（均 MarginLeft=287、x=287..507、y=108..144、220×36）；v0.6.28 的左移理解作废；军务台顶部固定侍从计数修正保留。
-- **仍未实机验证**：共享缓存在真实长时间刷选/重建下的显存曲线（仅静态代码+日志证据，需重启后复测）；模板下拉在最低/最高分辨率的实际显示；新的顶部模板行与底部队列文字的全分辨率布局；其余 v0.6.22 实机交互项；以及 v0.6.24 五项、v0.6.25 四项、v0.6.26 的整编保护恢复自动和 v0.6.28/29 的军务台顶部/切换按钮补漏（见 §9.2 第 12–17 条）。实机验收由维护者在 1.5.7 中进行，本文不把“编译通过/静态检查通过”写成“已验收”。
+- **v0.6.29**：最终确认切回侍从调度按钮与切换战团调度按钮共用同一布局位置（均 MarginLeft=287、x=287..507、y=108..144、220×36）；v0.6.28 的左移理解作废；军务台顶部固定侍从计数修正保留。
+- **v0.6.30（本轮）**：阵亡或已遣散士兵隐藏「禁止整编」与「恢复自动」按钮，并在两个 Execute 方法拦截写入；整编训练中阵亡、遣散、原生升级/兵种变化、晋升、英雄档案、调离、受保护或模板修订变化统一取消并释放未付预算；清理不再依赖自动整编开启或最低人数暂停，小时轮询、打开面板与评估前均执行；新增 `FormationLifecycle` 纯判定与 37 项测试（`FormationTests OK: 46750 checks`）。
+- **仍未实机验证**：共享缓存在真实长时间刷选/重建下的显存曲线（仅静态代码+日志证据，需重启后复测）；模板下拉在最低/最高分辨率的实际显示；新的顶部模板行与底部队列文字的全分辨率布局；其余 v0.6.22 实机交互项；以及 v0.6.24 五项、v0.6.25 四项、v0.6.26 的整编保护恢复自动、v0.6.28/29 的军务台顶部/切换按钮补漏和 v0.6.30 的阵亡保护按钮显隐与训练失效清理（见 §9.2 第 12–19 条）。实机验收由维护者在 1.5.7 中进行，本文不把“编译通过/静态检查通过”写成“已验收”。
 - **已知边界**：共享缓存按贴图文件 key 保留到进程结束（一个图一份）；它是显示资源缓存，不是可热替换资源的机制，换图后必须重启。缓存纹理不逐个 `Release`，否则会导致其它控件悬空引用；若引擎主动标记 `IsReleased` 会自动重载。只维护 1.5.7 与 v1.4 母本，其它版本不在此文档范围。
 
 ---

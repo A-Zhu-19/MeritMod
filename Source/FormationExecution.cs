@@ -108,25 +108,98 @@ namespace MeritMod.Core.Formations
                 task.SoldierInstanceId, task.FromTroopId, task.ToTroopId, why));
         }
 
+        private static VeteranRecord FindAnyVeteranById(string instanceId)
+        {
+            if (string.IsNullOrEmpty(instanceId)) return null;
+            try
+            {
+                var all = M.Veterans;
+                if (all == null) return null;
+                for (int i = 0; i < all.Count; i++)
+                {
+                    var v = all[i];
+                    if (v != null && v.InstanceId == instanceId) return v;
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        /// <summary>
+        /// 将游戏内的档案状态映射为纯逻辑判定输入：活跃档案看兵种/保护/模板修订；
+        /// 已离开活跃名册的档案再区分阵亡、遣散、晋升、英雄档案与调离。
+        /// </summary>
+        private static FormationTrainingInvalidity ClassifyTaskInvalidity(FormationPartyPlan plan, FormationTrainingTask task, VeteranRecord active)
+        {
+            if (active != null)
+            {
+                return FormationLifecycle.ClassifyTrainingTask(new FormationTrainingState
+                {
+                    RecordExists = true,
+                    ActiveInParty = true,
+                    TroopChanged = !string.Equals(active.TroopId ?? "", task.FromTroopId ?? "", StringComparison.Ordinal),
+                    IsProtected = FormationService.IsProtectedVeteran(active),
+                    TemplateChanged = task.PlanRevision != 0 && task.PlanRevision != plan.Revision,
+                });
+            }
+            var any = FindAnyVeteranById(task.SoldierInstanceId);
+            if (any == null)
+                return FormationLifecycle.ClassifyTrainingTask(new FormationTrainingState { RecordExists = false });
+            return FormationLifecycle.ClassifyTrainingTask(new FormationTrainingState
+            {
+                RecordExists = true,
+                ActiveInParty = false,
+                IsDead = any.IsDead,
+                IsDismissed = any.IsDismissed,
+                IsPromoted = any.IsPromoted,
+                IsHeroArchive = any.IsHeroMeritArchive || !string.IsNullOrEmpty(any.BoundHeroStringId),
+                Transferred = !string.IsNullOrEmpty(any.LocationId) && !string.Equals(any.LocationId, plan.PartyKey ?? "", StringComparison.Ordinal),
+            });
+        }
+
+        /// <summary>
+        /// 清理已失效的在训任务（阵亡、遣散、升级/兵种变化、调离、晋升、受保护、模板修订等）。
+        /// 不依赖自动整编开关、暂停状态或是否处于安全写入时机：只读档案并移除队列项，释放未付预算。
+        /// 返回取消的任务数。
+        /// </summary>
+        internal static int ReconcileInvalidTasks(FormationPartyPlan plan, List<VeteranRecord> activeRecords)
+        {
+            if (plan == null || plan.Training == null || plan.Training.Count == 0) return 0;
+            // 档案表尚未加载时不能把“查不到”当成阵亡/遣散而误清队列。
+            try { if (M.Veterans == null) return 0; } catch { return 0; }
+            var byId = new Dictionary<string, VeteranRecord>(StringComparer.Ordinal);
+            if (activeRecords != null)
+            {
+                for (int i = 0; i < activeRecords.Count; i++)
+                {
+                    var v = activeRecords[i];
+                    if (v == null || string.IsNullOrEmpty(v.InstanceId) || byId.ContainsKey(v.InstanceId)) continue;
+                    byId[v.InstanceId] = v;
+                }
+            }
+            int removed = 0;
+            for (int i = plan.Training.Count - 1; i >= 0; i--)
+            {
+                var t = plan.Training[i];
+                if (t == null) { plan.Training.RemoveAt(i); continue; }
+                VeteranRecord active;
+                byId.TryGetValue(t.SoldierInstanceId ?? "", out active);
+                var invalidity = ClassifyTaskInvalidity(plan, t, active);
+                if (invalidity == FormationTrainingInvalidity.None) continue;
+                CancelTask(plan, t, FormationLifecycle.CancelReason(invalidity));
+                removed++;
+            }
+            return removed;
+        }
+
         public static void AdvanceAndSettle(FormationPartyContext ctx, FormationPartyPlan plan, int day,
             List<VeteranRecord> activeRecords = null)
         {
             if (ctx == null || plan == null || plan.Training == null || plan.Training.Count == 0) return;
             if (!plan.AutoEnabled || plan.PausedForMinimum || FormationStore.Corrupt) return;
-            // 每小时只读一次所需档案：校验队列身份并取消已失效的个人任务。
+            // 每小时只读一次所需档案：校验队列身份并取消已失效的个人任务（阵亡/遣散/升级/调动/保护/模板修订等）。
             var records = activeRecords ?? FormationService.ActiveRecords(plan.PartyKey);
-            var byId = new Dictionary<string, VeteranRecord>(StringComparer.Ordinal);
-            foreach (var v in records) if (!byId.ContainsKey(v.InstanceId)) byId[v.InstanceId] = v;
-            for (int i = plan.Training.Count - 1; i >= 0; i--)
-            {
-                var t = plan.Training[i]; if (t == null) { plan.Training.RemoveAt(i); continue; }
-                VeteranRecord v; string why = null;
-                if (!byId.TryGetValue(t.SoldierInstanceId ?? "", out v)) why = "士兵档案已离队或缺失";
-                else if (v.TroopId != t.FromTroopId) why = "士兵兵种已变化";
-                else if (FormationService.IsProtectedVeteran(v)) why = "士兵已受整编保护";
-                else if (t.PlanRevision != 0 && t.PlanRevision != plan.Revision) why = "模板已变更";
-                if (why != null) CancelTask(plan, t, why);
-            }
+            ReconcileInvalidTasks(plan, records);
             // 先推进训练小时。战斗/围城等由调用方安全 gate 排除；每个有效游戏小时计 1 小时。
             foreach (var t in plan.Training)
             {
@@ -216,9 +289,24 @@ namespace MeritMod.Core.Formations
             VeteranRecord rec = null;
             foreach (var v in active)
                 if (v != null && v.InstanceId == task.SoldierInstanceId) { rec = v; break; }
-            if (rec == null) { reason = "士兵档案已离队或缺失"; permanent = true; return false; }
-            if (rec.TroopId != task.FromTroopId) { reason = "士兵兵种已变化"; permanent = true; return false; }
-            if (FormationService.IsProtectedVeteran(rec)) { reason = "士兵已受整编保护"; permanent = true; return false; }
+            if (rec == null)
+            {
+                reason = FormationLifecycle.CancelReason(ClassifyTaskInvalidity(plan, task, null));
+                permanent = true;
+                return false;
+            }
+            if (rec.TroopId != task.FromTroopId)
+            {
+                reason = FormationLifecycle.CancelReason(FormationTrainingInvalidity.TroopChanged);
+                permanent = true;
+                return false;
+            }
+            if (FormationService.IsProtectedVeteran(rec))
+            {
+                reason = FormationLifecycle.CancelReason(FormationTrainingInvalidity.Protected);
+                permanent = true;
+                return false;
+            }
             var source = snapFind(mp, task.FromTroopId) ?? FormationCatalog.Find(task.FromTroopId);
             var target = FormationCatalog.Find(task.ToTroopId);
             if (source == null || target == null || !FormationCatalog.IsValid(source) || !FormationCatalog.IsValid(target))

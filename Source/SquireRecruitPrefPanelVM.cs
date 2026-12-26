@@ -148,6 +148,12 @@ namespace MeritMod.Core
                 if (_plan == null) _plan = FormationStore.GetOrCreateParty(ctx.Key, _heroId, _heroName);
             }
             if (_plan == null) _plan = new FormationPartyPlan { LeaderHeroId = _heroId, DisplayName = _heroName };
+            if (ctx != null && _plan != null)
+            {
+                // 开面板先清理阵亡/遣散/升级/调离等在训任务，避免读到过期队列与预计支出；不依赖自动开关或暂停状态。
+                try { FormationService.ReconcileTrainingQueue(_plan); }
+                catch (Exception ex) { try { MeritModSubModule.LogError("SquireRecruitPrefPanelVM.ReconcileTrainingQueue异常", ex); } catch { } }
+            }
             _draftAuto = _plan.AutoEnabled;
             try
             {

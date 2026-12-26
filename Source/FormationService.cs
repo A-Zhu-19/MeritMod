@@ -512,25 +512,43 @@ namespace MeritMod.Core.Formations
                 if (!FormationParties.IsMapIdle()) return;
                 if (PendingEval.Count > 0) ProcessPendingEvaluations();
 
-                // 大地图性能：先看有没有真正需要推进训练的编制；没有训练时不做 FormationParties.All()
-                // 和任何老兵扫描，避免每个游戏小时为空的编制遍历全地图/全档案。
+                // 大地图性能：先看有没有真正需要维护的编制（在训任务）；没有训练时不做任何老兵扫描。
                 var plans = FormationStore.Data != null ? FormationStore.Data.Parties : null;
                 if (plans == null || plans.Count == 0) return;
+                var trainingPlans = new List<FormationPartyPlan>();
                 var activePlans = new List<FormationPartyPlan>();
                 for (int i = 0; i < plans.Count; i++)
                 {
                     var p = plans[i];
-                    if (p == null || !p.AutoEnabled || p.Training == null || p.Training.Count == 0 || p.PausedForMinimum) continue;
+                    if (p == null || p.Training == null || p.Training.Count == 0) continue;
+                    trainingPlans.Add(p);
+                    if (!p.AutoEnabled || p.PausedForMinimum) continue;
                     activePlans.Add(p);
+                }
+                if (trainingPlans.Count == 0) return;
+
+                int day = M.GetCurrentDay();
+                // 全量老兵只扫一次并按队伍分组：后续每队的 ActiveRecords 复杂度从 O(V) 降为 O(该队记录)。
+                var recordsByParty = ActiveRecordsByParty();
+
+                // 先对全部有在训任务的方案做失效清理：即使自动整编已关闭、因最低人数暂停，或队伍暂不满足推进条件，
+                // 阵亡/遣散/升级/调离等已发生的人员变化也不能让失效任务继续占用队列与预算。
+                foreach (var plan in trainingPlans)
+                {
+                    List<VeteranRecord> records;
+                    recordsByParty.TryGetValue(plan.PartyKey ?? "", out records);
+                    try { FormationExecution.ReconcileInvalidTasks(plan, records); }
+                    catch (Exception one)
+                    {
+                        Log("清理失效转训异常：" + (plan.PartyKey ?? "?") + "：" + one.Message);
+                        try { MeritModSubModule.LogError("FormationExecution失效清理异常", one); } catch { }
+                    }
                 }
                 if (activePlans.Count == 0) return;
 
-                int day = M.GetCurrentDay();
                 var ctxByKey = new Dictionary<string, FormationPartyContext>(StringComparer.Ordinal);
                 foreach (var ctx in FormationParties.All())
                     if (ctx != null && !string.IsNullOrEmpty(ctx.Key) && !ctxByKey.ContainsKey(ctx.Key)) ctxByKey[ctx.Key] = ctx;
-                // 全量老兵只扫一次并按队伍分组：后续每队的 ActiveRecords 复杂度从 O(V) 降为 O(该队记录)。
-                var recordsByParty = ActiveRecordsByParty();
                 var sw = Stopwatch.StartNew();
                 foreach (var plan in activePlans)
                 {
@@ -545,7 +563,7 @@ namespace MeritMod.Core.Formations
                 }
                 sw.Stop();
                 if (sw.ElapsedMilliseconds >= 25)
-                    Log(string.Format("[性能] 编制小时推进耗时 {0} ms：{1} 队有训练，档案按队一次分组", sw.ElapsedMilliseconds, activePlans.Count));
+                    Log(string.Format("[性能] 编制小时推进耗时 {0} ms：{1} 队有训练，档案按队一次分组", sw.ElapsedMilliseconds, trainingPlans.Count));
             }
             catch (Exception ex) { try { MeritModSubModule.LogError("FormationService.HourlyTick异常", ex); } catch { } }
         }
@@ -563,24 +581,28 @@ namespace MeritMod.Core.Formations
             return null;
         }
 
+        /// <summary>
+        /// 立即校验并清理指定方案的在训队列（阵亡、遣散、升级/兵种变化、调离、晋升、受保护、模板修订等）。
+        /// 不依赖自动整编开关或暂停状态；用于打开编制面板、待办/评估前及外部状态变化后的即时校正。
+        /// </summary>
+        public static int ReconcileTrainingQueue(FormationPartyPlan plan)
+        {
+            if (plan == null || plan.Training == null || plan.Training.Count == 0 || FormationStore.Corrupt || _writeSuspended) return 0;
+            try
+            {
+                return FormationExecution.ReconcileInvalidTasks(plan, ActiveRecords(plan.PartyKey));
+            }
+            catch (Exception ex)
+            {
+                try { MeritModSubModule.LogError("FormationService.ReconcileTrainingQueue异常", ex); } catch { }
+                return 0;
+            }
+        }
+
         private static void ValidateTasks(FormationPartyPlan plan, FormationRosterSnapshot snap, int day)
         {
-            if (plan.Training == null || plan.Training.Count == 0) return;
-            var byId = new Dictionary<string, VeteranRecord>(StringComparer.Ordinal);
-            foreach (var v in snap.Records) if (!byId.ContainsKey(v.InstanceId)) byId[v.InstanceId] = v;
-            for (int i = plan.Training.Count - 1; i >= 0; i--)
-            {
-                var t = plan.Training[i]; string why = null;
-                if (t == null) { plan.Training.RemoveAt(i); continue; }
-                if (t.PlanRevision != 0 && t.PlanRevision != plan.Revision) why = "模板已变更";
-                VeteranRecord v = null;
-                if (why == null && !byId.TryGetValue(t.SoldierInstanceId ?? "", out v)) why = "士兵档案已不在本队或已离队";
-                else if (why == null && v.TroopId != t.FromTroopId) why = "士兵兵种已变化";
-                else if (why == null && IsProtectedVeteran(v)) why = "士兵已受整编保护";
-                if (why == null) continue;
-                Log(string.Format("取消未完成转训：{0} {1}→{2}，原因：{3}，释放预算", t.SoldierInstanceId, t.FromTroopId, t.ToTroopId, why));
-                plan.Training.RemoveAt(i);
-            }
+            if (plan == null || plan.Training == null || plan.Training.Count == 0) return;
+            FormationExecution.ReconcileInvalidTasks(plan, snap != null ? snap.Records : null);
         }
 
         internal static bool BuildProjected(FormationRosterSnapshot snap, FormationPartyPlan plan,

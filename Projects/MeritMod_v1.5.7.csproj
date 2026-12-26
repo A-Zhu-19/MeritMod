@@ -509,6 +509,7 @@
     <Compile Include="..\Source\FormationModels.cs" />
     <Compile Include="..\Source\FormationMath.cs" />
     <Compile Include="..\Source\FormationRules.cs" />
+    <Compile Include="..\Source\FormationLifecycle.cs" />
     <Compile Include="..\Source\FormationGameData.cs" />
     <Compile Include="..\Source\FormationStore.cs" />
     <Compile Include="..\Source\FormationParties.cs" />

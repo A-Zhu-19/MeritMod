@@ -139,11 +139,22 @@ namespace MeritMod.UI
         public VeteranItemVM SelectedVeteran
         {
             get => _selectedVeteran;
-            set { _selectedVeteran = value; OnPropertyChanged(); OnPropertyChanged(nameof(HasSelectedVeteran)); OnPropertyChanged(nameof(FormationProtectionButtonText)); OnPropertyChanged(nameof(IsFormationProtectionManual)); }
+            set { _selectedVeteran = value; OnPropertyChanged(); OnPropertyChanged(nameof(HasSelectedVeteran)); OnPropertyChanged(nameof(ShowFormationProtectionControls)); OnPropertyChanged(nameof(FormationProtectionButtonText)); OnPropertyChanged(nameof(IsFormationProtectionManual)); }
         }
 
         [DataSourceProperty]
         public bool HasSelectedVeteran => _selectedVeteran != null;
+
+        /// <summary>部队编制·整编保护按钮显隐：仅存活士兵可设置或恢复保护；阵亡、已遣散士兵不显示。</summary>
+        [DataSourceProperty]
+        public bool ShowFormationProtectionControls
+        {
+            get
+            {
+                var v = _selectedVeteran != null ? _selectedVeteran.Record : null;
+                return v != null && v.IsAlive;
+            }
+        }
 
         /// <summary>部队编制·个人整编保护：界面显示最终是否“禁止整编”及内部三态（自动/手动/手动解除）。</summary>
         [DataSourceProperty]
@@ -167,7 +178,7 @@ namespace MeritMod.UI
             get
             {
                 var v = _selectedVeteran != null ? _selectedVeteran.Record : null;
-                return v != null && v.FormationProtection != MeritMod.Core.Formations.FormationProtection.Auto;
+                return v != null && v.IsAlive && v.FormationProtection != MeritMod.Core.Formations.FormationProtection.Auto;
             }
         }
 
@@ -545,6 +556,14 @@ namespace MeritMod.UI
                     InformationManager.DisplayMessage(new InformationMessage("先在左侧选择一个士兵。"));
                     return;
                 }
+                if (!v.IsAlive)
+                {
+                    InformationManager.DisplayMessage(new InformationMessage(v.IsDead
+                        ? "该士兵已阵亡，无需设置整编保护。" : "该士兵已遣散，无需设置整编保护。"));
+                    OnPropertyChanged(nameof(ShowFormationProtectionControls));
+                    OnPropertyChanged(nameof(IsFormationProtectionManual));
+                    return;
+                }
                 bool on = MeritMod.Core.Formations.FormationService.IsProtectedVeteran(v);
                 v.FormationProtection = on ? MeritMod.Core.Formations.FormationProtection.ManualUnprotect
                     : MeritMod.Core.Formations.FormationProtection.ManualProtect;
@@ -564,6 +583,14 @@ namespace MeritMod.UI
                 if (v == null)
                 {
                     InformationManager.DisplayMessage(new InformationMessage("先在左侧选择一个士兵。"));
+                    return;
+                }
+                if (!v.IsAlive)
+                {
+                    InformationManager.DisplayMessage(new InformationMessage(v.IsDead
+                        ? "该士兵已阵亡，无需恢复整编保护。" : "该士兵已遣散，无需恢复整编保护。"));
+                    OnPropertyChanged(nameof(ShowFormationProtectionControls));
+                    OnPropertyChanged(nameof(IsFormationProtectionManual));
                     return;
                 }
                 if (v.FormationProtection == MeritMod.Core.Formations.FormationProtection.Auto) return;
