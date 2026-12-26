@@ -2921,13 +2921,34 @@ namespace MeritMod.Core
 
         private static CampaignVec2 ComputeNativeArmySlotTarget(MobileParty self, MobileParty anchor, Vec2 facing, int n, int total)
         {
-            // 【跨海陆不拉】一边在海上、一边在陆地时，把队员拉到对方坐标会生成地图外/海陆矛盾的点。
-            // 2026-12-06 真机：下水瞬间某支队伍 Position 非法 ⇒ DefaultMapWeatherModel.GetWeatherEventInPosition
-            // 的 xIndex/yIndex 越界（它对该坐标不做任何 clamp）⇒ IndexOutOfRangeException。
-            // ⇒ 直接返回自身位置，交给原生 AI / 脱队重连逻辑自己走港口。
+            // 【跨海陆按原生寻路】一边在海上、一边在陆地时，不能套编队偏移：
+            //   · 旧实现直接返回 self.Position，会让 GetBehaviors 的跟随分支把 GoToPoint 目标设成当前位置，
+            //     侍从（以及战团队员）就原地停住；玩家也下海后两边同介质才恢复，一旦上岸/一方过渡又停住。
+            //   · 现在照抄原生 `MobilePartyAi.GetFollowBehavior` 的跨海陆口径：过渡中且是朝对方介质过渡 ⇒
+            //     指向 `EndPositionForNavigationTransition`；否则直接指向 anchor.Position（海/陆点均可），
+            //     交给原生 Pathfinding + NavigationType.All 自动找港口/岸点完成登船或下船。
+            //   · 仍不在这条分支里计算编队偏移，保留 2026-12-06 对“地图外/另一导航面坐标”引发天气越界崩溃的防护。
             try
             {
-                if (self.IsCurrentlyAtSea != anchor.IsCurrentlyAtSea) return self.Position;
+                bool selfAtSea = self.IsCurrentlyAtSea;
+                bool anchorAtSea = anchor.IsCurrentlyAtSea;
+                if (selfAtSea != anchorAtSea)
+                {
+                    if (self.IsTransitionInProgress)
+                    {
+                        bool finishingTowardAnchor =
+                            (selfAtSea && !anchorAtSea && self.HasLandNavigationCapability)
+                            || (!selfAtSea && anchorAtSea && self.HasNavalNavigationCapability);
+                        if (finishingTowardAnchor)
+                        {
+                            CampaignVec2 transitionEnd = self.EndPositionForNavigationTransition;
+                            if (transitionEnd.IsValid()) return transitionEnd;
+                        }
+                    }
+                    CampaignVec2 anchorTarget = anchor.Position;
+                    if (anchorTarget.IsValid()) return anchorTarget;
+                    return self.Position;
+                }
             }
             catch { return self.Position; }
 

@@ -439,7 +439,7 @@ namespace MeritMod.Core
                     {
                         bestAiBehavior = AiBehavior.GoToSettlement;
                         behaviorObject = stayWb.Party;
-                        bestTargetPoint = stayWb.GatePosition;
+                        bestTargetPoint = SquireNavalHelper.GateOrPortPoint(mp, stayWb);
                         return false;
                     }
                     SquirePartyBrain.EnsureLeaveSettlementForMove(mp, AiBehavior.GoToPoint);
@@ -472,7 +472,7 @@ namespace MeritMod.Core
                 {
                     bestAiBehavior = AiBehavior.GoToSettlement;
                     behaviorObject = stay.Party;
-                    bestTargetPoint = stay.GatePosition;
+                    bestTargetPoint = SquireNavalHelper.GateOrPortPoint(mp, stay);
                     return false;
                 }
                 // 玩家已出城：若侍从仍留在城内，先离城再跟随
