@@ -53,7 +53,10 @@ namespace MeritMod.Core
                 try
                 {
                     var plan = FormationRecruitBridge.FindPlanForHero(info.HeroStringId);
-                    trainingReserve = FormationService.GetUnpaidCaptainCommitment(plan);
+                    // 仅整编真正推进时预留未付侍从训练承诺；自动整编关闭/最低人数暂停时任务只是保留进度，
+                    // 不应把金库从自动募兵的可支配余额里扣掉。
+                    if (plan != null && FormationRules.IsTrainingProgressActive(plan.AutoEnabled, plan.PausedForMinimum))
+                        trainingReserve = FormationService.GetUnpaidCaptainCommitment(plan);
                 }
                 catch { }
                 var countByTroop = new Dictionary<string, int>(StringComparer.Ordinal);

@@ -609,11 +609,13 @@ namespace MeritMod.Core.Formations
         }
 
         internal static bool BuildProjected(FormationRosterSnapshot snap, FormationPartyPlan plan,
-            out Dictionary<string, int> projected, out Dictionary<string, int> unavailable, out string error)
+            out Dictionary<string, int> projected, out Dictionary<string, int> unavailable, out string error,
+            bool includeTraining = true)
         {
             error = null;
             projected = new Dictionary<string, int>(snap.Counts, StringComparer.Ordinal);
             unavailable = new Dictionary<string, int>(snap.Protected, StringComparer.Ordinal);
+            if (!includeTraining) return true;
             if (plan.Training == null) return true;
             foreach (var t in plan.Training)
             {

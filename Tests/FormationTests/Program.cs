@@ -382,6 +382,10 @@ class Program
 
     static void TestRecruitBudget()
     {
+        Check(FormationRules.IsTrainingProgressActive(true, false), "auto-enabled active training is projected");
+        Check(!FormationRules.IsTrainingProgressActive(false, false), "auto-disabled paused training is not projected");
+        Check(!FormationRules.IsTrainingProgressActive(true, true), "paused-for-minimum training is not projected");
+        Check(!FormationRules.IsTrainingProgressActive(false, true), "auto-disabled and paused training is not projected");
         Check(FormationRules.SpendableGold(100, 0) == 100L, "no training reservation leaves all gold spendable");
         Check(FormationRules.SpendableGold(100, 30) == 70L, "unpaid captain training commitment is reserved");
         Check(FormationRules.SpendableGold(10, 30) == 0L, "reservation exceeding gold leaves zero spendable");
