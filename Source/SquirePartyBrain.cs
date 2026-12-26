@@ -1233,7 +1233,7 @@ namespace MeritMod.Core
                 try
                 {
                     if (MeritMod.Core.Formations.FormationRecruitBridge.IsUnifiedFor(info)
-                        && !MeritMod.Core.Formations.FormationRecruitBridge.HasPotentialRecruitGap(info, mp, target - current))
+                        && !MeritMod.Core.Formations.FormationRecruitBridge.HasPotentialRecruitGap(info, mp, target))
                     {
                         _consecutiveEmptyCount = 0;
                         return NoTakeover(mp, "统一编制配额已满足，无需继续自动募兵");
@@ -1254,7 +1254,7 @@ namespace MeritMod.Core
             {
                 if (!jobDriven)
                 {
-                    var unifiedPrefs = MeritMod.Core.Formations.FormationRecruitBridge.GetAutoRecruitPrefs(info, mp, target - current);
+                    var unifiedPrefs = MeritMod.Core.Formations.FormationRecruitBridge.GetAutoRecruitPrefs(info, mp, target);
                     if (unifiedPrefs != null) recruitPrefs = unifiedPrefs;
                 }
             }
@@ -1446,6 +1446,24 @@ namespace MeritMod.Core
                 if (jobDriven && SquireRecruitPartyService.GetRecruitingLeft(info.HeroStringId) <= 0) return false;
                 int after = mp.Party.NumberOfAllMembers;
                 if (after >= target) return false;
+                // 本村招到人后立即用新名册重算剩余缺口/目标树，避免同一帧选下一个村时还沿用招募前的筛选。
+                if (realVillageAuto)
+                {
+                    try
+                    {
+                        if (MeritMod.Core.Formations.FormationRecruitBridge.IsUnifiedFor(info))
+                        {
+                            var updatedPrefs = MeritMod.Core.Formations.FormationRecruitBridge.GetAutoRecruitPrefs(info, mp, target);
+                            if (updatedPrefs != null)
+                            {
+                                recruitPrefs = updatedPrefs;
+                                targetScopes = BuildTargetScopes(recruitPrefs);
+                                villageVolunteerFilter = recruitPrefs;
+                            }
+                        }
+                    }
+                    catch { }
+                }
                 // 本村本轮已处理过 ⇒ 记下来，换村时不再选它（一圈跑完才清空重来）
                 MarkRecruitRoundVisited(mp, here);
                 // 没招满 → 下一个村（轮转不停；一圈跑完从第一个重新开始）

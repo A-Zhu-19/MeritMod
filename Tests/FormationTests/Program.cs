@@ -51,6 +51,8 @@ class Program
         bool below;
         var t = FormationEngine.AllocateTargets(s, 100, out below);
         Check(!below && S(t) == "40/20/20/20", "4:2:2:2@100 -> " + S(t));
+        var t80 = FormationEngine.AllocateTargets(s, 80, out below);
+        Check(!below && S(t80) == "32/16/16/16", "2:1:1:1@80 -> " + S(t80));
 
         var s2 = new[] { 5, 3, 1 }.Select(w => new FormationSlot { TroopId = "t" + w, Weight = w }).ToList();
         Check(S(FormationEngine.AllocateTargets(s2, 4, out below)) == "3/1/0", "5:3:1@4");
@@ -348,6 +350,19 @@ class Program
         Check(CountSlot(assigned, 0) == 4 && CountSlot(assigned, 1) == 2 && CountSlot(assigned, 2) == 2 && CountSlot(assigned, 3) == 2, "four targets consume only actual low-tier candidates");
         Check(Array.FindAll(assigned, x => x == -1).Length == 0, "all ten actual candidates selected");
         Check(!candidates.Contains("a_high") && !candidates.Contains("b_high"), "planner never invents target troops");
+
+        // v0.6.35：比例按自动募兵目标人数算，不按本批 10 人算。目标 100 的完整缺口为 40/20/20/20 时，
+        // A 村 10 个步兵可全数作为本批 10 人的上限选走，不再因“本批 10 人比例 4/2/2/2”只取 4 个。
+        var tenInfantry = new List<string>();
+        for (int i = 0; i < 10; i++) tenInfantry.Add("a_low");
+        var fullQuota = FormationRecruitPlanner.AssignCandidates(new[] { 40, 20, 20, 20 }, tenInfantry, slots, CanReach, 10);
+        Check(Array.FindAll(fullQuota, x => x >= 0).Length == 10 && CountSlot(fullQuota, 0) == 10,
+            "full target quota lets batch cap 10 all be infantry");
+
+        // 若完整目标只缺 2 步兵 1 弓兵，仍只取缺口允许的 2 步兵，不因村中有 10 个就超额。
+        var almostFull = FormationRecruitPlanner.AssignCandidates(new[] { 2, 1, 0, 0 }, tenInfantry, slots, CanReach, 10);
+        Check(Array.FindAll(almostFull, x => x >= 0).Length == 2 && CountSlot(almostFull, 0) == 2,
+            "full target gaps still cap partial infantry quota");
 
         // 人数少于缺口/批上限时只能选实际存在的人；不能凑数。
         var onlyThree = new List<string> { "a_low", "b_low", "c_low" };

@@ -39,15 +39,15 @@ namespace MeritMod.Core.Formations
         }
 
         /// <summary>统一编制下是否还有兵种配额缺口（不判断世界/村庄里当下有没有志愿者；实际村池由真实招募内核判断）。</summary>
-        public static bool HasPotentialRecruitGap(SquireInfo info, MobileParty mp, int upTo)
+        public static bool HasPotentialRecruitGap(SquireInfo info, MobileParty mp, int autoRecruitTarget)
         {
             try
             {
                 var plan = info != null ? FindPlanForHero(info.HeroStringId) : null;
                 if (!IsUnified(plan)) return true;
-                if (mp == null || upTo <= 0) return false;
+                if (mp == null || autoRecruitTarget <= 0) return false;
                 List<string> slotTroopIds; int[] gaps; string error;
-                if (!TryBuildUnifiedBatch(mp, plan, upTo, out slotTroopIds, out gaps, out error)) return true;
+                if (!TryBuildUnifiedBatch(mp, plan, autoRecruitTarget, out slotTroopIds, out gaps, out error)) return true;
                 for (int i = 0; i < gaps.Length; i++) if (gaps[i] > 0) return true;
                 return false;
             }
@@ -56,21 +56,21 @@ namespace MeritMod.Core.Formations
 
         /// <summary>
         /// 供 SquirePartyBrain 的产地圈选择使用新编制目标；旧规则阶段返回 null。
-        /// 给了队伍与本批可招人数时，只返回当前仍有正缺口的目标行（整编在途中改变缺口后，自动募兵不再
-        /// 继续为已填满的兵种树去更远的村）；无法计算时回退全部模板目标。
+        /// 给了队伍与自动募兵目标人数时，按完整目标配额只返回当前仍有正缺口的目标行（整编在途中改变缺口后，
+        /// 自动募兵不再继续为已填满的兵种树去更远的村）；无法计算时回退全部模板目标。
         /// </summary>
-        public static List<KeyValuePair<string, int>> GetAutoRecruitPrefs(SquireInfo info, MobileParty mp = null, int upTo = 0)
+        public static List<KeyValuePair<string, int>> GetAutoRecruitPrefs(SquireInfo info, MobileParty mp = null, int autoRecruitTarget = 0)
         {
             if (info == null) return null;
             var plan = FindPlanForHero(info.HeroStringId);
             if (!IsUnified(plan)) return null;
             var result = new List<KeyValuePair<string, int>>();
-            if (mp != null && upTo > 0)
+            if (mp != null && autoRecruitTarget > 0)
             {
                 try
                 {
                     List<string> slotTroopIds; int[] gaps; string error;
-                    if (TryBuildUnifiedBatch(mp, plan, upTo, out slotTroopIds, out gaps, out error))
+                    if (TryBuildUnifiedBatch(mp, plan, autoRecruitTarget, out slotTroopIds, out gaps, out error))
                     {
                         var normalized = FormationEngine.NormalizeSlots(plan.Slots);
                         for (int i = 0; i < normalized.Count && i < gaps.Length; i++)
@@ -94,15 +94,16 @@ namespace MeritMod.Core.Formations
         }
 
         /// <summary>
-        /// 计算本批最多 batch 人可分配的编制缺口：按当前名册+在训投影得到各行 CurrentFamily，
-        /// 用 AllocateTargets(slots, total + batch) 得新目标，再取正缺口作为行容量。
+        /// 按自动募兵目标人数计算各兵种总配额：以 AllocateTargets(slots, autoRecruitTarget) 得到完整目标，
+        /// 再减当前名册+在训投影的各行 CurrentFamily，得到各行总缺口。
+        /// 每批最多 10 人只作为实际选人上限（由 AssignCandidates 的 maxCount 控制），不再参与比例计算。
         /// 返回 false 时 error 为无法评估/最低人数不足等原因。
         /// </summary>
-        internal static bool TryBuildUnifiedBatch(MobileParty mp, FormationPartyPlan plan, int batch,
+        internal static bool TryBuildUnifiedBatch(MobileParty mp, FormationPartyPlan plan, int autoRecruitTarget,
             out List<string> slotTroopIds, out int[] gaps, out string error)
         {
             slotTroopIds = null; gaps = null; error = null;
-            if (mp == null || plan == null || batch <= 0) { error = "无效编制批次"; return false; }
+            if (mp == null || plan == null || autoRecruitTarget <= 0) { error = "无效自动募兵目标人数"; return false; }
             var snap = FormationService.Snapshot(mp, plan.PartyKey);
             Dictionary<string, int> projected, unavailable;
             // 只有最低人数暂停态下 Training 任务才不推进；AutoEnabled=false 只停止自动评估/新任务，
@@ -118,7 +119,7 @@ namespace MeritMod.Core.Formations
                 UpgradeTargets = FormationCatalog.Upgrades, Tiers = FormationCatalog.Tiers,
             });
             bool below;
-            var newTargets = FormationEngine.AllocateTargets(slots, currentRows.Total + batch, out below);
+            var newTargets = FormationEngine.AllocateTargets(slots, autoRecruitTarget, out below);
             if (below) { error = "编制最低人数不足"; return false; }
             slotTroopIds = new List<string>(slots.Count);
             gaps = new int[slots.Count];

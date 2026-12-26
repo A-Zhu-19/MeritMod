@@ -42,10 +42,12 @@ namespace MeritMod.Core
                 int batch = Math.Min(want, SquireVirtualRecruit.BatchCap);
                 if (batch > room) batch = room;
                 if (batch <= 0) return 0;
+                // 自动募兵目标人数（当前实际人数 + 剩余目标人数）；比例按完整目标算，batch 只限制本批选人。
+                int autoRecruitTarget = current + want;
 
                 var candidates = CollectVolunteerSlots(settlement);
                 if (candidates.Count == 0) return 0;
-                var selected = SelectCandidates(party, info, candidates, batch);
+                var selected = SelectCandidates(party, info, candidates, autoRecruitTarget, batch);
                 if (selected.Count == 0) return 0;
 
                 int recruited = 0, spent = 0, stoppedForGold = 0;
@@ -207,7 +209,7 @@ namespace MeritMod.Core
         }
 
         private static List<VolunteerSlot> SelectCandidates(MobileParty party, SquireInfo info,
-            List<VolunteerSlot> candidates, int batch)
+            List<VolunteerSlot> candidates, int autoRecruitTarget, int batch)
         {
             var selected = new List<VolunteerSlot>();
             if (candidates == null || candidates.Count == 0 || batch <= 0) return selected;
@@ -217,7 +219,7 @@ namespace MeritMod.Core
                 if (FormationRecruitBridge.IsUnified(plan))
                 {
                     List<string> slotTroopIds; int[] gaps; string error;
-                    if (!FormationRecruitBridge.TryBuildUnifiedBatch(party, plan, batch, out slotTroopIds, out gaps, out error))
+                    if (!FormationRecruitBridge.TryBuildUnifiedBatch(party, plan, autoRecruitTarget, out slotTroopIds, out gaps, out error))
                     {
                         return selected;
                     }
