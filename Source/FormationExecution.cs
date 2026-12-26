@@ -139,6 +139,8 @@ namespace MeritMod.Core.Formations
                     ActiveInParty = true,
                     TroopChanged = !string.Equals(active.TroopId ?? "", task.FromTroopId ?? "", StringComparison.Ordinal),
                     IsProtected = FormationService.IsProtectedVeteran(active),
+                    IsRecruitJobReserved = !string.IsNullOrEmpty(plan.LeaderHeroId)
+                        && SquireRecruitPartyService.IsSoldierReservedByRecruitJob(plan.LeaderHeroId, active),
                     TemplateChanged = task.PlanRevision != 0 && task.PlanRevision != plan.Revision,
                 });
             }
@@ -304,6 +306,13 @@ namespace MeritMod.Core.Formations
             if (FormationService.IsProtectedVeteran(rec))
             {
                 reason = FormationLifecycle.CancelReason(FormationTrainingInvalidity.Protected);
+                permanent = true;
+                return false;
+            }
+            if (!string.IsNullOrEmpty(plan.LeaderHeroId)
+                && SquireRecruitPartyService.IsSoldierReservedByRecruitJob(plan.LeaderHeroId, rec))
+            {
+                reason = FormationLifecycle.CancelReason(FormationTrainingInvalidity.RecruitJobReserved);
                 permanent = true;
                 return false;
             }

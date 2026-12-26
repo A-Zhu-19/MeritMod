@@ -1254,7 +1254,7 @@ namespace MeritMod.Core
             {
                 if (!jobDriven)
                 {
-                    var unifiedPrefs = MeritMod.Core.Formations.FormationRecruitBridge.GetAutoRecruitPrefs(info);
+                    var unifiedPrefs = MeritMod.Core.Formations.FormationRecruitBridge.GetAutoRecruitPrefs(info, mp, target - current);
                     if (unifiedPrefs != null) recruitPrefs = unifiedPrefs;
                 }
             }

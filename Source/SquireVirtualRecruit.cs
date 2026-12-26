@@ -76,10 +76,32 @@ namespace MeritMod.Core
                 // ⑤ 入队 + 建档（不清槽）。⚠️ 先加兵、后扣钱：加兵失败就一分不扣。
                 party.AddElementToMemberRoster(troop, n);
                 string origin = string.IsNullOrEmpty(placeName) ? "募兵" : ("募兵（" + placeName + "）");
+                int veteransBefore = 0;
+                try { if (MeritDataManager.Veterans != null) veteransBefore = MeritDataManager.Veterans.Count; } catch { }
                 try
                 {
                     MeritDataManager.AddTroops(troop.StringId, n, MeritDataManager.GetClanPartyLocationId(leader),
                         origin, MeritDataManager.GetCurrentDay());
+                    if (paidByJob)
+                    {
+                        // 指令任务兵登记到任务账本：交付/任务结束前，整编不得将其作为转训来源。
+                        try
+                        {
+                            var all = MeritDataManager.Veterans;
+                            if (all != null)
+                            {
+                                var newIds = new List<string>();
+                                for (int vi = veteransBefore; vi < all.Count; vi++)
+                                {
+                                    var rec = all[vi];
+                                    if (rec != null && rec.TroopId == troop.StringId && !string.IsNullOrEmpty(rec.InstanceId))
+                                        newIds.Add(rec.InstanceId);
+                                }
+                                if (newIds.Count > 0) SquireRecruitPartyService.ReserveJobSoldiers(leader.StringId, newIds);
+                            }
+                        }
+                        catch (Exception rex) { try { MeritModSubModule.LogError("虚空补兵：任务兵保留异常", rex); } catch { } }
+                    }
                 }
                 catch (Exception aex) { MeritModSubModule.LogError("虚空补兵：建档异常", aex); }
 

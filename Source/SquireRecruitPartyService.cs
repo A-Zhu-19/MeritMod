@@ -145,6 +145,11 @@ namespace MeritMod.Core
             /// （目标人数 = `BaseCount + Need`），保证侍从队装得下要招的人。旧口径恒为 0。</summary>
             public int BaseCount;
 
+            /// <summary>v0.6.32 任务兵实例保留账本版本：1 = ReservedSoldierIds 可用；旧档缺省 0（走保守的同树冻结）。</summary>
+            public int ReservationVersion;
+            /// <summary>本任务实际招入侍从队的 VeteranRecord.InstanceId；任务结束随任务一并释放。</summary>
+            public List<string> ReservedSoldierIds = new List<string>();
+
             /// <summary>是不是**旧口径**任务（兵进那支无队长募兵队）。
             /// 只为兼容旧存档里正在跑的任务 —— 它们照旧口径收尾（返航 → 交付 → 销毁募兵队 + 剩余兵记遣散）；
             /// 新下达的任务一律 `false`，兵直接进侍从自己的队。</summary>
@@ -743,6 +748,8 @@ namespace MeritMod.Core
                     Need = need,
                     Got = 0,
                     BaseCount = baseCount,
+                    ReservationVersion = 1,
+                    ReservedSoldierIds = new List<string>(),
                     StartDay = SafeDay(),
                     State = StateRecruiting
                 };
@@ -2098,6 +2105,84 @@ namespace MeritMod.Core
             return null;
         }
 
+        /// <summary>兵种是否属于某任务目标兵种树（用于旧档任务的保守整编冻结）。</summary>
+        private static bool SameRecruitJobTree(string troopId, string jobTreeId)
+        {
+            if (string.IsNullOrEmpty(troopId) || string.IsNullOrEmpty(jobTreeId)) return false;
+            if (troopId == jobTreeId) return true;
+            try
+            {
+                var jobTrees = new HashSet<string>(StringComparer.Ordinal) { jobTreeId };
+                string[] jobLeaves = MeritDataManager.GetTreeIds(jobTreeId);
+                if (jobLeaves != null) for (int i = 0; i < jobLeaves.Length; i++) if (!string.IsNullOrEmpty(jobLeaves[i])) jobTrees.Add(jobLeaves[i]);
+                string[] troopLeaves = MeritDataManager.GetTreeIds(troopId);
+                if (troopLeaves == null) return false;
+                for (int i = 0; i < troopLeaves.Length; i++)
+                    if (!string.IsNullOrEmpty(troopLeaves[i]) && jobTrees.Contains(troopLeaves[i])) return true;
+            }
+            catch { }
+            return false;
+        }
+
+        /// <summary>
+        /// 新口径指令任务招入侍从队的新兵登记为任务兵（按 VeteranRecord.InstanceId）。
+        /// 只对带实例账本版本的新任务生效；旧任务不升级账本，继续走同树冻结的保守降级。
+        /// </summary>
+        public static void ReserveJobSoldiers(string squireHeroId, List<string> soldierInstanceIds)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(squireHeroId) || soldierInstanceIds == null || soldierInstanceIds.Count == 0) return;
+                Job j = FindJobBySquire(squireHeroId);
+                if (j == null || j.IsLegacy || j.ReservationVersion < 1) return;
+                if (j.ReservedSoldierIds == null) j.ReservedSoldierIds = new List<string>();
+                bool changed = false;
+                for (int i = 0; i < soldierInstanceIds.Count; i++)
+                {
+                    string id = soldierInstanceIds[i];
+                    if (string.IsNullOrEmpty(id) || j.ReservedSoldierIds.Contains(id)) continue;
+                    j.ReservedSoldierIds.Add(id);
+                    changed = true;
+                }
+                if (changed) SaveJobs(SquireManager.GetSquireByStringId(squireHeroId));
+            }
+            catch (Exception ex)
+            {
+                try { MeritModSubModule.LogError("SquireRecruitPartyService.ReserveJobSoldiers异常", ex); } catch { }
+            }
+        }
+
+        /// <summary>
+        /// 士兵是否为未结束的新口径指令募兵任务保留（整编不得转走/作为转训来源）。
+        /// 账本版本 1：按实例 ID 精确保留；若任务 Got&gt;0 却账本为空则保守按任务目标树冻结。
+        /// 账本版本 0（v0.6.32 前的旧档任务）：按任务目标树保守冻结，直到任务结束。
+        /// 旧口径无队长募兵队（IsLegacy）的兵在另一支队，不在此范围。
+        /// </summary>
+        public static bool IsSoldierReservedByRecruitJob(string squireHeroId, VeteranRecord veteran)
+        {
+            if (string.IsNullOrEmpty(squireHeroId) || veteran == null) return false;
+            try
+            {
+                for (int i = 0; i < _jobs.Count; i++)
+                {
+                    Job j = _jobs[i];
+                    if (j == null || j.IsLegacy || j.SquireHeroId != squireHeroId) continue;
+                    if (j.ReservationVersion >= 1)
+                    {
+                        if (j.ReservedSoldierIds != null && !string.IsNullOrEmpty(veteran.InstanceId)
+                            && j.ReservedSoldierIds.Contains(veteran.InstanceId)) return true;
+                        // 新任务若已经招到人却没有任何实例记录（异常/旧写入路径），保守按树冻结。
+                        if (j.Got > 0 && (j.ReservedSoldierIds == null || j.ReservedSoldierIds.Count == 0)
+                            && SameRecruitJobTree(veteran.TroopId, j.TreeId)) return true;
+                        continue;
+                    }
+                    if (SameRecruitJobTree(veteran.TroopId, j.TreeId)) return true;
+                }
+            }
+            catch { }
+            return false;
+        }
+
         private static void RemoveJobAt(int index, string reason)
         {
             try
@@ -2141,7 +2226,9 @@ namespace MeritMod.Core
                         j.Got.ToString(CultureInfo.InvariantCulture),
                         j.StartDay.ToString(CultureInfo.InvariantCulture),
                         j.State.ToString(CultureInfo.InvariantCulture),
-                        j.BaseCount.ToString(CultureInfo.InvariantCulture)   // 第 8 项：新口径的基准人数
+                        j.BaseCount.ToString(CultureInfo.InvariantCulture),  // 第 8 项：新口径的基准人数
+                        j.ReservationVersion.ToString(CultureInfo.InvariantCulture), // 第 9 项：任务兵保留账本版本
+                        string.Join(",", j.ReservedSoldierIds ?? new List<string>())  // 第 10 项：任务兵实例 ID（逗号分隔）
                     }));
                 }
                 info.RecruitPartyLines = lines;
@@ -2278,6 +2365,19 @@ namespace MeritMod.Core
                 j.StartDay = startDay;
                 j.State = state;
                 j.BaseCount = baseCount;
+                int reservationVersion = 0;
+                if (p.Length > 8) int.TryParse(p[8], NumberStyles.Integer, CultureInfo.InvariantCulture, out reservationVersion);
+                j.ReservationVersion = reservationVersion;
+                j.ReservedSoldierIds = new List<string>();
+                if (p.Length > 9 && !string.IsNullOrEmpty(p[9]))
+                {
+                    string[] ids = p[9].Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+                    for (int ii = 0; ii < ids.Length; ii++)
+                    {
+                        string id = ids[ii] != null ? ids[ii].Trim() : "";
+                        if (!string.IsNullOrEmpty(id) && !j.ReservedSoldierIds.Contains(id)) j.ReservedSoldierIds.Add(id);
+                    }
+                }
                 j.DeliverWaitDay = -1;
                 return j;
             }

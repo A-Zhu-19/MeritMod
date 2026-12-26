@@ -54,13 +54,37 @@ namespace MeritMod.Core.Formations
             catch { return true; }
         }
 
-        /// <summary>供 SquirePartyBrain 的产地圈选择使用新编制目标；旧规则阶段返回 null。</summary>
-        public static List<KeyValuePair<string, int>> GetAutoRecruitPrefs(SquireInfo info)
+        /// <summary>
+        /// 供 SquirePartyBrain 的产地圈选择使用新编制目标；旧规则阶段返回 null。
+        /// 给了队伍与本批可招人数时，只返回当前仍有正缺口的目标行（整编在途中改变缺口后，自动募兵不再
+        /// 继续为已填满的兵种树去更远的村）；无法计算时回退全部模板目标。
+        /// </summary>
+        public static List<KeyValuePair<string, int>> GetAutoRecruitPrefs(SquireInfo info, MobileParty mp = null, int upTo = 0)
         {
             if (info == null) return null;
             var plan = FindPlanForHero(info.HeroStringId);
             if (!IsUnified(plan)) return null;
             var result = new List<KeyValuePair<string, int>>();
+            if (mp != null && upTo > 0)
+            {
+                try
+                {
+                    List<string> slotTroopIds; int[] gaps; string error;
+                    if (TryBuildUnifiedBatch(mp, plan, upTo, out slotTroopIds, out gaps, out error))
+                    {
+                        var normalized = FormationEngine.NormalizeSlots(plan.Slots);
+                        for (int i = 0; i < normalized.Count && i < gaps.Length; i++)
+                        {
+                            var s = normalized[i];
+                            if (s == null || string.IsNullOrEmpty(s.TroopId) || gaps[i] <= 0) continue;
+                            result.Add(new KeyValuePair<string, int>(s.TroopId, s.Weight));
+                        }
+                        if (result.Count > 0) return result;
+                    }
+                }
+                catch { }
+                result.Clear();
+            }
             foreach (var s in plan.Slots)
             {
                 if (s == null || string.IsNullOrEmpty(s.TroopId)) continue;

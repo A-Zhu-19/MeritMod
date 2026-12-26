@@ -40,6 +40,7 @@ class Program
         TestPricingAndTime();
         TestTrainingLifecycle();
         TestRecruitPlanner();
+        TestRecruitBudget();
         TestRandom();
         Console.WriteLine("FormationTests OK: " + checks + " checks");
     }
@@ -258,6 +259,12 @@ class Program
         Check(FormationLifecycle.ClassifyTrainingTask(s) == FormationTrainingInvalidity.Protected, "protection invalidates training");
         Check(Reason(s) == "士兵已受整编保护", "protected reason");
 
+        s = Active(); s.IsRecruitJobReserved = true;
+        Check(FormationLifecycle.ClassifyTrainingTask(s) == FormationTrainingInvalidity.RecruitJobReserved, "paid recruit job reservation blocks training source");
+        Check(Reason(s) == "士兵为已付清募兵任务保留（待交付）", "recruit-job reserved reason");
+        s = Active(); s.IsRecruitJobReserved = true; s.IsProtected = true;
+        Check(FormationLifecycle.ClassifyTrainingTask(s) == FormationTrainingInvalidity.Protected, "protection precedence over job reservation");
+
         s = Active(); s.TroopChanged = true;
         Check(FormationLifecycle.ClassifyTrainingTask(s) == FormationTrainingInvalidity.TroopChanged, "native upgrade invalidates training");
         Check(Reason(s).Contains("兵种已变化") && Reason(s).Contains("升级"), "upgrade reason names troop change");
@@ -371,6 +378,16 @@ class Program
         Check(nullSafe.Length == 2 && Array.FindAll(nullSafe, x => x == -1).Length == 2, "null gaps return unassigned array");
         var mismatchSafe = FormationRecruitPlanner.AssignCandidates(new[] { 1 }, sharedCandidates, sharedSlots, CanReach, 2);
         Check(Array.FindAll(mismatchSafe, x => x == -1).Length == 2, "mismatched gaps/slots return unassigned array");
+    }
+
+    static void TestRecruitBudget()
+    {
+        Check(FormationRules.SpendableGold(100, 0) == 100L, "no training reservation leaves all gold spendable");
+        Check(FormationRules.SpendableGold(100, 30) == 70L, "unpaid captain training commitment is reserved");
+        Check(FormationRules.SpendableGold(10, 30) == 0L, "reservation exceeding gold leaves zero spendable");
+        Check(FormationRules.SpendableGold(100, -5) == 100L, "negative reservation ignored");
+        Check(FormationRules.SpendableGold(0, 0) == 0L, "zero gold spendable zero");
+        Check(FormationRules.SpendableGold(int.MaxValue, 1) == (long)int.MaxValue - 1L, "long reservation arithmetic does not overflow");
     }
 
     static void TestRandom()

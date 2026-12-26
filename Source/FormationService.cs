@@ -368,14 +368,17 @@ namespace MeritMod.Core.Formations
                 snap.Healthy[id] = (snap.Healthy.TryGetValue(id, out int hn) ? hn : 0) + healthy;
                 snap.Units[id] = c;
             }
-            var records = ActiveRecords(partyKey);
-            snap.Records = records;
-            foreach (var v in records)
-            {
-                if (v == null || string.IsNullOrEmpty(v.TroopId)) continue;
-                if (!IsProtectedVeteran(v)) continue;
-                snap.Protected[v.TroopId] = (snap.Protected.TryGetValue(v.TroopId, out int p) ? p : 0) + 1;
-            }
+        var records = ActiveRecords(partyKey);
+        snap.Records = records;
+        string leaderHeroId = null;
+        try { if (mp != null && mp.LeaderHero != null) leaderHeroId = mp.LeaderHero.StringId; } catch { }
+        foreach (var v in records)
+        {
+            if (v == null || string.IsNullOrEmpty(v.TroopId)) continue;
+            bool jobReserved = !string.IsNullOrEmpty(leaderHeroId) && SquireRecruitPartyService.IsSoldierReservedByRecruitJob(leaderHeroId, v);
+            if (!IsProtectedVeteran(v) && !jobReserved) continue;
+            snap.Protected[v.TroopId] = (snap.Protected.TryGetValue(v.TroopId, out int p) ? p : 0) + 1;
+        }
             return snap;
         }
 
@@ -640,12 +643,28 @@ namespace MeritMod.Core.Formations
             {
                 Hero leader = ctx.Leader;
                 if (leader == null) return 0;
-                long committed = 0;
-                if (plan.Training != null) foreach (var t in plan.Training) if (t != null) committed += Math.Max(0, t.ExpectedCaptain - t.CaptainPaid);
+                long committed = GetUnpaidCaptainCommitment(plan);
                 long avail = leader.Gold - committed;
                 return avail > int.MaxValue ? int.MaxValue : avail <= 0 ? 0 : (int)avail;
             }
             catch { return 0; }
+        }
+
+        /// <summary>
+        /// 方案中所有在训任务尚未支付的侍从金库承诺（ExpectedCaptain - CaptainPaid 的正数之和）。
+        /// 自动真实募兵只能使用扣除该承诺后的可支配金库，避免抢走整编结业资金。
+        /// </summary>
+        public static long GetUnpaidCaptainCommitment(FormationPartyPlan plan)
+        {
+            long committed = 0;
+            try
+            {
+                if (plan != null && plan.Training != null)
+                    foreach (var t in plan.Training)
+                        if (t != null) committed += Math.Max(0, t.ExpectedCaptain - t.CaptainPaid);
+            }
+            catch { }
+            return committed;
         }
 
         private static int ExistingPlayerUnpaid(FormationPartyPlan plan)
@@ -794,6 +813,7 @@ namespace MeritMod.Core.Formations
             {
                 if (v == null || reserved.Contains(v.InstanceId)) continue;
                 if (IsProtectedVeteran(v)) continue;
+                if (SquireRecruitPartyService.IsSoldierReservedByRecruitJob(ctx.Leader != null ? ctx.Leader.StringId : null, v)) continue;
                 List<VeteranRecord> list;
                 if (!pools.TryGetValue(v.TroopId, out list)) pools[v.TroopId] = list = new List<VeteranRecord>();
                 list.Add(v);
@@ -963,6 +983,7 @@ namespace MeritMod.Core.Formations
                     VeteranRecord v;
                     if (!byId.TryGetValue(t.SoldierInstanceId ?? "", out v) || v.TroopId != t.FromTroopId) { bad = true; badWhy = "士兵档案或兵种已变化"; break; }
                     if (IsProtectedVeteran(v)) { bad = true; badWhy = "士兵已受整编保护"; break; }
+                    if (SquireRecruitPartyService.IsSoldierReservedByRecruitJob(ctx.Leader != null ? ctx.Leader.StringId : null, v)) { bad = true; badWhy = "士兵为已付清募兵任务保留（待交付）"; break; }
                     int hours, cost; string why;
                     var src = FormationCatalog.Find(t.FromTroopId); var dst = FormationCatalog.Find(t.ToTroopId);
                     if (!FormationCatalog.TryQuote(src, dst, ctx.Leader != null ? ctx.Leader.CharacterObject : null, tuning, out hours, out cost, out why) || hours != t.TotalHours || cost != t.UnitPrice)

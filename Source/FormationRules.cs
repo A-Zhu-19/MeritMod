@@ -7,6 +7,15 @@ namespace MeritMod.Core.Formations
     {
         public const int MinTrainingHours = 24;
 
+        /// <summary>
+        /// 自动真实募兵可支配的侍从金库：现有金库扣除在训任务尚未支付的侍从承诺，低于 0 按 0。
+        /// 训练承诺金额为 long，避免多批任务累计溢出。
+        /// </summary>
+        public static long SpendableGold(int gold, long unpaidCaptainCommitment)
+        {
+            return Math.Max(0L, (long)gold - Math.Max(0L, unpaidCaptainCommitment));
+        }
+
         /// <summary>技能等级在 0~300 线性归一，超过 300 封顶。</summary>
         public static double NormalizedF(int skill)
         {

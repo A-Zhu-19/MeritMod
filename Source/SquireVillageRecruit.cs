@@ -49,6 +49,13 @@ namespace MeritMod.Core
                 if (selected.Count == 0) return 0;
 
                 int recruited = 0, spent = 0, stoppedForGold = 0;
+                long trainingReserve = 0;
+                try
+                {
+                    var plan = FormationRecruitBridge.FindPlanForHero(info.HeroStringId);
+                    trainingReserve = FormationService.GetUnpaidCaptainCommitment(plan);
+                }
+                catch { }
                 var countByTroop = new Dictionary<string, int>(StringComparer.Ordinal);
                 var orderByTroop = new List<string>();
                 foreach (var pick in selected)
@@ -61,7 +68,7 @@ namespace MeritMod.Core
                     if (pick.SlotIndex < 0 || pick.SlotIndex >= pool.Length || pool[pick.SlotIndex] != troop) continue;
 
                     int unit = SquireVirtualRecruit.UnitPrice(troop);
-                    if (unit > 0 && leader.Gold < unit)
+                    if (unit > 0 && FormationRules.SpendableGold(leader.Gold, trainingReserve) < unit)
                     {
                         stoppedForGold = unit;
                         break; // 不消耗槽位、不入队，剩余候选全部放弃。
@@ -153,8 +160,8 @@ namespace MeritMod.Core
                 if (stoppedForGold > 0)
                 {
                     MeritDebug.LogPermanent("募兵", string.Format(
-                        "[募兵] 村内实招受金库限制：{0} 现有 {1} < 单价 {2}，本次实招 {3} 人，剩余实际志愿者未消耗",
-                        leader.Name != null ? leader.Name.ToString() : leader.StringId, leader.Gold, stoppedForGold, recruited));
+                        "[募兵] 村内实招受金库限制：{0} 现有 {1} − 整编未付承诺 {2} < 单价 {3}，本次实招 {4} 人，剩余实际志愿者未消耗",
+                        leader.Name != null ? leader.Name.ToString() : leader.StringId, leader.Gold, trainingReserve, stoppedForGold, recruited));
                 }
                 return recruited;
             }

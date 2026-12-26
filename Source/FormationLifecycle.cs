@@ -10,6 +10,7 @@ namespace MeritMod.Core.Formations
         public bool ActiveInParty;
         public bool TroopChanged;
         public bool IsProtected;
+        public bool IsRecruitJobReserved;
         public bool TemplateChanged;
         public bool IsDead;
         public bool IsDismissed;
@@ -28,6 +29,7 @@ namespace MeritMod.Core.Formations
         Transferred,
         TroopChanged,
         Protected,
+        RecruitJobReserved,
         TemplateChanged,
         LeftOrMissing,
     }
@@ -53,6 +55,7 @@ namespace MeritMod.Core.Formations
             // 活跃档案仍在本队：先看兵种（原生升级/已转训），再看保护与模板修订。
             if (state.TroopChanged) return FormationTrainingInvalidity.TroopChanged;
             if (state.IsProtected) return FormationTrainingInvalidity.Protected;
+            if (state.IsRecruitJobReserved) return FormationTrainingInvalidity.RecruitJobReserved;
             if (state.TemplateChanged) return FormationTrainingInvalidity.TemplateChanged;
             return FormationTrainingInvalidity.None;
         }
@@ -69,6 +72,7 @@ namespace MeritMod.Core.Formations
                 case FormationTrainingInvalidity.Transferred: return "士兵已调离本队";
                 case FormationTrainingInvalidity.TroopChanged: return "士兵兵种已变化（已升级或已转训）";
                 case FormationTrainingInvalidity.Protected: return "士兵已受整编保护";
+                case FormationTrainingInvalidity.RecruitJobReserved: return "士兵为已付清募兵任务保留（待交付）";
                 case FormationTrainingInvalidity.TemplateChanged: return "模板已变更";
                 case FormationTrainingInvalidity.LeftOrMissing: return "士兵档案已离队或缺失";
                 default: return "";
