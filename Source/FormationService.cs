@@ -525,7 +525,8 @@ namespace MeritMod.Core.Formations
                     var p = plans[i];
                     if (p == null || p.Training == null || p.Training.Count == 0) continue;
                     trainingPlans.Add(p);
-                    if (!p.AutoEnabled || p.PausedForMinimum) continue;
+                    // AutoEnabled 只控制自动评估/新任务；已批准的在训任务仍继续推进，仅最低人数暂停态跳过。
+                    if (p.PausedForMinimum) continue;
                     activePlans.Add(p);
                 }
                 if (trainingPlans.Count == 0) return;

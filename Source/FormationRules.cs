@@ -8,13 +8,13 @@ namespace MeritMod.Core.Formations
         public const int MinTrainingHours = 24;
 
         /// <summary>
-        /// 整编训练是否正在推进：只有自动整编开启且未因最低人数暂停时，Training 任务才会获得训练小时/结业。
-        /// 其余暂停态（玩家关闭自动整编、最低人数不足暂停）下任务与进度保留，但不应作为自动募兵的完成投影，
-        /// 也不应继续占用自动募兵的可支配金库预留。
+        /// 已批准的在训任务是否正在推进：AutoEnabled 只控制自动评估/新任务触发，不再暂停已批准任务。
+        /// 仍在推进的唯一暂停态是“最低人数不足暂停”(PausedForMinimum)；此时任务与进度保留，
+        /// 但不应作为自动募兵的完成投影，也不应占用自动募兵的可支配金库预留。
         /// </summary>
-        public static bool IsTrainingProgressActive(bool autoEnabled, bool pausedForMinimum)
+        public static bool IsTrainingProgressActive(bool pausedForMinimum)
         {
-            return autoEnabled && !pausedForMinimum;
+            return !pausedForMinimum;
         }
 
         /// <summary>

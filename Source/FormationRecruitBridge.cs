@@ -105,9 +105,10 @@ namespace MeritMod.Core.Formations
             if (mp == null || plan == null || batch <= 0) { error = "无效编制批次"; return false; }
             var snap = FormationService.Snapshot(mp, plan.PartyKey);
             Dictionary<string, int> projected, unavailable;
-            // 玩家关闭自动整编 / 最低人数暂停时，Training 任务只是保留进度而不会推进或结业；
-            // 自动募兵按实际当前名册规划缺口与选人，绝不把暂停任务当作马上就要到队的目标兵。
-            bool includeTraining = FormationRules.IsTrainingProgressActive(plan.AutoEnabled, plan.PausedForMinimum);
+            // 只有最低人数暂停态下 Training 任务才不推进；AutoEnabled=false 只停止自动评估/新任务，
+            // 已有在训任务仍会继续结业，因此自动募兵仍把它们计入未来完成投影，避免重复招募。
+            // 最低人数暂停时自动募兵只按当前实际名册规划缺口与选人，不把暂停任务当作即将到队的目标兵。
+            bool includeTraining = FormationRules.IsTrainingProgressActive(plan.PausedForMinimum);
             if (!FormationService.BuildProjected(snap, plan, out projected, out unavailable, out error, includeTraining)) return false;
             var slots = FormationEngine.NormalizeSlots(plan.Slots);
             if (slots == null || slots.Count == 0) { error = "编制槽位为空"; return false; }

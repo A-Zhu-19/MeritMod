@@ -198,7 +198,7 @@ namespace MeritMod.Core.Formations
             List<VeteranRecord> activeRecords = null)
         {
             if (ctx == null || plan == null || plan.Training == null || plan.Training.Count == 0) return;
-            if (!plan.AutoEnabled || plan.PausedForMinimum || FormationStore.Corrupt) return;
+            if (plan.PausedForMinimum || FormationStore.Corrupt) return;
             // 每小时只读一次所需档案：校验队列身份并取消已失效的个人任务（阵亡/遣散/升级/调动/保护/模板修订等）。
             var records = activeRecords ?? FormationService.ActiveRecords(plan.PartyKey);
             ReconcileInvalidTasks(plan, records);

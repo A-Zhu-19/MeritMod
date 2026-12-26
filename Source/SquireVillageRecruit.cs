@@ -53,9 +53,9 @@ namespace MeritMod.Core
                 try
                 {
                     var plan = FormationRecruitBridge.FindPlanForHero(info.HeroStringId);
-                    // 仅整编真正推进时预留未付侍从训练承诺；自动整编关闭/最低人数暂停时任务只是保留进度，
-                    // 不应把金库从自动募兵的可支配余额里扣掉。
-                    if (plan != null && FormationRules.IsTrainingProgressActive(plan.AutoEnabled, plan.PausedForMinimum))
+                    // 已批准的在训任务在自动整编关闭后仍会继续推进/结业，因此仍预留未付侍从训练承诺；
+                    // 仅最低人数暂停态的任务不推进、不预留。
+                    if (plan != null && FormationRules.IsTrainingProgressActive(plan.PausedForMinimum))
                         trainingReserve = FormationService.GetUnpaidCaptainCommitment(plan);
                 }
                 catch { }
